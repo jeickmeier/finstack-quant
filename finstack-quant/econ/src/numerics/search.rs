@@ -10,15 +10,21 @@ use std::collections::VecDeque;
 pub(super) type Vector = DVector<f64>;
 pub(super) struct BoxProblem<'a> {
     pub bounds: &'a [ParameterBound],
-    pub objective: &'a dyn Fn(&Vector) -> f64,
-    pub gradient: &'a dyn Fn(&Vector) -> Vector,
+    pub design: &'a DMatrix<f64>,
+    pub response: &'a Vector,
 }
 fn failure(reason: &str) -> Error {
     Error::Computation(format!("bounded optimization {reason}"))
 }
 
 impl BoxProblem<'_> {
-    fn feasible(&self, mut x: Vector) -> Vector {
+    fn objective(&self, x: &Vector) -> f64 {
+        0.5 * (self.design * x - self.response).norm_squared()
+    }
+    pub(super) fn gradient(&self, x: &Vector) -> Vector {
+        self.design.tr_mul(&(self.design * x - self.response))
+    }
+    pub(super) fn feasible(&self, mut x: Vector) -> Vector {
         for (v, b) in x.iter_mut().zip(self.bounds) {
             *v = v.clamp(
                 b.lower.unwrap_or(f64::NEG_INFINITY),
@@ -45,7 +51,7 @@ impl BoxProblem<'_> {
             let next = self.feasible(x + length * d);
             let slope = g.dot(&(&next - x));
             if slope < 0. && slope.is_finite() {
-                let value = (self.objective)(&next);
+                let value = self.objective(&next);
                 if value.is_finite() && value <= cost + 1e-4 * slope {
                     return Some((next, value));
                 }
@@ -87,8 +93,8 @@ fn projected_search(
 ) -> Result<(Vector, usize)> {
     let mut history = VecDeque::with_capacity(8);
     let mut inverse = dense.then(|| DMatrix::identity(x.len(), x.len()));
-    let mut value = (problem.objective)(&x);
-    let mut g = (problem.gradient)(&x);
+    let mut value = problem.objective(&x);
+    let mut g = problem.gradient(&x);
     for iteration in 0..=limit {
         if !value.is_finite() || g.iter().any(|v| !v.is_finite()) {
             return Err(failure("nonfinite objective or gradient"));
@@ -114,7 +120,7 @@ fn projected_search(
             .step(&x, value, &g, &d)
             .or_else(|| problem.step(&x, value, &g, &(-&projected)))
             .ok_or_else(|| failure("line search failed"))?;
-        let next_g = (problem.gradient)(&next);
+        let next_g = problem.gradient(&next);
         let step = &next - &x;
         let change = &next_g - &g;
         if let Some(h) = &mut inverse {
@@ -148,7 +154,7 @@ fn simplex(
     let n = start.len();
     let vertex = |candidate| {
         let point = problem.feasible(candidate);
-        let cost = (problem.objective)(&point);
+        let cost = problem.objective(&point);
         (point, cost)
     };
     let mut points = vec![vertex(start.clone())];
@@ -170,7 +176,7 @@ fn simplex(
             if !cost.is_finite() || *cost > points[0].1 {
                 break;
             }
-            let gradient = (problem.gradient)(candidate);
+            let gradient = problem.gradient(candidate);
             if gradient.iter().all(|v| v.is_finite())
                 && problem
                     .projected(candidate, &gradient)
@@ -232,7 +238,7 @@ fn scalar(problem: &BoxProblem<'_>, limit: usize) -> Result<(Vector, usize)> {
     let point = |x| Vector::from_element(1, x);
     let score = |x| {
         crate::ensure_finite_computation(
-            (problem.gradient)(&point(x))[0],
+            problem.gradient(&point(x))[0],
             "nonfinite scalar derivative",
         )
     };
@@ -264,6 +270,7 @@ pub(super) fn minimize(
     limit: usize,
 ) -> Result<(Vector, usize)> {
     match method {
+        BoundOptimizer::ActiveSet => super::active::solve(problem, start, tol, limit),
         BoundOptimizer::Scalar => scalar(problem, limit),
         BoundOptimizer::Simplex => simplex(problem, start, tol, limit),
         BoundOptimizer::Lbfgs | BoundOptimizer::Bfgs => {

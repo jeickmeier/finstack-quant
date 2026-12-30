@@ -1,6 +1,9 @@
 use crate::{
-    ArimaFit, CorrelogramFit, CounterfactualFit, DidFit, DynamicsFit, LinearFit, NetworkFit,
-    ProjectionFit, SeasonalRevision, ShockFit, SpectrumFit, VarFit,
+    ArimaFit, BvarFit, ConditionalVarFit, CorrelogramFit, CountFit, CounterfactualFit, DidFit,
+    DynamicsFit, FeFit, GarchFit, HpFit, IvFit, KalmanFit, LinearFit, LinearStateFit, LogitFit,
+    NetworkFit, PcaFit, ProjectionFit, QuantileFit, RegimeFit, RobustFit, SarimaFit, SeasonalFit,
+    SeasonalRevision, ShockFit, SpectrumFit, StaticFactorFit, SwitchingFit, VarFit,
+    VolatilityForecast,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -119,6 +122,20 @@ pub enum ExhibitDynamicView {
     Forecast,
 }
 
+/// Conditional information set for state estimates or observation forecasts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ExhibitStateView {
+    /// State means before seeing the observation on each date.
+    Predicted,
+    /// State means conditioned through each date.
+    Filtered,
+    /// State means given all observations.
+    Smoothed,
+    /// Observation means beyond the sample, starting at lead one.
+    Forecast,
+}
+
 /// Linear estimates and observation diagnostics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -182,6 +199,132 @@ pub enum ExhibitData {
         units: Vec<String>,
         /// Result block to expose.
         view: ExhibitDynamicView,
+    },
+    /// Posterior predictive medians with central 80% prediction limits.
+    Bvar {
+        /// Stored horizons and pointwise predictive percentiles.
+        fit: Box<BvarFit>,
+        /// Measurement units in model order.
+        units: Vec<String>,
+    },
+    /// Quarterly driver means grouped by scenario.
+    ConditionalVar {
+        /// Unrestricted and conditioned scenario paths.
+        fit: Box<ConditionalVarFit>,
+        /// Driver units in the order common to all scenarios.
+        units: Vec<String>,
+    },
+    /// Coefficient paths across quantiles with any stored bootstrap limits.
+    Quantile {
+        /// Fitted conditional quantiles.
+        fit: Box<QuantileFit>,
+        /// One coefficient unit per term, including any intercept.
+        units: Vec<String>,
+    },
+    /// Instrumental variable estimates and diagnostics.
+    Iv {
+        /// Second stage fit.
+        fit: Box<IvFit>,
+        /// Selected diagnostic, subject to availability in the fit.
+        view: ExhibitLinearView,
+        /// Response or common coefficient unit.
+        unit: String,
+    },
+    /// Within-estimator results on retained panel rows.
+    FixedEffects {
+        /// Fitted panel with absorbed effects.
+        fit: Box<FeFit>,
+        /// Selected diagnostic, subject to availability in the fit.
+        view: ExhibitLinearView,
+        /// Response or common coefficient unit.
+        unit: String,
+    },
+    /// Fitted probabilities of outcome one, in training order.
+    Logit(Box<LogitFit>),
+    /// Fitted expected counts, including any exposure.
+    Count(Box<CountFit>),
+    /// Fitted outcomes, residuals and final observation weights.
+    Robust {
+        /// Fitted robust regression.
+        fit: Box<RobustFit>,
+        /// Original outcome unit.
+        unit: String,
+    },
+    /// Dated trend and cycle grouped by component.
+    Hp {
+        /// Historical HP or boosted HP decomposition.
+        fit: Box<HpFit>,
+        /// Original series label.
+        variable: String,
+        /// Units shared by trend and cycle.
+        unit: String,
+    },
+    /// Reconstructed seasonal components by observation index.
+    Seasonal {
+        /// Adjustment result with available components.
+        fit: Box<SeasonalFit>,
+        /// Unit for levels and additive effects. Multipliers use ratios.
+        unit: String,
+    },
+    /// Conditional variances and standardized residuals in sample.
+    Garch {
+        /// GARCH-family fit including initialization.
+        fit: Box<GarchFit>,
+        /// Squared return unit, without annualization.
+        variance_unit: String,
+    },
+    /// Expected variance and volatility at each future lead.
+    VolatilityForecast {
+        /// Forecast conditional on fitted coefficients.
+        fit: Box<VolatilityForecast>,
+        /// One-period return unit.
+        unit: String,
+        /// Corresponding squared return unit.
+        variance_unit: String,
+    },
+    /// State paths or observation forecasts for a fixed Gaussian system.
+    Kalman {
+        /// Stored conditional means by date.
+        fit: Box<KalmanFit>,
+        /// Names in state order, or observation order for forecasts.
+        names: Vec<String>,
+        /// One measurement unit per supplied name.
+        units: Vec<String>,
+        /// Conditional means to expose.
+        view: ExhibitStateView,
+    },
+    /// State paths or observation forecasts for a fitted linear system.
+    LinearState {
+        /// Fitted state space output including initialization.
+        fit: Box<LinearStateFit>,
+        /// Names in state order, or observation order for forecasts.
+        names: Vec<String>,
+        /// One measurement unit per supplied name.
+        units: Vec<String>,
+        /// Conditional means to expose.
+        view: ExhibitStateView,
+    },
+    /// Predicted, filtered and smoothed probabilities by modeled row and regime.
+    Regime(Box<RegimeFit>),
+    /// Predicted, filtered and smoothed state probabilities by model date.
+    Switching(Box<SwitchingFit>),
+    /// Explained fractions of total variance by retained principal component.
+    Pca(Box<PcaFit>),
+    /// Training reconstructions and residuals grouped by component.
+    StaticFactor {
+        /// Original-unit results by row and series.
+        fit: Box<StaticFactorFit>,
+        /// Measurement units in series order.
+        units: Vec<String>,
+    },
+    /// Seasonal ARIMA point forecasts at leads starting with one.
+    Sarima {
+        /// Fitted seasonal model. Coverage is not stored in this result.
+        fit: Box<SarimaFit>,
+        /// Original observation name.
+        variable: String,
+        /// Unit of the reported point forecasts.
+        unit: String,
     },
     /// Event-time effects with actual stored confidence limits.
     Did {

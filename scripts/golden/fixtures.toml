@@ -142,6 +142,12 @@ files = [
     "finstack-quant/econ/tests/golden/2026-12-30-coverage.csv",
 ]
 
+[external_generator.econ_julia_dispatch]
+script = "finstack-quant/econ/tests/golden/julia/shared_check.jl"
+files = [
+    "finstack-quant/econ/tests/golden/julia/shared-cases.tsv",
+]
+
 [external_generator.econ_ardl]
 script = "finstack-quant/econ/tests/golden/ardl.R"
 files = [
@@ -601,6 +607,8 @@ files = [
 [inputs]
 files = [
     "finstack-quant/econ/tests/golden/adoption_coverage.txt",
+    "finstack-quant/econ/tests/golden/archive_inputs.json",
+    "finstack-quant/econ/tests/golden/julia/shared-hosts.tsv",
     "finstack-quant/econ/tests/golden/model_search.json",
     "finstack-quant/econ/tests/golden/moments.csv",
     "finstack-quant/econ/tests/golden/panel_roots.csv",

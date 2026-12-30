@@ -2,6 +2,7 @@
 
 mod adapters;
 mod layout;
+mod models;
 mod paths;
 mod types;
 pub use layout::exhibit;

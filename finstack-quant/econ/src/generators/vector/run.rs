@@ -3,9 +3,9 @@ use super::{
     system::{Mat, System, matrix},
 };
 use crate::{
-    check_finite, check_work, check_workspace,
+    check_finite,
     cointegration::decompose,
-    generators::{Layout, Simulation, invalid},
+    generators::{Budget, Layout, Simulation, invalid},
 };
 use finstack_quant_core::Result;
 use nalgebra::DVector;
@@ -17,7 +17,14 @@ fn shape(x: &[Vec<f64>], n: usize, m: usize) -> Result<()> {
     check_finite(x.iter().flatten())
 }
 
-fn dimensions(n: usize, blocks: usize, rows: usize, horizon: usize, units: usize) -> Result<usize> {
+fn dimensions(
+    n: usize,
+    blocks: usize,
+    rows: usize,
+    horizon: usize,
+    units: usize,
+    budget: Budget,
+) -> Result<usize> {
     if n == 0 || units == 0 {
         return Err(invalid("positive dimension and panel size required"));
     }
@@ -26,7 +33,7 @@ fn dimensions(n: usize, blocks: usize, rows: usize, horizon: usize, units: usize
     let horizons = horizon.saturating_add(1);
     let nn = n.saturating_pow(2);
     let records = dates.saturating_mul(n);
-    check_workspace(
+    budget.workspace(
         d.saturating_pow(2)
             .saturating_mul(48)
             .saturating_add(records.saturating_mul(40))
@@ -41,7 +48,7 @@ fn dimensions(n: usize, blocks: usize, rows: usize, horizon: usize, units: usize
             .saturating_mul(dates.saturating_add(horizons.saturating_mul(2)))
             .saturating_mul(6),
     );
-    check_work(work, "vector population targets")?;
+    budget.work(work, "vector population targets")?;
     Ok(work)
 }
 
@@ -65,7 +72,11 @@ fn names(n: usize) -> Vec<String> {
     (1..=n).map(|i| format!("x{i}")).collect()
 }
 
-pub(in crate::generators) fn layout(design: &Design, rows: usize) -> Result<Layout> {
+pub(in crate::generators) fn layout(
+    design: &Design,
+    rows: usize,
+    budget: Budget,
+) -> Result<Layout> {
     match design {
         Design::ProjectionIv {
             relevance,
@@ -73,7 +84,7 @@ pub(in crate::generators) fn layout(design: &Design, rows: usize) -> Result<Layo
             horizon,
         } => {
             check_finite(&[*relevance, *effect])?;
-            check_workspace(
+            budget.workspace(
                 horizon
                     .saturating_add(1)
                     .saturating_mul(3)
@@ -98,7 +109,7 @@ pub(in crate::generators) fn layout(design: &Design, rows: usize) -> Result<Layo
             }
             check_finite(beta)?;
             let k = beta.len() + 1;
-            check_workspace(rows.saturating_mul(k).saturating_mul(40))?;
+            budget.workspace(rows.saturating_mul(k).saturating_mul(40))?;
             let mut columns = vec!["y".into()];
             columns.extend(names(beta.len()));
             Ok(Layout {
@@ -115,7 +126,7 @@ pub(in crate::generators) fn layout(design: &Design, rows: usize) -> Result<Layo
             horizon,
         } => {
             let n = impact.len();
-            dimensions(n, differences.len() + 1, rows, *horizon, 1)?;
+            dimensions(n, differences.len() + 1, rows, *horizon, 1, budget)?;
             let r = adjustment.first().map_or(0, Vec::len);
             if r == 0 || r >= n {
                 return Err(invalid(
@@ -153,6 +164,7 @@ pub(in crate::generators) fn layout(design: &Design, rows: usize) -> Result<Layo
                 rows,
                 law.horizon,
                 units,
+                budget,
             )?;
             validate(&law.impact, law.intercept.as_deref(), &law.ar)?;
             let width = match design {
@@ -163,9 +175,11 @@ pub(in crate::generators) fn layout(design: &Design, rows: usize) -> Result<Layo
                     for block in ma {
                         shape(block, n, n)?;
                     }
-                    shocks::width(margins, n, rows, work)?
+                    shocks::width(margins, n, rows, work, budget)?
                 }
-                Design::Independent { margins, .. } => shocks::width(margins, n, rows, work)?,
+                Design::Independent { margins, .. } => {
+                    shocks::width(margins, n, rows, work, budget)?
+                }
                 Design::Heteroskedastic { path, .. } => shocks::volatility(path, n, rows)?,
                 Design::StateDependent {
                     expansion, speed, ..

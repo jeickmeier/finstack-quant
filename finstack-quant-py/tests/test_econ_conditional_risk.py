@@ -40,6 +40,17 @@ def test_gjr_active_constraints() -> None:
     assert fit.log_likelihood == pytest.approx(89.5011802648649, rel=0, abs=1e-9)
     assert fit.next_variance == pytest.approx(5.069066681934672e-5, rel=0, abs=1e-10)
     assert fit.std_errors is None
+    report = econ.report({
+        "model": {
+            "kind": "garch",
+            "fit": fit,
+            "response": "variance",
+            "forecast": {"horizon": 1, "seed": 42, "simulations": 1000},
+        }
+    })
+    assert report["coefficient_band"] == "unavailable"
+    assert report["predictions"][0]["estimate"] == pytest.approx(5.069066681934672e-5, rel=0, abs=1e-10)
+    assert report["predictions"][0]["lower"] is None
 
 
 @pytest.mark.parametrize("seed", [1, 2])
@@ -122,6 +133,21 @@ def test_bvar_means_need_finite_moments(seed: int) -> None:
     assert all(result["forecast_unavailable"][3:])
     for name in ("p10", "p50", "p90"):
         assert result[name] == pytest.approx(controls[name], rel=1e-10)
+    chart = econ.exhibit({
+        "title": "Posterior forecasts",
+        "source": "One AR pair",
+        "x_label": "Horizon",
+        "x_unit": "periods",
+        "data": {"bvar": {"fit": result, "units": ["decimal"]}},
+    })
+    median = chart.panels[0]["series"][0]
+    assert median["x"] == [1, 2, 3, 4, 5, 6]
+    assert median["y"] == pytest.approx(controls["p50"], rel=1e-10)
+    assert median["band"] is not None
+    assert median["band"]["kind"] == "prediction"
+    assert median["band"]["level"] == 0.8
+    assert median["band"]["lower"] == pytest.approx(controls["p10"], rel=1e-10)
+    assert median["band"]["upper"] == pytest.approx(controls["p90"], rel=1e-10)
     assert result["coverage"] == 1.0
     assert result["log_score"] == pytest.approx(-3.2813960886557427, abs=1e-12)
 

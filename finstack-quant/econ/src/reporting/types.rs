@@ -1,4 +1,7 @@
-use crate::{BvarFit, LinearFit, LogitFit, VarFit};
+use crate::{
+    ArimaFit, BvarFit, CensoredSpec, ChoiceSpec, CountSpec, GarchFit, LinearFit, LogitFit,
+    QuantileFit, RobustFit, VarFit, VolatilitySpec,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +37,64 @@ pub enum ReportModel {
         /// New flat predictor rows for probability predictions, without a constant.
         predict: Option<Vec<f64>>,
     },
+    /// Fit a count regression including known offsets and exposures.
+    Count {
+        /// Original counts, regressors, likelihood family and exposure settings.
+        spec: Box<CountSpec>,
+        /// Original response label.
+        response: String,
+        /// Select independent-row HC0 covariance over model-based inference. Defaults to false.
+        #[serde(default)]
+        robust: bool,
+    },
+    /// Fit a censored or truncated regression in observed units.
+    Censored {
+        /// Original sample, latent distribution and observation limits.
+        spec: Box<CensoredSpec>,
+        /// Original response label.
+        response: String,
+    },
+    /// Fit binary, ordered or multinomial response probabilities.
+    Choice {
+        /// Category codes, predictor labels and original choice design.
+        spec: Box<ChoiceSpec>,
+        /// Original response label.
+        response: String,
+    },
+    /// Huber regression with optional pairs-bootstrap inference.
+    Robust {
+        /// Stored Huber estimates, diagnostics and any bootstrap summary.
+        fit: Box<RobustFit>,
+        /// Original response label.
+        response: String,
+        /// Optional new predictor rows in fitted order, omitting implicit constants.
+        predict: Option<Vec<f64>>,
+    },
+    /// Conditional quantiles with one equation per probability.
+    Quantile {
+        /// Stored estimates and bootstrap summaries in increasing quantile order.
+        fit: Box<QuantileFit>,
+        /// Original response label.
+        response: String,
+        /// Optional new predictor rows in fitted order, omitting implicit constants.
+        predict: Option<Vec<f64>>,
+    },
+    /// Conditional-sum-of-squares ARIMA with level forecasts.
+    Arima {
+        /// Differenced equation, scored innovations and original-level forecasts.
+        fit: Box<ArimaFit>,
+        /// Original response label.
+        response: String,
+    },
+    /// Conditional variance forecasts from a GARCH family model.
+    Garch {
+        /// Return model and observed-information errors when available.
+        fit: Box<GarchFit>,
+        /// Label for variances in squared return units.
+        response: String,
+        /// Horizon in periods, seed and simulation controls.
+        forecast: VolatilitySpec,
+    },
     /// Reduced-form vector autoregression.
     Var {
         /// Fitted equations and forecast error covariance matrices.
@@ -50,12 +111,34 @@ pub enum ReportModel {
     },
 }
 
+impl ReportModel {
+    pub(crate) fn archive_axes(&self) -> (usize, Vec<String>) {
+        match self {
+            Self::Linear { fit, .. } => (fit.n_obs, fit.names.clone()),
+            Self::Logit { fit, .. } => (fit.n_obs, fit.names.clone()),
+            Self::Var { fit, .. } => (fit.n_obs, fit.spec.names.clone()),
+            Self::Bvar { fit } => (fit.nobs, fit.model.names.clone()),
+            Self::Count { spec, .. } => {
+                (spec.y.len(), crate::with_intercept_name(&spec.names, true))
+            }
+            Self::Censored { spec, .. } => {
+                (spec.y.len(), crate::with_intercept_name(&spec.names, true))
+            }
+            Self::Choice { spec, response } => (spec.y.len(), vec![response.clone()]),
+            Self::Robust { fit, .. } => (fit.n_obs, fit.names.clone()),
+            Self::Quantile { fit, .. } => (fit.n_obs, fit.names.clone()),
+            Self::Arima { fit, response } => (fit.n_obs, vec![response.clone()]),
+            Self::Garch { fit, .. } => (fit.n_obs, fit.names.clone()),
+        }
+    }
+}
+
 /// Presentation, logging and inference controls. Omitted settings inherit the outer choice.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReportOptions {
-    /// Two-sided probability in (0,1). Defaults to the stored linear level,
-    /// 0.90 for logit, 0.68 for VAR or the stored 0.80 Bayesian predictive interval.
+    /// Two-sided probability in (0,1). Defaults to stored regression coverage,
+    /// 0.90 for other micro models, 0.68 for classical time series and 0.80 for Bayesian VAR.
     pub level: Option<f64>,
     /// Permutation of every coefficient label, shared across equations.
     pub terms: Option<Vec<String>>,
@@ -89,6 +172,8 @@ pub enum ReportBand {
     /// Sampling uncertainty of a coefficient or fitted conditional mean.
     #[default]
     Confidence,
+    /// Pointwise bootstrap percentiles. An estimate may lie outside the interval.
+    Percentile,
     /// Posterior probability for a coefficient.
     Credible,
     /// Future outcomes, incorporating innovation uncertainty.
@@ -127,7 +212,7 @@ pub struct ReportedPrediction {
     pub equation: String,
     /// One-based predictor row or forecast step.
     pub step: usize,
-    /// Mean in response units, absent outside the verified predictive mean range.
+    /// Prediction in response units, absent outside the verified predictive mean range.
     pub estimate: Option<f64>,
     /// Sampling error of the fitted mean or innovation forecast error standard deviation.
     pub std_error: Option<f64>,
@@ -170,7 +255,7 @@ pub struct ReportFit {
     pub fitted: Option<Vec<f64>>,
     /// Observed minus fitted, in original units.
     pub residuals: Option<Vec<f64>>,
-    /// Gaussian or Bernoulli log likelihood, absent when unsupported or degenerate.
+    /// Maximized or conditional log likelihood, absent when unsupported or degenerate.
     pub log_likelihood: Option<f64>,
     /// Same-sample intercept-only likelihood, or zero-mean null without an intercept.
     pub null_log_likelihood: Option<f64>,
@@ -180,7 +265,7 @@ pub struct ReportFit {
     pub bic: Option<f64>,
     /// Ordinary or analytically weighted coefficient of determination for a linear fit.
     pub r_squared: Option<f64>,
-    /// Largest absolute companion root for VAR models.
+    /// Largest absolute autoregressive companion root.
     pub spectral_radius: Option<f64>,
     /// Number of forecast periods, zero for cross-sectional models.
     pub horizon: usize,

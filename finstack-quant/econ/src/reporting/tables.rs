@@ -19,6 +19,7 @@ fn finish(
     }
     let kind = match band {
         ReportBand::Confidence => "confidence",
+        ReportBand::Percentile => "percentile",
         ReportBand::Credible => "credible",
         ReportBand::Prediction => "prediction",
         ReportBand::Unavailable => "unavailable",
@@ -43,6 +44,8 @@ impl ReportFit {
         crate::check_names(&self.equations, false)?;
         if self.terms.is_empty()
             || self.equations.is_empty()
+            || (self.coefficient_band == ReportBand::Percentile
+                && (self.simultaneous || !matches!(self.model.as_str(), "quantile" | "robust")))
             || self.terms.len().checked_mul(self.equations.len()) != Some(rows.len())
         {
             return Err(invalid("one coefficient per term and equation is required"));
@@ -56,8 +59,12 @@ impl ReportFit {
                 || r.statistic.is_some() != r.p_value.is_some()
                 || (self.coefficient_band == ReportBand::Unavailable && r.lower.is_some())
                 || r.lower.is_some() != r.upper.is_some()
-                || r.lower.is_some_and(|lo| lo > r.estimate)
-                || r.upper.is_some_and(|hi| hi < r.estimate)
+                || r.lower > r.upper
+                || (self.coefficient_band == ReportBand::Percentile
+                    && (r.std_error.is_none() || r.lower.is_none() || r.statistic.is_some()))
+                || (self.coefficient_band != ReportBand::Percentile
+                    && (r.lower.is_some_and(|lo| lo > r.estimate)
+                        || r.upper.is_some_and(|hi| hi < r.estimate)))
             {
                 return Err(invalid("inconsistent coefficient axes or estimate"));
             }

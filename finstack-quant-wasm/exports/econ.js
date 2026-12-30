@@ -376,6 +376,7 @@ export const econ = {
   matrixDiagnostics: wasm.matrixDiagnostics,
   boundedRegression: wasm.boundedRegression,
   expectation: wasm.expectation,
+  generateBatch: wasm.generateBatch,
   generateSample: wasm.generateSample,
   dataset: wasm.dataset,
   citations: wasm.citations,

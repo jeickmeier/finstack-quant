@@ -4,7 +4,7 @@ mod pairs;
 mod process;
 mod validate;
 
-use super::{Layout, Simulation, invalid};
+use super::{Budget, Layout, Simulation, invalid};
 pub use design::*;
 pub(super) use process::simulate;
 pub(super) use validate::layout;

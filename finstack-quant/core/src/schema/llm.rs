@@ -1,4 +1,8 @@
 //! LLM projection of generated schemas ([`project_llm`], [`LlmProfile`]).
+use schemars::{
+    Schema,
+    transform::{RecursiveTransform, Transform},
+};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -139,9 +143,12 @@ pub fn project_llm(
     }
     flatten_const_unions(&mut projected);
     trim_descriptions(&mut projected, profile.max_description_chars);
-    apply_strict_shape(&mut projected);
-
-    Ok(projected)
+    // Property names can themselves be keywords (e.g. a loan's "default").
+    // Only visit schema positions, never property maps or example data.
+    let mut projected = Schema::try_from(projected)
+        .map_err(|err| Error::Internal(format!("invalid projected schema: {err}")))?;
+    RecursiveTransform(apply_strict_shape).transform(&mut projected);
+    Ok(projected.to_value())
 }
 
 /// Turn an absolute `$id` into a `$defs` key.
@@ -693,65 +700,53 @@ pub(super) fn sentence_end(text: &str) -> Option<usize> {
 /// union, which is what strict structured-output modes expect. Tuples become
 /// fixed-length arrays because `prefixItems` is outside every provider subset;
 /// the positional meaning survives in the description.
-pub(super) fn apply_strict_shape(node: &mut Value) {
-    match node {
-        Value::Object(object) => {
-            for keyword in NON_PORTABLE_KEYWORDS {
-                if let Some(default) = object.remove(*keyword)
-                    && *keyword == "default"
-                {
-                    append_description_note(
-                        object,
-                        &format!("Defaults to `{default}` when omitted upstream."),
-                    );
-                }
-            }
-
-            if let Some(Value::Array(prefix_items)) = object.remove("prefixItems") {
-                let count = prefix_items.len();
-                // Draft 2020-12 has no array form of `items`, so a tuple becomes
-                // a length-pinned array whose element schema admits every
-                // position. Positional typing is lost; the description keeps it
-                // readable.
-                let element = match prefix_items.first() {
-                    Some(first) if prefix_items.iter().all(|item| item == first) => first.clone(),
-                    Some(_) => {
-                        let mut union = Map::new();
-                        union.insert("anyOf".to_string(), Value::Array(prefix_items));
-                        Value::Object(union)
-                    }
-                    None => Value::Object(Map::new()),
-                };
-                object.insert("items".to_string(), element);
-                object.insert(
-                    "minItems".to_string(),
-                    Value::Number(serde_json::Number::from(count)),
-                );
-                object.insert(
-                    "maxItems".to_string(),
-                    Value::Number(serde_json::Number::from(count)),
-                );
+fn apply_strict_shape(node: &mut Schema) {
+    if let Some(object) = node.as_object_mut() {
+        for keyword in NON_PORTABLE_KEYWORDS {
+            if let Some(default) = object.remove(*keyword)
+                && *keyword == "default"
+            {
                 append_description_note(
                     object,
-                    &format!("Fixed-length array of {count} positional values."),
+                    &format!("Defaults to `{default}` when omitted upstream."),
                 );
             }
-
-            if let Some(Value::Object(properties)) = object.get("properties") {
-                let names: Vec<Value> = properties.keys().cloned().map(Value::String).collect();
-                object.insert("additionalProperties".to_string(), Value::Bool(false));
-                object.insert("required".to_string(), Value::Array(names));
-            }
-
-            for nested in object.values_mut() {
-                apply_strict_shape(nested);
-            }
         }
-        Value::Array(items) => {
-            for item in items {
-                apply_strict_shape(item);
-            }
+
+        if let Some(Value::Array(prefix_items)) = object.remove("prefixItems") {
+            let count = prefix_items.len();
+            // Draft 2020-12 has no array form of `items`, so a tuple becomes
+            // a length-pinned array whose element schema admits every
+            // position. Positional typing is lost; the description keeps it
+            // readable.
+            let element = match prefix_items.first() {
+                Some(first) if prefix_items.iter().all(|item| item == first) => first.clone(),
+                Some(_) => {
+                    let mut union = Map::new();
+                    union.insert("anyOf".to_string(), Value::Array(prefix_items));
+                    Value::Object(union)
+                }
+                None => Value::Object(Map::new()),
+            };
+            object.insert("items".to_string(), element);
+            object.insert(
+                "minItems".to_string(),
+                Value::Number(serde_json::Number::from(count)),
+            );
+            object.insert(
+                "maxItems".to_string(),
+                Value::Number(serde_json::Number::from(count)),
+            );
+            append_description_note(
+                object,
+                &format!("Fixed-length array of {count} positional values."),
+            );
         }
-        _ => {}
+
+        if let Some(Value::Object(properties)) = object.get("properties") {
+            let names: Vec<Value> = properties.keys().cloned().map(Value::String).collect();
+            object.insert("additionalProperties".to_string(), Value::Bool(false));
+            object.insert("required".to_string(), Value::Array(names));
+        }
     }
 }

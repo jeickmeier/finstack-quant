@@ -135,7 +135,7 @@ mod signals;
 mod smooth;
 mod stability;
 mod static_panel;
-pub mod structural;
+mod structural;
 mod structural_change;
 mod survival;
 mod svarma;
@@ -152,15 +152,47 @@ pub(crate) use checks::{
     ensure_finite_computation, map_core_numeric, max_abs, normal_critical, with_intercept_name,
 };
 
-pub use archive::*;
-pub use citations::*;
-pub use datasets::*;
-pub use exhibits::*;
-pub use expectations::*;
-pub use generators::*;
-pub use numerics::*;
-pub use preparation::*;
-pub use reporting::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use archive::{PendingStudy, StudyContainer};
+pub use archive::{
+    StudyArchiveFit, StudyArchiveSpec, StudyDependency, StudyDescriptor, StudyDifference,
+    StudyEntry, StudyFingerprint, StudyInput, StudyManifest, StudyMember, StudyMethod,
+    StudyRecipes, StudyRecord, StudyResult, StudySource, study_archive,
+};
+pub use citations::{
+    CitationAuthor, CitationEntry, CitationFit, CitationFormat, CitationMethod, CitationSource,
+    CitationSpec, CriticalReference, citations,
+};
+pub use datasets::{
+    DatasetData, DatasetEntry, DatasetFile, DatasetFit, DatasetFrequency, DatasetKey, DatasetSpec,
+    DatasetVariable, dataset,
+};
+pub use exhibits::{
+    ExhibitAnnotation, ExhibitBand, ExhibitData, ExhibitDynamicView, ExhibitFit, ExhibitGrouping,
+    ExhibitInterval, ExhibitLinearView, ExhibitNetworkView, ExhibitPanel, ExhibitSeries,
+    ExhibitShockView, ExhibitSpec, ExhibitStateView, exhibit,
+};
+pub use expectations::{ExpectationFit, ExpectationSpec, ForecastLaw, ForecastMoment, expectation};
+pub use generators::{
+    CrossOutcome, FactorDesign, GeneratorBatchFit, GeneratorBatchSpec, GeneratorDesign,
+    GeneratorFit, GeneratorOutcome, GeneratorSource, GeneratorSpec, TimeCycle, TimeDesign,
+    TimePair, TimeTransition, TimeWeights, VariancePath, VectorDesign, VectorInnovation, VectorLaw,
+    generate_batch, generate_sample,
+};
+pub use numerics::{
+    BoundOptimizer, BoundedRegressionFit, BoundedRegressionSpec, CholeskyPolicy, InversePolicy,
+    MatrixDiagnosticsFit, MatrixDiagnosticsSpec, bounded_regression, matrix_diagnostics,
+};
+pub use preparation::{
+    PreparationColumn, PreparationFit, PreparationGroup, PreparationMissing, PreparationRepair,
+    PreparationRow, PreparationSpec, PreparationSummary, PreparationValues, PreparedComponents,
+    PreparedVariable, RestorationFit, RestorationPath, RestorationSpec, RestoredPath,
+    prepare_sample, prepared_table, restore_sample,
+};
+pub use reporting::{
+    ReportBand, ReportFit, ReportModel, ReportOptions, ReportSpec, ReportedCoefficient,
+    ReportedPrediction, report,
+};
 
 pub use bayesian_var::{
     BayesianVarCalibration, BayesianVarDraw, BayesianVarFit, BayesianVarMoments, BayesianVarPrior,
@@ -562,7 +594,73 @@ pub use signals::{
     ForwardRow, ForwardSpec, ReturnRelease, SignalDate, SignalDelay, SignalExclusion,
     SignalRelease, SignalSpec, SignalStudy, fama_macbeth, forward_returns, signal_study,
 };
-pub use structural::*;
+pub use structural::constraints::{
+    MinimumBound, MinimumConstraint, MinimumFit, MinimumSpec, TransitionBound, TransitionFit,
+    TransitionMethod, TransitionShock, TransitionSpec, constrained_minimum, transition_path,
+};
+pub use structural::counterfactual::{
+    BankFit, BankModel, BankWeight, CounterfactualFit, CounterfactualSpec, ModelBank, PolicyDraw,
+    PolicyHistory, PolicyInformation, PolicyLoss, PolicyMoments, PolicyPlan, PolicyRevision,
+    PolicyRule, PolicySource, ProjectionRisk, ShockInterval, WoldDraw, WoldSpec, counterfactual,
+};
+pub use structural::defaults::{
+    CollocationFit, CollocationImpulse, CollocationResponse, CollocationSpec, DefaultEvent,
+    DefaultFit, DefaultMethod, DefaultSimulation, DefaultSpec, DefaultStudy, ProjectionGrid,
+    ProjectionTerm, Refinement, collocation, sovereign_default,
+};
+pub use structural::distribution::{
+    AggregateLawFit, AggregateLawSpec, ForecastAudit, WealthDensity, aggregate_law,
+};
+pub use structural::dynamics::{DynamicsFit, DynamicsSpec, dynamics};
+pub use structural::estimation::{
+    EstimatedParameter, EstimationFit, EstimationMethod, EstimationSpec, InnovationScale,
+    ModelKernel, ModelObservation, ModelPosterior, ModelSampler, ModelTempering, ObservationTerm,
+    PolicySensitivity, StructuralPrior, TemperedEstimate, estimate_model,
+};
+pub use structural::generations::{
+    CohortDate, CohortFit, CohortSpec, ContinuousDate, ContinuousFit, ContinuousMarket,
+    ContinuousSpec, IlliquidGrid, LifeCycleSpec, YouthDate, YouthSpec, cohorts, continuous_economy,
+};
+pub use structural::hank::{
+    HankBank, HankFit, HankPath, HankPeriod, HankRule, HankShock, HankSpec, hank,
+};
+pub use structural::household::{
+    HouseholdChoiceFit, HouseholdChoiceSpec, HouseholdExpansion, HouseholdFirm, HouseholdFit,
+    HouseholdGrid, HouseholdInput, HouseholdJacobian, HouseholdJobs, HouseholdMarket,
+    HouseholdMatching, HouseholdOption, HouseholdPeriod, HouseholdSearch, HouseholdShock,
+    HouseholdSpec, Participation, household, household_choices,
+};
+pub use structural::information::{
+    InformationAllocation, InformationBudget, InformationCohort, InformationFit,
+    InformationHousehold, InformationMovingAverage, InformationRegime, InformationSpec,
+    information,
+};
+pub use structural::matching::{
+    DsgeVarFit, DsgeVarPoint, DsgeVarPosterior, DsgeVarSpec, MatchFit, MatchSpec, MatchTarget,
+    dsge_var, match_model,
+};
+pub use structural::model::{
+    ModelAgent, ModelBlock, ModelEquation, ModelGrid, ModelInformation, ModelOp, ModelParameter,
+    ModelRole, ModelRow, ModelSpec, ModelVariable, SteadySolver, SteadyStateFit, steady_state,
+};
+pub use structural::particles::{
+    ParticleFit, ParticleModel, ParticleSpec, ParticleStage, particle_filter, smc_squared,
+    tempered_smc,
+};
+pub use structural::perturb::{PerturbationFit, PerturbationSpec, perturbation};
+pub use structural::policy::{
+    PolicyFit, PolicyMethod, PolicyRoot, PolicySpec, PolicyStatus, solve_policy,
+};
+pub use structural::realization::{
+    RealizationData, RealizationFit, RealizationSource, RealizationSpec, realize,
+};
+pub use structural::recovery::{
+    RecoveryFit, RecoverySpec, RecoverySubset, ResponseProjection, recoverability,
+};
+pub use structural::utility::{
+    UtilityCurve, UtilityFit, UtilityKernel, UtilityMoments, UtilitySpec, UtilityVolatility,
+    recursive_utility,
+};
 pub use structural_change::{
     BreakAlarm, BreaksFit, BreaksSpec, NardlFit, NardlResponse, NardlSpec, breaks, nardl,
 };

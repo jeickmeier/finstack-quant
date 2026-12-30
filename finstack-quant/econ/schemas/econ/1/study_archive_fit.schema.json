@@ -1,5 +1,560 @@
 {
   "$defs": {
+    "ArdlFit": {
+      "additionalProperties": false,
+      "description": "A frozen quarterly equation selected by BIC on one common sample.",
+      "properties": {
+        "coefficients": {
+          "description": "Slopes in original outcome units per unit of each term.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "excluded": {
+          "description": "Quarters in the training window missing an outcome, driver or required lag.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "order": {
+          "$ref": "#/$defs/ArdlOrder",
+          "description": "First stable candidate attaining the lowest BIC."
+        },
+        "rank": {
+          "description": "Full design rank including intercept and season indicators.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residuals": {
+          "description": "Chronological fiscal ordinals and one-step observed-minus-fitted innovations.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "int32",
+                "type": "integer"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "scores": {
+          "description": "Diagnostics in the requested order on the same retained quarters.",
+          "items": {
+            "$ref": "#/$defs/ArdlScore"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "$ref": "#/$defs/ArdlSpec",
+          "description": "Requested drivers, seasonality and candidate order grid."
+        },
+        "spectral_radius": {
+          "description": "Companion spectral radius of the selected outcome dynamics.",
+          "format": "double",
+          "type": "number"
+        },
+        "terms": {
+          "description": "Intercept, outcome lags, drivers by lag then column and optional season indicators.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "spec",
+        "order",
+        "terms",
+        "coefficients",
+        "rank",
+        "residuals",
+        "excluded",
+        "scores",
+        "spectral_radius"
+      ],
+      "type": "object"
+    },
+    "ArdlOrder": {
+      "additionalProperties": false,
+      "description": "Autoregressive and distributed lag counts in calendar periods.",
+      "properties": {
+        "p": {
+          "description": "Previous outcomes. Forecast ARDL permits zero while panel ARDL requires at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Last lag of each driver, zero for contemporaneous inputs only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p",
+        "q"
+      ],
+      "type": "object"
+    },
+    "ArdlPrediction": {
+      "additionalProperties": false,
+      "description": "Deterministic conditional mean forecasts from a frozen ARDL equation.",
+      "properties": {
+        "mean": {
+          "description": "Conditional mean forecasts in target units aligned with `periods`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Chronological projected fiscal quarter ordinals after the last released outcome through `end`.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "periods",
+        "mean"
+      ],
+      "type": "object"
+    },
+    "ArdlPredictionSpec": {
+      "additionalProperties": false,
+      "description": "Inputs for projecting a frozen ARDL equation over calendar quarters.",
+      "properties": {
+        "drivers": {
+          "description": "Historical and projected driver rows paired as `(period, values)` in fitted `spec.names` order.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "int32",
+                "type": "integer"
+              },
+              {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "type": "array"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "end": {
+          "description": "Inclusive final fiscal quarter ordinal strictly after the last released outcome.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "history": {
+          "description": "Released outcomes paired as `(period, value)` in target units. The last quarter anchors the recursion.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "int32",
+                "type": "integer"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "history",
+        "drivers",
+        "end"
+      ],
+      "type": "object"
+    },
+    "ArdlScore": {
+      "additionalProperties": false,
+      "description": "Common-sample fit diagnostics, including unstable candidates.",
+      "properties": {
+        "bic": {
+          "description": "Gaussian BIC, including the estimated innovation variance in the penalty.",
+          "format": "double",
+          "type": "number"
+        },
+        "order": {
+          "$ref": "#/$defs/ArdlOrder",
+          "description": "Outcome and driver lag counts."
+        },
+        "spectral_radius": {
+          "description": "Largest inverse root modulus of the autoregressive polynomial.",
+          "format": "double",
+          "type": "number"
+        },
+        "stable": {
+          "description": "Whether the autoregressive terms permit a stationary recursion.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "order",
+        "bic",
+        "spectral_radius",
+        "stable"
+      ],
+      "type": "object"
+    },
+    "ArdlSpec": {
+      "additionalProperties": false,
+      "description": "A common set of drivers and a predeclared grid of lag orders.",
+      "properties": {
+        "names": {
+          "description": "Distinct driver names in column order at each lag. Include at least one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "orders": {
+          "description": "Unique candidates in tie-breaking order. At least one stable fit is required.",
+          "items": {
+            "$ref": "#/$defs/ArdlOrder"
+          },
+          "type": "array"
+        },
+        "seasonal": {
+          "default": false,
+          "description": "Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.",
+          "type": "boolean"
+        },
+        "start": {
+          "default": null,
+          "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "names",
+        "orders"
+      ],
+      "type": "object"
+    },
+    "ArimaFit": {
+      "additionalProperties": false,
+      "description": "Conditional estimates for the differenced equation and forecasts in levels.",
+      "properties": {
+        "aic": {
+          "description": "Conditional Gaussian AIC, counting the variance as a fitted parameter.",
+          "format": "double",
+          "type": "number"
+        },
+        "ar_radius": {
+          "description": "Largest inverse root modulus of the stationary AR polynomial, zero for p = 0.",
+          "format": "double",
+          "type": "number"
+        },
+        "bic": {
+          "description": "Conditional Gaussian BIC on the same sample and parameter count as AIC.",
+          "format": "double",
+          "type": "number"
+        },
+        "bic_by_order": {
+          "description": "Unrestricted BIC by candidate AR order, including unstable candidates.\nEmpty when selection is disabled. An unidentified candidate fails the search.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "Optional constant in differenced units, followed by dimensionless AR\nand positive-sign MA coefficients, each block in increasing lag order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_variance": {
+          "description": "Forecast error variances in squared original units, conditional on fixed\ncoefficients and past innovations. Parameter uncertainty is excluded.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Conditional means for steps one through horizon in original series units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "innovations": {
+          "description": "One-step residuals from zero-based input row d + requested p onward.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Attempted damped steps of the retained nonlinear fit, zero for linear fits.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ma_radius": {
+          "description": "Largest inverse root modulus of the invertible MA polynomial, zero for q = 0.",
+          "format": "double",
+          "type": "number"
+        },
+        "n_obs": {
+          "description": "Number of innovations scored, equal to input length minus d and requested p.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p": {
+          "description": "Selected AR order. Equal to the requested order for a fixed fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/ArimaSpec",
+          "description": "Requested orders, deterministic term, selection policy and horizon."
+        },
+        "variance": {
+          "description": "Conditional innovation sum of squares divided by n_obs, in squared units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "spec",
+        "p",
+        "n_obs",
+        "coefficients",
+        "innovations",
+        "variance",
+        "ar_radius",
+        "ma_radius",
+        "aic",
+        "bic",
+        "bic_by_order",
+        "iterations",
+        "forecasts",
+        "forecast_variance"
+      ],
+      "type": "object"
+    },
+    "ArimaSpec": {
+      "additionalProperties": false,
+      "description": "Non-seasonal model for x, the series after d ordinary differences.\nThe equation is `x[t] = c + Σ φ[j] x[t−j] + e[t] + Σ θ[j] e[t−j]`.",
+      "properties": {
+        "d": {
+          "description": "Ordinary differencing order, zero, one or two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "horizon": {
+          "description": "Positive number of future periods to forecast in original levels.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Estimate an additive constant c in the differenced equation. With\none difference the long-run drift per period is c divided by 1 − Σ φ.",
+          "type": "boolean"
+        },
+        "p": {
+          "description": "AR order, or the largest candidate AR order when selecting by BIC.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Moving-average order. Zero uses linear least squares.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "select_p": {
+          "description": "Compare orders zero through p on identical response rows, choosing the\nstationary AR fit with lowest BIC. Requires q equal to zero.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "p",
+        "d",
+        "q",
+        "intercept",
+        "select_p",
+        "horizon"
+      ],
+      "type": "object"
+    },
+    "BootstrapFit": {
+      "additionalProperties": false,
+      "description": "Bootstrap inference for every coefficient, flattened in quantile then coefficient order.\n\nUncertainty is absent if fewer than two draws succeed or more than 5% fail.\nIntervals are pointwise. They do not provide simultaneous coverage across terms.",
+      "properties": {
+        "cluster_count": {
+          "description": "Distinct resampling groups, absent for independent rows.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "failed": {
+          "description": "Number of failed fits omitted from every coefficient's distribution.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "Requested central coverage probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Lower interpolated percentiles in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "replications": {
+          "description": "Number of attempted draws, including failures.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Initial seed used for all requested terms.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "std_errors": {
+          "description": "Sample deviations of successful estimates, in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "successful": {
+          "description": "Per-replicate status in draw order, true for a finite fit of every term.\nFailed replicates remain here even when inference is suppressed.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper interpolated percentiles in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "warnings": {
+          "description": "Limitations from small group counts, failed draws or suppressed inference.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "level",
+        "failed",
+        "successful",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "BootstrapSpec": {
+      "additionalProperties": false,
+      "description": "Pointwise percentile intervals from resampling observations or independent groups.",
+      "properties": {
+        "clusters": {
+          "description": "One group code per input row. Draw whole groups with replacement, or omit for independent rows.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "level": {
+          "default": 0.95,
+          "description": "Central interval coverage as a fraction in (0, 1), default 0.95.",
+          "format": "double",
+          "type": "number"
+        },
+        "replications": {
+          "default": 999,
+          "description": "Attempted resamples, at least two. Defaults to 999. Failed draws are never replaced.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Explicit unsigned seed for a reproducible stream of resampling indices.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed"
+      ],
+      "type": "object"
+    },
     "BvarDraw": {
       "additionalProperties": false,
       "description": "One independent posterior parameter draw and a trajectory conditional on it.",
@@ -355,6 +910,311 @@
         "lag",
         "lead",
         "difference"
+      ],
+      "type": "object"
+    },
+    "CensoredModel": {
+      "description": "Error distribution and observation scheme for a location-scale regression.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Gaussian Tobit.",
+          "type": "string"
+        },
+        {
+          "const": "logistic",
+          "description": "Logistic errors with unit logistic scale before multiplication by scale.",
+          "type": "string"
+        },
+        {
+          "const": "extreme_value",
+          "description": "Minimum type-I extreme-value errors with CDF 1 − exp(−exp(z)).",
+          "type": "string"
+        },
+        {
+          "const": "truncated_normal",
+          "description": "Normal regression conditional on sampling inside the open interval.",
+          "type": "string"
+        }
+      ]
+    },
+    "CensoredSpec": {
+      "additionalProperties": false,
+      "description": "Sample and observation limits for a censored or truncated regression.",
+      "properties": {
+        "lower": {
+          "description": "Lower limit in outcome units, absent for an unbounded left tail.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "model": {
+          "$ref": "#/$defs/CensoredModel",
+          "description": "Distribution and observation rule."
+        },
+        "names": {
+          "description": "Unique slope labels in column order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper limit in outcome units, absent for an unbounded right tail.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x": {
+          "description": "Rows of finite regressors, excluding the automatic intercept.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Observed outcomes in original units, including any censored endpoints.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "y",
+        "x",
+        "names",
+        "model"
+      ],
+      "type": "object"
+    },
+    "ChoiceEffects": {
+      "description": "Location for evaluating derivatives of category probabilities.",
+      "oneOf": [
+        {
+          "const": "average",
+          "description": "Average observation-specific derivatives with equal row weights.",
+          "type": "string"
+        },
+        {
+          "const": "means",
+          "description": "Evaluate at the vector of arithmetic predictor means.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Evaluate at one finite row in original predictor units.",
+          "properties": {
+            "profile": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "profile"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ChoiceModel": {
+      "description": "Conditional response distribution and index convention.",
+      "oneOf": [
+        {
+          "const": "binary_logit",
+          "description": "Logistic probability of code one, including an intercept.",
+          "type": "string"
+        },
+        {
+          "const": "binary_probit",
+          "description": "Standard normal probability of code one, including an intercept.",
+          "type": "string"
+        },
+        {
+          "const": "ordered_logit",
+          "description": "Logistic latent error and a common slope vector across cutpoints.",
+          "type": "string"
+        },
+        {
+          "const": "ordered_probit",
+          "description": "Standard normal latent error and a common slope vector across cutpoints.",
+          "type": "string"
+        },
+        {
+          "const": "multinomial_logit",
+          "description": "Alternative-specific intercepts and slopes relative to code zero.",
+          "type": "string"
+        }
+      ]
+    },
+    "ChoiceSpec": {
+      "additionalProperties": false,
+      "description": "Fully observed independent choices with a common predictor design.",
+      "properties": {
+        "brant": {
+          "default": false,
+          "description": "Request the joint Brant test of proportional slopes for ordered logit only.",
+          "type": "boolean"
+        },
+        "categories": {
+          "description": "Distinct labels in category order, two for binary and at least three otherwise.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "effects": {
+          "$ref": "#/$defs/ChoiceEffects",
+          "default": "average",
+          "description": "Derivative evaluation point, defaulting to the sample average of effects."
+        },
+        "model": {
+          "$ref": "#/$defs/ChoiceModel",
+          "description": "Binary, ordered or unordered categorical model."
+        },
+        "names": {
+          "description": "Unique labels of continuous predictors, excluding a constant.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "omit": {
+          "description": "Zero-based alternative to drop for the multinomial Hausman–McFadden IIA test.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "threshold": {
+          "description": "Optional binary event probability cutoff in (0,1), default 0.5 with ties positive.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x": {
+          "description": "One finite row per choice in name order. Use empty rows with no slopes.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Zero-based category codes. Each category must occur.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "model",
+        "names",
+        "x",
+        "y",
+        "categories"
+      ],
+      "type": "object"
+    },
+    "CountModel": {
+      "description": "Count likelihood with a log link.",
+      "oneOf": [
+        {
+          "const": "poisson",
+          "description": "Poisson quasi-likelihood, robust to misspecified variance.",
+          "type": "string"
+        },
+        {
+          "const": "nb2",
+          "description": "Negative binomial with variance mu + alpha times mu squared.",
+          "type": "string"
+        }
+      ]
+    },
+    "CountSpec": {
+      "additionalProperties": false,
+      "description": "Count regression data and known contributions to the linear predictor.",
+      "properties": {
+        "exposure": {
+          "description": "Positive exposure times or sizes, default one, entering in logs.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "model": {
+          "$ref": "#/$defs/CountModel",
+          "description": "Working distribution for the count response."
+        },
+        "names": {
+          "description": "Unique slope labels in design order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "offset": {
+          "description": "Known additive log offsets in observation order, default zero.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "x": {
+          "description": "One row per count, excluding the automatic intercept.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Nonnegative integral event counts with at least one positive value.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "y",
+        "x",
+        "names",
+        "model"
       ],
       "type": "object"
     },
@@ -1060,6 +1920,171 @@
         "persistence",
         "std"
       ],
+      "type": "object"
+    },
+    "GarchFit": {
+      "additionalProperties": false,
+      "description": "Fitted conditional return distribution, in original observation units.",
+      "properties": {
+        "alpha": {
+          "description": "Coefficient on squared residuals or centered absolute standardized shocks.",
+          "format": "double",
+          "type": "number"
+        },
+        "beta": {
+          "description": "Loading on lagged conditional variance or log variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "gamma": {
+          "description": "Extra squared-shock loading for negative residuals in GJR-GARCH,\nsigned standardized shock loading for EGARCH, absent for GARCH.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "iterations": {
+          "description": "Iterations of the best converged deterministic start.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood": {
+          "description": "Sum of log densities in original units, conditional on the initial variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "mean": {
+          "description": "One-period expected return, zero for a fixed mean.",
+          "format": "double",
+          "type": "number"
+        },
+        "n_obs": {
+          "description": "Number of observations including the initialization row.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Names of estimated parameters in standard-error order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "next_variance": {
+          "description": "One-step conditional variance after the final observation.",
+          "format": "double",
+          "type": "number"
+        },
+        "nu": {
+          "description": "Fitted Student-t degrees of freedom, absent for normal draws.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "omega": {
+          "description": "Intercept in variance units for GARCH, in log variance for EGARCH.",
+          "format": "double",
+          "type": "number"
+        },
+        "persistence": {
+          "description": "Alpha plus beta for GARCH, plus gamma/2 in GJR, or beta for EGARCH.",
+          "format": "double",
+          "type": "number"
+        },
+        "spec": {
+          "$ref": "#/$defs/GarchSpec",
+          "description": "Model used in the conditional likelihood."
+        },
+        "standardized_residuals": {
+          "description": "Mean-adjusted returns divided by conditional standard deviations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "std_errors": {
+          "description": "Model-based standard errors from observed information, absent near a\nboundary or if curvature is numerically unresolved.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "variance": {
+          "description": "Conditional variances at the observations, including the fixed initialization.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "spec",
+        "n_obs",
+        "mean",
+        "omega",
+        "alpha",
+        "beta",
+        "persistence",
+        "variance",
+        "standardized_residuals",
+        "next_variance",
+        "log_likelihood",
+        "iterations",
+        "names"
+      ],
+      "type": "object"
+    },
+    "GarchModel": {
+      "description": "Variance recursion driven by the last standardized shock and variance.",
+      "oneOf": [
+        {
+          "const": "garch",
+          "description": "Stationary GARCH(1,1) in squared return units.",
+          "type": "string"
+        },
+        {
+          "const": "gjr_garch",
+          "description": "GJR-GARCH(1,1,1) with separate squared-shock effects by sign.",
+          "type": "string"
+        },
+        {
+          "const": "egarch",
+          "description": "EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.",
+          "type": "string"
+        }
+      ]
+    },
+    "GarchSpec": {
+      "additionalProperties": false,
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "properties": {
+        "distribution": {
+          "$ref": "#/$defs/VolatilityDistribution",
+          "default": "normal",
+          "description": "Distribution of the independent standardized innovations."
+        },
+        "mean": {
+          "$ref": "#/$defs/VolatilityMean",
+          "default": "zero",
+          "description": "Fixed zero or estimated constant mean."
+        },
+        "model": {
+          "$ref": "#/$defs/GarchModel",
+          "default": "garch",
+          "description": "Equation for the conditional variance."
+        }
+      },
       "type": "object"
     },
     "GeneratorDesign": {
@@ -1788,6 +2813,209 @@
         }
       ]
     },
+    "KalmanFit": {
+      "additionalProperties": false,
+      "description": "Conditional moments in chronological order. Means use the original units\nand covariance entries the product of their coordinates' units. Every\ncovariance block is row-major and describes a single date.",
+      "properties": {
+        "filtered_covariance": {
+          "description": "k × k state covariance per date after the measurement update.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "filtered_mean": {
+          "description": "k state means per date including measurements at that date.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_covariance": {
+          "description": "m × m observation covariance per horizon, including measurement noise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_mean": {
+          "description": "m observation means per horizon, starting one period past the sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "log_likelihood": {
+          "description": "Gaussian log likelihood of the observed cells, including normalizing constants.",
+          "format": "double",
+          "type": "number"
+        },
+        "observed": {
+          "description": "Total number of observed scalar measurements in the likelihood.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "periods": {
+          "description": "In-sample period count, including completely missing dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "predicted_covariance": {
+          "description": "k × k state covariance per date before the measurement update.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "predicted_mean": {
+          "description": "k state means per date given all strictly earlier observations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "series": {
+          "description": "Number m of series per date.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "smoothed_covariance": {
+          "description": "k × k state covariance per date given the entire sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "smoothed_mean": {
+          "description": "k state means per date given the entire sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "states": {
+          "description": "State dimension k.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "periods",
+        "states",
+        "series",
+        "observed",
+        "log_likelihood",
+        "predicted_mean",
+        "predicted_covariance",
+        "filtered_mean",
+        "filtered_covariance",
+        "smoothed_mean",
+        "smoothed_covariance",
+        "forecast_mean",
+        "forecast_covariance"
+      ],
+      "type": "object"
+    },
+    "KalmanSpec": {
+      "additionalProperties": false,
+      "description": "A time-invariant Gaussian system with independent process and measurement\nshocks, uncorrelated across dates. The state evolves as `x[t+1] = c + T x[t] + w[t]`.\nObservations follow `y[t] = d + Z x[t] + v[t]`. All matrices are row-major.\nA covariance must be symmetric positive semidefinite, in the products of\nthe units of its two coordinates.",
+      "properties": {
+        "horizon": {
+          "description": "Number of future periods to predict. Zero returns empty forecast arrays.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "initial_covariance": {
+          "description": "Prior k × k covariance at the first observation date, before conditioning.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initial_mean": {
+          "description": "Prior state mean at the first observation date. Its positive length defines k.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "measurement_covariance": {
+          "description": "m × m covariance of measurement error v, including same-date correlations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "observation": {
+          "description": "m × k matrix Z, one row of state loadings per observed series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "observation_offset": {
+          "description": "Intercepts d in observation units. The positive length defines m.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "process_covariance": {
+          "description": "k × k covariance of one period's state shock w.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "state_offset": {
+          "description": "k entries of the per-period drift c, in state units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "transition": {
+          "description": "k × k matrix T mapping today's state to the next period.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "initial_mean",
+        "initial_covariance",
+        "transition",
+        "state_offset",
+        "process_covariance",
+        "observation",
+        "observation_offset",
+        "measurement_covariance",
+        "horizon"
+      ],
+      "type": "object"
+    },
     "LinearDesign": {
       "description": "Design used to estimate a vector of coefficients.",
       "oneOf": [
@@ -2208,6 +3436,34 @@
         "probabilities",
         "log_likelihood",
         "iterations"
+      ],
+      "type": "object"
+    },
+    "LogitSpec": {
+      "additionalProperties": false,
+      "description": "Design and penalty for pooled binary logistic regression.",
+      "properties": {
+        "intercept": {
+          "description": "Estimate an unpenalized constant before the slopes.",
+          "type": "boolean"
+        },
+        "names": {
+          "description": "Unique nonblank predictor labels in column order, excluding any implicit intercept.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ridge": {
+          "default": 0.0,
+          "description": "Nonnegative multiplier of half the squared slope norm added to summed negative\nlog likelihood. Defaults to zero. Predictors are not standardized.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "names",
+        "intercept"
       ],
       "type": "object"
     },
@@ -2697,6 +3953,187 @@
       "required": [
         "name",
         "initial"
+      ],
+      "type": "object"
+    },
+    "PcaFit": {
+      "additionalProperties": false,
+      "description": "Estimated principal axes, frozen training transforms and in-sample decomposition.",
+      "properties": {
+        "center_offsets": {
+          "description": "Training centering offsets relative to `center_origins` in original series units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "center_origins": {
+          "description": "Training centering origins in original series units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "components": {
+          "description": "Number of retained axes, in decreasing order of variance.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "eigenvalues": {
+          "description": "Sample variances of the retained scores, using an n − 1 divisor.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "explained_variance": {
+          "description": "Fraction of total transformed variance explained by each retained axis.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "loadings": {
+          "description": "Orthonormal directions indexed by series, then retained component.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "means": {
+          "description": "Training arithmetic means in original series units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "n_obs": {
+          "description": "Training observation count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Original series labels in input column order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rank": {
+          "description": "Numerical rank of the transformed training matrix before truncation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residuals": {
+          "description": "Original minus reconstructed training data in original units, row by series.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "scales": {
+          "description": "Training sample standard deviations, or ones for centring alone.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "scores": {
+          "description": "Transformed training observations projected onto the axes, row by component.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "singular_values": {
+          "description": "Singular values of the transformed data for the retained axes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "standardize": {
+          "description": "Whether training series were divided by sample standard deviations.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "names",
+        "standardize",
+        "n_obs",
+        "rank",
+        "components",
+        "means",
+        "center_origins",
+        "center_offsets",
+        "scales",
+        "loadings",
+        "scores",
+        "residuals",
+        "singular_values",
+        "eigenvalues",
+        "explained_variance"
+      ],
+      "type": "object"
+    },
+    "PcaSpec": {
+      "additionalProperties": false,
+      "description": "Training transforms and rank selection for static principal components.",
+      "properties": {
+        "components": {
+          "description": "Positive retained rank. Supply exactly one of `components` and `threshold`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "names": {
+          "description": "Unique nonblank series labels in input column order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "standardize": {
+          "description": "After centring, divide by training sample standard deviations (n − 1 divisor).",
+          "type": "boolean"
+        },
+        "threshold": {
+          "description": "Smallest cumulative variance fraction to retain, in (0, 1].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "names",
+        "standardize"
       ],
       "type": "object"
     },
@@ -3544,12 +4981,216 @@
       ],
       "type": "object"
     },
+    "QuantileFit": {
+      "additionalProperties": false,
+      "description": "Results ordered by increasing requested probability. Fits are unconstrained across quantiles.",
+      "properties": {
+        "coefficients": {
+          "description": "Coefficients in original units, by quantile then term.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "crossings": {
+          "description": "Total adjacent quantile inversions over the fitted observations, excluding numerical ties.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "duality_gaps": {
+          "description": "Absolute difference between the realized loss and its dual bound, in response units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "feasibility": {
+          "description": "Largest normalized constraint violation per quantile, including the residual decomposition.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fitted": {
+          "description": "Conditional quantiles in response units, by quantile then training observation.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Whether each coefficient vector includes a leading constant.",
+          "type": "boolean"
+        },
+        "iterations": {
+          "description": "Interior point iterations in quantile order, zero for exact intercept-only fits.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "n_obs": {
+          "description": "Number of observations used for every fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Coefficient labels, starting with \"intercept\" when a constant was fitted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "objectives": {
+          "description": "Summed asymmetric absolute losses in original response units, one per quantile.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "quantiles": {
+          "description": "Probability associated with each row of coefficients and fitted values.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "residuals": {
+          "description": "Observed minus fitted responses, by quantile then training observation.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "uncertainty": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BootstrapFit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional bootstrap summaries flattened in quantile-major, then coefficient order."
+        }
+      },
+      "required": [
+        "names",
+        "intercept",
+        "quantiles",
+        "coefficients",
+        "fitted",
+        "residuals",
+        "n_obs",
+        "crossings",
+        "objectives",
+        "iterations",
+        "duality_gaps",
+        "feasibility"
+      ],
+      "type": "object"
+    },
+    "QuantilePrediction": {
+      "additionalProperties": false,
+      "description": "Predicted conditional quantiles without rearrangement.",
+      "properties": {
+        "crossings": {
+          "description": "Adjacent inversions summed over observations, excluding numerical ties.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "predictions": {
+          "description": "Responses in original units, by quantile then new observation.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "predictions",
+        "crossings"
+      ],
+      "type": "object"
+    },
+    "QuantileSpec": {
+      "additionalProperties": false,
+      "description": "Linear conditional quantiles on a common estimation sample.",
+      "properties": {
+        "bootstrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BootstrapSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional paired resampling of rows or entire clusters, shared across quantiles."
+        },
+        "intercept": {
+          "description": "Estimate a separate constant for each probability.",
+          "type": "boolean"
+        },
+        "names": {
+          "description": "Unique slope labels in predictor order, excluding the implicit intercept.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "quantiles": {
+          "description": "Strictly increasing probabilities in (0, 1). Supply 0.5 for the median.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "intercept",
+        "quantiles"
+      ],
+      "type": "object"
+    },
     "ReportBand": {
       "description": "Statistical interpretation of a bound pair.",
       "oneOf": [
         {
           "const": "confidence",
           "description": "Sampling uncertainty of a coefficient or fitted conditional mean.",
+          "type": "string"
+        },
+        {
+          "const": "percentile",
+          "description": "Pointwise bootstrap percentiles. An estimate may lie outside the interval.",
           "type": "string"
         },
         {
@@ -3676,7 +5317,7 @@
           "type": "array"
         },
         "log_likelihood": {
-          "description": "Gaussian or Bernoulli log likelihood, absent when unsupported or degenerate.",
+          "description": "Maximized or conditional log likelihood, absent when unsupported or degenerate.",
           "format": "double",
           "type": [
             "number",
@@ -3794,7 +5435,7 @@
           "type": "boolean"
         },
         "spectral_radius": {
-          "description": "Largest absolute companion root for VAR models.",
+          "description": "Largest absolute autoregressive companion root.",
           "format": "double",
           "type": [
             "number",
@@ -3976,6 +5617,206 @@
         },
         {
           "additionalProperties": false,
+          "description": "Fit a count regression including known offsets and exposures.",
+          "properties": {
+            "kind": {
+              "const": "count",
+              "type": "string"
+            },
+            "response": {
+              "description": "Original response label.",
+              "type": "string"
+            },
+            "robust": {
+              "default": false,
+              "description": "Select independent-row HC0 covariance over model-based inference. Defaults to false.",
+              "type": "boolean"
+            },
+            "spec": {
+              "$ref": "#/$defs/CountSpec",
+              "description": "Original counts, regressors, likelihood family and exposure settings."
+            }
+          },
+          "required": [
+            "kind",
+            "spec",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fit a censored or truncated regression in observed units.",
+          "properties": {
+            "kind": {
+              "const": "censored",
+              "type": "string"
+            },
+            "response": {
+              "description": "Original response label.",
+              "type": "string"
+            },
+            "spec": {
+              "$ref": "#/$defs/CensoredSpec",
+              "description": "Original sample, latent distribution and observation limits."
+            }
+          },
+          "required": [
+            "kind",
+            "spec",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fit binary, ordered or multinomial response probabilities.",
+          "properties": {
+            "kind": {
+              "const": "choice",
+              "type": "string"
+            },
+            "response": {
+              "description": "Original response label.",
+              "type": "string"
+            },
+            "spec": {
+              "$ref": "#/$defs/ChoiceSpec",
+              "description": "Category codes, predictor labels and original choice design."
+            }
+          },
+          "required": [
+            "kind",
+            "spec",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Huber regression with optional pairs-bootstrap inference.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/RobustFit",
+              "description": "Stored Huber estimates, diagnostics and any bootstrap summary."
+            },
+            "kind": {
+              "const": "robust",
+              "type": "string"
+            },
+            "predict": {
+              "description": "Optional new predictor rows in fitted order, omitting implicit constants.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "response": {
+              "description": "Original response label.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "fit",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Conditional quantiles with one equation per probability.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/QuantileFit",
+              "description": "Stored estimates and bootstrap summaries in increasing quantile order."
+            },
+            "kind": {
+              "const": "quantile",
+              "type": "string"
+            },
+            "predict": {
+              "description": "Optional new predictor rows in fitted order, omitting implicit constants.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "response": {
+              "description": "Original response label.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "fit",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Conditional-sum-of-squares ARIMA with level forecasts.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/ArimaFit",
+              "description": "Differenced equation, scored innovations and original-level forecasts."
+            },
+            "kind": {
+              "const": "arima",
+              "type": "string"
+            },
+            "response": {
+              "description": "Original response label.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "fit",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Conditional variance forecasts from a GARCH family model.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/GarchFit",
+              "description": "Return model and observed-information errors when available."
+            },
+            "forecast": {
+              "$ref": "#/$defs/VolatilitySpec",
+              "description": "Horizon in periods, seed and simulation controls."
+            },
+            "kind": {
+              "const": "garch",
+              "type": "string"
+            },
+            "response": {
+              "description": "Label for variances in squared return units.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "fit",
+            "response",
+            "forecast"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Reduced-form vector autoregression.",
           "properties": {
             "fit": {
@@ -4048,7 +5889,7 @@
           ]
         },
         "level": {
-          "description": "Two-sided probability in (0,1). Defaults to the stored linear level,\n0.90 for logit, 0.68 for VAR or the stored 0.80 Bayesian predictive interval.",
+          "description": "Two-sided probability in (0,1). Defaults to stored regression coverage,\n0.90 for other micro models, 0.68 for classical time series and 0.80 for Bayesian VAR.",
           "format": "double",
           "type": [
             "number",
@@ -4199,7 +6040,7 @@
           "type": "string"
         },
         "estimate": {
-          "description": "Mean in response units, absent outside the verified predictive mean range.",
+          "description": "Prediction in response units, absent outside the verified predictive mean range.",
           "format": "double",
           "type": [
             "number",
@@ -4296,6 +6137,147 @@
         "anchors",
         "first",
         "values"
+      ],
+      "type": "object"
+    },
+    "RobustFit": {
+      "additionalProperties": false,
+      "description": "Fitted Huber regression and final observation weights.",
+      "properties": {
+        "coefficients": {
+          "description": "Coefficients in the original predictor and response units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fitted": {
+          "description": "Estimated responses in training row order and original response units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Whether the first coefficient represents a constant.",
+          "type": "boolean"
+        },
+        "iterations": {
+          "description": "Number of weighted least-squares updates after the initial ordinary fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_obs": {
+          "description": "Number of observations used in the fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Coefficient labels, with \"intercept\" first when a constant was estimated.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "residuals": {
+          "description": "Observed minus fitted responses in training row order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "scale": {
+          "description": "Median absolute residual about zero divided by the standard normal 75th percentile.",
+          "format": "double",
+          "type": "number"
+        },
+        "uncertainty": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BootstrapFit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional bootstrap standard errors and pointwise intervals in coefficient order."
+        },
+        "weights": {
+          "description": "Huber weights in (0, 1] evaluated at the reported residuals and scale.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "intercept",
+        "coefficients",
+        "scale",
+        "fitted",
+        "residuals",
+        "weights",
+        "n_obs",
+        "iterations"
+      ],
+      "type": "object"
+    },
+    "RobustSpec": {
+      "additionalProperties": false,
+      "description": "Huber regression design, cutoff and iteration controls.",
+      "properties": {
+        "bootstrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BootstrapSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Resample rows or whole clusters for coefficient uncertainty. Omit for estimates alone."
+        },
+        "intercept": {
+          "description": "Estimate a constant before the slopes.",
+          "type": "boolean"
+        },
+        "max_iterations": {
+          "default": 100,
+          "description": "Positive limit on reweighted solves after initialization. Defaults to 100.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Unique nonblank predictor labels in column order, excluding any implicit intercept.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tolerance": {
+          "default": 1e-8,
+          "description": "Tolerance in (0, 1) for fitted values and scale relative to the previous scale. Defaults to 1e-8.",
+          "format": "double",
+          "type": "number"
+        },
+        "tuning": {
+          "default": 1.345,
+          "description": "Positive clipping threshold in residual scale units. Defaults to 1.345.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "names",
+        "intercept"
       ],
       "type": "object"
     },
@@ -5022,6 +7004,379 @@
         },
         {
           "additionalProperties": false,
+          "description": "Binary logit with optional out-of-sample rows.",
+          "properties": {
+            "logit": {
+              "additionalProperties": false,
+              "properties": {
+                "predict": {
+                  "description": "Additional rows in the same units and column order, or omit for fit only.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "spec": {
+                  "$ref": "#/$defs/LogitSpec",
+                  "description": "Estimator settings and ordered predictor labels."
+                },
+                "x": {
+                  "description": "Training predictors by row, excluding the implicit constant.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "y": {
+                  "description": "Binary responses, zero or one, in training order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "spec",
+                "x",
+                "y"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "logit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Huber regression with optional out-of-sample rows.",
+          "properties": {
+            "robust": {
+              "additionalProperties": false,
+              "properties": {
+                "predict": {
+                  "description": "Additional rows in the same units and column order, or omit for fit only.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "spec": {
+                  "$ref": "#/$defs/RobustSpec",
+                  "description": "Estimator settings and ordered predictor labels."
+                },
+                "x": {
+                  "description": "Training predictors by row, excluding the implicit constant.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "y": {
+                  "description": "Responses in their original units in training order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "spec",
+                "x",
+                "y"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "robust"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Quantile regression with optional out-of-sample rows.",
+          "properties": {
+            "quantile": {
+              "additionalProperties": false,
+              "properties": {
+                "predict": {
+                  "description": "Additional rows in the same units and column order, or omit for fit only.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "spec": {
+                  "$ref": "#/$defs/QuantileSpec",
+                  "description": "Estimator settings and ordered predictor labels."
+                },
+                "x": {
+                  "description": "Training predictors by row, excluding the implicit constant.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "y": {
+                  "description": "Responses in their original units in training order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "spec",
+                "x",
+                "y"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "quantile"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Principal components with an optional out-of-sample projection.",
+          "properties": {
+            "pca": {
+              "additionalProperties": false,
+              "properties": {
+                "project": {
+                  "description": "New rows to score in the original units and column order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "spec": {
+                  "$ref": "#/$defs/PcaSpec",
+                  "description": "Ordered variable names, scaling and component selection."
+                },
+                "x": {
+                  "description": "Complete training observations flattened by row.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "spec",
+                "x"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "pca"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Differenced univariate model with original-scale forecasts.",
+          "properties": {
+            "arima": {
+              "additionalProperties": false,
+              "properties": {
+                "spec": {
+                  "$ref": "#/$defs/ArimaSpec",
+                  "description": "Orders, selection policy and horizon in periods."
+                },
+                "y": {
+                  "description": "Observed levels in chronological order before differencing.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "spec",
+                "y"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "arima"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Distributed lags and a conditional forecast with dated drivers.",
+          "properties": {
+            "ardl": {
+              "additionalProperties": false,
+              "properties": {
+                "periods": {
+                  "description": "Fiscal quarter ordinal for each training row.",
+                  "items": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "predict": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ArdlPredictionSpec"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Released history, driver scenario and forecast end, or omit for fit only."
+                },
+                "spec": {
+                  "$ref": "#/$defs/ArdlSpec",
+                  "description": "Candidate lag orders, deterministic terms and driver labels."
+                },
+                "x": {
+                  "description": "Training drivers flattened by quarter in label order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "y": {
+                  "description": "Quarterly outcomes with unobserved entries left missing.",
+                  "items": {
+                    "format": "double",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "spec",
+                "x",
+                "y",
+                "periods"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ardl"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Gaussian state filtering, smoothing and forecasting with missing observations.",
+          "properties": {
+            "kalman": {
+              "additionalProperties": false,
+              "properties": {
+                "spec": {
+                  "$ref": "#/$defs/KalmanSpec",
+                  "description": "Initial state, system matrices and horizon in observation periods."
+                },
+                "y": {
+                  "description": "Chronological measurements in observation equation order, including null cells.",
+                  "items": {
+                    "format": "double",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "spec",
+                "y"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kalman"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Conditional volatility with an optional future variance path.",
+          "properties": {
+            "garch": {
+              "additionalProperties": false,
+              "properties": {
+                "forecast": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/VolatilitySpec"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Horizon, seed and simulation budget, or omit for fit only."
+                },
+                "spec": {
+                  "$ref": "#/$defs/GarchSpec",
+                  "description": "Variance process, mean and innovation law."
+                },
+                "y": {
+                  "description": "Chronological returns in consistent units.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "spec",
+                "y"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "garch"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Dated data container with missingness, transformations and release rules.",
           "properties": {
             "data": {
@@ -5235,6 +7590,46 @@
           "type": "string"
         },
         {
+          "const": "logit",
+          "description": "Binary logit.",
+          "type": "string"
+        },
+        {
+          "const": "robust",
+          "description": "Huber regression.",
+          "type": "string"
+        },
+        {
+          "const": "quantile",
+          "description": "Quantile regression.",
+          "type": "string"
+        },
+        {
+          "const": "pca",
+          "description": "Principal components.",
+          "type": "string"
+        },
+        {
+          "const": "arima",
+          "description": "Univariate autoregressive integrated moving average model.",
+          "type": "string"
+        },
+        {
+          "const": "ardl",
+          "description": "Distributed lag regression.",
+          "type": "string"
+        },
+        {
+          "const": "kalman",
+          "description": "Gaussian state-space filtering and smoothing.",
+          "type": "string"
+        },
+        {
+          "const": "garch",
+          "description": "Conditional volatility estimation.",
+          "type": "string"
+        },
+        {
           "const": "data",
           "description": "Dated sample preparation.",
           "type": "string"
@@ -5343,6 +7738,239 @@
           },
           "required": [
             "regression"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Binary logit estimates, diagnostics and predictions.",
+          "properties": {
+            "logit": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/LogitFit",
+                  "description": "Fitted coefficients and inference under the original settings."
+                },
+                "prediction": {
+                  "description": "Conditional probabilities in prediction row order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "fit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "logit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Huber regression estimates, diagnostics and predictions.",
+          "properties": {
+            "robust": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/RobustFit",
+                  "description": "Fitted coefficients and inference under the original settings."
+                },
+                "prediction": {
+                  "description": "Fitted conditional locations in prediction row order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "fit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "robust"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Quantile regression estimates, diagnostics and predictions.",
+          "properties": {
+            "quantile": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/QuantileFit",
+                  "description": "Fitted coefficients and inference under the original settings."
+                },
+                "prediction": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/QuantilePrediction"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Conditional quantile paths and crossing count."
+                }
+              },
+              "required": [
+                "fit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "quantile"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Principal components and scores on additional rows.",
+          "properties": {
+            "pca": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/PcaFit",
+                  "description": "Reconstructed training scores, loadings and diagnostics."
+                },
+                "projection": {
+                  "description": "Projected scores by new observation and retained component.",
+                  "items": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "fit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "pca"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Selected model, innovation diagnostics and forecast moments in levels.",
+          "properties": {
+            "arima": {
+              "$ref": "#/$defs/ArimaFit"
+            }
+          },
+          "required": [
+            "arima"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Selected distributed lag equation and optional conditional forecasts.",
+          "properties": {
+            "ardl": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/ArdlFit",
+                  "description": "Coefficients and candidate diagnostics in the estimation sample."
+                },
+                "prediction": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ArdlPrediction"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Projected outcomes indexed by fiscal quarter."
+                }
+              },
+              "required": [
+                "fit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ardl"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Gaussian likelihood, state estimates and forecast distributions.",
+          "properties": {
+            "kalman": {
+              "$ref": "#/$defs/KalmanFit"
+            }
+          },
+          "required": [
+            "kalman"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Conditional volatility diagnostics and optional forecast.",
+          "properties": {
+            "garch": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/GarchFit",
+                  "description": "Parameters, residual diagnostics and one-step variance."
+                },
+                "forecast": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/VolatilityForecast"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Future one-period variances and volatilities by horizon."
+                }
+              },
+              "required": [
+                "fit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "garch"
           ],
           "type": "object"
         },
@@ -7719,6 +10347,105 @@
         "ar",
         "impact",
         "horizon"
+      ],
+      "type": "object"
+    },
+    "VolatilityDistribution": {
+      "description": "Unit-variance shock density used for fitting and prediction.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Standard Gaussian shocks.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Standardized Student t with estimated degrees of freedom in (2, 500].",
+          "type": "string"
+        }
+      ]
+    },
+    "VolatilityForecast": {
+      "additionalProperties": false,
+      "description": "Expected future conditional variances at fixed fitted coefficients.",
+      "properties": {
+        "paths": {
+          "description": "Number of simulated paths, zero for analytic forecasts.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/VolatilitySpec",
+          "description": "Horizon and random stream settings used for the forecast."
+        },
+        "variance": {
+          "description": "Individual period variances starting one period after the fitted sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "volatility": {
+          "description": "Square root of each expected variance, without annualization.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "spec",
+        "variance",
+        "volatility",
+        "paths"
+      ],
+      "type": "object"
+    },
+    "VolatilityMean": {
+      "description": "Location of the conditional return distribution.",
+      "oneOf": [
+        {
+          "const": "zero",
+          "description": "The supplied series has zero conditional mean.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Estimate one common mean jointly with volatility.",
+          "type": "string"
+        }
+      ]
+    },
+    "VolatilitySpec": {
+      "additionalProperties": false,
+      "description": "Variance forecast settings. Horizon is always in observation periods.",
+      "properties": {
+        "horizon": {
+          "description": "Number of future one-period variances, at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG stream seed for multi-step EGARCH simulation.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "simulations": {
+          "default": 999,
+          "description": "Independent paths for multi-step EGARCH, at least two. Defaults to 999.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "horizon",
+        "seed"
       ],
       "type": "object"
     }

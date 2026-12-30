@@ -28,7 +28,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         ReportSpec,
         "report_spec",
         Input,
-        "Fitted regression or VAR, sample inputs, optional forecast origin and local reporting settings.",
+        "Model-specific fit or estimation inputs, optional prediction rows or forecast origin and local reporting settings.",
         spec()?
     ),
     econ_schema!(

@@ -16,7 +16,7 @@ follow the [installation and replay guide](examples/README.md).
 For a dated forecast, follow the [replication notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/replication.ipynb).
 It keeps repaired cells, initial levels, source observations and reporting
 choices alongside the fit. The [workflow contracts](../../docs/CONTRACTS.md#shared-econometric-workflows)
-and [replay evidence](tests/golden/2026-12-30-shared.md) describe the supported
+and [replay evidence](tests/golden/2026-12-30-replay.md) describe the supported
 archive members and how to check a study in another host.
 The [stages 8–10 comparisons](tests/golden/2026-12-29-stage8-10.md)
 give the R and Julia commands, host replay results and known differences.

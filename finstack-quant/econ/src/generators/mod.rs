@@ -7,8 +7,8 @@ mod time;
 mod types;
 mod vector;
 
-pub use engine::generate_sample;
-use engine::{Layout, Simulation, invalid};
+use engine::{Budget, Layout, Simulation, invalid};
+pub use engine::{generate_batch, generate_sample};
 pub use time::*;
 pub use types::*;
 pub use vector::*;

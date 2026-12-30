@@ -100,3 +100,72 @@ a penalty change criterion of 1e-20 times (1 + penalty), and a minimum
 step scale 2⁻⁴⁰. No arbitrary-precision or reduced-precision modes were
 tested. The oversized VAR horizon checks that resource exhaustion gives
 a contextual validation error before allocating forecast storage.
+
+## Additional model reports
+
+The seven additional `ReportModel` variants bring the report interface
+to eleven model families. They share the coefficient and prediction
+tables, presentation controls and call-local diagnostics above. A
+`response` string labels each request. For `count`, `choice` and
+`censored`, supply the complete estimation `spec`. These reports call
+the original estimators to preserve exposures, category conventions and
+observation limits. For the other four variants, supply the stored `fit`.
+All flat sample matrices and prediction rows use observation first,
+equation second. The coefficient table groups terms by equation.
+
+| Model | Inference | Observation and forecast semantics |
+| --- | --- | --- |
+| `count` | Normal, 90% default. `robust=true` chooses independent-row HC0. | Poisson or NB2 mean at each input offset and exposure. NB2 counts the dispersion in AIC and BIC. |
+| `censored` | Normal, 90% default, observed information. | Coefficients govern latent location. Expected observed outcomes reflect censoring or truncation. Criteria include the fitted scale. |
+| `choice` | Normal, 90% default. Ordered thresholds and alternative labels retain estimator order. | Binary fitted values are code-one probabilities. For three or more categories the probability matrix and generalized residuals remain in the choice result. No scalar fitted value is defined. |
+| `robust` | Stored pointwise percentiles when available. | Huber fitted values and residuals use response units. Iterative weights are separate from analytic weights. Optional `predict` rows produce point estimates. |
+| `quantile` | Stored pointwise percentiles for each quantile and term. | One equation per conditional quantile, with optional flat `predict` rows and adjacent crossing warnings. |
+| `arima` | 68% predictive level by default, Gaussian innovations and fixed coefficients. | Innovations start after differences and conditioning lags. Forecasts use original levels. Zero-mean white noise reports its variance alone. |
+| `garch` | Normal, 68% default, only with stored information errors. | Fitted and forecast variances use squared observation units. Supply `forecast` settings for the production volatility forecast, including simulation where required. No interval for the variance path is inferred. |
+
+A bootstrap summary stores marginal endpoints for one level. Neither a
+change to that level nor simultaneous coverage can be reconstructed from
+them. Both requests fail explicitly. The `percentile` band permits
+asymmetric endpoints which need not bracket the original estimate.
+Suppressed bootstrap inference leaves standard errors and bounds absent.
+Without a bootstrap summary the default level is 90% and estimates have
+no intervals. Count and censored intercept-only likelihoods are omitted
+because the fitted models do not store reference fits. Categorical
+null likelihood uses the empirical shares of every category.
+
+### Independent checks for the additional models
+
+- Count. With four equal exposures of two and counts 0, 1, 2 and 5, the
+  estimated rate is one. Poisson information is eight and the squared
+  score sum is fourteen. The model and HC0 standard errors are
+  0.3535533905932738 and 0.46770717334674267. Summing R `dpois` log
+  masses at mean two gives −7.935461478862429.
+- Censored. The first two-sided Gaussian example in the [limited
+  regression reference](limited.md) gives a latent slope of
+  1.0170206600087794, first observed mean −0.598679175878297 and log
+  likelihood −24.36393547299503. Three parameters imply AIC
+  54.72787094599006. Its absolute tolerance is twice the source's
+  2e−5 likelihood tolerance because the criterion doubles the deviance
+  contribution of each unit of log likelihood.
+- Choice. Three successes in four trials yield the probit intercept
+  `qnorm(.75)` = 0.6744897501960817. For three equal categories the
+  ordered logit cutpoints are ±log(2) and the two base-category logit
+  contrasts vanish. All six observations contribute log(1/3) each.
+- Huber. At predictors −2 through 2 the responses −3, −2, 2, 4, 9
+  leave residuals 1, −1, 0, −1, 1 around 2 + 3x. They have zero sum
+  and zero predictor cross-product, and all lie inside the Huber cutoff
+  with MAD scaling. The predicted response at 3 is 11.
+- Quantiles. The [five-cluster reference](2026-12-30-shared.md#quantile-bootstrap-table-reference)
+  uses NumPy order statistics and a separate stream replay. At predictor
+  0 the two quantiles are 1 and 3. At 1 they are 4 and 15.
+- ARIMA. On 1, 1, 0, 0, 1 the no-intercept AR(1) has lag sum of squares
+  two, cross-product one and four scored innovations. Their mean square
+  is 0.375. The conditional Gaussian log likelihood is −3.7140956267952383.
+  The next two means are 0.5 and 0.25. With second-period error variance
+  0.46875 the R normal quantiles at 0.84 and 0.92 give upper endpoints
+  0.9308587689035247 and 1.2119867356132077 for pointwise and joint
+  two-step coverage at 68%.
+- GJR-GARCH. The sign-constrained [SciPy control](volatility.py)
+  gives a boundary likelihood of 89.5011802648649 and next variance
+  5.069066681934672e−5. The same 1e−10 absolute variance bound used by
+  the forecast control applies. Coefficient inference is absent.

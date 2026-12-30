@@ -2155,14 +2155,14 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_fit.schema.json",
             "type_name": "BoundedRegressionFit",
             "kind": "output",
-            "bytes": 4616
+            "bytes": 5547
           },
           {
             "path": "schemas/econ/1/bounded_regression_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_spec.schema.json",
             "type_name": "BoundedRegressionSpec",
             "kind": "input",
-            "bytes": 4006
+            "bytes": 4188
           },
           {
             "path": "schemas/econ/1/breaks_fit.schema.json",
@@ -2890,7 +2890,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/exhibit_spec.schema.json",
             "type_name": "ExhibitSpec",
             "kind": "input",
-            "bytes": 116842
+            "bytes": 253210
           },
           {
             "path": "schemas/econ/1/expectation_fit.schema.json",
@@ -3143,6 +3143,20 @@
             "type_name": "GeneralizedFactorsSpec",
             "kind": "input",
             "bytes": 8303
+          },
+          {
+            "path": "schemas/econ/1/generator_batch_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/generator_batch_fit.schema.json",
+            "type_name": "GeneratorBatchFit",
+            "kind": "output",
+            "bytes": 6721
+          },
+          {
+            "path": "schemas/econ/1/generator_batch_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/generator_batch_spec.schema.json",
+            "type_name": "GeneratorBatchSpec",
+            "kind": "input",
+            "bytes": 118958
           },
           {
             "path": "schemas/econ/1/generator_fit.schema.json",
@@ -4367,14 +4381,14 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/report_fit.schema.json",
             "type_name": "ReportFit",
             "kind": "output",
-            "bytes": 16969
+            "bytes": 17162
           },
           {
             "path": "schemas/econ/1/report_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/report_spec.schema.json",
             "type_name": "ReportSpec",
             "kind": "input",
-            "bytes": 39474
+            "bytes": 76612
           },
           {
             "path": "schemas/econ/1/residual_coint_fit.schema.json",
@@ -4871,14 +4885,14 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_fit.schema.json",
             "type_name": "StudyArchiveFit",
             "kind": "output",
-            "bytes": 254731
+            "bytes": 339205
           },
           {
             "path": "schemas/econ/1/study_archive_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_spec.schema.json",
             "type_name": "StudyArchiveSpec",
             "kind": "input",
-            "bytes": 184451
+            "bytes": 246319
           },
           {
             "path": "schemas/econ/1/survival_fit.schema.json",
@@ -9518,7 +9532,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_fit.schema.json",
             "type_name": "BoundedRegressionFit",
             "kind": "output",
-            "bytes": 4616
+            "bytes": 5547
           },
           {
             "domain": "econ",
@@ -9526,7 +9540,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_spec.schema.json",
             "type_name": "BoundedRegressionSpec",
             "kind": "input",
-            "bytes": 4006
+            "bytes": 4188
           },
           {
             "domain": "econ",
@@ -10358,7 +10372,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/exhibit_spec.schema.json",
             "type_name": "ExhibitSpec",
             "kind": "input",
-            "bytes": 116842
+            "bytes": 253210
           },
           {
             "domain": "econ",
@@ -10647,6 +10661,22 @@
             "type_name": "GeneralizedFactorsSpec",
             "kind": "input",
             "bytes": 8303
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/generator_batch_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/generator_batch_fit.schema.json",
+            "type_name": "GeneratorBatchFit",
+            "kind": "output",
+            "bytes": 6721
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/generator_batch_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/generator_batch_spec.schema.json",
+            "type_name": "GeneratorBatchSpec",
+            "kind": "input",
+            "bytes": 118958
           },
           {
             "domain": "econ",
@@ -12046,7 +12076,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/report_fit.schema.json",
             "type_name": "ReportFit",
             "kind": "output",
-            "bytes": 16969
+            "bytes": 17162
           },
           {
             "domain": "econ",
@@ -12054,7 +12084,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/report_spec.schema.json",
             "type_name": "ReportSpec",
             "kind": "input",
-            "bytes": 39474
+            "bytes": 76612
           },
           {
             "domain": "econ",
@@ -12622,7 +12652,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_fit.schema.json",
             "type_name": "StudyArchiveFit",
             "kind": "output",
-            "bytes": 254731
+            "bytes": 339205
           },
           {
             "domain": "econ",
@@ -12630,7 +12660,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_spec.schema.json",
             "type_name": "StudyArchiveSpec",
             "kind": "input",
-            "bytes": 184451
+            "bytes": 246319
           },
           {
             "domain": "econ",

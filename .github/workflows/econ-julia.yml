@@ -37,6 +37,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends r-base-core r-cran-jsonlite
+      - name: Build the native archive exchange for Stage 13
+        if: inputs.stage == 'all' || inputs.stage == '13'
+        run: |
+          cargo build --locked -p finstack-quant-econ --example regression_exchange
+          echo "ECON_QUANT_BRIDGE=$PWD/target/debug/examples/regression_exchange" >> "$GITHUB_ENV"
       - name: Run pinned studies
         env:
           STAGE: ${{ inputs.stage }}

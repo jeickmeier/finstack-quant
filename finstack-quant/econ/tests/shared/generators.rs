@@ -1,4 +1,6 @@
 //! Unmodified economic draws compared with independent references in golden/generators.md.
+#[path = "generators_batch.rs"]
+mod batch;
 #[path = "generators_time.rs"]
 mod time;
 #[path = "generators_vector.rs"]

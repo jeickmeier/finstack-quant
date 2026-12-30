@@ -20,6 +20,8 @@ The [structural studies](2026-12-30-structural.md) cover model declarations,
 policy estimation, households, information and counterfactuals.
 The [shared studies](2026-12-30-shared.md) cover preparation, reporting,
 numerical controls, generators, references, replication and publication.
+The [expanded replay](2026-12-30-replay.md) follows each new model workflow
+through the supported hosts and distinguishes optional backend differences.
 The [dispatch inventory](2026-12-30-coverage.md) separates source coverage
 from measured comparisons.
 See the [method records](../../../../docs/decisions/financial/econ/README.md)

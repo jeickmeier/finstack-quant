@@ -14,6 +14,11 @@
           "type": "string"
         },
         {
+          "const": "active_set",
+          "description": "Active-set least squares with a rank-checked thin SVD on each free face.",
+          "type": "string"
+        },
+        {
           "const": "simplex",
           "description": "Feasible Nelder–Mead with an independent projected-score check.",
           "type": "string"

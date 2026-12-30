@@ -9,6 +9,11 @@
           "type": "string"
         },
         {
+          "const": "percentile",
+          "description": "Pointwise bootstrap percentiles. An estimate may lie outside the interval.",
+          "type": "string"
+        },
+        {
           "const": "credible",
           "description": "Posterior probability for a coefficient.",
           "type": "string"
@@ -99,7 +104,7 @@
           "type": "string"
         },
         "estimate": {
-          "description": "Mean in response units, absent outside the verified predictive mean range.",
+          "description": "Prediction in response units, absent outside the verified predictive mean range.",
           "format": "double",
           "type": [
             "number",
@@ -364,7 +369,7 @@
       "type": "array"
     },
     "log_likelihood": {
-      "description": "Gaussian or Bernoulli log likelihood, absent when unsupported or degenerate.",
+      "description": "Maximized or conditional log likelihood, absent when unsupported or degenerate.",
       "format": "double",
       "type": [
         "number",
@@ -482,7 +487,7 @@
       "type": "boolean"
     },
     "spectral_radius": {
-      "description": "Largest absolute companion root for VAR models.",
+      "description": "Largest absolute autoregressive companion root.",
       "format": "double",
       "type": [
         "number",

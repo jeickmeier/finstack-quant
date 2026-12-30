@@ -1,4 +1,4 @@
-"""Replay seven record families across the native, Python and Node packages."""
+"""Replay fifteen record families across the native, Python and Node packages."""
 
 import json
 from pathlib import Path
@@ -54,6 +54,7 @@ def _request(compress: bool) -> dict[str, Any]:
         {"key": "policy", "input": {"structural": _example("dynamics")}},
         {"key": "simulation", "input": {"generator": _example("generator")}},
         {"key": "summary", "input": {"report": _example("report")}},
+        *json.loads(Path(__file__).with_name("archive_inputs.json").read_text(encoding="utf-8")),
     ]
     return {"pack": {"name": "shared", "entries": entries, "compress": compress}}
 
@@ -74,7 +75,23 @@ def main() -> None:
         "python": econ.study_archive,
         "wasm": lambda spec: _external(["node", "finstack-quant-wasm/examples/study.mjs"], spec),
     }
-    keys = ["ols", "calendar", "forecast", "draws", "policy", "simulation", "summary"]
+    keys = [
+        "ols",
+        "calendar",
+        "forecast",
+        "draws",
+        "policy",
+        "simulation",
+        "summary",
+        "choice",
+        "location",
+        "quartiles",
+        "factors",
+        "levels",
+        "orders",
+        "states",
+        "variance",
+    ]
     for compressed in (False, True):
         request = _request(compressed)
         archives = {name: operation(request) for name, operation in hosts.items()}
@@ -82,7 +99,12 @@ def main() -> None:
             _compare(archive["keys"], keys, writer)
             read = {"read": {"bytes": archive["bytes"]}}
             original = hosts[writer](read)
-            _compare(original["records"][0]["result"]["regression"]["prediction"]["mean"], [5.9], "five-row OLS")
+            records = original["records"]
+            _compare([r["entry"]["key"] for r in records], keys, writer)
+            _compare(records[0]["result"]["regression"]["prediction"]["mean"], [5.9], "five-row OLS")
+            _compare(records[7]["result"]["logit"]["prediction"], [0.25, 0.75], "binary risk")
+            _compare(records[12]["result"]["ardl"]["prediction"]["mean"], [3.7221801294559453], "driver scenario")
+            _compare(records[13]["result"]["kalman"]["forecast_covariance"], [3.5], "missing-date variance")
             for reader, operation in hosts.items():
                 if reader == writer:
                     continue
@@ -96,7 +118,7 @@ def main() -> None:
                 # The typed host goes first, as in host_check. JS writes
                 # whole-valued binary64 fields as integer JSON tokens.
                 peak = _compare(original, received, path) if reader == "wasm" else _compare(received, original, path)
-                sys.stdout.write(f"{path} seven records max_abs={peak:g}\n")
+                sys.stdout.write(f"{path} {len(records)} records max_abs={peak:g}\n")
 
 
 if __name__ == "__main__":

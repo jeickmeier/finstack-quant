@@ -1,7 +1,9 @@
 use crate::{
-    BvarFit, BvarSpec, DynamicsFit, DynamicsSpec, GeneratorFit, GeneratorSpec, LinearFit,
-    LinearSpec, Prediction, PreparationFit, PreparationSpec, ReportFit, ReportSpec, VarFit,
-    VarSpec,
+    ArdlFit, ArdlPrediction, ArdlPredictionSpec, ArdlSpec, ArimaFit, ArimaSpec, BvarFit, BvarSpec,
+    DynamicsFit, DynamicsSpec, GarchFit, GarchSpec, GeneratorFit, GeneratorSpec, KalmanFit,
+    KalmanSpec, LinearFit, LinearSpec, LogitFit, LogitSpec, PcaFit, PcaSpec, Prediction,
+    PreparationFit, PreparationSpec, QuantileFit, QuantilePrediction, QuantileSpec, ReportFit,
+    ReportSpec, RobustFit, RobustSpec, VarFit, VarSpec, VolatilityForecast, VolatilitySpec,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,84 @@ pub enum StudyInput {
         y: Vec<f64>,
         /// Optional additional predictor rows in the same units and column order.
         predict: Option<Vec<f64>>,
+    },
+    /// Binary logit with optional out-of-sample rows.
+    Logit {
+        /// Estimator settings and ordered predictor labels.
+        spec: LogitSpec,
+        /// Training predictors by row, excluding the implicit constant.
+        x: Vec<f64>,
+        /// Binary responses, zero or one, in training order.
+        y: Vec<f64>,
+        /// Additional rows in the same units and column order, or omit for fit only.
+        predict: Option<Vec<f64>>,
+    },
+    /// Huber regression with optional out-of-sample rows.
+    Robust {
+        /// Estimator settings and ordered predictor labels.
+        spec: RobustSpec,
+        /// Training predictors by row, excluding the implicit constant.
+        x: Vec<f64>,
+        /// Responses in their original units in training order.
+        y: Vec<f64>,
+        /// Additional rows in the same units and column order, or omit for fit only.
+        predict: Option<Vec<f64>>,
+    },
+    /// Quantile regression with optional out-of-sample rows.
+    Quantile {
+        /// Estimator settings and ordered predictor labels.
+        spec: QuantileSpec,
+        /// Training predictors by row, excluding the implicit constant.
+        x: Vec<f64>,
+        /// Responses in their original units in training order.
+        y: Vec<f64>,
+        /// Additional rows in the same units and column order, or omit for fit only.
+        predict: Option<Vec<f64>>,
+    },
+    /// Principal components with an optional out-of-sample projection.
+    Pca {
+        /// Ordered variable names, scaling and component selection.
+        spec: PcaSpec,
+        /// Complete training observations flattened by row.
+        x: Vec<f64>,
+        /// New rows to score in the original units and column order.
+        project: Option<Vec<f64>>,
+    },
+    /// Differenced univariate model with original-scale forecasts.
+    Arima {
+        /// Orders, selection policy and horizon in periods.
+        spec: ArimaSpec,
+        /// Observed levels in chronological order before differencing.
+        y: Vec<f64>,
+    },
+    /// Distributed lags and a conditional forecast with dated drivers.
+    Ardl {
+        /// Candidate lag orders, deterministic terms and driver labels.
+        spec: ArdlSpec,
+        /// Training drivers flattened by quarter in label order.
+        x: Vec<f64>,
+        /// Quarterly outcomes with unobserved entries left missing.
+        y: Vec<Option<f64>>,
+        /// Fiscal quarter ordinal for each training row.
+        periods: Vec<i32>,
+        /// Released history, driver scenario and forecast end, or omit for fit only.
+        predict: Option<ArdlPredictionSpec>,
+    },
+    /// Gaussian state filtering, smoothing and forecasting with missing observations.
+    Kalman {
+        /// Initial state, system matrices and horizon in observation periods.
+        spec: Box<KalmanSpec>,
+        /// Chronological measurements in observation equation order, including null cells.
+        y: Vec<Option<f64>>,
+    },
+    /// Conditional volatility with an optional future variance path.
+    Garch {
+        /// Variance process, mean and innovation law.
+        spec: GarchSpec,
+        /// Chronological returns in consistent units.
+        y: Vec<f64>,
+        /// Horizon, seed and simulation budget, or omit for fit only.
+        forecast: Option<VolatilitySpec>,
     },
     /// Dated data container with missingness, transformations and release rules.
     Data(Box<PreparationSpec>),
@@ -50,6 +130,52 @@ pub enum StudyResult {
         fit: Box<LinearFit>,
         /// Prediction in original outcome units if requested.
         prediction: Option<Box<Prediction>>,
+    },
+    /// Binary logit estimates, diagnostics and predictions.
+    Logit {
+        /// Fitted coefficients and inference under the original settings.
+        fit: Box<LogitFit>,
+        /// Conditional probabilities in prediction row order.
+        prediction: Option<Vec<f64>>,
+    },
+    /// Huber regression estimates, diagnostics and predictions.
+    Robust {
+        /// Fitted coefficients and inference under the original settings.
+        fit: Box<RobustFit>,
+        /// Fitted conditional locations in prediction row order.
+        prediction: Option<Vec<f64>>,
+    },
+    /// Quantile regression estimates, diagnostics and predictions.
+    Quantile {
+        /// Fitted coefficients and inference under the original settings.
+        fit: Box<QuantileFit>,
+        /// Conditional quantile paths and crossing count.
+        prediction: Option<Box<QuantilePrediction>>,
+    },
+    /// Principal components and scores on additional rows.
+    Pca {
+        /// Reconstructed training scores, loadings and diagnostics.
+        fit: Box<PcaFit>,
+        /// Projected scores by new observation and retained component.
+        projection: Option<Vec<Vec<f64>>>,
+    },
+    /// Selected model, innovation diagnostics and forecast moments in levels.
+    Arima(Box<ArimaFit>),
+    /// Selected distributed lag equation and optional conditional forecasts.
+    Ardl {
+        /// Coefficients and candidate diagnostics in the estimation sample.
+        fit: Box<ArdlFit>,
+        /// Projected outcomes indexed by fiscal quarter.
+        prediction: Option<Box<ArdlPrediction>>,
+    },
+    /// Gaussian likelihood, state estimates and forecast distributions.
+    Kalman(Box<KalmanFit>),
+    /// Conditional volatility diagnostics and optional forecast.
+    Garch {
+        /// Parameters, residual diagnostics and one-step variance.
+        fit: Box<GarchFit>,
+        /// Future one-period variances and volatilities by horizon.
+        forecast: Option<Box<VolatilityForecast>>,
     },
     /// Aligned panel, masks, units and transformation history.
     Data(Box<PreparationFit>),
@@ -182,6 +308,22 @@ pub enum StudyArchiveSpec {
 pub enum StudyMethod {
     /// Ordinary or weighted least squares.
     Regression,
+    /// Binary logit.
+    Logit,
+    /// Huber regression.
+    Robust,
+    /// Quantile regression.
+    Quantile,
+    /// Principal components.
+    Pca,
+    /// Univariate autoregressive integrated moving average model.
+    Arima,
+    /// Distributed lag regression.
+    Ardl,
+    /// Gaussian state-space filtering and smoothing.
+    Kalman,
+    /// Conditional volatility estimation.
+    Garch,
     /// Dated sample preparation.
     Data,
     /// Vector autoregression.

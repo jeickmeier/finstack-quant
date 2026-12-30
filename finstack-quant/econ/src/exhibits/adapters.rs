@@ -1,6 +1,7 @@
 //! Model-specific selections. Adapters only index and label stored results.
 use super::{
     layout::{budget, bytes, check_series, invalid},
+    models::{self, block},
     paths,
     types::*,
 };
@@ -26,7 +27,12 @@ pub(super) fn row(variable: &str, unit: &str, x: Vec<f64>, y: Vec<Option<f64>>) 
     }
 }
 
-fn plain(variable: &str, unit: &str, x: Vec<f64>, values: &[f64]) -> Result<ExhibitSeries> {
+pub(super) fn plain(
+    variable: &str,
+    unit: &str,
+    x: Vec<f64>,
+    values: &[f64],
+) -> Result<ExhibitSeries> {
     if x.len() != values.len() {
         return Err(invalid("result values do not match the requested axis"));
     }
@@ -104,7 +110,12 @@ fn projection(
     ))
 }
 
-fn linear(f: &LinearFit, view: ExhibitLinearView, unit: &str) -> Result<Coordinates> {
+fn linear(
+    model: &'static str,
+    f: &LinearFit,
+    view: ExhibitLinearView,
+    unit: &str,
+) -> Result<Coordinates> {
     use ExhibitLinearView::*;
     budget(
         1,
@@ -149,7 +160,7 @@ fn linear(f: &LinearFit, view: ExhibitLinearView, unit: &str) -> Result<Coordina
         Leverage => "leverage",
         Cook => "cook",
     };
-    Ok(("linear", label, vec![s]))
+    Ok((model, label, vec![s]))
 }
 
 fn network(f: &NetworkFit, unit: &str, view: ExhibitNetworkView) -> Result<Coordinates> {
@@ -204,6 +215,180 @@ pub(super) fn coordinates(data: &ExhibitData) -> Result<Coordinates> {
         Shocks { fit, units, view } => paths::shocks(fit, units, *view),
         Dynamics { fit, units, view } => paths::dynamics(fit, units, *view),
         Var { fit, units, view } => paths::var(fit, units, *view),
+        Bvar { fit, units } => {
+            let table = paths::Table {
+                names: &fit.model.names,
+                units,
+                shocks: &[],
+                dates: None,
+                steps: fit.model.horizon,
+            };
+            let limits = paths::Limits {
+                kind: ExhibitInterval::Prediction,
+                level: Some(0.8),
+                lower: &fit.p10,
+                upper: &fit.p90,
+            };
+            Ok((
+                "bvar",
+                "predictive_median",
+                table.paths(1., false, &fit.p50, Some(limits))?,
+            ))
+        }
+        ConditionalVar { fit, units } => models::scenarios(fit, units),
+        Quantile { fit, units } => models::quantiles(fit, units),
+        Iv { fit, view, unit } => linear("iv", &fit.fit, *view, unit),
+        FixedEffects { fit, view, unit } => linear("fixed_effects", &fit.fit, *view, unit),
+        Logit(f) => block(
+            "logit",
+            "fitted",
+            0.,
+            f.n_obs,
+            &[("probability", "probability", &f.probabilities)],
+        ),
+        Count(f) => block(
+            "count",
+            "fitted",
+            0.,
+            f.fitted.len(),
+            &[("expected_count", "count", &f.fitted)],
+        ),
+        Robust { fit, unit } => block(
+            "robust",
+            "diagnostics",
+            0.,
+            fit.n_obs,
+            &[
+                ("fitted", unit, &fit.fitted),
+                ("residuals", unit, &fit.residuals),
+                ("weights", "ratio", &fit.weights),
+            ],
+        ),
+        Hp {
+            fit,
+            variable,
+            unit,
+        } => {
+            let n = fit.periods.len();
+            budget(
+                2,
+                n.saturating_mul(2),
+                variable.len().saturating_add(unit.len()).saturating_mul(2),
+            )?;
+            let mut rows = vec![];
+            for (group, values) in [("trend", &fit.trend), ("cycle", &fit.cycle)] {
+                let mut series = plain(
+                    variable,
+                    unit,
+                    fit.periods.iter().map(|&v| f64::from(v)).collect(),
+                    values,
+                )?;
+                series.group = Some(group.into());
+                rows.push(series);
+            }
+            Ok(("hp", "components", rows))
+        }
+        Seasonal { fit, unit } => {
+            let c = fit
+                .components
+                .as_ref()
+                .ok_or_else(|| invalid("seasonal components unavailable"))?;
+            let effect = match c.scale {
+                crate::SeasonalScale::Additive => unit.as_str(),
+                crate::SeasonalScale::Multiplicative => "ratio",
+            };
+            block(
+                "seasonal",
+                "components",
+                0.,
+                fit.n_obs,
+                &[
+                    ("original", unit, &c.original),
+                    ("adjusted", unit, &c.adjusted),
+                    ("trend", unit, &c.trend),
+                    ("seasonal", effect, &c.seasonal),
+                    ("calendar", effect, &c.calendar),
+                    ("irregular", effect, &c.irregular),
+                ],
+            )
+        }
+        Garch { fit, variance_unit } => block(
+            "garch",
+            "diagnostics",
+            0.,
+            fit.n_obs,
+            &[
+                ("variance", variance_unit, &fit.variance),
+                (
+                    "standardized_residuals",
+                    "ratio",
+                    &fit.standardized_residuals,
+                ),
+            ],
+        ),
+        VolatilityForecast {
+            fit,
+            unit,
+            variance_unit,
+        } => block(
+            "volatility_forecast",
+            "forecast",
+            1.,
+            fit.spec.horizon,
+            &[
+                ("variance", variance_unit, &fit.variance),
+                ("volatility", unit, &fit.volatility),
+            ],
+        ),
+        Kalman {
+            fit,
+            names,
+            units,
+            view,
+        } => models::states("kalman", fit, names, units, *view),
+        LinearState {
+            fit,
+            names,
+            units,
+            view,
+        } => models::states("linear_state", &fit.states, names, units, *view),
+        Regime(f) => models::probabilities(
+            "regime",
+            2,
+            f.first,
+            None,
+            &f.predicted,
+            &f.filtered,
+            &f.smoothed,
+        ),
+        Switching(f) => models::probabilities(
+            "switching",
+            f.initial.len(),
+            f.first,
+            Some(&f.periods),
+            &f.predicted,
+            &f.filtered,
+            &f.smoothed,
+        ),
+        Pca(f) => block(
+            "pca",
+            "explained_variance",
+            1.,
+            f.components,
+            &[("explained_variance", "fraction", &f.explained_variance)],
+        ),
+        StaticFactor { fit, units } => models::factors(fit, units),
+        Sarima {
+            fit,
+            variable,
+            unit,
+        } => block(
+            "sarima",
+            "forecast",
+            1.,
+            fit.forecasts.len(),
+            &[(variable, unit, &fit.forecasts)],
+        ),
         Did {
             fit,
             variable,
@@ -231,7 +416,7 @@ pub(super) fn coordinates(data: &ExhibitData) -> Result<Coordinates> {
             unit,
             simultaneous,
         } => projection(fit, variable, shock, unit, *simultaneous),
-        Linear { fit, view, unit } => linear(fit, *view, unit),
+        Linear { fit, view, unit } => linear("linear", fit, *view, unit),
         Network { fit, unit, view } => network(fit, unit, *view),
         Correlogram(f) => {
             let n = f.acf.len();
@@ -335,7 +520,12 @@ pub(super) fn coordinates(data: &ExhibitData) -> Result<Coordinates> {
                 steps: fit.dates.len(),
             };
             let bounds = match (&fit.lower, &fit.upper) {
-                (Some(a), Some(b)) => Some((None, a.as_slice(), b.as_slice())),
+                (Some(a), Some(b)) => Some(paths::Limits {
+                    kind: ExhibitInterval::Sensitivity,
+                    level: None,
+                    lower: a,
+                    upper: b,
+                }),
                 (None, None) => None,
                 _ => return Err(invalid("incomplete policy sensitivity envelope")),
             };
@@ -349,22 +539,12 @@ pub(super) fn coordinates(data: &ExhibitData) -> Result<Coordinates> {
             fit,
             variable,
             unit,
-        } => {
-            budget(
-                1,
-                fit.spec.horizon,
-                variable.len().saturating_add(unit.len()),
-            )?;
-            Ok((
-                "arima",
-                "forecast",
-                vec![plain(
-                    variable,
-                    unit,
-                    axis(1., fit.spec.horizon),
-                    &fit.forecasts,
-                )?],
-            ))
-        }
+        } => block(
+            "arima",
+            "forecast",
+            1.,
+            fit.spec.horizon,
+            &[(variable, unit, &fit.forecasts)],
+        ),
     }
 }

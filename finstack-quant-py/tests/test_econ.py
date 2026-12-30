@@ -763,6 +763,11 @@ def test_robust_fit_resamples_rows_and_issuer_histories() -> None:
     assert fit["uncertainty"]["std_errors"] is not None
     assert len(fit["uncertainty"]["std_errors"]) == 2
     assert econ.predict_robust(json.loads(json.dumps(fit)), [[4], [2]], ["signal"]) == pytest.approx([11, 7])
+    report = econ.report({"model": {"kind": "robust", "fit": fit, "response": "return", "predict": [4, 2]}})
+    assert report["coefficient_band"] == "percentile"
+    assert report["prediction_band"] == "unavailable"
+    assert report["predictions"][0]["estimate"] == pytest.approx(11, abs=1e-6)
+    assert report["predictions"][1]["estimate"] == pytest.approx(7, abs=1e-6)
     rows = econ.robust(x, y, {**spec, "bootstrap": {"seed": 67, "replications": 20}})
     assert rows["uncertainty"] is not None
     assert rows["uncertainty"]["cluster_count"] is None
@@ -787,6 +792,15 @@ def test_pca_reuses_training_scale_and_projects_in_fit_order() -> None:
     assert fit.means == pytest.approx([2, 4])
     assert fit.scales == pytest.approx([1, 2])
     assert fit.explained_variance == pytest.approx([1])
+    chart = econ.exhibit({
+        "title": "Collinear pair",
+        "source": "Rank-one training sample",
+        "x_label": "Component",
+        "x_unit": "ordinal",
+        "data": {"pca": fit},
+    })
+    assert chart.panels[0]["series"][0]["x"] == [1]
+    assert chart.panels[0]["series"][0]["y"] == pytest.approx([1], abs=1e-12)
     restored = econ.PcaFit.from_json(fit.to_json())
     scores = econ.project_pca(restored, [[4, 8], [5, 10]], ["a", "b"])
     assert np.shape(scores) == (2, 1)
@@ -1336,6 +1350,15 @@ def test_missing_kalman_measurement_advances_the_clock() -> None:
     assert fit.filtered_mean == pytest.approx([1, 1])
     assert fit.filtered_covariance == pytest.approx([0.75, 1.0])
     assert fit.forecast_covariance == pytest.approx([4.25])
+    chart = econ.exhibit({
+        "title": "Filtered state",
+        "source": "One missing observation",
+        "x_label": "Date",
+        "x_unit": "index",
+        "data": {"kalman": {"fit": fit, "names": ["output"], "units": ["USD"], "view": "filtered"}},
+    })
+    assert chart.panels[0]["series"][0]["x"] == [0, 1]
+    assert chart.panels[0]["series"][0]["y"] == pytest.approx([1, 1], abs=1e-12)
     _check_wire("kalman_fit", fit)
     with pytest.raises(ValueError, match="finite"):
         econ.kalman([4, float("nan")], spec)
@@ -1666,8 +1689,9 @@ def test_wild_cluster_fixed_and_enumerated_cr1() -> None:
         econ.wild_cluster(np.array(case["x"]).reshape(-1, 1), case["y"], {**spec, "draws": [[0], [1]]})
 
 
-def test_wild_cluster_seeded_webb() -> None:
-    # NumPy PCG64 schedule, R offset regression and dense CR1 in 2026-12-29-inference.md.
+@pytest.mark.parametrize(("draws", "exceedances"), [(31, [3, 1, 24, 15, 3]), (2000, [88, 70, 1686, 954, 110])])
+def test_wild_cluster_seeded_webb(draws: int, exceedances: list[int]) -> None:
+    # NumPy PCG64 schedule and R CR1 controls in golden/2026-12-29-inference.md and golden/generators.md.
     fit = econ.wild_cluster(
         [[1.0], [2.0], [3.0], [4.0], [5.0], [6.0], [7.0], [8.0]],
         [1, 4, 3, 8, 9, 8, 10, 13],
@@ -1681,11 +1705,11 @@ def test_wild_cluster_seeded_webb() -> None:
             "restricted": True,
             "weights": "webb",
             "seed": 42,
-            "replications": 31,
+            "replications": draws,
         },
     )
     assert fit.get("seed") == 42
-    assert fit["exceedances"] == [3, 1, 24, 15, 3]
+    assert fit["exceedances"] == exceedances
 
 
 def test_hp_historical_components_and_periods() -> None:
@@ -1696,6 +1720,18 @@ def test_hp_historical_components_and_periods() -> None:
         [1.2916666666666667, 3.75, 5.916666666666667, 5.75, 5.291666666666667], abs=2e-12
     )
     assert fit["cycle"][2] == pytest.approx(4.083333333333333, abs=2e-12)
+    chart = econ.exhibit({
+        "title": "Output gap",
+        "source": "HP impulse",
+        "x_label": "Quarter",
+        "x_unit": "index",
+        "data": {"hp": {"fit": fit, "variable": "output", "unit": "USD"}},
+        "groups": ["cycle"],
+    })
+    (cycle,) = chart.panels[0]["series"]
+    assert cycle["x"] == [1, 2, 3, 4, 5]
+    assert cycle["group"] == "cycle"
+    assert cycle["y"][2] == pytest.approx(4.083333333333333, abs=2e-12)
     boosted = econ.hp({**spec, "iterations": 2})
     assert boosted["iterations"] == 2
     assert boosted["trend"][2] == pytest.approx(6.71875, abs=2e-12)

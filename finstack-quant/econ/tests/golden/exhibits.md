@@ -28,6 +28,20 @@ the shock. The corresponding path needs the outcome unit.
 | `network` | Prices, sales or profits by sector and cost shares across sector and factor inputs. |
 | `policy` | Dated policy path with signed sensitivity bounds when stored. The bounds carry no nominal probability. |
 | `arima` | Point forecasts in original units at leads beginning with one. |
+| `bvar` | Predictive medians by variable and lead, with stored P10 and P90 endpoints. The interval kind is prediction. The nominal level is 0.8 even if the predictive mean is unavailable. |
+| `conditional_var` | Driver means grouped by scenario starting with the first quarter ordinal, including quarters pending at the decision date. All paths must have the same date and driver axes. |
+| `quantile` | One coefficient curve per named term against quantile probability. Supply one unit per term. Retain the fit's bootstrap confidence level and limits when available. |
+| `iv`, `fixed_effects` | Same diagnostic choices as linear regression, using the stored structural or within-estimator fit. An unavailable diagnostic fails explicitly. |
+| `logit`, `count` | Fitted probabilities and expected counts respectively by zero-based training row. |
+| `robust` | Fitted values, raw residuals and weights by zero-based training row. Weights use a separate ratio scale. |
+| `hp` | Trend and cycle groups in original units at observed integer dates. |
+| `seasonal` | Original, adjusted, trend, seasonal, calendar and irregular components by zero-based observation index. With multiplicative decomposition the last three are factors. Requires an available decomposition. |
+| `garch`, `volatility_forecast` | In-sample variance and standardized residuals from row zero or forecast variance and volatility from lead one. Supply squared units separately from one-period return units. |
+| `kalman`, `linear_state` | Predicted, filtered and smoothed state means by zero-based input date, or forecast observation means starting at lead one. Supply labels and units for the selected dimension. |
+| `regime`, `switching` | One variable per state in model order (`state 1`, `state 2`, …) with `predicted`, `filtered` and `smoothed` groups. Regime uses original row indices including the lag offset. Switching uses modeled period labels. |
+| `pca` | Fraction of total transformed variance by retained component starting at one. |
+| `static_factor` | Common and residual groups per named series, in original units, by zero-based row. |
+| `sarima` | Point forecasts at leads beginning with one. The result omits the nominal level, so the view cannot attach or relabel its stored limits. |
 | `series` | Any other labelled table of estimates or diagnostics. Supply one path per variable, shock and group, optionally with category labels and paired interval endpoints. |
 
 For other result types in the inventory, the caller must identify the
@@ -48,6 +62,45 @@ but need not contain the point, as for a biased bootstrap distribution.
 Sharing y requires one measurement unit. Common category axes require
 exact labels and positions. Applications escape the original Unicode text
 at each rendering destination.
+
+## Additional direct views
+
+The [model tests](../shared/exhibits_models.rs) pass fitted results
+directly to the publication API. Schema examples supply inputs only.
+
+* In the [clustered quantile control](2026-12-30-shared.md#quantile-bootstrap-table-reference),
+  the 75th-percentile slope is 12 and its lower bootstrap limit is 3.45.
+  The 25th-percentile slope's upper limit is 12. Slopes use distinct
+  units from the intercept. Limits are unavailable at other levels.
+* The two binary groups have one and three successes among four trials
+  each. The equal-exposure Poisson example has mean count 2. Symmetric
+  unit residuals around the line with intercept 2 and slope 2 put the
+  last Huber fitted value at 6. Four within-unit changes of 1, 3, 1 and
+  3 imply slope 2 for a common unit change in dose. The IV contrast of
+  outcome means is 4 for a treatment contrast of 1.
+* Linear input has zero HP cycle. The third quarterly observation of the
+  X-11 example is 17. A two-column sample with second column twice the
+  first has rank one. Its sole component explains all variance and the
+  static factor reconstructs the initial second observation as −2.
+* The Bayesian VAR example checks predictive metadata, variable order
+  and refusal of alternate coverage. The conditional VAR example checks
+  unrestricted and stress labels, including the decision quarter 12
+  (released value 0.02) and restricted quarter 13. A fixed AR coefficient
+  of one half gives a two-period forecast of 1 from the final level 4.
+* With prior mean 10 and equal prior and observation variances, seeing
+  12 gives state mean 11. A missing date and a random walk preserve it
+  through forecast lead two. The linear state example starts at zero
+  with prior variance 1 and observation variance 3. Seeing 4 and then
+  a missing value gives final smoothed state 1.
+* [Markov likelihood controls](../markov.rs) give state-one posterior
+  probability 0.75. The [independent regime reference](../fit.rs)
+  gives smoothed and filtered probabilities 0.80536788098555 and
+  0.96222512822465 at row five, with the original 2e−6 optimizer tolerance.
+  The [GJR reference](../volatility.rs) gives next-period variance
+  5.069066681934672e−5 within 1e−10. These examples preserve the original
+  statistical tolerances. Other analytic cases use absolute tolerances
+  of 1e−10 for factorizations and 1e−9 for iterative fits. Metadata and
+  discrete axes use exact comparisons.
 
 ## Independent controls
 

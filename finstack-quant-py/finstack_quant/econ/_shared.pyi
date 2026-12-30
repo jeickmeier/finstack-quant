@@ -23,6 +23,8 @@ from finstack_quant._wire.econ import (
     ExhibitSpec,
     ExpectationFit,
     ExpectationSpec,
+    GeneratorBatchFit,
+    GeneratorBatchSpec,
     GeneratorFit,
     GeneratorSpec,
     MatrixDiagnosticsFit,
@@ -261,8 +263,9 @@ def bounded_regression(spec: BoundedRegressionSpec) -> BoundedRegressionFit:
         Supply finite observation rows x, response y, unique coefficient names and strictly
         interior initial coefficients. Include any constant column explicitly. Optional bounds
         give lower and upper limits per coefficient, with omitted sides unbounded. Bounds are
-        closed for the fit. Choose method lbfgs (default), bfgs, simplex or scalar (one
-        regressor and two finite bounds). Positive max_iterations defaults to 500.
+        closed for the fit. Choose method lbfgs (default), bfgs, active_set for a sequence
+        of least-squares solves on free coefficients, simplex or scalar (one regressor and
+        two finite bounds). Positive max_iterations defaults to 500.
         Limited-memory history defaults to eight pairs.
 
     Returns
@@ -270,7 +273,9 @@ def bounded_regression(spec: BoundedRegressionSpec) -> BoundedRegressionFit:
     BoundedRegressionFit
         Coefficients, fitted values, residuals, objective, analytic and projected gradients,
         iteration count, initial transformed coordinates, inverse transforms, derivatives and
-        log Jacobian on the interior.
+        log Jacobian on the interior. Nonnegative lower_multipliers and upper_multipliers
+        follow coefficient order. Stationarity subtracts the lower multipliers from the
+        objective gradient and adds the upper multipliers.
 
     Raises
     ------
@@ -391,10 +396,14 @@ def exhibit(spec: ExhibitSpec) -> ExhibitFit:
         optional shock and group, strictly increasing x, y with None for gaps and an optional
         band containing kind, level and paired lower and upper endpoints with None for gaps.
         Choose confidence, prediction, credible or simultaneous with a level in (0, 1), or
-        sensitivity without a level. For model-derived coordinates, use shocks,
-        dynamics, var, did, projection, linear, correlogram, spectrum, revision,
-        network, policy or arima as the data key and supply the fit and its units
-        where required. Select variables, shocks or groups in display order. Set
+        sensitivity without a level. For model-derived coordinates supply one data key
+        with its complete fit and any required units, labels and view. Regression
+        keys include linear, iv, fixed_effects, logit, count, robust and quantile.
+        Time series support arima, sarima, var, bvar, conditional_var, correlogram,
+        spectrum, hp, seasonal, revision, garch and volatility_forecast. For latent
+        states or factors use kalman, linear_state, regime, switching, pca or
+        static_factor. Other keys are shocks, dynamics, did, projection, network and
+        policy. Select variables, shocks or groups in display order. Set
         panels to variable (default), shock, group, series or overlay. Set shared_x
         or shared_y to True for common ranges. A shared vertical axis requires like
         units. A requested level must already be present in every selected series.
@@ -471,6 +480,47 @@ def expectation(spec: ExpectationSpec) -> ExpectationFit:
     >>> spec = json.loads(econ.schema.get("expectation_spec.schema.json"))["examples"][0]
     >>> econ.expectation(spec)["order"]
     7
+    """
+    ...
+
+def generate_batch(spec: GeneratorBatchSpec) -> GeneratorBatchFit:
+    """Simulate consecutive indexed PCG64 replicates and retain failures in draw order.
+
+    Parameters
+    ----------
+    spec : GeneratorBatchSpec
+        Supply a generate_sample request under sample with a seeded source.
+        Its decimal unsigned 64-bit seed and zero-based replicate identify
+        the first stream. Set replications to the positive number of streams
+        and chunk_size to the number scheduled together, from one through
+        replications. Chunk boundaries do not change the streams.
+
+    Returns
+    -------
+    GeneratorBatchFit
+        Seed, failed count and ordered outcomes. Each includes its replicate
+        index and either a simulated sample or a draw-specific error.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or contains unserializable values.
+    ValueError
+        The design or batch controls are invalid, the source uses fixed draws,
+        the final replicate exceeds the unsigned 32-bit range or the batch
+        exceeds the resource limits.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> sample = {
+    ...     "design": {"family": "hac", "parameters": {"rho": 0.5}},
+    ...     "observations": 2,
+    ...     "source": {"kind": "seeded", "seed": "18446744073709551615", "replicate": 7},
+    ... }
+    >>> run = econ.generate_batch({"sample": sample, "replications": 3, "chunk_size": 2})
+    >>> [draw["replicate"] for draw in run["outcomes"]]
+    [7, 8, 9]
     """
     ...
 
@@ -653,22 +703,28 @@ def prepared_table(fit: PreparationFit) -> ArrowTable:
     ...
 
 def report(spec: ReportSpec) -> ReportFit:
-    """Inspect a fitted regression or VAR and export coefficient and prediction reports.
+    """Inspect regression and time-series estimates and export coefficient and prediction reports.
 
     Parameters
     ----------
     spec : ReportSpec
-        Supply model with kind linear, logit, var or bvar and the corresponding fit. Linear
-        and logit also require a response label, original flat row-major predictors x without
-        any implicit intercept, response vector y and optional new rows predict. Weighted
-        linear fits require the original weights. VAR requires the original flat x and accepts
-        replacement history of exactly the last lag block in chronological order. BVAR
-        requires retained draws to change predictive coverage from 80%. Optional options and
-        call-local scope overrides set level in (0,1), terms as a permutation, digits from 0
-        to 15, simultaneous Bonferroni coverage, replication details and log diagnostics.
-        Linear uses its stored level, logit defaults to 90%, VAR to 68%, and BVAR to its
-        stored 80%. Pass the result dictionary from the schema. For a typed fit,
-        json.loads(fit.to_json()) supplies the same fields.
+        Supply model with a kind and a response label except for var and bvar, which
+        retain their equation labels. For count, censored and choice supply the original
+        spec for estimation. Set robust to True for HC0 count covariance. For other kinds
+        supply the fit. Linear and logit also take the original flat row-major predictors x
+        without any implicit intercept, response vector y and original weights for weighted
+        linear fits. Linear, logit, robust and quantile accept new flat rows in predict.
+        Use arima for level forecasts or garch with a forecast specification for variance
+        in squared return units. VAR requires the original flat x and accepts replacement
+        history of exactly the last lag block in chronological order. BVAR requires
+        retained draws to change predictive coverage from 80%. For a typed fit,
+        json.loads(fit.to_json()) supplies the same fields as the result dictionary.
+
+        Optional options and call-local scope overrides set level in (0,1), terms as a
+        permutation, digits from 0 to 15, simultaneous Bonferroni coverage where supported,
+        replication details and log diagnostics. Linear and bootstrap results retain
+        their stored levels. Other regressions default to 90%, classical time series
+        to 68% and BVAR to 80%. Stored bootstrap percentiles cannot change coverage.
 
     Returns
     -------
@@ -819,8 +875,10 @@ def study_archive(spec: StudyArchiveSpec) -> StudyArchiveFit:
     spec : StudyArchiveSpec
         Select one operation with a single key. The pack operation requires a name and
         nonempty entries of key and input. Each input uses one key from regression,
-        data, series, posterior, structural, generator or report. Optional compress uses
-        zlib. The read operation takes bytes and optional keys in return order. Omit
+        logit, robust, quantile, pca, arima, ardl, kalman, garch, data, series, posterior,
+        structural, generator or report. Store training observations in estimation order
+        and any prediction inputs in their original units. Optional compress uses zlib.
+        The read operation takes bytes and optional keys in return order. Omit
         keys for all records or pass an empty list to inspect the directory only.
         The compare operation takes bytes, other archive bytes and optional timestamps. The
         verify operation takes bytes, entries and optional sources to check. Supply archive

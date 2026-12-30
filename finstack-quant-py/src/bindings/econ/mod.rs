@@ -113,6 +113,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(shared::dataset, &m)?)?;
     m.add_function(wrap_pyfunction!(shared::exhibit, &m)?)?;
     m.add_function(wrap_pyfunction!(shared::expectation, &m)?)?;
+    m.add_function(wrap_pyfunction!(shared::generate_batch, &m)?)?;
     m.add_function(wrap_pyfunction!(shared::generate_sample, &m)?)?;
     m.add_function(wrap_pyfunction!(shared::matrix_diagnostics, &m)?)?;
     m.add_function(wrap_pyfunction!(shared::prepare_sample, &m)?)?;
@@ -546,6 +547,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "dataset",
             "exhibit",
             "expectation",
+            "generate_batch",
             "generate_sample",
             "matrix_diagnostics",
             "prepare_sample",

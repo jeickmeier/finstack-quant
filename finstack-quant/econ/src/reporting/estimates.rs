@@ -1,4 +1,4 @@
-use super::{regressions, render, systems, types::*};
+use super::{distribution, forecasts, regressions, render, resampled, systems, types::*};
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -43,8 +43,11 @@ impl ReportSpec {
 ///
 /// * `spec` - Fitted model and matching original rows, optional prediction
 ///   inputs and settings. Coverage is a decimal probability. A call-local
-///   scope overrides individual fields. The defaults are the stored linear
-///   level, 90% for logit, 68% for VAR and 80% for Bayesian VAR forecasts.
+///   scope overrides individual fields. Defaults are stored regression
+///   coverage, 90% for other micro models, 68% for classical time series
+///   and 80% for Bayesian VAR. Count, censored and categorical models
+///   are estimated from the supplied specifications. Stored bootstrap
+///   intervals support only their original pointwise probability.
 ///
 /// # Errors
 ///
@@ -60,6 +63,18 @@ pub fn report(spec: &ReportSpec) -> Result<ReportFit> {
     let (name, level) = match &spec.model {
         ReportModel::Linear { fit, .. } => ("linear", fit.level),
         ReportModel::Logit { .. } => ("logit", 0.90),
+        ReportModel::Count { .. } => ("count", 0.90),
+        ReportModel::Censored { .. } => ("censored", 0.90),
+        ReportModel::Choice { .. } => ("choice", 0.90),
+        ReportModel::Robust { fit, .. } => {
+            ("robust", fit.uncertainty.as_ref().map_or(0.90, |b| b.level))
+        }
+        ReportModel::Quantile { fit, .. } => (
+            "quantile",
+            fit.uncertainty.as_ref().map_or(0.90, |b| b.level),
+        ),
+        ReportModel::Arima { .. } => ("arima", 0.68),
+        ReportModel::Garch { .. } => ("garch", 0.68),
         ReportModel::Var { .. } => ("var", 0.68),
         ReportModel::Bvar { .. } => ("bvar", 0.80),
     };
@@ -94,6 +109,31 @@ pub fn report(spec: &ReportSpec) -> Result<ReportFit> {
             response,
             predict,
         } => regressions::logit(&mut out, fit, x, y, response, predict.as_deref()),
+        ReportModel::Count {
+            spec,
+            response,
+            robust,
+        } => distribution::count(&mut out, spec, response, *robust),
+        ReportModel::Censored { spec, response } => {
+            distribution::censored(&mut out, spec, response)
+        }
+        ReportModel::Choice { spec, response } => distribution::choice(&mut out, spec, response),
+        ReportModel::Robust {
+            fit,
+            response,
+            predict,
+        } => resampled::robust(&mut out, fit, response, predict.as_deref()),
+        ReportModel::Quantile {
+            fit,
+            response,
+            predict,
+        } => resampled::quantile(&mut out, fit, response, predict.as_deref()),
+        ReportModel::Arima { fit, response } => forecasts::arima(&mut out, fit, response),
+        ReportModel::Garch {
+            fit,
+            response,
+            forecast,
+        } => forecasts::garch(&mut out, fit, response, forecast),
         ReportModel::Var { fit, x, history } => systems::var(&mut out, fit, x, history.as_deref()),
         ReportModel::Bvar { fit } => systems::bayesian(&mut out, fit),
     }

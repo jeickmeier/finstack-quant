@@ -120,8 +120,11 @@ belongs to S8.1 even when used in S8.2. D001 stays in S8.1 for prediction.
   declared equations. The [preset register](structural_presets.md) records
   separate Julia checks and limits on full calibration replication.
 - The [study archive](archive.md) and [Julia exchange](julia/shared.md)
-  distinguish typed Quant replay from Julia-assisted input exchange.
-  Native JLD2 reconstruction remains open.
+  distinguish native replay of an embedded Quant archive from reconstruction
+  of Julia objects. Arbitrary JLD2 model reconstruction remains open.
+- The [isolated solver study](julia/optional/README.md) exercises all
+  three Julia solver extensions. The two bounded root discrepancies
+  remain open.
 - The [publication consumer](publication.md) renders Quant exhibits in
   Python, including data emitted by Rust and WASM. [Direct model adapters](exhibits.md)
   cover a subset of the upstream dispatches.

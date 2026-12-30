@@ -802,6 +802,8 @@ printf '%s\n' \
   '  "sideEffects": false' \
   '}' > "$stage/package.json"
 printf '*\n' > "$stage/.gitignore"
+# Otherwise npm pack inherits the Git exclusion and drops the generated package.
+touch "$stage/.npmignore"
 chmod 755 "$stage"
 mv "$stage" finstack-quant-wasm/pkg
 stage=""
@@ -854,6 +856,7 @@ printf '%s\n' \
   '  "sideEffects": false' \
   '}' > "$stage/package.json"
 printf '*\n' > "$stage/.gitignore"
+touch "$stage/.npmignore"
 chmod 755 "$stage"
 mv "$stage" finstack-quant-wasm/pkg-node
 stage=""

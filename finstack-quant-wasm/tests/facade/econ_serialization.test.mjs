@@ -31,7 +31,8 @@ const baselineMaps = {
 // Keys are exact schema filenames; values list every permitted open-map JSON Pointer.
 const OPEN_MAP_ALLOWLIST = new Map([
   ['dataset_fit.schema.json', baselineMaps],
-  // Both result paths use keyed_result. Archives include the original release columns.
+  // These result paths use keyed_result. Archives include the original release columns.
+  ['generator_batch_fit.schema.json', { pointers: ['#/$defs/GeneratorFit/properties/truth'] }],
   ['generator_fit.schema.json', { pointers: ['#/properties/truth'] }],
   [
     'study_archive_fit.schema.json',
@@ -165,6 +166,7 @@ const fitSchemas = {
   dataset: ['dataset_spec', 'dataset_fit'],
   exhibit: ['exhibit_spec', 'exhibit_fit'],
   expectation: ['expectation_spec', 'expectation_fit'],
+  generateBatch: ['generator_batch_spec', 'generator_batch_fit'],
   generateSample: ['generator_spec', 'generator_fit'],
   matrixDiagnostics: ['matrix_diagnostics_spec', 'matrix_diagnostics_fit'],
   prepareSample: ['preparation_spec', 'preparation_fit'],

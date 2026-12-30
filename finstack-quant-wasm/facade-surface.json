@@ -2072,6 +2072,7 @@
       "garchMidas",
       "garchTable",
       "generalizedFactors",
+      "generateBatch",
       "generateSample",
       "gmm",
       "goodnessOfFit",
@@ -3221,6 +3222,9 @@
     "kind": "function"
   },
   "econ.expectation": {
+    "kind": "function"
+  },
+  "econ.generateBatch": {
     "kind": "function"
   },
   "econ.generateSample": {

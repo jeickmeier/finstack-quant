@@ -63,15 +63,16 @@ fn check_shape(d: &StudyDescriptor) -> Result<()> {
     use StudyMethod::*;
     let shape = d.shape.as_slice();
     let valid = match (d.method, shape) {
-        (Regression | Report, [n, k]) => *n > 0 && *k == d.order.len(),
-        (Series | Data, [n, k]) => {
+        (Regression | Logit | Robust | Quantile | Report, [n, k]) => *n > 0 && *k == d.order.len(),
+        (Series | Data | Pca | Ardl, [n, k]) => {
             *n > 0 && *k > 0 && !d.order.is_empty() && (d.method == Data || *k == d.order.len())
         }
         (Structural, [_, n, k, h]) => *n > 0 && *n == d.order.len() && *k > 0 && *h > 0,
         (Posterior, [n, k, draws]) => {
             *n > 0 && *k > 0 && *k == d.order.len() && *draws >= 2 && d.seed.is_some()
         }
-        (Generator, [n]) => *n > 0 && d.order.is_empty(),
+        (Generator | Arima | Garch, [n]) => *n > 0 && d.order.is_empty(),
+        (Kalman, [n, m, k]) => *n > 0 && *m > 0 && *k > 0 && d.order.is_empty(),
         _ => false,
     };
     if !valid
@@ -79,7 +80,8 @@ fn check_shape(d: &StudyDescriptor) -> Result<()> {
         || d.seed.as_ref().is_some_and(|v| {
             v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) || v.parse::<u64>().is_err()
         })
-        || (!matches!(d.method, Posterior | Generator) && d.seed.is_some())
+        || (!matches!(d.method, Posterior | Generator | Quantile | Robust | Garch)
+            && d.seed.is_some())
     {
         return Err(invalid("invalid method, dimensions or seed"));
     }

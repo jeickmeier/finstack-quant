@@ -6,6 +6,7 @@ runs all six studies. Missing libraries and failed comparisons cause a
 nonzero exit after all requested studies report their status.
 
 ```sh
+export R_LIBS="$PWD/target/econ-r${R_LIBS:+:$R_LIBS}"
 Rscript --vanilla finstack-quant/econ/tests/golden/stage9_packages.R
 Rscript --vanilla finstack-quant/econ/tests/golden/stage9_packages.R urca vars panelvar
 ```
@@ -38,8 +39,8 @@ and (2, 1). Interposing zero rows keeps the lag products zero and halves
 both regime second moments. The relative variances remain four and one
 quarter. The second regime starts at row ten including the conditioning
 row. The two diagonal orderings are observationally equivalent. Compare
-the full matrix within 1e−6 to allow for iterative likelihood estimation
-with convergence criterion 1e−10.
+the full matrix within 1e−6. The requested outer GLS threshold is 1e−10.
+The package applies separate inner optimization controls as detailed below.
 
 ## Evidence from 2026-12-29
 
@@ -87,3 +88,64 @@ so the runner returned a nonzero status.
 
 These are comparisons of the installed R routines with independent
 controls. The targets and tolerances remain unchanged.
+
+### Isolating the two discrepancies
+
+For the eight observations above, the single usable window has six rows
+and three regressors. The [lagged kernel](https://github.com/cran/exuber/blob/2.0.0/src/vendor/exubercore/src/radf.cpp#L56-L109)
+inverts the normal matrix on the first window. It obtains residual sum
+of squares by subtraction. The response sum of squares is 2,002 and
+the QR residual sum of squares is 0.47143598368281719. The condition
+numbers in the Euclidean norm are 50.0041 for the design and 2,500.41
+for the normal matrix. This combination makes the subtraction sensitive
+to rounding. The error is present before the first recursive update,
+with no choice among window starts. The public `radf` interface takes
+only data, minimum window and lag.
+
+For [svars](https://github.com/cran/svars/blob/1.3.12/R/id.cv.R#L280),
+the [compiled interface](https://github.com/cran/svars/blob/1.3.12/src/RcppExports.cpp#L91-L112)
+converts `crit` to an integer. The requested 1e−10 becomes zero for the
+[outer likelihood improvement check](https://github.com/cran/svars/blob/1.3.12/src/ChangesInVolatility.cpp#L196-L216).
+The [inner likelihood fit](https://github.com/cran/svars/blob/1.3.12/src/ChangesInVolatility.cpp#L61-L79)
+uses [stats::nlm](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/nlm.html)
+with 150 iterations allowed and the default 1e−6 scaled gradient and
+step tolerances. Neither controls absolute error in a variance ratio.
+
+The following separate diagnostic supplies the exact regime second
+moments to that release's inner routine. There are 16 residual rows,
+with the second regime starting at residual row 9. The prescribed
+initial impact matrix is the Cholesky factor of the pooled covariance
+1.25 I, and both initial variance ratios are one. The six parameters
+follow the package's column order. This diagnostic depends on a private
+package interface and is outside the pass criteria.
+
+```r
+options(digits = 17)
+fit <- svars:::nlmCV(
+    c(1.118033988749895, 0, 0, 1.118033988749895, 1, 1),
+    16, 9, diag(c(0.5, 2)), 2, diag(c(2, 0.5)), matrix(NA_real_, 2, 2), 0
+)
+print(fit[c("estimate", "minimum", "code", "iterations")])
+```
+
+The optimizer returned code 1 after 19 iterations with objective
+16.000000000021288 and variance ratios 4.0000082989660033 and
+0.24999959361642018. The first entry already exceeds the absolute
+error limit with no fitted VAR or outer GLS loop involved.
+
+### Source build on 30 December 2026
+
+Rebuilding the two CRAN releases under R 4.6.1 in an isolated library
+reproduced both failures to all displayed digits, including the inner
+optimizer diagnostic. Thus the warning about the R 4.6.2 binary does
+not explain the discrepancy on this host. We used Apple clang 21.0.0
+on macOS arm64, Rcpp 1.1.2 and RcppArmadillo 15.8.1-1. A build-local
+`Makevars` selected the R framework's `libgfortran.5.dylib` and
+`libquadmath.0.dylib` because the configured Fortran link directory was
+absent. R supplied its default BLAS and LAPACK 3.12.1. No package source,
+project installation, expected value or comparison threshold changed.
+
+| Released CRAN source | Archive SHA-256 |
+| --- | --- |
+| [exuber 2.0.0](https://cran.r-project.org/package=exuber) | `a44ac2144c53ebb3289a2940a324c40ab3a9d564329dc353e71aebeb10cf1a76` |
+| [svars 1.3.12](https://cran.r-project.org/package=svars) | `4ff656214130e4fcbab03b3cc99c72139fa09b10e7b00f6592ec73a9ffaf9c3d` |

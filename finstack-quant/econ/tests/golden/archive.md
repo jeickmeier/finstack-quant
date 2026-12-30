@@ -62,6 +62,43 @@ file. They synchronize the temporary file in the destination directory
 and publish it by atomic replacement. Dropping a pending write before commit
 leaves the earlier file in place. Browser clients own the archive byte array.
 
+## Prediction and diagnostic replay
+
+The [exchange driver](archive_exchange.py) packs fifteen members. It checks
+all six directed pairs of Rust, Python and Node readers and writers, both
+with and without zlib. Run from the repository root after building the
+Python extension, the Node package and the Rust `study` example.
+
+```sh
+uv run --no-sync python finstack-quant/econ/tests/golden/archive_exchange.py
+```
+
+The eight [additional inputs](archive_inputs.json) are synthetic. The
+[Rust tests](../shared/archive.rs) share the same requests. Each member
+calls the ordinary estimator on the stored training observations. Optional
+prediction rows never enter estimation. Omitting them requests only the
+fit. Model errors propagate to the caller during pack and selected reads.
+
+| Input key | Directory shape and order | Replayed results |
+| --- | --- | --- |
+| `logit` | Rows and predictors in design order | Class probabilities, likelihood, coefficient uncertainty when available and new-row probabilities |
+| `robust` | Rows and predictors in design order | Huber weights, residual scale, bootstrap outcomes and locations on new rows |
+| `quantile` | Rows and predictors in design order | Quantile paths, convergence diagnostics, bootstrap outcomes and crossings on new rows |
+| `pca` | Rows and variables in training order | Rank, centering, loadings, explained variance and optional projected scores |
+| `arima` | Level count | Selected order, innovations, forecast levels and forecast variances |
+| `ardl` | Quarter count and driver count in model order | Candidate diagnostics, selected lag equation and forecasts conditioned on a separately supplied scenario |
+| `kalman` | Periods, observations per period and states | Likelihood, filtered and smoothed states, forecasts and covariance blocks |
+| `garch` | Return count | Conditional variances, standardized residuals, likelihood and optional forecasts |
+
+Regression widths exclude implicit constants. Settings contain the
+estimator specification. A configured bootstrap or volatility forecast
+also exposes its seed as a decimal string. Analytical variance forecasts
+do not consume random draws. ARDL settings include the scenario end
+quarter. Its history and driver rows are part of the data fingerprint.
+State and measurement order follow the supplied Kalman matrices. The
+measurement fingerprint includes nulls at their original positions.
+FQS1 stores neither arbitrary executable code nor foreign fitted objects.
+
 ## Independent wire controls
 
 Starting from the request below, Python `json.dumps` with compact separators,
@@ -140,3 +177,38 @@ valid stored digest permits inspection but its declared raw length of
 Absolute tolerances of 1e−10 for small linear systems and 1e−9 for the
 report likelihood cover floating-point factorization and logarithm rounding.
 Bytes, names, masks, seeds, key order and discrete comparisons are exact.
+
+### Additional numerical controls
+
+The inputs for logit, Huber, PCA and ARDL were also checked independently
+in R 4.6.1 with `stats` and MASS 7.3-65.
+
+- A saturated logit has one positive observation in four at x = 0 and
+  three in four at x = 1. The two probabilities are 0.25 and 0.75.
+  `glm` with binomial family gave both within 6e−13.
+- Symmetric clusters shift each of four observations together. The
+  Huber location equation has intercept 1 and slope 2. `MASS::rlm`
+  predicted 5 and −1 at 2 and −1 to within 1e−14. Each sampled cluster
+  contains the complete design, so all 20 resamples retain rank.
+- For the binary quantile regression, each group's second and fourth
+  order statistics identify the quartiles. The lines are −1 + 5x and
+  1 + 7x. At x = −2 their predictions are −11 and −13, a crossing.
+  The three regression cases allow absolute error of 1e−9.
+- The centered PCA cross-product is diagonal with entries 8 and 2.
+  Component one explains 0.8 and scores (3,−1) at 3, also obtained
+  with `prcomp`. First differences of the ARIMA levels are 2, 1, 3, 2.
+  The mean is 2 and ML variance 0.5. Two periods ahead the forecast
+  is 13 with variance 1.
+- In the ARDL case `lm` on eleven quarters with a constant, one lag and
+  current orders gives 3.7221801294559436 at lag 5 and orders 4.
+  The [NumPy control](../../../../finstack-quant-wasm/tests/facade/econ_cases.mjs)
+  gives 3.7221801294559453. The prediction tolerance is 1e−10.
+- With unit prior and measurement variance, the first reading of 2
+  gives state mean 1 and variance 0.5. A missing date and one forecast
+  step add two units of process variance and a further unit of measurement
+  variance gives 3.5. The state, PCA and ARIMA controls allow 1e−12.
+- The GJR variance example uses the sign-constrained SciPy SLSQP
+  [reference calculation](volatility.py) and the same limits as the
+  [estimator tests](../volatility.rs). The Gaussian log likelihood is
+  89.5011802648649 within 1e−9 and the next variance is
+  5.069066681934672e−5 within 1e−10.

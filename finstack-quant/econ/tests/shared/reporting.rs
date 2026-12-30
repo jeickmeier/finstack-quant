@@ -422,3 +422,272 @@ fn malformed_data_and_invalid_requests_fail_closed() {
         );
     }
 }
+
+fn request(model: ReportModel) -> ReportSpec {
+    ReportSpec {
+        model,
+        options: None,
+        scope: None,
+    }
+}
+
+#[test]
+fn count_uses_requested_information_at_the_same_exposure() {
+    use finstack_quant_econ::{CountModel, CountSpec};
+    for (robust, std_error) in [(false, 0.3535533905932738), (true, 0.46770717334674267)] {
+        let out = report(&request(ReportModel::Count {
+            spec: Box::new(CountSpec {
+                model: CountModel::Poisson,
+                names: vec![],
+                x: vec![vec![]; 4],
+                y: vec![0., 1., 2., 5.],
+                offset: None,
+                exposure: Some(vec![2.; 4]),
+            }),
+            response: "events".into(),
+            robust,
+        }))
+        .unwrap();
+        assert_eq!(out.terms, ["intercept"]);
+        close(out.coefficients[0].estimate, 0.);
+        close(out.coefficients[0].std_error.unwrap(), std_error);
+        close(out.log_likelihood.unwrap(), -7.935461478862429);
+        close(out.residuals.unwrap()[3], 3.);
+        assert_eq!(out.residual_df, Some(3));
+    }
+}
+
+#[test]
+fn censoring_separates_latent_slopes_and_observed_means() {
+    use finstack_quant_econ::{CensoredModel, CensoredSpec};
+    // First two-sided example in golden/limited.json, with its declared tolerance.
+    let out = report(&request(ReportModel::Censored {
+        spec: Box::new(CensoredSpec {
+            model: CensoredModel::Normal,
+            names: vec!["x".into()],
+            x: [vec![vec![-1.]; 5], vec![vec![0.]; 5], vec![vec![1.]; 5]].concat(),
+            y: vec![
+                -2., -1., 0., 1., -1., 0., 1., -2., 0., 2., 2., 0., 1., 2., -1.,
+            ],
+            lower: Some(-2.),
+            upper: Some(2.),
+        }),
+        response: "volume".into(),
+    }))
+    .unwrap();
+    assert!((out.coefficients[1].estimate - 1.0170206600087794).abs() < 2e-5);
+    assert!((out.fitted.unwrap()[0] + 0.598679175878297).abs() < 2e-5);
+    assert!((out.log_likelihood.unwrap() + 24.36393547299503).abs() < 2e-5);
+    assert!((out.aic.unwrap() - 54.72787094599006).abs() < 4e-5);
+}
+
+#[test]
+fn choice_preserves_ordered_thresholds_and_category_coding() {
+    use finstack_quant_econ::{ChoiceEffects, ChoiceModel, ChoiceSpec};
+    let spec = ChoiceSpec {
+        model: ChoiceModel::BinaryProbit,
+        categories: vec!["no".into(), "yes".into()],
+        x: vec![vec![]; 4],
+        names: vec![],
+        y: vec![0, 1, 1, 1],
+        effects: ChoiceEffects::Average,
+        brant: false,
+        omit: None,
+        threshold: None,
+    };
+    let binary = report(&request(ReportModel::Choice {
+        spec: Box::new(spec.clone()),
+        response: "purchase".into(),
+    }))
+    .unwrap();
+    close(binary.coefficients[0].estimate, 0.6744897501960817);
+    close(binary.null_log_likelihood.unwrap(), -2.249340578475233);
+    close(binary.fitted.unwrap()[0], 0.75);
+    for model in [ChoiceModel::OrderedLogit, ChoiceModel::MultinomialLogit] {
+        let multi = report(&request(ReportModel::Choice {
+            spec: Box::new(ChoiceSpec {
+                model,
+                categories: vec!["low".into(), "medium".into(), "high".into()],
+                x: vec![vec![]; 6],
+                y: vec![0, 0, 1, 1, 2, 2],
+                ..spec.clone()
+            }),
+            response: "priority".into(),
+        }))
+        .unwrap();
+        close(multi.log_likelihood.unwrap(), -6.591673732008658);
+        close(multi.null_log_likelihood.unwrap(), -6.591673732008658);
+        assert!(multi.fitted.is_none() && multi.residuals.is_none());
+        if model == ChoiceModel::OrderedLogit {
+            assert_eq!(multi.terms, ["cut[1]", "cut[2]"]);
+            close(multi.coefficients[0].estimate, -std::f64::consts::LN_2);
+            close(multi.coefficients[1].estimate, std::f64::consts::LN_2);
+        } else {
+            close(multi.coefficients[0].estimate, 0.);
+            close(multi.coefficients[1].estimate, 0.);
+        }
+    }
+}
+
+#[test]
+fn huber_retains_original_response_units_and_reports_point_predictions() {
+    use finstack_quant_econ::{RobustSpec, robust};
+    let spec = RobustSpec {
+        names: vec!["x".into()],
+        intercept: true,
+        tuning: 1.345,
+        tolerance: 1e-8,
+        max_iterations: 100,
+        bootstrap: None,
+    };
+    let fit = robust(&[-2., -1., 0., 1., 2.], &[-3., -2., 2., 4., 9.], &spec).unwrap();
+    let out = report(&request(ReportModel::Robust {
+        fit: Box::new(fit),
+        response: "output".into(),
+        predict: Some(vec![3.]),
+    }))
+    .unwrap();
+    close(out.coefficients[0].estimate, 2.);
+    close(out.coefficients[1].estimate, 3.);
+    close(out.residuals.unwrap()[1], -1.);
+    close(out.predictions[0].estimate.unwrap(), 11.);
+    assert_eq!(out.coefficient_band, ReportBand::Unavailable);
+    assert!(out.predictions[0].lower.is_none());
+    assert!(out.weights.is_none());
+}
+
+#[test]
+fn quantile_percentiles_preserve_axes_and_forbid_relabelling() {
+    use finstack_quant_econ::{BootstrapSpec, QuantileSpec, quantile};
+    let fit = quantile(
+        &[0., 1., 0., 1., 0., 1., 0., 1., 0., 1.],
+        &[0., 2., 1., 4., 2., 8., 3., 15., 4., 19.],
+        &QuantileSpec {
+            names: vec!["x".into()],
+            intercept: true,
+            quantiles: vec![0.25, 0.75],
+            bootstrap: Some(BootstrapSpec {
+                seed: 11,
+                replications: 24,
+                level: 0.9,
+                clusters: Some(vec![1, 1, 2, 2, 3, 3, 4, 4, 5, 5]),
+            }),
+        },
+    )
+    .unwrap();
+    let mut spec = request(ReportModel::Quantile {
+        fit: Box::new(fit),
+        response: "y".into(),
+        predict: Some(vec![0., 1.]),
+    });
+    let out = report(&spec).unwrap();
+    assert_eq!(out.equations, ["y [q=0.25]", "y [q=0.75]"]);
+    close(out.level, 0.9);
+    assert_eq!(out.coefficient_band, ReportBand::Percentile);
+    close(out.coefficients[1].lower.unwrap(), 2.);
+    close(out.coefficients[2].upper.unwrap(), 4.);
+    close(out.coefficients[3].std_error.unwrap(), 4.035844828317966);
+    assert!(out.coefficients[3].statistic.is_none());
+    for (r, value) in out.predictions.iter().zip([1., 3., 4., 15.]) {
+        close(r.estimate.unwrap(), value);
+    }
+    assert_eq!(out.predictions.len(), 4);
+    assert_eq!(out.to_table().unwrap().row_count, 4);
+    assert!(out.csv.contains("percentile"));
+    let mut malformed = out;
+    malformed.simultaneous = true;
+    assert!(malformed.to_table().is_err());
+    spec.scope = Some(ReportOptions {
+        level: Some(0.95),
+        ..Default::default()
+    });
+    assert!(report(&spec).is_err());
+    spec.scope = Some(ReportOptions {
+        simultaneous: Some(true),
+        ..Default::default()
+    });
+    assert!(report(&spec).is_err());
+    spec.scope = None;
+    if let ReportModel::Quantile { fit, .. } = &mut spec.model {
+        fit.uncertainty.as_mut().unwrap().successful.pop();
+    }
+    assert!(report(&spec).is_err());
+}
+
+#[test]
+fn arima_keeps_scored_rows_and_adjusts_intervals_across_horizons() {
+    use finstack_quant_econ::{ArimaSpec, arima};
+    let fit = arima(
+        &[1., 1., 0., 0., 1.],
+        &ArimaSpec {
+            p: 1,
+            d: 0,
+            q: 0,
+            intercept: false,
+            select_p: false,
+            horizon: 2,
+        },
+    )
+    .unwrap();
+    let mut spec = request(ReportModel::Arima {
+        fit: Box::new(fit),
+        response: "level".into(),
+    });
+    let out = report(&spec).unwrap();
+    assert_eq!(out.rows, [1, 2, 3, 4]);
+    close(out.level, 0.68);
+    close(out.coefficients[0].estimate, 0.5);
+    close(out.log_likelihood.unwrap(), -3.7140956267952383);
+    close(out.predictions[0].estimate.unwrap(), 0.5);
+    close(out.predictions[1].estimate.unwrap(), 0.25);
+    close(out.predictions[1].upper.unwrap(), 0.9308587689035247);
+    spec.scope = Some(ReportOptions {
+        simultaneous: Some(true),
+        ..Default::default()
+    });
+    let simultaneous = report(&spec).unwrap();
+    close(
+        simultaneous.predictions[1].upper.unwrap(),
+        1.2119867356132077,
+    );
+    if let ReportModel::Arima { fit, .. } = &mut spec.model {
+        fit.forecast_variance[0] = 2.;
+    }
+    assert!(report(&spec).is_err());
+}
+
+#[test]
+fn gjr_boundary_reports_variance_without_inventing_errors() {
+    use finstack_quant_econ::{GarchModel, GarchSpec, VolatilitySpec, garch};
+    // Independent constrained SLSQP fit from tests/golden/volatility.py.
+    let fit = garch(
+        &[
+            0.003, -0.002, 0.009, 0.009, -0.008, -0.002, 0.002, 0., 0.005, 0.009, -0.007, 0.,
+            -0.007, -0.005, -0.007, 0.001, 0.007, 0.008, -0.008, -0.003, -0.003, 0.008, -0.005,
+            0.007,
+        ],
+        &GarchSpec {
+            model: GarchModel::GjrGarch,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut spec = request(ReportModel::Garch {
+        fit: Box::new(fit),
+        response: "variance".into(),
+        forecast: VolatilitySpec {
+            horizon: 1,
+            seed: 42,
+            simulations: 1000,
+        },
+    });
+    let out = report(&spec).unwrap();
+    assert_eq!(out.coefficient_band, ReportBand::Unavailable);
+    close(out.log_likelihood.unwrap(), 89.5011802648649);
+    assert!((out.predictions[0].estimate.unwrap() - 5.069066681934672e-5).abs() < 1e-10);
+    assert!(out.predictions[0].lower.is_none());
+    if let ReportModel::Garch { fit, .. } = &mut spec.model {
+        fit.names.swap(0, 1);
+    }
+    assert!(report(&spec).is_err());
+}

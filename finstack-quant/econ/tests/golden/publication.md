@@ -42,7 +42,8 @@ need the Python environment for the rendering step.
 | `single.svg` | Prices responding to a prices shock on an open frame, 6 × 4 inches on pale blue. |
 | `intervals.svg` | Dark theme, annotations and searchable labels with literal angle brackets and ampersands. The second panel has a gap at quarter 2. |
 | `intervals.png` | The same 10 × 5 inch page at 180 dpi, or 1800 × 900 pixels. |
-| `index.html` | Nine precomputed combinations of response and shock plus a collapsible whisker chart. |
+| `differences.png` | The group contrast at two quantiles with percentile endpoints from resampling whole pairs. |
+| `index.html` | Nine response and shock combinations, a signed interval example and the group contrasts with a model report. |
 
 Open each local `index.html` in a browser supporting CSS `:has()` with the
 network disabled. Select **prices** under Response and **output** under Shock.
@@ -64,6 +65,14 @@ inspect the coordinates, broken ribbons, vertical bars, source order after
 selection, annotation anchor, clipping, vector labels, raster size, resolution
 and embedded assets. Both estimates and bands preserve their original units.
 The plot helper pads display limits for markers and leaves native ranges intact.
+
+Each producer estimates the same [paired quantile study](2026-12-30-shared.md#quantile-bootstrap-table-reference)
+once. Both the report and the figure use that fit. Open **Group differences
+across conditional quantiles** to see estimates of 3 and 12 USD at the
+lower and upper quartiles. The 90% percentile limits are [2, 12] and
+[3.45, 15]. These describe sampling uncertainty in the contrasts.
+The five pairs and 24 bootstrap draws illustrate the interface and
+provide a small reproducible control. They cannot establish coverage.
 
 See the [model and view inventory](exhibits.md) for typed adapters and
 explicit series. The plotting example illustrates lines and intervals. It

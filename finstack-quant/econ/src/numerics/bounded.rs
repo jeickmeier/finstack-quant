@@ -23,6 +23,8 @@ pub enum BoundOptimizer {
     Lbfgs,
     /// Projected dense inverse BFGS.
     Bfgs,
+    /// Active-set least squares with a rank-checked thin SVD on each free face.
+    ActiveSet,
     /// Feasible Nelder–Mead with an independent projected-score check.
     Simplex,
     /// Minimize along one finite interval by endpoint scores and a bracketed Brent solve.
@@ -75,6 +77,12 @@ pub struct BoundedRegressionFit {
     pub gradient: Vec<f64>,
     /// Derivatives after removing outward descent at active limits.
     pub projected_gradient: Vec<f64>,
+    /// Nonnegative floor multipliers in coefficient order. These are subtracted
+    /// from the objective gradient in the stationarity equation.
+    pub lower_multipliers: Vec<f64>,
+    /// Nonnegative cap multipliers in coefficient order. These are added
+    /// to the objective gradient in the stationarity equation.
+    pub upper_multipliers: Vec<f64>,
     /// Completed optimizer updates, or Brent interior evaluations for scalar minimization.
     pub iterations: usize,
     /// Initial coefficients transformed by identity, log distance to one
@@ -117,6 +125,7 @@ pub fn bounded_regression(spec: &BoundedRegressionSpec) -> Result<BoundedRegress
     }
     let cells = n.saturating_mul(p);
     let evals = match spec.method {
+        BoundOptimizer::ActiveSet => p.saturating_mul(64).saturating_add(8),
         BoundOptimizer::Simplex => p.saturating_mul(3).saturating_add(8),
         BoundOptimizer::Scalar => 4,
         _ => 84,
@@ -168,8 +177,8 @@ pub fn bounded_regression(spec: &BoundedRegressionSpec) -> Result<BoundedRegress
     let scaled_y = &y / units;
     let problem = BoxProblem {
         bounds: &bounds,
-        objective: &|x| 0.5 * (&scaled_x * x - &scaled_y).norm_squared(),
-        gradient: &|x| scaled_x.tr_mul(&(&scaled_x * x - &scaled_y)),
+        design: &scaled_x,
+        response: &scaled_y,
     };
     let start = Vector::from_column_slice(&spec.initial);
     let target = scaled_x.tr_mul(&scaled_y);
@@ -193,14 +202,18 @@ pub fn bounded_regression(spec: &BoundedRegressionSpec) -> Result<BoundedRegress
     let objective = 0.5 * residuals.norm_squared();
     let gradient = -design.tr_mul(&residuals);
     let projected = problem.projected(&point, &gradient);
-    check_finite(
-        point
-            .iter()
-            .chain(&fitted)
-            .chain(&residuals)
-            .chain(&gradient)
-            .chain([&objective, &log_jacobian]),
-    )?;
+    if point
+        .iter()
+        .chain(&fitted)
+        .chain(&residuals)
+        .chain(&gradient)
+        .chain([&objective, &log_jacobian])
+        .any(|v| !v.is_finite())
+    {
+        return Err(Error::Computation(
+            "bounded estimate exceeds finite binary64 range".into(),
+        ));
+    }
     // A large exposure must not mask a missing small exposure. Qualify
     // each score against the same criterion in its own column's units.
     if projected
@@ -212,6 +225,13 @@ pub fn bounded_regression(spec: &BoundedRegressionSpec) -> Result<BoundedRegress
             "bounded estimate failed projected score check".into(),
         ));
     }
+    // Only an exactly active bound can carry a multiplier. Projection
+    // removes the outward component, leaving the Lagrangian gradient.
+    let (lower_multipliers, upper_multipliers) = gradient
+        .iter()
+        .zip(&projected)
+        .map(|(g, p)| ((g - p).max(0.), (p - g).max(0.)))
+        .unzip();
     Ok(BoundedRegressionFit {
         names: spec.names.clone(),
         method: spec.method,
@@ -221,6 +241,8 @@ pub fn bounded_regression(spec: &BoundedRegressionSpec) -> Result<BoundedRegress
         objective,
         gradient: gradient.as_slice().to_vec(),
         projected_gradient: projected.as_slice().to_vec(),
+        lower_multipliers,
+        upper_multipliers,
         iterations,
         unconstrained,
         decoded,

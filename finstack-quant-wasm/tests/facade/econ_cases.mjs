@@ -90,6 +90,19 @@ export const econCases = {
       reference(fit.trend[i], value)
     );
     reference(fit.cycle[2], 4.083333333333333);
+    const chart = econ.exhibit({
+      title: 'Output gap',
+      source: 'HP impulse',
+      x_label: 'Quarter',
+      x_unit: 'index',
+      data: { hp: { fit, variable: 'output', unit: 'USD' } },
+      groups: ['cycle'],
+    });
+    equal(chart.panels[0].series.length, 1);
+    const cycle = chart.panels[0].series[0];
+    equal(cycle.group, 'cycle');
+    vector(cycle.x, [1, 2, 3, 4, 5]);
+    reference(cycle.y[2], 4.083333333333333);
     const boosted = econ.hp({ ...spec, iterations: 2 });
     equal(boosted.iterations, 2);
     reference(boosted.trend[2], 6.71875);
@@ -232,16 +245,21 @@ export const econCases = {
         )
       );
     }
-    // NumPy PCG64 schedule and R offset regressions in 2026-12-29-inference.md.
-    const seeded = econ.wildCluster(design, outcome, {
-      ...base,
-      restricted: true,
-      weights: 'webb',
-      seed: 42,
-      replications: 31,
-    });
-    equal(seeded.seed, 42);
-    equal(JSON.stringify(seeded.exceedances), JSON.stringify([3, 1, 24, 15, 3]));
+    // NumPy PCG64 schedule and R CR1 controls in golden/2026-12-29-inference.md and golden/generators.md.
+    for (const [replications, exceedances] of [
+      [31, [3, 1, 24, 15, 3]],
+      [2000, [88, 70, 1686, 954, 110]],
+    ]) {
+      const seeded = econ.wildCluster(design, outcome, {
+        ...base,
+        restricted: true,
+        weights: 'webb',
+        seed: 42,
+        replications,
+      });
+      equal(seeded.seed, 42);
+      equal(JSON.stringify(seeded.exceedances), JSON.stringify(exceedances));
+    }
     rejects(
       'validation',
       () =>
@@ -939,6 +957,13 @@ export const econCases = {
     );
     equal(forecast instanceof Float64Array, true);
     vector(forecast, [5, -1]);
+    const report = econ.report({
+      model: { kind: 'robust', fit, response: 'return', predict: [2, -1] },
+    });
+    equal(report.coefficient_band, 'percentile');
+    equal(report.prediction_band, 'unavailable');
+    close(report.predictions[0].estimate, 5);
+    close(report.predictions[1].estimate, -1);
     const clipped = econ.robust([], [-100, -2, -1, 1, 2, 100], { names: [], intercept: true });
     vector(econ.predictRobust(clipped, [], []), [0]);
     // Median absolute residual 2, normal consistency factor and Huber cutoff 1.345.
@@ -963,6 +988,15 @@ export const econCases = {
     vector(fit.singular_values, [3.1622776601683795]);
     vector(fit.eigenvalues, [5]);
     vector(fit.explained_variance, [1]);
+    const chart = econ.exhibit({
+      title: 'Collinear pair',
+      source: 'Rank-one training sample',
+      x_label: 'Component',
+      x_unit: 'ordinal',
+      data: { pca: fit },
+    });
+    vector(chart.panels[0].series[0].x, [1]);
+    vector(chart.panels[0].series[0].y, [1]);
     const saved = JSON.parse(JSON.stringify(fit));
     const projected = econ.projectPca(saved, new Float64Array([2, 4, -3, -6]), spec.names);
     vector(projected.flat(), [4.47213595499958, -6.708203932499369]);
@@ -1405,6 +1439,15 @@ export const econCases = {
     vector(fit.filtered_mean, [1, 1]);
     vector(fit.filtered_covariance, [0.75, 1]);
     vector(fit.forecast_covariance, [4.25]);
+    const chart = econ.exhibit({
+      title: 'Filtered state',
+      source: 'One missing observation',
+      x_label: 'Date',
+      x_unit: 'index',
+      data: { kalman: { fit, names: ['output'], units: ['USD'], view: 'filtered' } },
+    });
+    vector(chart.panels[0].series[0].x, [0, 1]);
+    vector(chart.panels[0].series[0].y, [1, 1]);
     rejects('invalid_type', () => econ.kalman([4, undefined], spec));
     rejects('validation', () => econ.kalman([4, NaN], spec));
   },

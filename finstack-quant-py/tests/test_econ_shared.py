@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
 
 from finstack_quant import econ
+
+if TYPE_CHECKING:
+    from finstack_quant._wire import econ as wire
 
 
 def _example(name: str) -> Any:
@@ -23,6 +26,7 @@ def _example(name: str) -> Any:
         ("matrix_diagnostics", "matrix_diagnostics"),
         ("bounded_regression", "bounded_regression"),
         ("expectation", "expectation"),
+        ("generate_batch", "generator_batch"),
         ("generate_sample", "generator"),
         ("dataset", "dataset"),
         ("report", "report"),
@@ -146,6 +150,8 @@ def test_binding_regression_coefficient_and_gaussian_moments() -> None:
     assert fit["objective"] == pytest.approx(6.0, abs=1e-7)
     assert fit["gradient"] == pytest.approx([-4.0, 0.0], abs=1e-7)
     assert fit["projected_gradient"] == pytest.approx([0.0, 0.0], abs=1e-7)
+    assert fit["lower_multipliers"] == pytest.approx([0.0, 0.0], abs=1e-7)
+    assert fit["upper_multipliers"] == pytest.approx([4.0, 0.0], abs=1e-7)
     # Isserlis' theorem for a centered Gaussian with marginal variance four and covariance one.
     request = _example("expectation")
     moments = econ.expectation(request)
@@ -154,6 +160,53 @@ def test_binding_regression_coefficient_and_gaussian_moments() -> None:
     assert moments["values"] == pytest.approx([1.0, 48.0], abs=1e-10)
     with pytest.raises(ValueError, match="unsupported order"):
         econ.expectation({**request, "order": 3})
+
+
+@pytest.mark.parametrize("solver", ["newton", "trust_region"])
+def test_bounded_positive_root_from_poor_start(solver: wire.SteadySolver) -> None:
+    """Repeat the analytic x² = 4 comparison in golden/julia/optional on both Quant solvers."""
+    fit = econ.steady_state({
+        "variables": [{"name": "x", "initial": 0.01, "lower": 0.0}],
+        "equations": [{"label": "production", "residual": [{"current": "x"}, {"pow": 2}, {"constant": 4}, "sub"]}],
+        "solver": solver,
+    })
+    assert fit["levels"] == pytest.approx([2.0], abs=3e-11)
+    assert fit["residuals"] == pytest.approx([0.0], abs=1e-10)
+    assert fit["current"] == pytest.approx([4.0], abs=6e-11)
+
+
+@pytest.mark.parametrize("solver", ["newton", "trust_region"])
+def test_stationary_point_with_nonzero_residual_is_not_an_equilibrium(solver: wire.SteadySolver) -> None:
+    """The residual q squared plus one is stationary at zero and strictly positive everywhere."""
+    with pytest.raises(RuntimeError, match="stationary non-root at clearing"):
+        econ.steady_state({
+            "variables": [{"name": "q", "initial": 0}],
+            "equations": [
+                {"label": "clearing", "residual": [{"current": "q"}, {"current": "q"}, "mul", {"constant": 1}, "add"]}
+            ],
+            "solver": solver,
+        })
+
+
+def test_active_set_distinguishes_floor_and_cap_and_enforces_iteration_budget() -> None:
+    """At (0, 1) the score gradient (1, -5) is balanced by the two one-sided constraints."""
+    spec: wire.BoundedRegressionSpec = {
+        "x": [[1, 0], [0, 1], [1, 1]],
+        "y": [-3, 4, 3],
+        "names": ["floor", "cap"],
+        "initial": [0.5, 0.5],
+        "bounds": [{"lower": 0}, {"upper": 1}],
+        "method": "active_set",
+    }
+    fit = econ.bounded_regression(spec)
+    assert fit["coefficients"] == pytest.approx([0, 1], abs=1e-12)
+    assert fit["gradient"] == pytest.approx([1, -5], abs=1e-12)
+    assert fit["lower_multipliers"] == pytest.approx([1, 0], abs=1e-12)
+    assert fit["upper_multipliers"] == pytest.approx([0, 5], abs=1e-12)
+    assert fit["projected_gradient"] == pytest.approx([0, 0], abs=1e-12)
+    assert fit["objective"] == pytest.approx(11, abs=1e-12)
+    with pytest.raises(RuntimeError, match="iteration"):
+        econ.bounded_regression({**spec, "max_iterations": 1})
 
 
 def test_fixed_innovations_and_observation_mask() -> None:
@@ -184,6 +237,59 @@ def test_indexed_generator_preserves_full_seed_and_burn_in() -> None:
     )
 
 
+def test_generator_batch_keeps_absolute_streams_and_partial_chunks() -> None:
+    """Use the independent PCG64 control in golden/generators.md with a final short chunk."""
+    sample: wire.GeneratorSpec = {
+        "design": {"family": "hac", "parameters": {"rho": 0.5}},
+        "observations": 2,
+        "burn_in": 1,
+        "source": {"kind": "seeded", "seed": "18446744073709551615", "replicate": 1234567},
+    }
+    request: wire.GeneratorBatchSpec = {"sample": sample, "replications": 3, "chunk_size": 2}
+    batch = econ.generate_batch(request)
+    assert batch["seed"] == "18446744073709551615"
+    assert batch["failed"] == 0
+    assert [draw["replicate"] for draw in batch["outcomes"]] == [1234567, 1234568, 1234569]
+    assert [draw["error"] for draw in batch["outcomes"]] == [None, None, None]
+    first = batch["outcomes"][0]["sample"]
+    assert first is not None
+    np.testing.assert_allclose(
+        first["innovations"],
+        [[-2.544124294232863], [-0.36245517382735193], [0.10599935216400727]],
+        atol=1e-13,
+        rtol=0,
+    )
+    assert batch == econ.generate_batch({**request, "chunk_size": 1})
+    assert batch == econ.generate_batch({**request, "chunk_size": 3})
+    # Independent first coordinates for these streams are -2.5441, -1.0881 and 1.1189.
+    # Only the first policy effect exceeds the representable range.
+    stress: wire.GeneratorSpec = {
+        "design": {"family": "policy_effects", "parameters": {"effects": [0.0], "std": 1e308, "correlation": 0.0}},
+        "observations": 1,
+        "source": sample["source"],
+    }
+    failed = econ.generate_batch({**request, "sample": stress})
+    assert failed["failed"] == 1
+    bad, second, third = failed["outcomes"]
+    assert bad["replicate"] == 1234567
+    assert bad["sample"] is None
+    assert bad["error"]
+    assert second["sample"] is not None
+    assert third["sample"] is not None
+    assert second["sample"]["innovations"][0][0] == pytest.approx(-1.0881197815209869, abs=1e-13)
+    assert third["sample"]["innovations"][0][0] == pytest.approx(1.1188575611885438, abs=1e-13)
+    assert failed == econ.generate_batch({**request, "sample": stress, "chunk_size": 1})
+    with pytest.raises(ValueError, match="chunk size"):
+        econ.generate_batch({**request, "chunk_size": 0})
+    with pytest.raises(ValueError, match="seeded sample"):
+        econ.generate_batch({**request, "sample": _example("generator")})
+    with pytest.raises(ValueError, match="replicate index overflow"):
+        econ.generate_batch({
+            **request,
+            "sample": {**sample, "source": {"kind": "seeded", "seed": "1", "replicate": 4294967295}},
+        })
+
+
 def test_pinned_synthetic_world_table_and_integrity_failure() -> None:
     spec = _example("dataset")
     result = econ.dataset(spec)
@@ -211,6 +317,72 @@ def test_report_preserves_unrounded_estimates_and_local_term_order() -> None:
     assert override["coefficients"][0]["estimate"] == pytest.approx(2.0, abs=1e-12)
     with pytest.raises(ValueError, match="term order"):
         econ.report({**request, "scope": {"terms": ["x"]}})
+
+
+def test_poisson_report_and_exhibit_keep_the_exposure_scale() -> None:
+    """Eight events over eight exposure units imply a zero log rate and two events per row."""
+    spec: wire.CountSpec = {
+        "model": "poisson",
+        "names": [],
+        "x": [[], [], [], []],
+        "y": [0, 1, 2, 5],
+        "exposure": [2, 2, 2, 2],
+    }
+    report = econ.report({"model": {"kind": "count", "spec": spec, "response": "claims", "robust": False}})
+    assert report["level"] == 0.9
+    assert report["coefficients"][0]["estimate"] == pytest.approx(0, abs=1e-10)
+    # Model-based inverse information is 1/8.
+    assert report["coefficients"][0]["std_error"] == pytest.approx(0.3535533905932738, abs=1e-10)
+    chart = econ.exhibit({
+        "title": "Expected claims",
+        "source": "Poisson exposure control",
+        "x_label": "Policy",
+        "x_unit": "index",
+        "data": {"count": econ.count_regression(spec)},
+    })
+    assert chart.panels[0]["series"][0]["y"] == pytest.approx([2, 2, 2, 2], abs=1e-10)
+
+
+def test_quantile_report_and_exhibit_keep_the_cluster_bootstrap_intervals() -> None:
+    """Independent order statistics and NumPy bootstrap controls in golden/2026-12-30-shared.md."""
+    fit = econ.quantile(
+        [[0], [1], [0], [1], [0], [1], [0], [1], [0], [1]],
+        [0, 2, 1, 4, 2, 8, 3, 15, 4, 19],
+        {
+            "names": ["x"],
+            "intercept": True,
+            "quantiles": [0.25, 0.75],
+            "bootstrap": {"seed": 11, "replications": 24, "level": 0.9, "clusters": [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]},
+        },
+    )
+    spec: wire.ReportSpec = {"model": {"kind": "quantile", "fit": fit, "response": "y", "predict": [0, 1]}}
+    report = econ.report(spec)
+    assert report["equations"] == ["y [q=0.25]", "y [q=0.75]"]
+    terms = econ.report_table(report).to_pandas()
+    assert terms["term"].tolist() == ["intercept", "x", "intercept", "x"]
+    assert terms["estimate"].tolist() == pytest.approx([1, 3, 3, 12], abs=1e-10)
+    assert terms["lower"].tolist() == pytest.approx([0, 2, 1.15, 3.45], abs=1e-10)
+    assert terms["upper"].tolist() == pytest.approx([3, 12, 4, 15], abs=1e-10)
+    predictions = econ.report_prediction_table(report).to_pandas()
+    assert predictions["step"].tolist() == [1, 1, 2, 2]
+    assert predictions["estimate"].tolist() == pytest.approx([1, 3, 4, 15], abs=1e-10)
+    with pytest.raises(ValueError, match="stored bootstrap percentiles"):
+        econ.report({**spec, "scope": {"level": 0.95}})
+    chart = econ.exhibit({
+        "title": "Conditional slopes",
+        "source": "Cluster pairs",
+        "x_label": "Quantile",
+        "x_unit": "probability",
+        "variables": ["x"],
+        "level": 0.9,
+        "data": {"quantile": {"fit": fit, "units": ["USD", "USD/year"]}},
+    })
+    slope = chart.panels[0]["series"][0]
+    assert slope["x"] == [0.25, 0.75]
+    assert slope["y"] == pytest.approx([3, 12], abs=1e-10)
+    assert slope["band"] is not None
+    assert slope["band"]["lower"] == pytest.approx([2, 3.45], abs=1e-10)
+    assert slope["band"]["upper"] == pytest.approx([12, 15], abs=1e-10)
 
 
 def test_report_tables_preserve_equation_and_step_axes() -> None:
@@ -269,12 +441,67 @@ def test_study_archive_directory_and_selective_regression_read() -> None:
     selected = econ.study_archive({"read": {"bytes": archive["bytes"], "keys": ["ols"]}})
     result = selected["records"][0]["result"]
     assert "regression" in result
-    regression = result["regression"]
+    regression = cast("wire.StudyResultRegression", result)["regression"]
+    assert isinstance(regression["fit"], dict)
     assert regression["fit"]["coefficients"] == pytest.approx([2.0, 1.3], abs=1e-10)
     assert regression["prediction"] is not None
     assert regression["prediction"]["mean"] == pytest.approx([5.9], abs=1e-10)
     with pytest.raises(ValueError, match="archive size"):
         econ.study_archive({"read": {"bytes": [1, 2, 3]}})
+
+
+def test_selective_archive_replay_feeds_time_series_report_and_binary_exhibit() -> None:
+    """The AR(1) lag cross product is one over sum of squares two. Binary group rates are 1/4 and 3/4."""
+    packed = econ.study_archive({
+        "pack": {
+            "name": "forecast and choice",
+            "compress": True,
+            "entries": [
+                {
+                    "key": "choice",
+                    "input": {
+                        "logit": {
+                            "x": [0, 0, 0, 0, 1, 1, 1, 1],
+                            "y": [0, 0, 0, 1, 0, 1, 1, 1],
+                            "spec": {"names": ["x"], "intercept": True},
+                            "predict": [0, 1],
+                        }
+                    },
+                },
+                {
+                    "key": "forecast",
+                    "input": {
+                        "arima": {
+                            "spec": {"p": 1, "d": 0, "q": 0, "intercept": False, "select_p": False, "horizon": 2},
+                            "y": [1, 1, 0, 0, 1],
+                        }
+                    },
+                },
+            ],
+        },
+    })
+    read = econ.study_archive({"read": {"bytes": packed["bytes"], "keys": ["forecast", "choice"]}})
+    forecast, choice = read["records"]
+    assert "arima" in forecast["result"]
+    arima = cast("wire.StudyResultArima", forecast["result"])["arima"]
+    report = econ.report({"model": {"kind": "arima", "fit": arima, "response": "output"}})
+    assert report["level"] == 0.68
+    assert report["coefficients"][0]["estimate"] == pytest.approx(0.5, abs=1e-12)
+    assert report["predictions"][0]["estimate"] == pytest.approx(0.5, abs=1e-12)
+    assert report["predictions"][1]["estimate"] == pytest.approx(0.25, abs=1e-12)
+    assert "logit" in choice["result"]
+    logit = cast("wire.StudyResultLogit", choice["result"])["logit"]
+    assert logit["prediction"] == pytest.approx([0.25, 0.75], abs=1e-9)
+    chart = econ.exhibit({
+        "title": "Fitted participation",
+        "source": "Two groups of four",
+        "x_label": "Participant",
+        "x_unit": "index",
+        "data": {"logit": logit["fit"]},
+    })
+    series = chart.panels[0]["series"][0]
+    assert series["x"] == [0, 1, 2, 3, 4, 5, 6, 7]
+    assert series["y"] == pytest.approx([0.25, 0.25, 0.25, 0.25, 0.75, 0.75, 0.75, 0.75], abs=1e-9)
 
 
 def test_typed_exhibit_preserves_gaps_and_revalidates_plot_ranges() -> None:

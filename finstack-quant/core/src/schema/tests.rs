@@ -689,6 +689,34 @@ fn projection_closes_objects_and_requires_every_property() {
 }
 
 #[test]
+fn projection_preserves_keyword_named_properties_and_example_values() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "default": {"type": "number", "default": 0.0, "format": "double"},
+            "format": {"type": "string"},
+            "properties": {"type": "boolean"}
+        },
+        "examples": [{"default": 0.25, "format": "decimal", "properties": true}]
+    });
+    let projected = project_llm(&schema, &no_resolver, &LlmProfile::default()).expect("projects");
+    assert_eq!(
+        projected["properties"]["default"],
+        json!({
+            "type": "number",
+            "description": "Defaults to `0.0` when omitted upstream."
+        })
+    );
+    assert_eq!(projected["properties"]["format"], json!({"type": "string"}));
+    assert_eq!(
+        projected["properties"]["properties"],
+        json!({"type": "boolean"})
+    );
+    assert_eq!(projected["properties"].as_object().unwrap().len(), 3);
+    assert_eq!(projected["examples"], schema["examples"]);
+}
+
+#[test]
 fn projection_rewrites_tuples_and_drops_non_portable_keywords() {
     let schema = json!({
         "type": "array",

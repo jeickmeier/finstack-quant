@@ -1,0 +1,3840 @@
+{
+  "$defs": {
+    "CrossOutcome": {
+      "description": "Microeconomic observation rule. The first coefficient is always the intercept.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Independent Gaussian errors of unit variance.",
+          "properties": {
+            "kind": {
+              "const": "ols",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Error standard deviation one half plus the absolute first regressor.",
+          "properties": {
+            "kind": {
+              "const": "hc",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Equally sized contiguous clusters with a shared Gaussian error component.",
+          "properties": {
+            "kind": {
+              "const": "cluster",
+              "type": "string"
+            },
+            "rho": {
+              "description": "Error intraclass correlation between zero and one.",
+              "format": "double",
+              "type": "number"
+            },
+            "size": {
+              "description": "Positive observations per cluster, dividing the sample size.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "size",
+            "rho"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Endogenous first regressor for IV and GMM studies.",
+          "properties": {
+            "direct": {
+              "description": "Direct outcome effects of those instruments. Nonzero entries violate exclusion.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "first_stage": {
+              "description": "First-stage coefficients on independent standard Gaussian instruments.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "iv",
+              "type": "string"
+            },
+            "rho": {
+              "description": "Correlation between first-stage and structural disturbances in [-1,1].",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "first_stage",
+            "direct",
+            "rho"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Binary logistic choice with exact average marginal effects.",
+          "properties": {
+            "kind": {
+              "const": "logit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Binary Gaussian latent choice with exact average marginal effects.",
+          "properties": {
+            "kind": {
+              "const": "probit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ordered probit with zero-based outcome categories.",
+          "properties": {
+            "cutpoints": {
+              "description": "Strictly increasing finite thresholds in latent outcome units.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "ordered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "cutpoints"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Multinomial logit with a zero-index baseline, beta for alternative one.",
+          "properties": {
+            "additional": {
+              "description": "Coefficient rows for alternatives two onward in intercept-first order.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "multinomial",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "additional"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Poisson count with log mean equal to the linear index.",
+          "properties": {
+            "kind": {
+              "const": "poisson",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Negative binomial count with variance mean plus squared mean divided by size.",
+          "properties": {
+            "kind": {
+              "const": "negative_binomial",
+              "type": "string"
+            },
+            "size": {
+              "description": "Gamma mixing shape, at least one half.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "size"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Lower-censored Gaussian outcome.",
+          "properties": {
+            "floor": {
+              "description": "Censoring threshold in outcome units.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "tobit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "floor"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Gaussian sample with outcomes below a lower bound unobserved.",
+          "properties": {
+            "floor": {
+              "description": "Minimum observed level.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "truncated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "floor"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Gaussian selection equation with an independent excluded regressor.",
+          "properties": {
+            "kind": {
+              "const": "heckman",
+              "type": "string"
+            },
+            "rho": {
+              "description": "Correlation of selection and outcome errors in [-1,1].",
+              "format": "double",
+              "type": "number"
+            },
+            "selection": {
+              "description": "Coefficients for intercept, shared regressors and the additional exclusion.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "selection",
+            "rho"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Heteroskedastic Gaussian error centered at a specified quantile.",
+          "properties": {
+            "kind": {
+              "const": "quantile",
+              "type": "string"
+            },
+            "probability": {
+              "description": "Conditional probability strictly between zero and one.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "probability"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sharp discontinuity in the first regressor.",
+          "properties": {
+            "cutoff": {
+              "description": "Running-variable value at which treatment starts.",
+              "format": "double",
+              "type": "number"
+            },
+            "effect": {
+              "description": "Additive change in the conditional mean at the cutoff.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "discontinuity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "cutoff",
+            "effect"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FactorDesign": {
+      "additionalProperties": false,
+      "description": "A vector autoregression drives location factors and optionally conditional scales.",
+      "properties": {
+        "degrees": {
+          "description": "Optional degrees of freedom above two for unit-variance Student idiosyncratic\ninnovations. Omit for normal errors.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "impact": {
+          "description": "Optional factor-by-shock impact matrix. Identity by default. A rectangular\nmatrix can restrict shocks to the current block of a companion transition.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "lagged": {
+          "description": "Optional loading rows on previous factors for distributed common shocks.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "loadings": {
+          "description": "Series by factor location loadings.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "log_scale": {
+          "description": "Optional rows loading factors into the log conditional innovation scale.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "persistence": {
+          "description": "Stationary persistence of series-specific errors, initialized at zero.",
+          "format": "double",
+          "type": "number"
+        },
+        "quantile": {
+          "description": "Optional conditional quantile probability for population targets.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "quarterly": {
+          "default": 0,
+          "description": "Number of final columns reporting quarterly sums with weights 1,2,3,2,1.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "std": {
+          "description": "Nonnegative idiosyncratic innovation standard deviation before scaling.",
+          "format": "double",
+          "type": "number"
+        },
+        "transition": {
+          "description": "Square one-step factor transition, initialized at zero, with unit normal shocks.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "transition",
+        "loadings",
+        "persistence",
+        "std"
+      ],
+      "type": "object"
+    },
+    "GeneratorDesign": {
+      "description": "Economic law and the parameters defining its population and latent quantities.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Independent cross section or grouped observations with no burn-in.",
+          "properties": {
+            "family": {
+              "const": "cross",
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "beta": {
+                  "description": "Intercept then slopes on one or more unit-variance normal predictors.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "outcome": {
+                  "$ref": "#/$defs/CrossOutcome",
+                  "description": "Observation, endogeneity, selection or assignment mechanism."
+                }
+              },
+              "required": [
+                "beta",
+                "outcome"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "family",
+            "parameters"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Logit selection on observables and a constant additive treatment effect.",
+          "properties": {
+            "family": {
+              "const": "propensity",
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "assignment": {
+                  "description": "Intercept and predictor slopes determining log odds of treatment.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "effect": {
+                  "description": "Treated minus untreated outcome in levels.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "outcome": {
+                  "description": "Intercept and slopes for the untreated conditional mean.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "assignment",
+                "outcome",
+                "effect"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "family",
+            "parameters"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Serially dependent errors for long-run covariance studies.",
+          "properties": {
+            "family": {
+              "const": "hac",
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "rho": {
+                  "description": "Stationary autoregressive slope with unit innovation variance.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "rho"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "family",
+            "parameters"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Balanced entity-major dynamic panel with correlated random effects.",
+          "properties": {
+            "family": {
+              "const": "panel",
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "beta": {
+                  "description": "Intercept and contemporary regressor slope.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "common_std": {
+                  "description": "Standard deviation of a common date shock.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "mundlak": {
+                  "description": "Unit-effect loading on the entity's mean regressor.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "periods": {
+                  "description": "Observations per entity, dividing the retained row count.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "persistence": {
+                  "description": "Lagged dependent-variable coefficient, initial level zero.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "serial": {
+                  "description": "AR coefficient on idiosyncratic disturbances initialized at zero.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "periods",
+                "beta",
+                "mundlak",
+                "persistence",
+                "serial",
+                "common_std"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "family",
+            "parameters"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Balanced staggered adoption with explicit cohorts and event-time effects.",
+          "properties": {
+            "family": {
+              "const": "staggered",
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "cohorts": {
+                  "description": "One-based adoption date per entity, zero for never treated.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "effects": {
+                  "description": "Effects by entity then nonnegative event time, empty for never treated.",
+                  "items": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "pretrend": {
+                  "description": "Slope on negative event times, zero for parallel trends.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "slope": {
+                  "description": "Slope on independent observed controls.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "cohorts",
+                "effects",
+                "pretrend",
+                "slope"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "family",
+            "parameters"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Single-series models and related spectral, volatility and lag benchmarks.",
+          "properties": {
+            "family": {
+              "const": "time",
+              "type": "string"
+            },
+            "parameters": {
+              "$ref": "#/$defs/TimeDesign"
+            }
+          },
+          "required": [
+            "family",
+            "parameters"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Multivariate structural dynamics and population response targets.",
+          "properties": {
+            "family": {
+              "const": "vector",
+              "type": "string"
+            },
+            "parameters": {
+              "$ref": "#/$defs/VectorDesign"
+            }
+          },
+          "required": [
+            "family",
+            "parameters"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Common factors, lagged loadings, scale variation and temporal aggregation.",
+          "properties": {
+            "family": {
+              "const": "factors",
+              "type": "string"
+            },
+            "parameters": {
+              "$ref": "#/$defs/FactorDesign"
+            }
+          },
+          "required": [
+            "family",
+            "parameters"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Constant conditional correlation with diagonal GARCH(1,1) variance laws.",
+          "properties": {
+            "family": {
+              "const": "multivariate_garch",
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "alpha": {
+                  "description": "Nonnegative coefficient on own lagged squared innovation.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "beta": {
+                  "description": "Nonnegative coefficient on own lagged variance, with alpha plus beta below one.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "impact": {
+                  "description": "Lower-triangular correlation factor with unit row norms.",
+                  "items": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "omega": {
+                  "description": "Positive variance intercept by series.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "impact",
+                "omega",
+                "alpha",
+                "beta"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "family",
+            "parameters"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Linear or pruned structural economy observed with trends and measurement noise.",
+          "properties": {
+            "family": {
+              "const": "structural",
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "initial": {
+                  "description": "Pre-sample deviations in declared variable order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "measurement_std": {
+                  "description": "Independent nonnegative observation error standard deviations.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "observables": {
+                  "description": "Observable variable names in output order.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "order": {
+                  "description": "Approximation order one, two or three.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "policy": {
+                  "$ref": "#/$defs/PolicySpec",
+                  "description": "Structural policy equations and equilibrium controls."
+                },
+                "scale": {
+                  "description": "Common nonnegative standard deviation of structural innovations.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "trends": {
+                  "description": "Additive trend per step by observable, zero at the first simulated date.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "policy",
+                "order",
+                "scale",
+                "initial",
+                "observables",
+                "trends",
+                "measurement_std"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "family",
+            "parameters"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Gaussian policy-effect draws around a reference response path.",
+          "properties": {
+            "family": {
+              "const": "policy_effects",
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "correlation": {
+                  "description": "Correlation between adjacent horizons in [-1,1].",
+                  "format": "double",
+                  "type": "number"
+                },
+                "effects": {
+                  "description": "Mean effect by horizon, starting at impact.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "std": {
+                  "description": "Nonnegative standard deviation common to all horizons.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "effects",
+                "std",
+                "correlation"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "family",
+            "parameters"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GeneratorSource": {
+      "description": "Reproducible primitive randomness, independent of the economic model's shock transformation.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Supply standard-normal coordinates, one row per step including burn-in.",
+          "properties": {
+            "innovations": {
+              "description": "Rectangular finite matrix in the selected design's draw order.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "fixed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "innovations"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A single indexed PCG64 stream. No preceding replicate needs to run.",
+          "properties": {
+            "kind": {
+              "const": "seeded",
+              "type": "string"
+            },
+            "replicate": {
+              "description": "Zero-based replicate passed to Core's path stream mixer.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "seed": {
+              "description": "Unsigned 64-bit seed in decimal digits, preserving every bit across hosts.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "seed",
+            "replicate"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GeneratorSpec": {
+      "additionalProperties": false,
+      "description": "One indexed study. Burn-in and masking never change the primitive draw sequence.",
+      "properties": {
+        "burn_in": {
+          "default": 0,
+          "description": "Additional initial rows to generate before retaining observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "design": {
+          "$ref": "#/$defs/GeneratorDesign",
+          "description": "Model, coefficients, scales and initial conditions."
+        },
+        "mask": {
+          "description": "Optional retained-row by output-column availability, true for observed entries.",
+          "items": {
+            "items": {
+              "type": "boolean"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "observations": {
+          "description": "Positive number of returned rows. Panel and staggered studies are entity-major.\nPanel VAR and pooled mean group studies have one row per date.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/GeneratorSource",
+          "description": "Supplied normal coordinates or a reproducible indexed stream."
+        }
+      },
+      "required": [
+        "design",
+        "observations",
+        "source"
+      ],
+      "type": "object"
+    },
+    "ModelAgent": {
+      "additionalProperties": false,
+      "description": "Discounted flow objective or Lagrangian. Include multipliers in the\nobjective explicitly when constraints affect marginal incentives.",
+      "properties": {
+        "controls": {
+          "description": "Endogenous symbols optimized by this agent.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "discount": {
+          "default": 1.0,
+          "description": "Discount factor in (0, 1], default one.",
+          "format": "double",
+          "type": "number"
+        },
+        "information": {
+          "description": "Information set for conditional marginal payoffs. Defaults to public.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "information_cost": {
+          "default": [],
+          "description": "Optional flow information cost subtracted before differentiation.",
+          "items": {
+            "$ref": "#/$defs/ModelOp"
+          },
+          "type": "array"
+        },
+        "laws": {
+          "default": [],
+          "description": "Additional constraints or laws of motion, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelEquation"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Agent label used as a prefix on generated optimality conditions.",
+          "type": "string"
+        },
+        "objective": {
+          "description": "Flow payoff in postfix order.",
+          "items": {
+            "$ref": "#/$defs/ModelOp"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "controls",
+        "objective"
+      ],
+      "type": "object"
+    },
+    "ModelBlock": {
+      "additionalProperties": false,
+      "description": "A reusable collection of equations with explicit assembly dependencies.",
+      "properties": {
+        "equations": {
+          "description": "Residuals in declaration order within the block.",
+          "items": {
+            "$ref": "#/$defs/ModelEquation"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Unique block name.",
+          "type": "string"
+        },
+        "requires": {
+          "default": [],
+          "description": "Other blocks that must precede this one. Defaults to none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "equations"
+      ],
+      "type": "object"
+    },
+    "ModelEquation": {
+      "additionalProperties": false,
+      "description": "A labelled restriction with the convention residual equals zero.",
+      "properties": {
+        "label": {
+          "description": "Unique diagnostic identifier across the model.",
+          "type": "string"
+        },
+        "residual": {
+          "description": "Scalar postfix expression.",
+          "items": {
+            "$ref": "#/$defs/ModelOp"
+          },
+          "type": "array"
+        },
+        "role": {
+          "$ref": "#/$defs/ModelRole",
+          "default": "identity",
+          "description": "Interpretation of the equality, default identity."
+        },
+        "scale": {
+          "default": 1.0,
+          "description": "Positive residual divisor for convergence checks, default one.",
+          "format": "double",
+          "type": "number"
+        },
+        "source": {
+          "description": "Optional source reference such as a file and line or paper equation.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "residual"
+      ],
+      "type": "object"
+    },
+    "ModelGrid": {
+      "additionalProperties": false,
+      "description": "A custom quadrature grid for laws, objectives and information costs.",
+      "properties": {
+        "name": {
+          "description": "Unique grid symbol.",
+          "type": "string"
+        },
+        "points": {
+          "description": "Finite, strictly increasing support.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "weights": {
+          "description": "Positive probabilities summing to one, in point order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "points",
+        "weights"
+      ],
+      "type": "object"
+    },
+    "ModelInformation": {
+      "additionalProperties": false,
+      "description": "Conditional distribution of hidden innovations at a given information set.\nOther innovations and all dated levels are conditioned on as supplied.",
+      "properties": {
+        "hidden": {
+          "description": "Innovation symbols integrated out in each conditional expectation.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Unique information set, distinct from the built-in \"public\".",
+          "type": "string"
+        },
+        "outcomes": {
+          "description": "Joint shock realizations, one row per outcome in hidden symbol order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "weights": {
+          "description": "Positive conditional probabilities summing to one.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "hidden",
+        "outcomes",
+        "weights"
+      ],
+      "type": "object"
+    },
+    "ModelOp": {
+      "description": "Postfix scalar operations. Binary operators consume the left operand\nfollowed by the right. A complete formula leaves exactly one value.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Finite real constant.",
+          "properties": {
+            "constant": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "constant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Value of a declared parameter.",
+          "properties": {
+            "parameter": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "parameter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Endogenous variable at t−1.",
+          "properties": {
+            "lag": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lag"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Endogenous variable at t.",
+          "properties": {
+            "current": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "current"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Endogenous variable at t+1, evaluated at the supplied continuation.",
+          "properties": {
+            "lead": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lead"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Innovation at t.",
+          "properties": {
+            "shock": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "shock"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Point on a named quadrature grid, scoped by Integrate.",
+          "properties": {
+            "point": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "add",
+          "description": "Sum.",
+          "type": "string"
+        },
+        {
+          "const": "sub",
+          "description": "Left minus right.",
+          "type": "string"
+        },
+        {
+          "const": "mul",
+          "description": "Product.",
+          "type": "string"
+        },
+        {
+          "const": "div",
+          "description": "Left divided by nonzero right.",
+          "type": "string"
+        },
+        {
+          "const": "neg",
+          "description": "Change sign.",
+          "type": "string"
+        },
+        {
+          "const": "log",
+          "description": "Natural logarithm of a positive argument.",
+          "type": "string"
+        },
+        {
+          "const": "exp",
+          "description": "Natural exponential.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Raise the argument to a finite constant power.",
+          "properties": {
+            "pow": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "pow"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Integrate the preceding expression on a declared probability grid.",
+          "properties": {
+            "integrate": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "integrate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Conditional expectation under a declared information set. The\nbuilt-in \"public\" conditions on all supplied shocks and continuations.",
+          "properties": {
+            "expect": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "expect"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ModelParameter": {
+      "additionalProperties": false,
+      "description": "A fixed real parameter with optional open interval restrictions.",
+      "properties": {
+        "lower": {
+          "description": "Strict lower bound, absent if unrestricted below.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Unique parameter symbol.",
+          "type": "string"
+        },
+        "upper": {
+          "description": "Strict upper bound, absent if unrestricted above.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "Finite value in the units used by the equations.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ModelRole": {
+      "description": "Economic role of a residual, retained in the compiled equation metadata.",
+      "oneOf": [
+        {
+          "const": "identity",
+          "description": "Generic equilibrium restriction.",
+          "type": "string"
+        },
+        {
+          "const": "process",
+          "description": "Shock or state transition.",
+          "type": "string"
+        },
+        {
+          "const": "market_clearing",
+          "description": "Aggregate net supply minus demand.",
+          "type": "string"
+        },
+        {
+          "const": "calibration",
+          "description": "Moment or target deviation identifying a calibrated unknown.",
+          "type": "string"
+        },
+        {
+          "const": "agent_law",
+          "description": "Private state transition or budget constraint.",
+          "type": "string"
+        },
+        {
+          "const": "optimality",
+          "description": "Marginal objective condition.",
+          "type": "string"
+        }
+      ]
+    },
+    "ModelVariable": {
+      "additionalProperties": false,
+      "description": "Endogenous variable, including an unknown calibrated against a target.",
+      "properties": {
+        "initial": {
+          "description": "Starting level or supplied analytic steady state.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Strict lower bound in levels, omitted for an unbounded domain.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Unique symbol, shared across all dated references.",
+          "type": "string"
+        },
+        "scale": {
+          "default": 1.0,
+          "description": "Positive size of one normalized Newton step, default one.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Strict upper bound in levels, omitted for an unbounded domain.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "initial"
+      ],
+      "type": "object"
+    },
+    "PolicyMethod": {
+      "description": "Solution method for the first-order rational expectations system.",
+      "oneOf": [
+        {
+          "const": "klein",
+          "description": "Infer the policy from the stable right deflating subspace.",
+          "type": "string"
+        },
+        {
+          "const": "sims",
+          "description": "Impose the unstable left-coordinate restrictions on forecast errors.",
+          "type": "string"
+        },
+        {
+          "const": "blanchard_kahn",
+          "description": "Suppress unstable coordinates by solving for the jump variables.",
+          "type": "string"
+        }
+      ]
+    },
+    "PolicySpec": {
+      "additionalProperties": false,
+      "description": "Linearization, timing and numerical controls for a policy solve.",
+      "properties": {
+        "boundary": {
+          "default": 1e-8,
+          "description": "Positive half-width below one for flagging near-unit roots. Default 1e-8.\nThe flag does not move the stability cutoff.",
+          "format": "double",
+          "type": "number"
+        },
+        "method": {
+          "$ref": "#/$defs/PolicyMethod",
+          "default": "klein",
+          "description": "Graph construction method. Defaults to Klein."
+        },
+        "model": {
+          "$ref": "#/$defs/StructuralModelSpec",
+          "description": "Validated model declarations and equilibrium controls."
+        },
+        "reduce": {
+          "default": true,
+          "description": "Drop unused lag coordinates before solving. Defaults to true.",
+          "type": "boolean"
+        },
+        "state_order": {
+          "description": "Permutation of the variables with nonzero lag columns. Defaults to model order.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "tolerance": {
+          "default": 1e-9,
+          "description": "Maximum normalized equation and Schur residual in (0,1e-4]. Default 1e-9.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "type": "object"
+    },
+    "SteadySolver": {
+      "description": "Nonlinear root strategy.",
+      "oneOf": [
+        {
+          "const": "analytic",
+          "description": "Verify supplied levels without taking a numerical step.",
+          "type": "string"
+        },
+        {
+          "const": "newton",
+          "description": "Scaled Newton iteration with feasibility and descent backtracking.",
+          "type": "string"
+        },
+        {
+          "const": "trust_region",
+          "description": "Scaled Powell dogleg with actual versus predicted reduction.",
+          "type": "string"
+        }
+      ]
+    },
+    "StructuralModelSpec": {
+      "additionalProperties": false,
+      "description": "A closed system of structural equations. Variable and shock order\nfixes every derivative column. Observations and priors are separate.",
+      "properties": {
+        "agents": {
+          "default": [],
+          "description": "Optimizing agents in declaration order, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelAgent"
+          },
+          "type": "array"
+        },
+        "blocks": {
+          "default": [],
+          "description": "Additional equations in stable dependency order, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelBlock"
+          },
+          "type": "array"
+        },
+        "equations": {
+          "default": [],
+          "description": "Top-level restrictions in residual row order, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelEquation"
+          },
+          "type": "array"
+        },
+        "grids": {
+          "default": [],
+          "description": "Custom quadrature declarations, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelGrid"
+          },
+          "type": "array"
+        },
+        "information": {
+          "default": [],
+          "description": "Conditional information sets beyond public, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelInformation"
+          },
+          "type": "array"
+        },
+        "max_iterations": {
+          "default": 100,
+          "description": "Positive maximum numerical iterations, default 100.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parameters": {
+          "default": [],
+          "description": "Fixed coefficients, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelParameter"
+          },
+          "type": "array"
+        },
+        "shocks": {
+          "default": [],
+          "description": "Contemporaneous innovations in model units, default empty.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "solver": {
+          "$ref": "#/$defs/SteadySolver",
+          "default": "newton",
+          "description": "Solution method, default scaled Newton."
+        },
+        "tolerance": {
+          "default": 1e-10,
+          "description": "Positive maximum absolute scaled residual, default 1e−10.",
+          "format": "double",
+          "type": "number"
+        },
+        "variables": {
+          "description": "Endogenous axis, including calibrated unknowns.",
+          "items": {
+            "$ref": "#/$defs/ModelVariable"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "variables"
+      ],
+      "type": "object"
+    },
+    "TimeCycle": {
+      "additionalProperties": false,
+      "description": "Damped stochastic oscillation.",
+      "properties": {
+        "modulus": {
+          "description": "Companion root modulus in (0,1).",
+          "format": "double",
+          "type": "number"
+        },
+        "period": {
+          "description": "Root period in observations, greater than two.",
+          "format": "double",
+          "type": "number"
+        },
+        "sigma": {
+          "description": "Positive cycle shock scale.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "period",
+        "modulus",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "TimeDesign": {
+      "description": "Time-series designs. Rows run forward in time, including burn-in.\nUnless specified otherwise, all presample shocks and levels are zero.\nInnovation columns are independent standard normals in the documented order.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Multiplicative seasonal ARMA on d-th differences. One innovation per date.\nNoninvertible MA factors are allowed. The two-sided population\n`spectrum` of `stationary` uses cycles per date on `frequency` from zero\nto 0.5 by 1/256. Truth includes expanded `ar` and `ma`, scaled `shock`,\nand the stationary response `impulse` to a unit shock starting at lag zero.",
+          "properties": {
+            "ar": {
+              "description": "Stationary ordinary feedback slopes starting at lag one.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "d": {
+              "description": "Number of ordinary integrations, zero through two.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "intercept": {
+              "description": "Intercept in the stationary equation.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "arima",
+              "type": "string"
+            },
+            "ma": {
+              "description": "Positive-sign ordinary shock slopes starting at lag one.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "period": {
+              "description": "Positive seasonal period, one only when both seasonal factors are empty.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "seasonal_ar": {
+              "default": [],
+              "description": "Stationary seasonal feedback starting at lag period.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "seasonal_ma": {
+              "default": [],
+              "description": "Positive-sign seasonal shock slopes starting at lag period.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "sigma": {
+              "description": "Positive innovation standard deviation.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "ar",
+            "ma",
+            "d",
+            "period",
+            "intercept",
+            "sigma"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Random walk with drift plus a damped AR(2) and white measurement noise.\nTrend, cycle and measurement innovations occupy consecutive columns.",
+          "properties": {
+            "cycle": {
+              "$ref": "#/$defs/TimeCycle",
+              "description": "Cycle specification."
+            },
+            "drift": {
+              "description": "Drift per date.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "trend_cycle",
+              "type": "string"
+            },
+            "noise_sigma": {
+              "description": "Nonnegative measurement shock scale.",
+              "format": "double",
+              "type": "number"
+            },
+            "trend_sigma": {
+              "description": "Nonnegative trend shock scale, zero for deterministic trend.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "drift",
+            "trend_sigma",
+            "cycle",
+            "noise_sigma"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "AR(2) with complex roots. One innovation per date. Same truth as Arima.",
+          "properties": {
+            "cycle": {
+              "$ref": "#/$defs/TimeCycle",
+              "description": "Root angle, modulus and shock dispersion."
+            },
+            "kind": {
+              "const": "ar2_peak",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "cycle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Unit Gaussian driver followed by an independently noisy delayed response.",
+          "properties": {
+            "gain": {
+              "description": "Response per unit of lagged driver.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "lagged_pair",
+              "type": "string"
+            },
+            "lag": {
+              "description": "Nonnegative delay in observations, shorter than the simulated history.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sigma": {
+              "description": "Nonnegative response noise scale.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "lag",
+            "gain",
+            "sigma"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Linear Gaussian state equation followed by measurement.\nTruth `state` is flat in row order. The first row is the transition out of initial.\nProcess innovations precede measurement innovations. The two loading\nmatrices may be rectangular and permit singular or correlated shocks.",
+          "properties": {
+            "drift": {
+              "description": "k state intercepts.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "initial": {
+              "description": "Presample state vector of length k.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "state_space",
+              "type": "string"
+            },
+            "measurement": {
+              "description": "m by k measurement loadings.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "noise": {
+              "description": "m by r measurement innovation loadings.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "offset": {
+              "description": "m measurement intercepts.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "process": {
+              "description": "k by q process innovation loadings.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "transition": {
+              "description": "k by k state transition, in rows.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "initial",
+            "transition",
+            "process",
+            "measurement",
+            "noise",
+            "drift",
+            "offset"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Matched hypothesis-test samples with common shocks.",
+          "properties": {
+            "kind": {
+              "const": "unit_root_pair",
+              "type": "string"
+            },
+            "pair": {
+              "$ref": "#/$defs/TimePair",
+              "description": "Select the null and alternative paths."
+            }
+          },
+          "required": [
+            "kind",
+            "pair"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Linear ARDL or asymmetric distributed lags on cumulative signed changes.\nIndependent driver and response innovations, in that order.\nTruth `long_run` lists the linear effect or the effects on positive\nthen negative partial sums. `conditional_mean` conditions on current x.",
+          "properties": {
+            "ar": {
+              "description": "Stationary feedback slopes starting at lag one.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "intercept": {
+              "description": "Response intercept.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "ardl",
+              "type": "string"
+            },
+            "negative": {
+              "description": "Negative partial-sum slopes, starting at impact. Omit for linear ARDL.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "rho": {
+              "description": "Driver persistence in (−1,1]. One gives a random walk.",
+              "format": "double",
+              "type": "number"
+            },
+            "sigma": {
+              "description": "Positive response innovation scale.",
+              "format": "double",
+              "type": "number"
+            },
+            "weights": {
+              "description": "Current and lagged driver slopes, or positive partial-sum slopes in NARDL.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "ar",
+            "weights",
+            "rho",
+            "intercept",
+            "sigma"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Pooled mean group error correction with independent unit random walks.\nAlternating driver and response innovations by group, also the output order.\nTruth `spread` lists current deviations in date then group order.",
+          "properties": {
+            "adjustment": {
+              "description": "One adjustment speed per group in (−2,0), at least two groups.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "impact": {
+              "description": "Group slopes on current driver differences.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "pmg",
+              "type": "string"
+            },
+            "sigma": {
+              "description": "Positive response shock scales by group.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "slope": {
+              "description": "Common long-run slope.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "slope",
+            "adjustment",
+            "impact",
+            "sigma"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Any conditional variance recursion with one normal input per date.\nNon-Gaussian laws use a normal probability transform.",
+          "properties": {
+            "distribution": {
+              "$ref": "#/$defs/VarianceLaw",
+              "description": "Unit-variance law. Generalized error with shape one gives Laplace."
+            },
+            "initial_variance": {
+              "description": "Positive variance at the first simulated row.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "garch",
+              "type": "string"
+            },
+            "mean": {
+              "description": "Return mean.",
+              "format": "double",
+              "type": "number"
+            },
+            "model": {
+              "$ref": "#/$defs/VarianceModel",
+              "description": "ARCH, GARCH, threshold, exponential, power, integrated, component or fractional dynamics."
+            },
+            "omega": {
+              "description": "Intercept as in the selected variance equation.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "mean",
+            "initial_variance",
+            "omega",
+            "model",
+            "distribution"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Log-variance AR(1) initialized at its mean. The second innovation and\nthe first return driver jointly determine next period's log variance.",
+          "properties": {
+            "distribution": {
+              "$ref": "#/$defs/VarianceLaw",
+              "description": "Standardized return law applied after the leverage coupling."
+            },
+            "kind": {
+              "const": "sv",
+              "type": "string"
+            },
+            "leverage": {
+              "description": "Correlation of today's normal return driver with tomorrow's log-variance shock.",
+              "format": "double",
+              "type": "number"
+            },
+            "mean": {
+              "description": "Long-run mean log variance.",
+              "format": "double",
+              "type": "number"
+            },
+            "rho": {
+              "description": "Log-variance persistence in (−1,1).",
+              "format": "double",
+              "type": "number"
+            },
+            "sigma": {
+              "description": "Positive log-variance innovation scale.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "mean",
+            "rho",
+            "sigma",
+            "leverage",
+            "distribution"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two-regime AR(1). A Markov design uses a transition normal before\nthe response innovation. Other transitions use only the response shock.",
+          "properties": {
+            "ar": {
+              "description": "Regime feedback slopes in (−1,1).",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "intercept": {
+              "description": "Lower and upper regime intercepts.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "kind": {
+              "const": "switching",
+              "type": "string"
+            },
+            "sigma": {
+              "description": "Positive regime innovation scales. Smooth transitions mix these linearly.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "transition": {
+              "$ref": "#/$defs/TimeTransition",
+              "description": "Upper-regime membership rule."
+            }
+          },
+          "required": [
+            "kind",
+            "intercept",
+            "ar",
+            "sigma",
+            "transition"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mixed-frequency regression with unit-innovation high-frequency AR(1).\nEach row contains ratio chronological high-frequency innovations then\none response innovation. The output order is x1 through xN followed by y.\nTruth includes `weights`, `aggregate` and stationary `aggregate_variance`\nbefore multiplying by the response slope or adding response noise.",
+          "properties": {
+            "kind": {
+              "const": "midas",
+              "type": "string"
+            },
+            "ratio": {
+              "description": "High-frequency observations per low-frequency row, at least two.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rho": {
+              "description": "High-frequency persistence in (−1,1).",
+              "format": "double",
+              "type": "number"
+            },
+            "sigma": {
+              "description": "Nonnegative low-frequency response innovation scale.",
+              "format": "double",
+              "type": "number"
+            },
+            "slope": {
+              "description": "Loading on the weighted driver.",
+              "format": "double",
+              "type": "number"
+            },
+            "weights": {
+              "$ref": "#/$defs/TimeWeights",
+              "description": "Weights starting at the current period's last high-frequency value."
+            }
+          },
+          "required": [
+            "kind",
+            "ratio",
+            "rho",
+            "weights",
+            "slope",
+            "sigma"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TimePair": {
+      "description": "Paired test designs. Scalar pairs use one innovation and return h0,h1.\nDated changes use zero-based indices including burn-in.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Random walk and stationary AR(1) with common deterministic terms.",
+          "properties": {
+            "constant": {
+              "description": "Constant in both levels.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "root",
+              "type": "string"
+            },
+            "rho": {
+              "description": "Stable AR slope.",
+              "format": "double",
+              "type": "number"
+            },
+            "stationary_null": {
+              "description": "Reverse the order for a stationarity null.",
+              "type": "boolean"
+            },
+            "trend": {
+              "description": "Deterministic trend per date starting at date one.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "rho",
+            "constant",
+            "trend",
+            "stationary_null"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stationary error with a deterministic shift under the alternative.",
+          "properties": {
+            "at": {
+              "description": "First affected date.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "break",
+              "type": "string"
+            },
+            "level": {
+              "description": "Level change.",
+              "format": "double",
+              "type": "number"
+            },
+            "rho": {
+              "description": "Stable AR slope.",
+              "format": "double",
+              "type": "number"
+            },
+            "trend": {
+              "description": "Slope change beginning after the first affected date.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "rho",
+            "at",
+            "level",
+            "trend"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Seasonal random walk against stationary seasonal feedback.",
+          "properties": {
+            "kind": {
+              "const": "seasonal",
+              "type": "string"
+            },
+            "period": {
+              "description": "Seasonal period greater than one.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rho": {
+              "description": "Stable seasonal slope.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "period",
+            "rho"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stationary null against a deterministic sinusoidal component.",
+          "properties": {
+            "amplitude": {
+              "description": "Nonzero sine amplitude.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "fourier",
+              "type": "string"
+            },
+            "period": {
+              "description": "Period in dates above two.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "period",
+            "amplitude"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Random walk against an explosive episode.",
+          "properties": {
+            "at": {
+              "description": "First explosive date after the initial observation.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "explosive",
+              "type": "string"
+            },
+            "rho": {
+              "description": "Slope above one.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "rho"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two random walks against a driver and cointegrating response.\nInnovations are driver then independent error. Columns x,h0,h1 share x.",
+          "properties": {
+            "kind": {
+              "const": "cointegrated",
+              "type": "string"
+            },
+            "rho": {
+              "description": "Stationary residual slope.",
+              "format": "double",
+              "type": "number"
+            },
+            "slope": {
+              "description": "Nonzero cointegrating loading.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "slope",
+            "rho"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Independent processes against predictive dependence. Columns x,h0,h1.",
+          "properties": {
+            "kind": {
+              "const": "granger",
+              "type": "string"
+            },
+            "rho": {
+              "description": "Stationary own-lag feedback.",
+              "format": "double",
+              "type": "number"
+            },
+            "slope": {
+              "description": "Nonzero loading on lagged x under the alternative.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "slope",
+            "rho"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Matched panel walks and stationary processes. Common innovation first,\nthen one idiosyncratic input per group. Output alternates h0 and h1.",
+          "properties": {
+            "correlation": {
+              "description": "Pairwise innovation correlation in [0,1).",
+              "format": "double",
+              "type": "number"
+            },
+            "groups": {
+              "description": "Number of groups, at least two.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "panel",
+              "type": "string"
+            },
+            "rho": {
+              "description": "Stationary alternative slope.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "groups",
+            "rho",
+            "correlation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Matched normal and unit-variance Student t observations.",
+          "properties": {
+            "kind": {
+              "const": "non_gaussian",
+              "type": "string"
+            },
+            "nu": {
+              "description": "Degrees of freedom above two.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "nu"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Matched equal and unequal variance before and after a split.",
+          "properties": {
+            "at": {
+              "description": "First affected date.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "heteroskedastic",
+              "type": "string"
+            },
+            "scale": {
+              "description": "Positive post-split scale different from one.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "scale"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TimeTransition": {
+      "description": "Dated regime rules applied before generating each return.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Two-state Markov chain with transitions from a known presample state.",
+          "properties": {
+            "kind": {
+              "const": "markov",
+              "type": "string"
+            },
+            "stay": {
+              "description": "Probability of staying in the same regime, by current state.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "upper": {
+              "description": "Whether the presample state is upper.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "upper",
+            "stay"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Self-exciting threshold on the previous observation.",
+          "properties": {
+            "kind": {
+              "const": "threshold",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Strict lower bound for upper membership.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Logistic or exponential smooth transition in the previous observation.",
+          "properties": {
+            "center": {
+              "description": "Center of the transition.",
+              "format": "double",
+              "type": "number"
+            },
+            "exponential": {
+              "description": "Use one minus a Gaussian kernel instead of the logistic link.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "smooth",
+              "type": "string"
+            },
+            "speed": {
+              "description": "Positive slope in inverse response units, or inverse squared units for exponential.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "center",
+            "speed",
+            "exponential"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TimeWeights": {
+      "description": "Temporal aggregation and mixed-frequency lag shapes.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Sum all values in the current low-frequency period.",
+          "properties": {
+            "kind": {
+              "const": "sum",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Average all values in the current low-frequency period.",
+          "properties": {
+            "kind": {
+              "const": "average",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Explicit finite slopes starting at lag zero, without normalization.",
+          "properties": {
+            "kind": {
+              "const": "fixed",
+              "type": "string"
+            },
+            "values": {
+              "description": "Nonempty values in newest-to-oldest order.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "values"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Unit-sum exponential Almon lag polynomial.",
+          "properties": {
+            "coefficients": {
+              "description": "Coefficients on integer lag powers starting at one.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "exp_almon",
+              "type": "string"
+            },
+            "length": {
+              "description": "Number of high-frequency lags including impact.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "length",
+            "coefficients"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VarianceLaw": {
+      "description": "Symmetric standardized innovation family. Each density has unit variance.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Standard normal.",
+          "properties": {
+            "kind": {
+              "const": "normal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Student t divided by its population standard deviation.",
+          "properties": {
+            "kind": {
+              "const": "student_t",
+              "type": "string"
+            },
+            "nu": {
+              "description": "Degrees of freedom above two.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "nu"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exponential power density scaled to unit variance.",
+          "properties": {
+            "kind": {
+              "const": "generalized_error",
+              "type": "string"
+            },
+            "shape": {
+              "description": "Positive exponent, two for Gaussian and one for Laplace.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "shape"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VarianceModel": {
+      "description": "Conditional variance equation. All arrays begin at lag one.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Finite-order autoregression in squared residuals.",
+          "properties": {
+            "alpha": {
+              "description": "Nonempty nonnegative shock loadings summing to less than one.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "arch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stationary GARCH with nonnegative loadings summing to less than one.",
+          "properties": {
+            "alpha": {
+              "description": "Nonempty squared-residual slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "beta": {
+              "description": "Nonempty lagged conditional variance slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "garch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "beta"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Threshold GARCH, with negative-shock loading alpha + gamma.",
+          "properties": {
+            "alpha": {
+              "description": "Nonnegative positive-shock slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "beta": {
+              "description": "Nonnegative lagged conditional variance slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "gamma": {
+              "description": "Extra slopes aligned to alpha, with nonnegative total negative-shock slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "gjr",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "gamma",
+            "beta"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exponential GARCH with centered absolute and signed standardized shocks.",
+          "properties": {
+            "alpha": {
+              "description": "Slopes on |z| − E|z| by shock lag.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "beta": {
+              "description": "Stable lag polynomial for log conditional variance.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "gamma": {
+              "description": "Slopes on signed z, aligned to alpha.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "egarch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "gamma",
+            "beta"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Asymmetric power GARCH for volatility raised to delta.",
+          "properties": {
+            "alpha": {
+              "description": "Nonnegative transformed shock slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "beta": {
+              "description": "Nonnegative lagged powered volatility slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "delta": {
+              "description": "Positive power, below Student degrees of freedom when applicable.",
+              "format": "double",
+              "type": "number"
+            },
+            "gamma": {
+              "description": "Sign effects in (−1,1), aligned to alpha, in |e| − gamma e.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "aparch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "gamma",
+            "beta",
+            "delta"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Integrated GARCH(1,1) with unit total persistence.",
+          "properties": {
+            "alpha": {
+              "description": "Squared shock slope in (0,1], leaving one minus alpha on lagged variance.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "igarch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Engle–Lee component GARCH with a permanent and transitory component.",
+          "properties": {
+            "alpha": {
+              "description": "Nonnegative transitory shock slope.",
+              "format": "double",
+              "type": "number"
+            },
+            "beta": {
+              "description": "Nonnegative transitory variance slope.",
+              "format": "double",
+              "type": "number"
+            },
+            "initial_component": {
+              "description": "Fixed first permanent variance in squared return units.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "component",
+              "type": "string"
+            },
+            "phi": {
+              "description": "Permanent shock slope in `[0, beta]`.",
+              "format": "double",
+              "type": "number"
+            },
+            "rho": {
+              "description": "Permanent persistence above alpha + beta and below one.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "beta",
+            "rho",
+            "phi",
+            "initial_component"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "FIGARCH(1,d,1) with a truncated ARCH infinity representation.",
+          "properties": {
+            "beta": {
+              "description": "Lagged variance coefficient in [0,d+phi], strictly below one.",
+              "format": "double",
+              "type": "number"
+            },
+            "d": {
+              "description": "Fractional integration parameter in (0,1).",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "figarch",
+              "type": "string"
+            },
+            "phi": {
+              "description": "Short-run autoregressive coefficient in [0,(1−d)/2].",
+              "format": "double",
+              "type": "number"
+            },
+            "truncation": {
+              "description": "Positive number of retained squared-residual lags.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "phi",
+            "beta",
+            "d",
+            "truncation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fractionally integrated log variance with centered absolute and signed shocks.",
+          "properties": {
+            "alpha": {
+              "description": "Slope on |z| − E|z|.",
+              "format": "double",
+              "type": "number"
+            },
+            "beta": {
+              "description": "Persistence in (−1,1) of centered log variance.",
+              "format": "double",
+              "type": "number"
+            },
+            "d": {
+              "description": "Fractional integration parameter in (0,0.5).",
+              "format": "double",
+              "type": "number"
+            },
+            "gamma": {
+              "description": "Signed standardized shock slope.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "fiegarch",
+              "type": "string"
+            },
+            "truncation": {
+              "description": "Positive number of fractional shock weights, counting lag one.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "gamma",
+            "beta",
+            "d",
+            "truncation"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VariancePath": {
+      "description": "Conditional variances by shock. Each regime interpolates from unit\nvariances to the declared alternative. Markov and smooth switches read\nan additional standard normal driver after the structural shocks.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Two-state Markov chain starting in the low state before date zero.",
+          "properties": {
+            "kind": {
+              "const": "markov",
+              "type": "string"
+            },
+            "stay_high": {
+              "description": "Probability of remaining in state one.",
+              "format": "double",
+              "type": "number"
+            },
+            "stay_low": {
+              "description": "Probability of remaining in state zero.",
+              "format": "double",
+              "type": "number"
+            },
+            "variances": {
+              "description": "Positive variances in state one.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "variances",
+            "stay_low",
+            "stay_high"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Logistic transition driven by a Gaussian AR(1) with persistence 0.9.",
+          "properties": {
+            "kind": {
+              "const": "smooth",
+              "type": "string"
+            },
+            "speed": {
+              "description": "Positive steepness multiplying the latent state.",
+              "format": "double",
+              "type": "number"
+            },
+            "variances": {
+              "description": "Positive variances at weight one.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "variances",
+            "speed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Single known variance break.",
+          "properties": {
+            "at": {
+              "description": "First high-regime date, zero-based including burn-in.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "external",
+              "type": "string"
+            },
+            "variances": {
+              "description": "Positive variances on and after the break.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "variances",
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Independent unit-mean GARCH(1,1) variances starting at one.",
+          "properties": {
+            "alpha": {
+              "description": "Nonnegative weight on the previous scaled structural shock squared.",
+              "format": "double",
+              "type": "number"
+            },
+            "beta": {
+              "description": "Nonnegative persistence with alpha plus beta below one.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "garch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "beta"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VectorDesign": {
+      "description": "Multivariate designs. Observations are chronological with variables\nx1, x2, … in equation order unless otherwise indicated. Latent series\nin truth include burn-in. All stochastic recursions start from zero\nunless explicitly specified.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Stationary Gaussian VAR with structural shocks in declared order.",
+          "properties": {
+            "kind": {
+              "const": "var",
+              "type": "string"
+            },
+            "law": {
+              "$ref": "#/$defs/VectorLaw",
+              "description": "Coefficients and population response horizon."
+            }
+          },
+          "required": [
+            "kind",
+            "law"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stationary vector system with independent standardized shocks.",
+          "properties": {
+            "kind": {
+              "const": "independent",
+              "type": "string"
+            },
+            "law": {
+              "$ref": "#/$defs/VectorLaw",
+              "description": "Structural coefficients."
+            },
+            "margins": {
+              "description": "One marginal per shock.",
+              "items": {
+                "$ref": "#/$defs/VectorInnovation"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "law",
+            "margins"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Conditional variance shifts. IRF and FEVD use unit structural\nvariances under the `reference_` prefix. Truth also reports the\nrealized conditional `variances` and regime `weight` when applicable.",
+          "properties": {
+            "kind": {
+              "const": "heteroskedastic",
+              "type": "string"
+            },
+            "law": {
+              "$ref": "#/$defs/VectorLaw",
+              "description": "Structural coefficients."
+            },
+            "path": {
+              "$ref": "#/$defs/VariancePath",
+              "description": "Within-date shock variance process."
+            }
+          },
+          "required": [
+            "kind",
+            "law",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Structural VARMA allowing nonfundamental moving averages. Truth\nincludes inverse MA companion magnitudes in `ma_moduli` and a\n`nonfundamental` indicator for any magnitude above one. Magnitudes\nwithin 1e−8 of unity are rejected.",
+          "properties": {
+            "kind": {
+              "const": "svarma",
+              "type": "string"
+            },
+            "law": {
+              "$ref": "#/$defs/VectorLaw",
+              "description": "Structural coefficients."
+            },
+            "ma": {
+              "description": "Theta1 through Thetaq acting on previous reduced-form shocks B e.",
+              "items": {
+                "items": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "margins": {
+              "description": "One marginal per structural shock.",
+              "items": {
+                "$ref": "#/$defs/VectorInnovation"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "law",
+            "ma",
+            "margins"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Cointegrated I(1) system in error correction form. Truth includes\n`equilibrium_errors` in date, relation order. No stationary level\nmoments are reported.",
+          "properties": {
+            "adjustment": {
+              "description": "Loading matrix alpha with variables in rows and relations in columns.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "cointegrating": {
+              "description": "Matrix beta with the same shape. Errors are beta transpose times levels.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "differences": {
+              "description": "Short-run lag matrices on first differences in ascending lag order.",
+              "items": {
+                "items": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "horizon": {
+              "description": "Final included impulse horizon.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "impact": {
+              "description": "Square structural loading matrix.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "intercept": {
+              "description": "Unrestricted constant in differences, zero if absent.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "vecm",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "adjustment",
+            "cointegrating",
+            "differences",
+            "impact",
+            "horizon"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Output y followed by random-walk regressors. Drivers are independent\nregressor increments followed by a disturbance driver.",
+          "properties": {
+            "beta": {
+              "description": "Nonempty vector of long-run regression slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "correlation": {
+              "description": "Correlation of the disturbance with the first increment in [-1,1].",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "cointegrated",
+              "type": "string"
+            },
+            "scale": {
+              "description": "Positive disturbance standard deviation.",
+              "format": "double",
+              "type": "number"
+            },
+            "spurious": {
+              "description": "Generate an independent random walk for y instead.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "beta",
+            "correlation",
+            "scale",
+            "spurious"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Panel in wide form with unit-major columns. The first driver block\ncontains unit-major innovations. An equal-sized second block at date\nzero sets time-invariant unit offsets, independent of all shocks.\nTruth includes `unit_effects` and common `within_` population targets.",
+          "properties": {
+            "kind": {
+              "const": "panel_var",
+              "type": "string"
+            },
+            "law": {
+              "$ref": "#/$defs/VectorLaw",
+              "description": "Common law applied to deviations from unit offsets."
+            },
+            "spread": {
+              "description": "Nonnegative standard deviation of each offset.",
+              "format": "double",
+              "type": "number"
+            },
+            "units": {
+              "description": "Positive number of units.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "law",
+            "units",
+            "spread"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Instrumented shock s, outcome y, control x and instrument z.\nDrivers are z, endogenous shifter v, y noise and x noise. The shock\nis relevance times z plus v. The outcome follows an AR(1) with\ncoefficient 0.5, the declared shock effect and loading 0.6 on v.\nThe control has AR coefficient 0.3 and shock loading 0.4.",
+          "properties": {
+            "effect": {
+              "description": "Outcome effect on impact.",
+              "format": "double",
+              "type": "number"
+            },
+            "horizon": {
+              "description": "Last horizon of the outcome response with persistence 0.5.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "projection_iv",
+              "type": "string"
+            },
+            "relevance": {
+              "description": "Instrument loading in the first stage, including zero for weak designs.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "relevance",
+            "effect",
+            "horizon"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Smooth transition with a common impact matrix. A final driver\nmoves a latent AR(1) state with persistence 0.9. The logistic weight\non expansion uses the current state. Truth includes `state`,\n`weight` and frozen `recession_` and `expansion_` population targets.",
+          "properties": {
+            "expansion": {
+              "description": "Expansion lag matrices, matching the recession lag count.",
+              "items": {
+                "items": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "state_dependent",
+              "type": "string"
+            },
+            "law": {
+              "$ref": "#/$defs/VectorLaw",
+              "description": "Recession law and common intercept and impact."
+            },
+            "speed": {
+              "description": "Positive logistic transition steepness.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "law",
+            "expansion",
+            "speed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VectorInnovation": {
+      "description": "Independent, centered, variance-one structural innovation marginal.\nEach coordinate uses one standard normal driver, followed after the\nprimary block by one auxiliary driver per mixture or skew-normal margin.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Standard normal.",
+          "properties": {
+            "kind": {
+              "const": "gaussian",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Scaled Student t.",
+          "properties": {
+            "df": {
+              "description": "Finite degrees of freedom above two.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "student",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "df"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Double exponential with scale one over the square root of two.",
+          "properties": {
+            "kind": {
+              "const": "laplace",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two Gaussian components with common variance one before normalization.",
+          "properties": {
+            "kind": {
+              "const": "mixture",
+              "type": "string"
+            },
+            "probability": {
+              "description": "Probability of the upper mode in (0, 1).",
+              "format": "double",
+              "type": "number"
+            },
+            "separation": {
+              "description": "Positive separation in component standard deviations.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "probability",
+            "separation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Centered chi-square with three degrees of freedom.",
+          "properties": {
+            "kind": {
+              "const": "skew",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Centered skew normal.",
+          "properties": {
+            "kind": {
+              "const": "skew_normal",
+              "type": "string"
+            },
+            "shape": {
+              "description": "Finite direct shape parameter. Zero gives a Gaussian.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "shape"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Symmetric generalized error distribution.",
+          "properties": {
+            "kind": {
+              "const": "ged",
+              "type": "string"
+            },
+            "shape": {
+              "description": "Power exponent in [0.25, 10]. Two gives a Gaussian.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "shape"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VectorLaw": {
+      "additionalProperties": false,
+      "description": "Structural vector autoregression. Lag and shock histories before the first\ndraw are zero. Constants enter each equation as intercepts.\nFor a stationary law the truth map reports `mean`, `covariance` and\n`innovation_covariance`. It reports `irf` and `fevd` from zero through the\nrequested horizon in horizon, response, shock order. Shares cumulate\nthrough each horizon. `historical` uses date, response, shock order and\n`deterministic` contains the remaining intercept effects by date then\nresponse. Historical components and `shocks` are available for each\nsingle-regime time series. All matrices are in row-major order.",
+      "properties": {
+        "ar": {
+          "description": "Lag matrices A1 through Ap in equation by variable order. May be empty.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "horizon": {
+          "description": "Last included impulse horizon, zero for impact only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "impact": {
+          "description": "Square nonsingular contemporaneous shock loadings B. For a prescribed\nGaussian innovation covariance supply its lower Cholesky factor.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Constant by equation. Omit for zero intercepts.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ar",
+        "impact",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/generator_batch_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Seeded economic design, initial path index, replicate count and chunk size.",
+  "examples": [
+    {
+      "chunk_size": 2,
+      "replications": 3,
+      "sample": {
+        "burn_in": 0,
+        "design": {
+          "family": "hac",
+          "parameters": {
+            "rho": 0.5
+          }
+        },
+        "mask": null,
+        "observations": 2,
+        "source": {
+          "kind": "seeded",
+          "replicate": 1234567,
+          "seed": "18446744073709551615"
+        }
+      }
+    }
+  ],
+  "properties": {
+    "chunk_size": {
+      "description": "Paths scheduled together, from one to replications. All results are retained.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "replications": {
+      "description": "Number of consecutive replicate indices, positive and without u32 wrap.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "sample": {
+      "$ref": "#/$defs/GeneratorSpec",
+      "description": "Shared design, mask and observation schedule. The seeded source supplies\nthe master seed and the first replicate index. Fixed inputs are excluded."
+    }
+  },
+  "required": [
+    "sample",
+    "replications",
+    "chunk_size"
+  ],
+  "title": "GeneratorBatchSpec",
+  "type": "object"
+}

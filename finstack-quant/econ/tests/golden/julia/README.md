@@ -25,7 +25,7 @@ the assertions.
 | 10 | [Filtering, memory, X-11, thresholds, volatility, Bayesian VAR, factors and bridge vintages](latent_extended_check.jl) | [123 checks](latent_extended.md) |
 | 11 | [Input-output accounts, trade and production networks](io_check.jl) | [180 checks in the separate Stage 11 run](io.md) |
 | 12 | [Structural models and policy](structural_check.jl), [grid decisions](bellman_check.jl) and [preset controls](structural_presets_check.jl) | [68 numerical checks and four Bellman runs](structural.md), [67 checks across 40 presets](../structural_presets.md) |
-| 13 | [Public API](coverage_check.jl) and [shared workflows](shared_check.jl) | [Dispatch inventory](../2026-12-30-coverage.md) and [163 assertions with optional JLD2 exchange](shared.md) |
+| 13 | [Public API](coverage_check.jl) and [shared workflows](shared_check.jl) | [Dispatch inventory](../2026-12-30-coverage.md), [180 assertions and optional JLD2 exchange](shared.md) and [optional solver checks](optional/README.md) |
 
 ## Results for policy studies
 
@@ -168,7 +168,11 @@ task. The [project](Project.toml) pins the revision and the
 1.8.3. Stage 9 and the complete suite need Rscript with jsonlite for the
 VAR study. Listing needs neither runtime. The
 [manual CI workflow](../../../../../.github/workflows/econ-julia.yml)
-provisions the tools and accepts the same stage choices.
+provisions the tools and accepts the same stage choices. Choosing `13`
+or `all` also builds the native Rust example and runs the
+[JLD2 exchange](shared.md) against it. For the same comparison locally,
+build the example and set `ECON_QUANT_BRIDGE` as in the
+[replay instructions](../2026-12-30-replay.md#timing-and-reproduction).
 
 The runner instantiates the project once per invocation. It uses
 `target/econ-julia/depot` unless you supply `JULIA_DEPOT_PATH`.

@@ -15,7 +15,13 @@ pub(super) struct Table<'a> {
     pub(super) steps: usize,
 }
 
-type Limits<'a> = Option<(Option<f64>, &'a [f64], &'a [f64])>;
+#[derive(Clone, Copy)]
+pub(super) struct Limits<'a> {
+    pub(super) kind: ExhibitInterval,
+    pub(super) level: Option<f64>,
+    pub(super) lower: &'a [f64],
+    pub(super) upper: &'a [f64],
+}
 
 impl Table<'_> {
     fn width(&self) -> Result<usize> {
@@ -48,11 +54,12 @@ impl Table<'_> {
         start: f64,
         shares: bool,
         values: &[T],
-        limits: Limits<'_>,
+        limits: Option<Limits<'_>>,
     ) -> Result<Vec<ExhibitSeries>> {
         let width = self.width()?;
         if values.len() != width * self.steps
-            || limits.is_some_and(|(_, a, b)| a.len() != values.len() || b.len() != values.len())
+            || limits
+                .is_some_and(|b| b.lower.len() != values.len() || b.upper.len() != values.len())
         {
             return Err(invalid("misaligned time by variable by shock block"));
         }
@@ -81,15 +88,11 @@ impl Table<'_> {
                 indices.clone().map(|i| values[i].into()).collect(),
             );
             s.shock = self.shocks.get(c % k).cloned();
-            s.band = limits.map(|(level, lo, hi)| ExhibitBand {
-                kind: if level.is_some() {
-                    ExhibitInterval::Confidence
-                } else {
-                    ExhibitInterval::Sensitivity
-                },
-                level,
-                lower: indices.clone().map(|i| Some(lo[i])).collect(),
-                upper: indices.map(|i| Some(hi[i])).collect(),
+            s.band = limits.map(|b| ExhibitBand {
+                kind: b.kind,
+                level: b.level,
+                lower: indices.clone().map(|i| Some(b.lower[i])).collect(),
+                upper: indices.map(|i| Some(b.upper[i])).collect(),
             });
             rows.push(s);
         }
@@ -120,23 +123,21 @@ pub(super) fn shocks(
                 "response"
             },
             &f.responses,
-            f.intervals.as_ref().map(|b| {
-                (
-                    Some(b.level),
-                    b.response_lower.as_slice(),
-                    b.response_upper.as_slice(),
-                )
+            f.intervals.as_ref().map(|b| Limits {
+                kind: ExhibitInterval::Confidence,
+                level: Some(b.level),
+                lower: &b.response_lower,
+                upper: &b.response_upper,
             }),
         ),
         Fevd => (
             "fevd",
             &f.fevd,
-            f.intervals.as_ref().map(|b| {
-                (
-                    Some(b.level),
-                    b.fevd_lower.as_slice(),
-                    b.fevd_upper.as_slice(),
-                )
+            f.intervals.as_ref().map(|b| Limits {
+                kind: ExhibitInterval::Confidence,
+                level: Some(b.level),
+                lower: &b.fevd_lower,
+                upper: &b.fevd_upper,
             }),
         ),
         GeneralizedResponse => (

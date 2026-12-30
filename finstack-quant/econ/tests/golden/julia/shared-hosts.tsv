@@ -1,0 +1,32 @@
+case	quant	relation	rust	python	wasm	limits
+absent	study_archive	related	archive:invalid_keys_and_payloads_are_rejected	-	-	Missing key in each native format
+arima	generate_sample	related	generators_time:integrated_arma_impulses_spectra_and_masked_burn	-	-	Different time series and shock sources
+bad_selector	exhibit	related	exhibits:unsupported_selections_and_malformed_intervals_fail	test_plots_exhibit:test_selection_and_style_errors	publication panels preserve interval gaps, selected order and plain text	Invalid selector on different series
+bundle	study_archive	related	archive:compressed_bundle_replays_in_requested_order_and_keeps_draws	test_econ_shared:test_study_archive_directory_and_selective_regression_read	study bytes support directory-only inspection, selective replay and verification	Directory and replay by key in each native format
+cross_section	generate_sample	related	generators:additive_designs_preserve_cluster_identity_and_threshold_effects	test_econ_shared:test_fixed_innovations_and_observation_mask	fixed generator innovations keep outcomes and masked cells aligned	Julia Xoshiro and Quant fixed inputs
+csv	report	related	reporting:csv_round_trip_preserves_labels_and_precision_across_renderers	-	-	Quoted Unicode and embedded newlines with distinct column formats
+damaged	study_archive	related	archive:invalid_keys_and_payloads_are_rejected	-	-	Unknown versions and damaged records in each native format
+diagonal	matrix_diagnostics	control	-	test_econ_shared:test_diagonal_matrix_and_rank_deficient_identifying_equation	numerical policies keep identification distinct from regularization	Inverse and Cholesky on diag(4 1) only
+display	report	related	reporting:concurrent_scopes_and_failure_leave_base_options_unchanged	-	-	Scoped settings and restoration with different renderers
+hc0	report	control	reporting:scope_reorders_all_columns_and_recomputes_only_supported_bounds	-	-	Five-row HC0 lower intercept at 95 percent and upper intercept at 90 percent
+invalid_design	predict	related	regression/linear:prediction_distinguishes_a_constant_from_a_named_slope_and_rejects_corrupt_inputs	-	-	Invalid design shape or names
+invalid_type	study_archive	related	archive:invalid_keys_and_payloads_are_rejected	-	-	Executable function versus unrecognized callback field
+irf	exhibit	related	exhibits:impulses_shares_and_history_follow_model_axes	-	-	Impulse table and axes on different systems
+manifest	study_archive	related	archive:changed_row_seed_and_optional_timestamp_are_reported	-	-	Different manifests and digest formats
+missing_null	report	difference	reporting:scope_reorders_all_columns_and_recomputes_only_supported_bounds	-	-	Quant reports the intercept-only likelihood while Julia lacks this method
+ols	report	control	reporting:scope_reorders_all_columns_and_recomputes_only_supported_bounds	test_econ_shared:test_report_preserves_unrounded_estimates_and_local_term_order	scoped regression reporting preserves ordered terms and numerical forecasts	Five-row fit. Rust checks fitted values and likelihood criteria. Hosts check terms and point estimates. Covariance and default levels differ
+policy	study_archive	related	archive:compressed_bundle_replays_in_requested_order_and_keeps_draws	-	-	Different scalar shock models and native formats
+posterior	study_archive	related	archive:compressed_bundle_replays_in_requested_order_and_keeps_draws	-	-	Posterior replay on distinct draws. Julia script export unverified
+prediction	study_archive	control	archive:regression_matches_independent_binary_and_rebuilds_predictions	test_econ_shared:test_study_archive_directory_and_selective_regression_read	study bytes support directory-only inspection, selective replay and verification	Prediction 5.9 at x=3 after selective replay in each native format
+rebuild	-	unsupported	-	-	-	Julia field and constructor hooks are runtime specific
+render	exhibit	related	-	test_plots_exhibit:test_offline_publication_controls_and_exports	-	Formats only. Quant uses Python rendering
+repro_option	report	difference	reporting:scope_reorders_all_columns_and_recomputes_only_supported_bounds	-	-	Quant emits optional replication details while Julia rejects repro
+scalar	generate_sample	related	generators_time:integrated_arma_impulses_spectra_and_masked_burn	-	-	Different scalar spectral and variance designs
+selection	exhibit	related	exhibits:impulses_shares_and_history_follow_model_axes	-	-	Shock and variable selection. Different data and shared-axis conventions
+spd	matrix_diagnostics	control	numerics:original_spectrum_solution_inverse_and_cholesky_agree_with_lapack	-	-	Inverse and Cholesky without jitter on the same symmetric matrix
+truncated	study_archive	related	archive:invalid_keys_and_payloads_are_rejected	test_econ_shared:test_study_archive_directory_and_selective_regression_read	-	Truncated native files and invalid byte sequence
+var	report	related	reporting:two_equation_var_named_matrices_and_gaussian_prediction	-	-	68 percent levels and two equations. Distinct lag lengths and covariance scales
+vector	generate_sample	control	generators_vector:stationary_targets_and_shock_history_survive_mask_and_burn	-	-	Same two-dimensional system. Align axes and dropped burn-in before comparing contributions
+vector_simulation	generate_sample	related	generators_vector:stationary_targets_and_shock_history_survive_mask_and_burn	-	-	Different vector laws and shock sources
+poisson	report	control	reporting:count_uses_requested_information_at_the_same_exposure	test_econ_shared:test_poisson_report_and_exhibit_keep_the_exposure_scale	Poisson report and exhibit preserve the original exposure scale	Exposure-adjusted log rate and its model-based standard error. Renderers exercised separately
+quantile	report	control	reporting:quantile_percentiles_preserve_axes_and_forbid_relabelling	test_econ_shared:test_quantile_report_and_exhibit_keep_the_cluster_bootstrap_intervals	quantile reports and exhibits retain the cluster bootstrap endpoints	Grouped coefficients and predictions only. Cluster limits are specific to Quant. Renderers exercised separately

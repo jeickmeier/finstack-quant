@@ -1,7 +1,7 @@
 //! Dimension, parameter and work checks before drawing innovations.
-use super::{Layout, TimeCycle, TimeDesign, TimeTransition, TimeWeights, invalid, pairs};
+use super::{Budget, Layout, TimeCycle, TimeDesign, TimeTransition, TimeWeights, invalid, pairs};
 use crate::{
-    check_finite, check_work, check_workspace,
+    check_finite,
     conditional_variance::{standardize, variance_path},
     series::var::{ROOT_LIMIT, ar_radius},
 };
@@ -14,15 +14,15 @@ pub(super) fn require(valid: bool) -> Result<()> {
         Err(invalid("invalid time-series parameters or dimensions"))
     }
 }
-pub(super) fn budget(rows: usize, width: usize, extra: usize) -> Result<()> {
-    check_workspace(
+pub(super) fn memory(budget: Budget, rows: usize, width: usize, extra: usize) -> Result<()> {
+    budget.workspace(
         rows.saturating_mul(80usize.saturating_add(width.saturating_mul(24)))
             .saturating_add(width.saturating_mul(64))
             .saturating_add(extra.saturating_mul(16)),
     )
 }
-fn work(rows: usize, order: usize, setup: usize) -> Result<()> {
-    check_work(
+fn work(budget: Budget, rows: usize, order: usize, setup: usize) -> Result<()> {
+    budget.work(
         rows.saturating_mul(order.saturating_add(12))
             .saturating_add(setup),
         "time-series simulation",
@@ -60,9 +60,13 @@ pub(super) fn named(count: usize, names: &[&str]) -> Layout {
     }
 }
 
-pub(in crate::generators) fn layout(design: &TimeDesign, rows: usize) -> Result<Layout> {
+pub(in crate::generators) fn layout(
+    design: &TimeDesign,
+    rows: usize,
+    budget: Budget,
+) -> Result<Layout> {
     use TimeDesign::*;
-    budget(rows, 2, 0)?;
+    memory(budget, rows, 2, 0)?;
     let single = |n| named(n, &["y"]);
     Ok(match design {
         Arima {
@@ -89,8 +93,9 @@ pub(in crate::generators) fn layout(design: &TimeDesign, rows: usize) -> Result<
                 .len()
                 .saturating_add(period.saturating_mul(seasonal_ma.len()));
             let order = p.saturating_add(q);
-            budget(rows, 3, order.saturating_add(p.saturating_pow(2)))?;
+            memory(budget, rows, 3, order.saturating_add(p.saturating_pow(2)))?;
             work(
+                budget,
                 rows,
                 order.saturating_mul(4),
                 p.saturating_pow(3)
@@ -136,8 +141,8 @@ pub(in crate::generators) fn layout(design: &TimeDesign, rows: usize) -> Result<
             let elements = k
                 .saturating_mul(k.saturating_add(q))
                 .saturating_add(m.saturating_mul(k.saturating_add(r)));
-            budget(rows, width, elements)?;
-            work(rows, elements, 0)?;
+            memory(budget, rows, width, elements)?;
+            work(budget, rows, elements, 0)?;
             require(k > 0 && m > 0 && q + r > 0 && drift.len() == k)?;
             check_finite(initial.iter().chain(offset).chain(drift))?;
             matrix(transition, k, k)?;
@@ -152,12 +157,13 @@ pub(in crate::generators) fn layout(design: &TimeDesign, rows: usize) -> Result<
         UnitRootPair { pair } => {
             if let super::TimePair::NonGaussian { nu } = pair {
                 work(
+                    budget,
                     rows,
                     quantile_cost(crate::VarianceLaw::StudentT { nu: *nu }),
                     0,
                 )?;
             }
-            pairs::layout(*pair, rows)?
+            pairs::layout(*pair, rows, budget)?
         }
         Ardl {
             ar,
@@ -171,8 +177,18 @@ pub(in crate::generators) fn layout(design: &TimeDesign, rows: usize) -> Result<
                 .len()
                 .saturating_add(weights.len())
                 .saturating_add(negative.as_ref().map_or(0, Vec::len));
-            budget(rows, 4, width.saturating_add(ar.len().saturating_pow(2)))?;
-            work(rows, width, ar.len().saturating_pow(3).saturating_mul(8))?;
+            memory(
+                budget,
+                rows,
+                4,
+                width.saturating_add(ar.len().saturating_pow(2)),
+            )?;
+            work(
+                budget,
+                rows,
+                width,
+                ar.len().saturating_pow(3).saturating_mul(8),
+            )?;
             check_finite(ar.iter().chain(weights).chain(negative.iter().flatten()))?;
             require(
                 !weights.is_empty()
@@ -192,7 +208,7 @@ pub(in crate::generators) fn layout(design: &TimeDesign, rows: usize) -> Result<
             sigma,
         } => {
             let k = adjustment.len();
-            budget(rows, k.saturating_mul(4), 0)?;
+            memory(budget, rows, k.saturating_mul(4), 0)?;
             require(
                 k >= 2
                     && impact.len() == k
@@ -217,13 +233,14 @@ pub(in crate::generators) fn layout(design: &TimeDesign, rows: usize) -> Result<
             distribution,
         } => {
             let lag = model.memory();
-            budget(rows, 4, lag)?;
+            memory(budget, rows, 4, lag)?;
             let setup = if matches!(model, crate::VarianceModel::Egarch { .. }) {
                 lag.saturating_pow(2).saturating_mul(2)
             } else {
                 0
             };
             work(
+                budget,
                 rows,
                 lag.saturating_mul(4)
                     .saturating_add(quantile_cost(*distribution)),
@@ -243,7 +260,7 @@ pub(in crate::generators) fn layout(design: &TimeDesign, rows: usize) -> Result<
             require(
                 mean.is_finite() && rho.abs() < 1. && positive(*sigma) && leverage.abs() <= 1.,
             )?;
-            work(rows, quantile_cost(*distribution), 0)?;
+            work(budget, rows, quantile_cost(*distribution), 0)?;
             standardize(*distribution, &[])?;
             single(2)
         }
@@ -294,8 +311,18 @@ pub(in crate::generators) fn layout(design: &TimeDesign, rows: usize) -> Result<
                 }
             };
             require(k > 0)?;
-            budget(rows, ratio.saturating_mul(2), k.saturating_add(degree))?;
-            work(rows, k.saturating_add(*ratio), k.saturating_mul(degree))?;
+            memory(
+                budget,
+                rows,
+                ratio.saturating_mul(2),
+                k.saturating_add(degree),
+            )?;
+            work(
+                budget,
+                rows,
+                k.saturating_add(*ratio),
+                k.saturating_mul(degree),
+            )?;
             Layout {
                 innovations: ratio + 1,
                 names: (1..=*ratio)

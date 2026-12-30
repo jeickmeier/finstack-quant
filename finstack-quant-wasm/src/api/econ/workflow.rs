@@ -67,8 +67,8 @@ pub fn restore_sample(
     to_js_value(&econ::restore_sample(&specification(&spec)?).map_err(to_js_err)?)
 }
 
-/// Inspect a fitted regression or VAR and export coefficient and prediction reports.
-/// @param spec - Supply model with kind linear, logit, var or bvar and the corresponding fit. Linear and logit also require a response label, original flat row-major predictors x without any implicit intercept, response vector y and optional new rows predict. Weighted linear fits require the original weights. VAR requires the original flat x and accepts replacement history of exactly the last lag block in chronological order. BVAR requires retained draws to change predictive coverage from 80%. Optional options and call-local scope overrides set level in (0,1), terms as a permutation, digits from 0 to 15, simultaneous Bonferroni coverage, replication details and log diagnostics. Linear uses its stored level, logit defaults to 90%, VAR to 68%, and BVAR to its stored 80%.
+/// Inspect regression and time-series estimates and export coefficient and prediction reports.
+/// @param spec - Supply model with a kind and a response label except for var and bvar, which retain their equation labels. For count, censored and choice supply the original spec for estimation. Set robust to true for HC0 count covariance. For other kinds supply the fit. Linear and logit also take the original flat row-major predictors x without any implicit intercept, response vector y and original weights for weighted linear fits. Linear, logit, robust and quantile accept new flat rows in predict. Use arima for level forecasts or garch with a forecast specification for variance in squared return units. VAR requires the original flat x and accepts replacement history of exactly the last lag block in chronological order. BVAR requires retained draws to change predictive coverage from 80%. Optional options and call-local scope overrides set level in (0,1), terms as a permutation, digits from 0 to 15, simultaneous Bonferroni coverage where supported, replication details and log diagnostics. Linear and bootstrap results retain their stored levels. Other regressions default to 90%, classical time series to 68% and BVAR to 80%. Stored bootstrap percentiles cannot change coverage.
 /// @returns Full precision coefficients and predictions, retained sample and design when available, fit criteria, uncertainty conventions and diagnostics. CSV retains numerical precision. Text, HTML and LaTeX use presentation digits.
 /// @throws Error - Throws for mismatched sample data, incorrect prediction dimensions, incompatible fits or invalid reporting options.
 /// @example
@@ -135,6 +135,29 @@ pub fn matrix_diagnostics(
     spec: JsValue,
 ) -> Result<JsValue, JsValue> {
     to_js_value(&econ::matrix_diagnostics(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Simulate consecutive indexed PCG64 replicates and retain failures in draw order.
+/// @param spec - Set sample to a generateSample request with a seeded source, a decimal unsigned 64-bit seed and the first zero-based replicate. Set replications to a positive count and chunk_size to the number scheduled together, from one through replications. Chunk boundaries do not change the streams.
+/// @returns Seed, failed count and ordered outcomes, each with its index and either a simulated sample or a draw-specific error.
+/// @throws Error - Throws for invalid designs or controls, fixed innovations, replicate indices outside the unsigned 32-bit range or excessive batch sizes.
+/// @example
+/// ```ts
+/// const batch = econ.generateBatch({
+///   sample: {
+///     design: { family: "hac", parameters: { rho: 0.5 } },
+///     observations: 2,
+///     source: { kind: "seeded", seed: "18446744073709551615", replicate: 7 }
+///   },
+///   replications: 3, chunk_size: 2
+/// });
+/// console.log(batch.outcomes.map(draw => draw.replicate));
+/// ```
+#[wasm_bindgen(js_name = generateBatch, unchecked_return_type = "generated.econ.GeneratorBatchFit")]
+pub fn generate_batch(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.GeneratorBatchSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    keyed_result(&econ::generate_batch(&specification(&spec)?).map_err(to_js_err)?)
 }
 
 /// Generate an economic study with explicit innovations or a replayable PCG64 stream and retain its latent truth.
@@ -205,7 +228,7 @@ pub fn citations(
 }
 
 /// Pack or selectively reload validated econometric studies and verify their replication metadata.
-/// @param spec - Supply one request. pack requires a name and nonempty entries of key and input. Optional compress uses zlib. read takes bytes and optional keys in return order. Empty keys inspect the directory only. compare takes bytes, other archive bytes and optional timestamps. verify takes bytes, entries and optional sources to check. Supply archive bytes as unsigned integers in 0 through 255. Limit archives and total expanded records to 16 MiB each and studies to 256 entries. Files remain host-owned.
+/// @param spec - Supply one request. pack requires a name and nonempty entries of key and input. Each input uses one key from regression, logit, robust, quantile, pca, arima, ardl, kalman, garch, data, series, posterior, structural, generator or report. Store training observations in estimation order and any prediction inputs in their original units. Optional compress uses zlib. read takes bytes and optional keys in return order. Empty keys inspect the directory only. compare takes bytes, other archive bytes and optional timestamps. verify takes bytes, entries and optional sources to check. Supply archive bytes as unsigned integers in 0 through 255. Limit archives and total expanded records to 16 MiB each and studies to 256 entries. Files remain host-owned.
 /// @returns Archive bytes on pack, ordered keys, typed selected records, JSON and TOML manifests, replication examples and separate missing inputs and differences.
 /// @throws Error - Throws for invalid entries, malformed bytes, oversized archives, integrity failures or an incompatible study format.
 /// @example
@@ -239,7 +262,7 @@ pub fn study_archive(
 }
 
 /// Select and group labelled model coordinates, preserving gaps, intervals and publication provenance.
-/// @param spec - Supply title, source, x_label, x_unit and data. Use series rows with variable, unit, optional shock and group, strictly increasing x, nullable y and an optional band containing kind, level and paired nullable lower and upper endpoints. Select variables, shocks or groups in display order. Set panels to variable (default), shock, group, series or overlay. Optional shared_x and shared_y share ranges, requiring matching vertical units for shared_y. Optional annotations carry x, text and an optional variable. Text is plain Unicode and requires escaping by renderers.
+/// @param spec - Supply title, source, x_label, x_unit and data. Use series rows with variable, unit, optional shock and group, strictly increasing x, nullable y and an optional band containing kind, level and paired nullable lower and upper endpoints. For model-derived coordinates supply one data key with its complete fit and any required units, labels and view. Regression keys include linear, iv, fixed_effects, logit, count, robust and quantile. Time series support arima, sarima, var, bvar, conditional_var, correlogram, spectrum, hp, seasonal, revision, garch and volatility_forecast. For latent states or factors use kalman, linear_state, regime, switching, pca or static_factor. Other keys are shocks, dynamics, did, projection, network and policy. Select variables, shocks or groups in display order. Set panels to variable (default), shock, group, series or overlay. Optional shared_x and shared_y share ranges, requiring matching vertical units for shared_y. Optional annotations carry x, text and an optional variable. Text is plain Unicode and requires escaping by renderers.
 /// @returns Publication labels, source, ordered panels with label, unit, x_range, y_range, series and annotations. Missing values remain null. Unknown selectors, incompatible units and malformed intervals fail.
 /// @throws Error - Throws for unknown selectors, non-increasing coordinates, inconsistent bands, missing labels or incompatible shared axes.
 /// @example
@@ -285,8 +308,8 @@ pub fn exhibit(
 }
 
 /// Estimate regression exposures with coefficient bounds by minimizing half the sum of squared residuals.
-/// @param spec - Supply finite observation rows x, response y, unique coefficient names and strictly interior initial coefficients. Include any constant column explicitly. Optional bounds give lower and upper limits per coefficient, with omitted sides unbounded. Bounds are closed for the fit. Choose method lbfgs (default), bfgs, simplex or scalar (one regressor and two finite bounds). Positive max_iterations defaults to 500. Limited-memory history defaults to eight pairs.
-/// @returns Coefficients, fitted values, residuals, objective, analytic and projected gradients, iteration count, initial transformed coordinates, inverse transforms, derivatives and log Jacobian on the interior.
+/// @param spec - Supply finite observation rows x, response y, unique coefficient names and strictly interior initial coefficients. Include any constant column explicitly. Optional bounds give lower and upper limits per coefficient, with omitted sides unbounded. Bounds are closed for the fit. Choose method lbfgs (default), bfgs, active_set for a sequence of least-squares solves on free coefficients, simplex or scalar (one regressor and two finite bounds). Positive max_iterations defaults to 500. Limited-memory history defaults to eight pairs.
+/// @returns Coefficients, fitted values, residuals, objective, analytic and projected gradients, iteration count, initial transformed coordinates, inverse transforms, derivatives and log Jacobian on the interior. Nonnegative lower_multipliers and upper_multipliers follow coefficient order. Stationarity subtracts the lower multipliers from the objective gradient and adds the upper multipliers.
 /// @throws Error - Throws for inconsistent dimensions, invalid bounds, a singular design, failed stationarity or an exhausted iteration limit.
 /// @example
 /// ```ts

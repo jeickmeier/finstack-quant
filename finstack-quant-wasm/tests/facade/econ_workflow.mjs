@@ -208,6 +208,155 @@ export const workflowCases = {
     rejects('validation', () => econ.report({ model, options, scope: { level: 1 } }));
   },
 
+  'Poisson report and exhibit preserve the original exposure scale'(econ) {
+    // Eight events over eight exposure units give log rate zero and inverse information 1/8.
+    const spec = {
+      x: [[], [], [], []],
+      y: [0, 1, 2, 5],
+      exposure: [2, 2, 2, 2],
+      names: [],
+      model: 'poisson',
+    };
+    const report = econ.report({
+      model: { kind: 'count', spec, response: 'claims', robust: false },
+    });
+    verify(
+      report,
+      { level: 0.9, coefficients: [{ estimate: 0, std_error: 0.3535533905932738 }] },
+      'Poisson report',
+      1e-10
+    );
+    const chart = econ.exhibit({
+      title: 'Expected claims',
+      source: 'Poisson exposure control',
+      x_label: 'Policy',
+      x_unit: 'index',
+      data: { count: econ.countRegression(spec) },
+    });
+    verify(chart.panels[0].series[0].y, [2, 2, 2, 2], 'fitted counts', 1e-10);
+  },
+
+  'quantile reports and exhibits retain the cluster bootstrap endpoints'(econ) {
+    // Independent grouped quantiles and NumPy PCG64 draws in golden/2026-12-30-shared.md.
+    const fit = econ.quantile([0, 1, 0, 1, 0, 1, 0, 1, 0, 1], [0, 2, 1, 4, 2, 8, 3, 15, 4, 19], {
+      names: ['x'],
+      intercept: true,
+      quantiles: [0.25, 0.75],
+      bootstrap: {
+        seed: 11,
+        replications: 24,
+        level: 0.9,
+        clusters: [1, 1, 2, 2, 3, 3, 4, 4, 5, 5],
+      },
+    });
+    const model = { kind: 'quantile', fit, response: 'y', predict: [0, 1] };
+    const report = econ.report({ model });
+    verify(report.equations, ['y [q=0.25]', 'y [q=0.75]'], 'quantile equations', 0);
+    const terms = econ.reportTable(report).columns;
+    verify(terms[1].data.values, ['intercept', 'x', 'intercept', 'x'], 'quantile terms', 0);
+    verify(terms[2].data.values, [1, 3, 3, 12], 'quantile estimates', 1e-10);
+    verify(terms[6].data.values, [0, 2, 1.15, 3.45], 'lower percentiles', 1e-10);
+    verify(terms[7].data.values, [3, 12, 4, 15], 'upper percentiles', 1e-10);
+    const predictions = econ.reportPredictionTable(report).columns;
+    verify(predictions[0].data.values, [1, 1, 2, 2], 'prediction step', 0);
+    verify(predictions[2].data.values, [1, 3, 4, 15], 'conditional quantiles', 1e-10);
+    rejects(
+      'validation',
+      () => econ.report({ model, scope: { level: 0.95 } }),
+      /stored bootstrap percentiles/
+    );
+    const chart = econ.exhibit({
+      title: 'Conditional slopes',
+      source: 'Cluster pairs',
+      x_label: 'Quantile',
+      x_unit: 'probability',
+      variables: ['x'],
+      level: 0.9,
+      data: { quantile: { fit, units: ['USD', 'USD/year'] } },
+    });
+    verify(
+      chart.panels[0].series[0],
+      {
+        x: [0.25, 0.75],
+        y: [3, 12],
+        band: { lower: [2, 3.45], upper: [12, 15] },
+      },
+      'quantile slope intervals',
+      1e-10
+    );
+  },
+
+  'bounded positive root from the optional solver study'(econ) {
+    // Keep the absolute root, residual and derivative budgets in tests/structural/model.rs.
+    for (const solver of ['newton', 'trust_region']) {
+      const fit = econ.steadyState({
+        variables: [{ name: 'x', initial: 0.01, lower: 0 }],
+        equations: [
+          { label: 'production', residual: [{ current: 'x' }, { pow: 2 }, { constant: 4 }, 'sub'] },
+        ],
+        solver,
+      });
+      verify(fit.levels, [2], solver, 3e-11);
+      verify(fit.residuals, [0], solver, 1e-10);
+      verify(fit.current, [4], solver, 6e-11);
+    }
+  },
+
+  'stationary positive residual identifies the failed equilibrium equation'(econ) {
+    // The residual q squared plus one is stationary at zero and strictly positive everywhere.
+    for (const solver of ['newton', 'trust_region']) {
+      rejects(
+        'computation',
+        () =>
+          econ.steadyState({
+            variables: [{ name: 'q', initial: 0 }],
+            equations: [
+              {
+                label: 'clearing',
+                residual: [{ current: 'q' }, { current: 'q' }, 'mul', { constant: 1 }, 'add'],
+              },
+            ],
+            solver,
+          }),
+        /stationary non-root at clearing/
+      );
+    }
+  },
+
+  'active-set regression distinguishes lower and upper multipliers'(econ) {
+    // At (0, 1) the gradient (1, -5) is balanced by the two one-sided constraints.
+    const spec = {
+      x: [
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ],
+      y: [-3, 4, 3],
+      names: ['floor', 'cap'],
+      initial: [0.5, 0.5],
+      bounds: [{ lower: 0 }, { upper: 1 }],
+      method: 'active_set',
+    };
+    verify(
+      econ.boundedRegression(spec),
+      {
+        coefficients: [0, 1],
+        gradient: [1, -5],
+        lower_multipliers: [1, 0],
+        upper_multipliers: [0, 5],
+        projected_gradient: [0, 0],
+        objective: 11,
+      },
+      'active-set stationarity',
+      1e-12
+    );
+    rejects(
+      'computation',
+      () => econ.boundedRegression({ ...spec, max_iterations: 1 }),
+      /iteration/
+    );
+  },
+
   'numerical policies keep identification distinct from regularization'(econ) {
     const spec = {
       matrix: [new Float64Array([4, 0]), new Float64Array([0, 1])],
@@ -310,7 +459,14 @@ export const workflowCases = {
     };
     verify(
       econ.boundedRegression(regressionSpec),
-      { coefficients: [1, 0], objective: 6, gradient: [-4, 0], projected_gradient: [0, 0] },
+      {
+        coefficients: [1, 0],
+        objective: 6,
+        gradient: [-4, 0],
+        projected_gradient: [0, 0],
+        lower_multipliers: [0, 0],
+        upper_multipliers: [4, 0],
+      },
       'bounded regression',
       1e-8
     );
@@ -410,6 +566,74 @@ export const workflowCases = {
     );
   },
 
+  'simulation batches retain indexed streams across partial chunks'(econ) {
+    // Same independent NumPy control as the single-stream case above.
+    const seed = '18446744073709551615';
+    const sample = {
+      design: { family: 'hac', parameters: { rho: 0.5 } },
+      observations: 2,
+      burn_in: 1,
+      source: { kind: 'seeded', seed, replicate: 1234567 },
+    };
+    const spec = { sample, replications: 3, chunk_size: 2 };
+    const batch = econ.generateBatch(spec);
+    verify(
+      batch,
+      {
+        seed,
+        failed: 0,
+        outcomes: [
+          {
+            replicate: 1234567,
+            error: null,
+            sample: {
+              seed,
+              innovations: [[-2.544124294232863], [-0.36245517382735193], [0.10599935216400727]],
+            },
+          },
+          { replicate: 1234568, error: null },
+          { replicate: 1234569, error: null },
+        ],
+      },
+      'indexed batch',
+      1e-13
+    );
+    verify(econ.generateBatch({ ...spec, chunk_size: 1 }), batch, 'single path chunks', 0);
+    verify(econ.generateBatch({ ...spec, chunk_size: 3 }), batch, 'one chunk', 0);
+    // Only stream 1234567 overflows in the independent policy-effect control.
+    const stress = {
+      design: {
+        family: 'policy_effects',
+        parameters: { effects: [0], std: 1e308, correlation: 0 },
+      },
+      observations: 1,
+      source: sample.source,
+    };
+    const failed = econ.generateBatch({ ...spec, sample: stress });
+    verify(
+      failed,
+      {
+        failed: 1,
+        outcomes: [
+          { replicate: 1234567, sample: null },
+          { replicate: 1234568, sample: { innovations: [[-1.0881197815209869]] } },
+          { replicate: 1234569, sample: { innovations: [[1.1188575611885438]] } },
+        ],
+      },
+      'retained failures',
+      1e-13
+    );
+    if (!failed.outcomes[0].error) throw new Error('Missing failed draw diagnostic');
+    verify(econ.generateBatch({ ...spec, sample: stress, chunk_size: 1 }), failed, 'failures', 0);
+    rejects('validation', () => econ.generateBatch({ ...spec, chunk_size: 0 }));
+    rejects('validation', () =>
+      econ.generateBatch({
+        ...spec,
+        sample: { ...sample, source: { ...sample.source, replicate: 4294967295 } },
+      })
+    );
+  },
+
   'pinned caller-owned WIOT bytes retain attribution and sector order'(econ) {
     const inventory = econ.dataset({});
     verify(inventory.catalogue.length, 13, 'catalogue size', 0);
@@ -486,6 +710,53 @@ export const workflowCases = {
       0
     );
     rejects('validation', () => econ.studyArchive({ pack: { name: 'empty', entries: [] } }));
+  },
+
+  'selective replay feeds a series report and a binary probability exhibit'(econ) {
+    // AR(1) lag cross product one over sum of squares two. Binary group proportions 1/4 and 3/4.
+    const logit = {
+      x: [0, 0, 0, 0, 1, 1, 1, 1],
+      y: [0, 0, 0, 1, 0, 1, 1, 1],
+      spec: { names: ['x'], intercept: true },
+      predict: [0, 1],
+    };
+    const arima = {
+      spec: { p: 1, d: 0, q: 0, intercept: false, select_p: false, horizon: 2 },
+      y: [1, 1, 0, 0, 1],
+    };
+    const entries = [
+      { key: 'choice', input: { logit } },
+      { key: 'forecast', input: { arima } },
+    ];
+    const { bytes } = econ.studyArchive({
+      pack: { name: 'forecast and choice', compress: true, entries },
+    });
+    const [forecast, choice] = econ.studyArchive({
+      read: { bytes, keys: ['forecast', 'choice'] },
+    }).records;
+    const report = econ.report({
+      model: { kind: 'arima', fit: forecast.result.arima, response: 'output' },
+    });
+    verify(report.level, 0.68, 'ARIMA default level', 0);
+    verify(report.coefficients[0].estimate, 0.5, 'lag coefficient', 1e-12);
+    verify(report.predictions, [{ estimate: 0.5 }, { estimate: 0.25 }], 'level forecasts', 1e-12);
+    verify(choice.result.logit.prediction, [0.25, 0.75], 'binary predictions', 1e-9);
+    const chart = econ.exhibit({
+      title: 'Fitted participation',
+      source: 'Two groups of four',
+      x_label: 'Participant',
+      x_unit: 'index',
+      data: { logit: choice.result.logit.fit },
+    });
+    verify(
+      chart.panels[0].series[0],
+      {
+        x: [0, 1, 2, 3, 4, 5, 6, 7],
+        y: [0.25, 0.25, 0.25, 0.25, 0.75, 0.75, 0.75, 0.75],
+      },
+      'fitted probabilities',
+      1e-9
+    );
   },
 
   'publication panels preserve interval gaps, selected order and plain text'(econ) {

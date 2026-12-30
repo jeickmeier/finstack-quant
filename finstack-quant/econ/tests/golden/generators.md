@@ -144,3 +144,115 @@ The structural benchmark has persistence 0.5 and unit impact. Innovations
 two then zero give levels two then one. A trend of two and final measurement
 noise −0.5 yield a final observation of 2.5. With adjacent correlation −1
 the first policy draw alternates sign, giving [2, −1, 4] about [0, 1, 2].
+
+## Indexed batches
+
+`generate_batch` takes a seeded `sample`, a positive `replications` count
+and a `chunk_size` in the range one through that count. The source
+replicate is the first index. Each subsequent path takes the next unsigned
+32-bit index, with no wrap and no shared random state. Each path runs the
+same generator as `generate_sample`. The structural generator solves its
+common policy once and starts a new state for every path. Native Rayon
+jobs and serial WASM collect in ascending index order. A request must pass
+the full design work and memory checks multiplied by the number of paths,
+including scratch, burn-in, masks and latent variables. Smaller chunks
+bound concurrent scheduling while the complete result stays in memory.
+
+The outcome at each index has either a complete sample or a numerical
+error. No invalid path is silently skipped, replaced or retried. The
+failure count covers every missing sample. Invalid inputs, shared design
+errors and aggregate resource violations invalidate the entire request.
+There is no statistical aggregation or automatic inference on the survivors.
+
+For seed 18446744073709551615, the independent NumPy PCG64 calculation
+above gives these first normal pairs using the indicated SplitMix64
+selectors. Use a 1e−13 absolute tolerance. The last two exercise the
+upper end of the allowed index range.
+
+| Replicate | Selector | First | Second |
+| ---: | ---: | ---: | ---: |
+| 1234567 | 6457827717110365317 | −2.544124294232863 | −0.36245517382735193 |
+| 1234568 | 15093210361607215122 | −1.0881197815209869 | 1.5417047569067535 |
+| 1234569 | 5098216270453709442 | 1.1188575611885438 | 0.041180715488093586 |
+| 4294967294 | 1121634878891211298 | 1.5136716465530204 | −0.5623636877815633 |
+| 4294967295 | 8336509955162079680 | −0.00953344528803417 | −0.4216051823934165 |
+
+The first three paths with one horizon, zero mean and a policy-effect
+standard deviation of 1e308 overflow only on index 1234567. The remaining
+two outputs are finite. This control tests retention and ordering when
+the first observation fails.
+
+### Prespecified interval coverage experiment
+
+Use 2,000 independent indexed paths at seed 20261230, starting with
+replicate zero, in chunks of 64. Each path has 32 independent standard
+normal regressors and 32 independent standard normal disturbances.
+Generate the OLS outcome with intercept 1 and slope 0.5. Fit the regular
+linear estimator with an intercept, classical covariance and 95%
+pointwise intervals. Require every replicate and every interval to be
+available. A failed fit or missing bound fails the experiment.
+
+The Gaussian regression t pivot has 30 residual degrees of freedom
+conditional on the design. For each coefficient the exact binomial
+coverage count must lie in [1872, 1926], inclusive. The two-sided
+Bonferroni family error budget is 1% across both coefficients. R 4.6.1
+gives these integer endpoints from
+`qbinom(c(0.0025, 0.9975), 2000, 0.95)`. Nominal Monte Carlo standard
+error of the coverage proportion is approximately 0.00487.
+
+### Wild cluster randomization controls
+
+Use a separate family of 2,000 indexed Gaussian samples, seed 20261231
+and five independent observations per path from the HAC generator with
+zero serial correlation. Assign each observation a distinct cluster and
+use a constant-only restricted pilot at zero. All 32 sign vectors have
+equal probability under the null. Conditional on absolute observations
+the largest absolute studentized mean occurs when all signs agree.
+It has multiplicity two, apart from zero-probability ties. The inclusive
+p-value is then 2/32. At a pointwise level of 0.9375 these are exactly the
+two rejected configurations. Require every draw to succeed. The single
+99% central acceptance range from
+`qbinom(c(0.005, 0.995), 2000, 0.9375)` is [1846, 1902].
+
+For the [eight-observation control](2026-12-29-inference.md) the same
+offline NumPy 2.5.5 PCG64 and R 4.6.1 offset regressions with 8,000 raw
+words in four-column row order give the following counts. Store the 8,000
+integer codes one per line and read them with `scan` before reshaping to
+avoid R's command-line length limit. Seed 42 applies to each 2,000-draw
+schedule. Every null reuses the same schedule.
+
+| Pilot | Multipliers | 0 | 1 | 1.5 | 1.7 | 2 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Restricted | Signs | 250 | 250 | 1751 | 958 | 250 |
+| Unrestricted | Signs | 0 | 215 | 1501 | 1219 | 215 |
+| Restricted | Webb | 88 | 70 | 1686 | 954 | 110 |
+| Unrestricted | Webb | 51 | 243 | 1611 | 1061 | 256 |
+
+For a restricted constant-only test at zero with responses (−1, 1, 1)
+in distinct ascending groups, zero-based draw 1 uses signs (+1, −1, −1).
+The resulting constant pseudo-response has no resolved CR1 error.
+The test fails with the draw index and omits no observations or draws.
+
+### Independent fixed-seed counts
+
+For a separate stream and inference check, NumPy 2.5.5 generated each
+study's normal coordinates offline. At each integer path index from zero
+through 1999 the SplitMix64 selector comes from these unsigned 64-bit
+operations, with additions and products reduced modulo 2⁶⁴.
+
+```text
+z = index + 0x9e3779b97f4a7c15
+z = (z XOR (z >> 30)) * 0xbf58476d1ce4e5b9
+z = (z XOR (z >> 27)) * 0x94d049bb133111eb
+selector = z XOR (z >> 31)
+```
+
+The NumPy initialization above uses the study seed in place of 2⁶⁴−1.
+For each regression, 32 complex pairs supply the predictors in the real
+coordinates and independent disturbances in the imaginary coordinates.
+R 4.6.1 applied `confint(lm(y ~ x), level=0.95)` to the corresponding
+Gaussian outcomes. Its intervals included 1 for the intercept 1,880 times
+and 0.5 for the slope 1,924 times. For each sign experiment, take the
+first five real and imaginary coordinates in interleaved order. Exactly
+1,864 paths contained both signs. The Rust checks require these exact
+counts in addition to the prespecified binomial ranges.

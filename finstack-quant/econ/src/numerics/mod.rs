@@ -1,5 +1,6 @@
 //! Checked matrix diagnostics and constrained linear exposures.
 
+mod active;
 mod bounded;
 mod diagnostics;
 mod search;

@@ -86,6 +86,15 @@ pub(super) fn expectation<'py>(
     estimate(py, spec, "ExpectationSpec", econ::expectation)
 }
 
+#[doc = pydoc!("finstack_quant.econ._shared", "generate_batch")]
+#[pyfunction]
+pub(super) fn generate_batch<'py>(
+    py: Python<'py>,
+    spec: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    estimate(py, spec, "GeneratorBatchSpec", econ::generate_batch)
+}
+
 #[doc = pydoc!("finstack_quant.econ._shared", "generate_sample")]
 #[pyfunction]
 pub(super) fn generate_sample<'py>(

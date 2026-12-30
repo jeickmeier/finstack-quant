@@ -1,8 +1,8 @@
 //! Cross-sectional regressors, latent outcomes and selection.
-use super::{CrossOutcome, Layout, Simulation, invalid};
-use crate::{check_finite, check_work, check_workspace};
+use super::{Budget, CrossOutcome, Layout, Simulation, invalid};
+use crate::check_finite;
 use finstack_quant_core::{
-    Result,
+    Error, Result,
     math::{
         elementary::{exp, log},
         integration::gauss_legendre_integrate_composite,
@@ -25,7 +25,12 @@ pub(super) fn logit_choice(index: f64, z: f64) -> Result<f64> {
     Ok(f64::from(log_norm_cdf(z)? - log_norm_cdf(-z)? < index))
 }
 
-pub(super) fn layout(beta: &[f64], outcome: &CrossOutcome, rows: usize) -> Result<Layout> {
+pub(super) fn layout(
+    beta: &[f64],
+    outcome: &CrossOutcome,
+    rows: usize,
+    budget: Budget,
+) -> Result<Layout> {
     use CrossOutcome::*;
     let p = beta.len();
     if p < 2 {
@@ -51,7 +56,7 @@ pub(super) fn layout(beta: &[f64], outcome: &CrossOutcome, rows: usize) -> Resul
             if extra == 0 || direct.len() != extra || !(-1.0..=1.).contains(rho) {
                 return Err(invalid("instrument axes or error correlation disagree"));
             }
-            check_workspace(extra.saturating_mul(16))?;
+            budget.workspace(extra.saturating_mul(16))?;
             check_finite(first_stage.iter().chain(direct))?;
             additional.extend((1..=extra).map(|j| format!("z{j}")));
         }
@@ -69,19 +74,19 @@ pub(super) fn layout(beta: &[f64], outcome: &CrossOutcome, rows: usize) -> Resul
             }
             check_finite(additional.iter().flatten())?;
             extra = additional.len() + 1;
-            check_work(
+            budget.work(
                 rows.saturating_mul(p).saturating_mul(extra),
                 "multinomial utility",
             )?;
         }
-        Poisson => check_work(rows.saturating_mul(2048), "Poisson quantiles")?,
+        Poisson => budget.work(rows.saturating_mul(2048), "Poisson quantiles")?,
         NegativeBinomial { size } => {
             if !(0.5..=4.5e15).contains(size) {
                 return Err(invalid(
                     "negative binomial size is outside supported beta-tail bounds",
                 ));
             }
-            check_work(rows.saturating_mul(64 * 128), "negative binomial quantiles")?;
+            budget.work(rows.saturating_mul(64 * 128), "negative binomial quantiles")?;
         }
         Tobit { floor } | Truncated { floor } => check_finite([floor])?,
         Heckman { selection, rho } => {
@@ -103,7 +108,7 @@ pub(super) fn layout(beta: &[f64], outcome: &CrossOutcome, rows: usize) -> Resul
         }
         _ => {}
     }
-    check_workspace(p.saturating_mul(16))?;
+    budget.workspace(p.saturating_mul(16))?;
     let mut names = vec!["y".into()];
     names.extend((1..p).map(|i| format!("x{i}")));
     names.extend(additional);
@@ -116,7 +121,9 @@ pub(super) fn layout(beta: &[f64], outcome: &CrossOutcome, rows: usize) -> Resul
 fn uniform(z: f64) -> Result<f64> {
     let p = norm_cdf(z)?;
     if p <= 0. || p >= 1. {
-        return Err(invalid("normal coordinate rounds to a uniform endpoint"));
+        return Err(Error::Computation(
+            "normal coordinate rounds to a uniform endpoint".into(),
+        ));
     }
     Ok(p)
 }
@@ -129,9 +136,9 @@ fn negative_binomial(mean: f64, size: f64, p: f64) -> Result<f64> {
     };
     let (mut left, mut right) = (0u32, 1u32);
     while cdf(right)? < p {
-        left = right
-            .checked_add(1)
-            .ok_or_else(|| invalid("count exceeds the supported integer range"))?;
+        left = right.checked_add(1).ok_or_else(|| {
+            Error::Computation("count exceeds the supported integer range".into())
+        })?;
         right = right.saturating_mul(2);
     }
     while left < right {
@@ -259,14 +266,16 @@ pub(super) fn simulate(beta: &[f64], outcome: &CrossOutcome, z: &[Vec<f64>]) -> 
             Poisson | NegativeBinomial { .. } => {
                 let mean = exp(mu);
                 if !mean.is_finite() || mean <= 0. {
-                    return Err(invalid("count intensity overflow"));
+                    return Err(Error::Computation("count intensity overflow".into()));
                 }
                 result.push("mean", mean);
                 let u = uniform(error)?;
                 if let NegativeBinomial { size } = outcome {
                     negative_binomial(mean, *size, u)?
                 } else {
-                    poisson_inverse_cdf(mean, u)? as f64
+                    poisson_inverse_cdf(mean, u).map_err(|e| {
+                        Error::Computation(format!("generated Poisson quantile: {e}"))
+                    })? as f64
                 }
             }
             Tobit { floor } | Truncated { floor } => {

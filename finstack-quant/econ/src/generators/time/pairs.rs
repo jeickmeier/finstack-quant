@@ -1,13 +1,13 @@
 //! Matched shocks for power and size experiments.
 use super::{
-    Layout, Simulation, TimePair,
-    validate::{budget, named, require},
+    Budget, Layout, Simulation, TimePair,
+    validate::{memory, named, require},
 };
 use crate::{VarianceLaw, conditional_variance::standardize};
 use finstack_quant_core::{Result, math::elementary::sin};
 use std::f64::consts::TAU;
 
-pub(super) fn layout(pair: TimePair, n: usize) -> Result<Layout> {
+pub(super) fn layout(pair: TimePair, n: usize, budget: Budget) -> Result<Layout> {
     use TimePair::*;
     let split = |i| i > 0 && i < n;
     require(match pair {
@@ -50,7 +50,7 @@ pub(super) fn layout(pair: TimePair, n: usize) -> Result<Layout> {
     Ok(match pair {
         Cointegrated { .. } | Granger { .. } => named(2, &["x", "h0", "h1"]),
         Panel { groups, .. } => {
-            budget(n, groups.saturating_mul(3), 0)?;
+            memory(budget, n, groups.saturating_mul(3), 0)?;
             Layout {
                 innovations: groups + 1,
                 names: (1..=groups)

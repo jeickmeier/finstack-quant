@@ -395,3 +395,123 @@ fn archive_rejects_excessive_dimensions_and_incomplete_rows_before_replay() {
     unsafe_key.key = "../outside".into();
     assert!(study_archive(&pack(vec![unsafe_key], false)).is_err());
 }
+
+fn fitted_inputs() -> Vec<StudyEntry> {
+    serde_json::from_str(include_str!("../golden/archive_inputs.json")).unwrap()
+}
+
+#[test]
+fn archive_refits_predictions_and_uncertainty_across_families() -> Result<()> {
+    let packed = study_archive(&pack(fitted_inputs(), true))?;
+    let restored = study_archive(&read(packed.bytes))?;
+    let results = &restored.records;
+    assert_eq!(results.len(), 8);
+    assert_eq!(
+        restored.manifest.members[1].descriptor.seed.as_deref(),
+        Some("17")
+    );
+    assert_eq!(restored.manifest.members[6].descriptor.shape, [2, 1, 1]);
+
+    let StudyResult::Logit {
+        fit,
+        prediction: Some(probs),
+    } = &results[0].result
+    else {
+        panic!("expected binary choice predictions")
+    };
+    assert_eq!(fit.n_obs, 8);
+    assert!((probs[0] - 0.25).abs() < 1e-9);
+    assert!((probs[1] - 0.75).abs() < 1e-9);
+
+    let StudyResult::Robust {
+        fit,
+        prediction: Some(location),
+    } = &results[1].result
+    else {
+        panic!("expected Huber predictions")
+    };
+    let inference = fit.uncertainty.as_ref().unwrap();
+    assert_eq!(inference.cluster_count, Some(4));
+    assert_eq!(inference.successful, [true; 20]);
+    assert!((location[0] - 5.).abs() < 1e-9);
+    assert!((location[1] + 1.).abs() < 1e-9);
+
+    let StudyResult::Quantile {
+        fit,
+        prediction: Some(q),
+    } = &results[2].result
+    else {
+        panic!("expected conditional quartiles")
+    };
+    assert_eq!(fit.crossings, 0);
+    assert_eq!(q.crossings, 1);
+    assert!((q.predictions[0][1] + 11.).abs() < 1e-9);
+    assert!((q.predictions[1][1] + 13.).abs() < 1e-9);
+
+    let StudyResult::Pca {
+        fit,
+        projection: Some(scores),
+    } = &results[3].result
+    else {
+        panic!("expected component projection")
+    };
+    assert_eq!(fit.rank, 2);
+    assert!((fit.explained_variance[0] - 0.8).abs() < 1e-12);
+    assert!((scores[0][0] - 3.).abs() < 1e-12);
+
+    let StudyResult::Arima(fit) = &results[4].result else {
+        panic!("expected forecasts in levels")
+    };
+    assert!((fit.forecasts[1] - 13.).abs() < 1e-12);
+    assert!((fit.forecast_variance[1] - 1.).abs() < 1e-12);
+
+    let StudyResult::Ardl {
+        fit,
+        prediction: Some(path),
+    } = &results[5].result
+    else {
+        panic!("expected conditional distributed lags")
+    };
+    assert_eq!(fit.rank, 3);
+    assert_eq!(path.periods, [12]);
+    assert!((path.mean[0] - 3.7221801294559453).abs() < 1e-10);
+
+    let StudyResult::Kalman(fit) = &results[6].result else {
+        panic!("expected a filtered state")
+    };
+    assert_eq!(fit.observed, 1);
+    assert!((fit.forecast_mean[0] - 1.).abs() < 1e-12);
+    assert!((fit.forecast_covariance[0] - 3.5).abs() < 1e-12);
+
+    let StudyResult::Garch {
+        fit,
+        forecast: Some(path),
+    } = &results[7].result
+    else {
+        panic!("expected conditional volatility")
+    };
+    assert!((fit.log_likelihood - 89.5011802648649).abs() < 1e-9);
+    assert!((path.variance[0] - 5.069066681934672e-5).abs() < 1e-10);
+    Ok(())
+}
+
+#[test]
+fn archive_rejects_partial_rows_and_invalid_forecast_requests() {
+    let mut entries = fitted_inputs();
+    if let StudyInput::Pca { project, .. } = &mut entries[3].input {
+        *project = Some(vec![1.]);
+    }
+    assert!(study_archive(&pack(vec![entries[3].clone()], false)).is_err());
+    if let StudyInput::Ardl {
+        predict: Some(path),
+        ..
+    } = &mut entries[5].input
+    {
+        path.end = 11;
+    }
+    assert!(study_archive(&pack(vec![entries[5].clone()], false)).is_err());
+    if let StudyInput::Kalman { spec, .. } = &mut entries[6].input {
+        spec.horizon = usize::MAX;
+    }
+    assert!(study_archive(&pack(vec![entries[6].clone()], false)).is_err());
+}

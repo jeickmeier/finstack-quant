@@ -1,4 +1,6 @@
 //! Controls and provenance in golden/exhibits.md.
+#[path = "exhibits_models.rs"]
+mod models;
 use finstack_quant_core::Result;
 use finstack_quant_econ::{
     DidSpec, ExhibitAnnotation, ExhibitBand, ExhibitData, ExhibitFit, ExhibitGrouping,

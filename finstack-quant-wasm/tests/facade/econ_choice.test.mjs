@@ -11,6 +11,21 @@ const fixture = new URL('../../../finstack-quant/econ/tests/golden/choice.json',
 const { cases } = JSON.parse(readFileSync(fixture, 'utf8'));
 assert.equal(cases.length, 6);
 
+test('econ: censored reports keep latent slopes and observed means separate', () => {
+  const { censored } = JSON.parse(readFileSync(new URL('limited.json', fixture), 'utf8')).cases[0];
+  assert.equal(censored.length, 10);
+  const close = (value, target) =>
+    assert.ok(Number.isFinite(value) && Math.abs(value - target) < 2e-5, `${value} vs ${target}`);
+  for (const { spec, ll, fitted, beta } of censored) {
+    const report = econ.report({ model: { kind: 'censored', spec, response: 'volume' } });
+    close(report.log_likelihood, ll);
+    assert.equal(report.fitted.length, fitted.length);
+    assert.equal(report.coefficients.length, beta.length);
+    fitted.forEach((value, i) => close(report.fitted[i], value));
+    beta.forEach((value, i) => close(report.coefficients[i].estimate, value));
+  }
+});
+
 for (const expected of cases) {
   const { spec } = expected;
   test(`econ: R choice package reference for ${spec.model} at ${JSON.stringify(spec.effects)}`, () => {
@@ -26,6 +41,10 @@ for (const expected of cases) {
     assert.equal(fit.coefficients.length, expected.coefficients.length);
     expected.coefficients.forEach((b, i) => close(fit.coefficients[i], b));
     close(fit.log_likelihood, expected.log_likelihood);
+    const report = econ.report({ model: { kind: 'choice', spec, response: 'selection' } });
+    close(report.log_likelihood, expected.log_likelihood);
+    assert.equal(report.coefficients.length, expected.coefficients.length);
+    expected.coefficients.forEach((b, i) => close(report.coefficients[i].estimate, b));
     assert.equal(fit.probabilities.length, expected.probabilities.length);
     expected.probabilities.forEach((row, i) => {
       assert.equal(fit.probabilities[i].length, row.length);

@@ -1,4 +1,4 @@
-"""Replay the independent R choice references through the Python extension."""
+"""Replay the independent R choice and limited response references through the Python extension."""
 
 from __future__ import annotations
 
@@ -10,6 +10,17 @@ import pytest
 from finstack_quant import econ
 
 _SUITE = Path(__file__).resolve().parents[2] / "finstack-quant/econ/tests/golden/choice.json"
+
+
+def test_censored_reports_keep_latent_slopes_and_observed_means_separate() -> None:
+    cases = json.loads(_SUITE.with_name("limited.json").read_text(encoding="utf-8"))["cases"][0]["censored"]
+    assert len(cases) == 10
+    for case in cases:
+        report = econ.report({"model": {"kind": "censored", "spec": case["spec"], "response": "volume"}})
+        assert report["log_likelihood"] == pytest.approx(case["ll"], abs=2e-5)
+        assert report["fitted"] == pytest.approx(case["fitted"], abs=2e-5)
+        for row, expected in zip(report["coefficients"], case["beta"], strict=True):
+            assert row["estimate"] == pytest.approx(expected, abs=2e-5)
 
 
 def test_pooled_choice_fits_match_glm_polr_and_multinom() -> None:
@@ -26,6 +37,10 @@ def test_pooled_choice_fits_match_glm_polr_and_multinom() -> None:
         assert fit["classification"] == case["classification"]
         assert fit["coefficients"] == pytest.approx(case["coefficients"], abs=tolerance)
         assert fit["log_likelihood"] == pytest.approx(case["log_likelihood"], abs=tolerance)
+        report = econ.report({"model": {"kind": "choice", "spec": spec, "response": "selection"}})
+        assert report["log_likelihood"] == pytest.approx(case["log_likelihood"], abs=tolerance)
+        for row, expected in zip(report["coefficients"], case["coefficients"], strict=True):
+            assert row["estimate"] == pytest.approx(expected, abs=tolerance)
         for actual, expected in zip(fit["probabilities"], case["probabilities"], strict=True):
             assert actual == pytest.approx(expected, abs=tolerance)
         for actual, expected in zip(fit["marginal_effects"], case["marginal_effects"], strict=True):

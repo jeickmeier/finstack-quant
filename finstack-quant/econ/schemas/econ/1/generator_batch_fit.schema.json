@@ -1,0 +1,263 @@
+{
+  "$defs": {
+    "GeneratorFit": {
+      "additionalProperties": false,
+      "description": "Observable sample and the primitive coordinates and economic targets behind it.",
+      "properties": {
+        "burn_in": {
+          "description": "Number of initial rows excluded from values.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "innovations": {
+          "description": "Standard normal inputs in simulation order, including burn-in.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Ordered variable names corresponding to columns in values.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "replicate": {
+          "description": "Zero-based stream index, absent for fixed inputs.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "seed": {
+          "description": "Decimal PCG64 seed for indexed draws, absent for fixed inputs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "truth": {
+          "additionalProperties": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "description": "Named population quantities and latent vectors before masking and burn-in removal.\nMulticolumn paths are flattened in row-major order.",
+          "type": "object"
+        },
+        "values": {
+          "description": "Retained rows, with unavailable or masked entries represented by null.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "values",
+        "innovations",
+        "truth",
+        "burn_in"
+      ],
+      "type": "object"
+    },
+    "GeneratorOutcome": {
+      "additionalProperties": false,
+      "description": "One attempted simulation. Exactly one of sample and error is present.",
+      "properties": {
+        "error": {
+          "description": "Numerical failure for this path, without replacement or reseeding.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "replicate": {
+          "description": "Absolute stream index, including the offset in the input source.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sample": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GeneratorFit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Complete observable and latent history when the simulation succeeded."
+        }
+      },
+      "required": [
+        "replicate"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/generator_batch_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Indexed results retaining numerical failures without resampling.",
+  "examples": [
+    {
+      "failed": 0,
+      "outcomes": [
+        {
+          "error": null,
+          "replicate": 1234567,
+          "sample": {
+            "burn_in": 0,
+            "innovations": [
+              [
+                -2.54412429423
+              ],
+              [
+                -0.362455173827
+              ]
+            ],
+            "names": [
+              "error"
+            ],
+            "replicate": 1234567,
+            "seed": "18446744073709551615",
+            "truth": {
+              "long_run_variance": [
+                4.0
+              ],
+              "stationary_variance": [
+                1.33333333333
+              ]
+            },
+            "values": [
+              [
+                -2.54412429423
+              ],
+              [
+                -1.63451732094
+              ]
+            ]
+          }
+        },
+        {
+          "error": null,
+          "replicate": 1234568,
+          "sample": {
+            "burn_in": 0,
+            "innovations": [
+              [
+                -1.08811978152
+              ],
+              [
+                1.54170475691
+              ]
+            ],
+            "names": [
+              "error"
+            ],
+            "replicate": 1234568,
+            "seed": "18446744073709551615",
+            "truth": {
+              "long_run_variance": [
+                4.0
+              ],
+              "stationary_variance": [
+                1.33333333333
+              ]
+            },
+            "values": [
+              [
+                -1.08811978152
+              ],
+              [
+                0.997644866146
+              ]
+            ]
+          }
+        },
+        {
+          "error": null,
+          "replicate": 1234569,
+          "sample": {
+            "burn_in": 0,
+            "innovations": [
+              [
+                1.11885756119
+              ],
+              [
+                0.0411807154881
+              ]
+            ],
+            "names": [
+              "error"
+            ],
+            "replicate": 1234569,
+            "seed": "18446744073709551615",
+            "truth": {
+              "long_run_variance": [
+                4.0
+              ],
+              "stationary_variance": [
+                1.33333333333
+              ]
+            },
+            "values": [
+              [
+                1.11885756119
+              ],
+              [
+                0.600609496082
+              ]
+            ]
+          }
+        }
+      ],
+      "seed": "18446744073709551615"
+    }
+  ],
+  "properties": {
+    "failed": {
+      "description": "Number of paths without a sample. No failed outcome is discarded.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "outcomes": {
+      "description": "One result per requested index, in request order across chunk boundaries.",
+      "items": {
+        "$ref": "#/$defs/GeneratorOutcome"
+      },
+      "type": "array"
+    },
+    "seed": {
+      "description": "Master PCG64 seed, a canonical decimal string on every host.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "seed",
+    "failed",
+    "outcomes"
+  ],
+  "title": "GeneratorBatchFit",
+  "type": "object"
+}

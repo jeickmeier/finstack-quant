@@ -4,7 +4,7 @@ use super::{
     format::{MAX_BYTES, canonical, hash, invalid},
     types::*,
 };
-use crate::{BvarDraw, GeneratorSource, ReportModel};
+use crate::{BvarDraw, GeneratorSource};
 use finstack_quant_core::Result;
 use serde::{Deserialize, Serialize};
 
@@ -16,16 +16,69 @@ fn settings(value: &impl Serialize) -> Result<String> {
     String::from_utf8(canonical(value, 65536)?).map_err(invalid)
 }
 
+fn check_design(rows: usize, columns: usize, len: usize) -> Result<usize> {
+    if rows.checked_mul(columns) != Some(len) {
+        return Err(invalid("regression design shape mismatch"));
+    }
+    Ok(rows)
+}
+
 impl StudyEntry {
     /// Check layouts before fitting or regenerating draws. Each scalar in a
     /// retained numeric JSON array consumes at least two encoded bytes.
     pub(super) fn check_layout(&self, retained: Option<&[BvarDraw]>) -> Result<()> {
         let cells = match &self.input {
             StudyInput::Regression { spec, x, y, .. } => {
-                if y.len().checked_mul(spec.names.len()) != Some(x.len()) {
-                    return Err(invalid("regression design shape mismatch"));
+                check_design(y.len(), spec.names.len(), x.len())?
+            }
+            StudyInput::Logit { spec, x, y, .. } => {
+                check_design(y.len(), spec.names.len(), x.len())?
+            }
+            StudyInput::Robust { spec, x, y, .. } => {
+                check_design(y.len(), spec.names.len(), x.len())?
+            }
+            StudyInput::Quantile { spec, x, y, .. } => {
+                check_design(y.len(), spec.names.len(), x.len())?
+                    .saturating_mul(spec.quantiles.len())
+            }
+            StudyInput::Pca { spec, x, project } => {
+                let k = spec.names.len();
+                if k == 0
+                    || !x.len().is_multiple_of(k)
+                    || project.as_ref().is_some_and(|v| !v.len().is_multiple_of(k))
+                {
+                    return Err(invalid("incomplete principal component row"));
                 }
-                y.len()
+                x.len()
+            }
+            StudyInput::Arima { spec, y } => y.len().saturating_add(spec.horizon),
+            StudyInput::Ardl {
+                spec,
+                x,
+                y,
+                periods,
+                ..
+            } => {
+                if y.len() != periods.len() {
+                    return Err(invalid("ARDL outcome and calendar lengths disagree"));
+                }
+                check_design(y.len(), spec.names.len(), x.len())?
+            }
+            StudyInput::Kalman { spec, y } => {
+                let m = spec.observation_offset.len();
+                let k = spec.initial_mean.len();
+                if m == 0 || k == 0 || !y.len().is_multiple_of(m) {
+                    return Err(invalid(
+                        "invalid Kalman dimensions or incomplete date block",
+                    ));
+                }
+                (y.len() / m)
+                    .saturating_mul(k)
+                    .saturating_mul(k)
+                    .saturating_add(spec.horizon.saturating_mul(m).saturating_mul(m))
+            }
+            StudyInput::Garch { y, forecast, .. } => {
+                y.len().saturating_add(forecast.map_or(0, |f| f.horizon))
             }
             StudyInput::Series { spec, x } => {
                 let k = spec.names.len();
@@ -98,6 +151,100 @@ impl StudyEntry {
                 settings(spec)?,
                 fingerprint(&(x, y, predict))?,
             ),
+            StudyInput::Logit {
+                spec,
+                x,
+                y,
+                predict,
+            } => (
+                StudyMethod::Logit,
+                vec![y.len(), spec.names.len()],
+                spec.names.clone(),
+                settings(spec)?,
+                fingerprint(&(x, y, predict))?,
+            ),
+            StudyInput::Robust {
+                spec,
+                x,
+                y,
+                predict,
+            } => {
+                seed = spec.bootstrap.as_ref().map(|b| b.seed.to_string());
+                (
+                    StudyMethod::Robust,
+                    vec![y.len(), spec.names.len()],
+                    spec.names.clone(),
+                    settings(spec)?,
+                    fingerprint(&(x, y, predict))?,
+                )
+            }
+            StudyInput::Quantile {
+                spec,
+                x,
+                y,
+                predict,
+            } => {
+                seed = spec.bootstrap.as_ref().map(|b| b.seed.to_string());
+                (
+                    StudyMethod::Quantile,
+                    vec![y.len(), spec.names.len()],
+                    spec.names.clone(),
+                    settings(spec)?,
+                    fingerprint(&(x, y, predict))?,
+                )
+            }
+            StudyInput::Pca { spec, x, project } => (
+                StudyMethod::Pca,
+                vec![x.len() / spec.names.len().max(1), spec.names.len()],
+                spec.names.clone(),
+                settings(spec)?,
+                fingerprint(&(x, project))?,
+            ),
+            StudyInput::Arima { spec, y } => (
+                StudyMethod::Arima,
+                vec![y.len()],
+                vec![],
+                settings(spec)?,
+                fingerprint(y)?,
+            ),
+            StudyInput::Ardl {
+                spec,
+                x,
+                y,
+                periods,
+                predict,
+            } => (
+                StudyMethod::Ardl,
+                vec![y.len(), spec.names.len()],
+                spec.names.clone(),
+                settings(&(spec, predict.as_ref().map(|p| p.end)))?,
+                fingerprint(&(
+                    x,
+                    y,
+                    periods,
+                    predict.as_ref().map(|p| (&p.history, &p.drivers)),
+                ))?,
+            ),
+            StudyInput::Kalman { spec, y } => {
+                let m = spec.observation_offset.len();
+                (
+                    StudyMethod::Kalman,
+                    vec![y.len() / m.max(1), m, spec.initial_mean.len()],
+                    vec![],
+                    settings(spec)?,
+                    fingerprint(y)?,
+                )
+            }
+            StudyInput::Garch { spec, y, forecast } => {
+                seed = forecast.map(|v| v.seed.to_string());
+                (
+                    StudyMethod::Garch,
+                    vec![y.len()],
+                    vec![],
+                    settings(&(spec, forecast))?,
+                    fingerprint(y)?,
+                )
+            }
             StudyInput::Series { spec, x } => (
                 StudyMethod::Series,
                 vec![x.len() / spec.names.len().max(1), spec.names.len()],
@@ -186,12 +333,7 @@ impl StudyEntry {
                 )
             }
             StudyInput::Report(s) => {
-                let (rows, order) = match &s.model {
-                    ReportModel::Linear { fit, .. } => (fit.n_obs, fit.names.clone()),
-                    ReportModel::Logit { fit, .. } => (fit.n_obs, fit.names.clone()),
-                    ReportModel::Var { fit, .. } => (fit.n_obs, fit.spec.names.clone()),
-                    ReportModel::Bvar { fit } => (fit.nobs, fit.model.names.clone()),
-                };
+                let (rows, order) = s.model.archive_axes();
                 (
                     StudyMethod::Report,
                     vec![rows, order.len()],
@@ -236,6 +378,97 @@ impl StudyEntry {
                 StudyResult::Regression {
                     fit: Box::new(fit),
                     prediction,
+                }
+            }
+            StudyInput::Logit {
+                spec,
+                x,
+                y,
+                predict,
+            } => {
+                let fit = crate::logit(x, y, spec)?;
+                let prediction = predict
+                    .as_ref()
+                    .map(|new| crate::predict_logit(&fit, new, &spec.names))
+                    .transpose()?;
+                StudyResult::Logit {
+                    fit: Box::new(fit),
+                    prediction,
+                }
+            }
+            StudyInput::Robust {
+                spec,
+                x,
+                y,
+                predict,
+            } => {
+                let fit = crate::robust(x, y, spec)?;
+                let prediction = predict
+                    .as_ref()
+                    .map(|new| crate::predict_robust(&fit, new, &spec.names))
+                    .transpose()?;
+                StudyResult::Robust {
+                    fit: Box::new(fit),
+                    prediction,
+                }
+            }
+            StudyInput::Quantile {
+                spec,
+                x,
+                y,
+                predict,
+            } => {
+                let fit = crate::quantile(x, y, spec)?;
+                let prediction = predict
+                    .as_ref()
+                    .map(|new| crate::predict_quantile(&fit, new, &spec.names).map(Box::new))
+                    .transpose()?;
+                StudyResult::Quantile {
+                    fit: Box::new(fit),
+                    prediction,
+                }
+            }
+            StudyInput::Pca { spec, x, project } => {
+                let fit = crate::pca(x, spec)?;
+                let projection = project
+                    .as_ref()
+                    .map(|new| crate::project_pca(&fit, new, &spec.names))
+                    .transpose()?;
+                StudyResult::Pca {
+                    fit: Box::new(fit),
+                    projection,
+                }
+            }
+            StudyInput::Arima { spec, y } => StudyResult::Arima(Box::new(crate::arima(y, spec)?)),
+            StudyInput::Ardl {
+                spec,
+                x,
+                y,
+                periods,
+                predict,
+            } => {
+                let fit = crate::ardl(x, y, periods, spec)?;
+                let prediction = predict
+                    .as_ref()
+                    .map(|s| crate::predict_ardl(&fit, s).map(Box::new))
+                    .transpose()?;
+                StudyResult::Ardl {
+                    fit: Box::new(fit),
+                    prediction,
+                }
+            }
+            StudyInput::Kalman { spec, y } => {
+                StudyResult::Kalman(Box::new(crate::kalman(y, spec)?))
+            }
+            StudyInput::Garch { spec, y, forecast } => {
+                let fit = crate::garch(y, spec)?;
+                let forecast = forecast
+                    .as_ref()
+                    .map(|s| crate::volatility_forecast(&fit, s).map(Box::new))
+                    .transpose()?;
+                StudyResult::Garch {
+                    fit: Box::new(fit),
+                    forecast,
                 }
             }
             StudyInput::Series { spec, x } => StudyResult::Series(Box::new(crate::var(x, spec)?)),

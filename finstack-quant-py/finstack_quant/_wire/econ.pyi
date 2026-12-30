@@ -1475,7 +1475,7 @@ class BootstrapSpec(TypedDict):
     Explicit unsigned seed for a reproducible stream of resampling indices.
     """
 
-BoundOptimizer: TypeAlias = Literal["lbfgs", "bfgs", "simplex", "scalar"]
+BoundOptimizer: TypeAlias = Literal["lbfgs", "bfgs", "active_set", "simplex", "scalar"]
 """
 Solver for the closed coefficient box.
 """
@@ -1513,6 +1513,11 @@ class BoundedRegressionFit(TypedDict):
     """
     Log absolute determinant of the inverse transformation at the initial point.
     """
+    lower_multipliers: list[float]
+    """
+    Nonnegative floor multipliers in coefficient order. These are subtracted
+    from the objective gradient in the stationarity equation.
+    """
     method: BoundOptimizer
     """
     Solver selected by the caller.
@@ -1537,6 +1542,11 @@ class BoundedRegressionFit(TypedDict):
     """
     Initial coefficients transformed by identity, log distance to one
     endpoint or log odds between two finite endpoints.
+    """
+    upper_multipliers: list[float]
+    """
+    Nonnegative cap multipliers in coefficient order. These are added
+    to the objective gradient in the stationarity equation.
     """
 
 class BreakAlarm(TypedDict):
@@ -4847,6 +4857,11 @@ ExhibitShockView: TypeAlias = Literal[
 Views of an identified structural impulse model.
 """
 
+ExhibitStateView: TypeAlias = Literal["predicted", "filtered", "smoothed", "forecast"]
+"""
+Conditional information set for state estimates or observation forecasts.
+"""
+
 ExitCause: TypeAlias = Literal["default", "maturity", "prepayment", "refinancing"]
 """
 Mutually exclusive first exit from the risk set.
@@ -5360,7 +5375,7 @@ class FactorVarMethodGibbs(TypedDict):
 
     gibbs: Gibbs
 
-class Quantile(TypedDict):
+class Quantile1(TypedDict):
     iterations: int
     """
     Maximum alternating sweeps per probability.
@@ -5379,7 +5394,7 @@ class FactorVarMethodQuantile(TypedDict):
     Estimate quantile-specific measurements by exact alternating regressions.
     """
 
-    quantile: Quantile
+    quantile: Quantile1
 
 class Variational(TypedDict):
     iterations: int
@@ -6599,7 +6614,7 @@ class GeneratorDesignPolicyEffects(TypedDict):
 
 class GeneratorFit(TypedDict):
     """
-    Masked sample, innovation stream, latent paths and population targets.
+    Observable sample and the primitive coordinates and economic targets behind it.
     """
 
     burn_in: int
@@ -6630,6 +6645,24 @@ class GeneratorFit(TypedDict):
     values: list[list[float | None]]
     """
     Retained rows, with unavailable or masked entries represented by null.
+    """
+
+class GeneratorOutcome(TypedDict):
+    """
+    One attempted simulation. Exactly one of sample and error is present.
+    """
+
+    error: NotRequired[str | None]
+    """
+    Numerical failure for this path, without replacement or reseeding.
+    """
+    replicate: int
+    """
+    Absolute stream index, including the offset in the input source.
+    """
+    sample: NotRequired[GeneratorFit | None]
+    """
+    Complete observable and latent history when the simulation succeeded.
     """
 
 class GeneratorSourceFixed(TypedDict):
@@ -8850,7 +8883,7 @@ class LocalSmoothSpec(TypedDict):
 
 class LogitFit(TypedDict):
     """
-    Log odds coefficients, event probabilities, log likelihood and optional standard errors.
+    Binary logit coefficients and training diagnostics, reusable with [`predict_logit`].
     """
 
     coefficients: list[float]
@@ -11441,7 +11474,7 @@ class ParticleStage(TypedDict):
 
 class PcaFitDict(TypedDict):
     """
-    Training means and scales, loadings, scores, residuals and retained variance.
+    Estimated principal axes, frozen training transforms and in-sample decomposition.
     """
 
     center_offsets: list[float]
@@ -12510,7 +12543,7 @@ ProjectionInference: TypeAlias = Literal["white"] | ProjectionInferenceHac | Pro
 Dependence allowed between shock-date observations.
 """
 
-class Iv(TypedDict):
+class Iv1(TypedDict):
     grid: list[float]
     """
     Strictly increasing candidate effects in outcome units per shock unit.
@@ -12521,7 +12554,7 @@ class ProjectionMethodIv(TypedDict):
     Just-identified IV with inversion of the reduced-form Wald test.
     """
 
-    iv: Iv
+    iv: Iv1
 
 class JointGmm(TypedDict):
     instruments: list[list[float]]
@@ -12998,7 +13031,7 @@ class QuantileFactorsFit(TypedDict):
 
 class QuantileFit(TypedDict):
     """
-    Conditional quantile coefficients, fitted values and solver diagnostics.
+    Results ordered by increasing requested probability. Fits are unconstrained across quantiles.
     """
 
     coefficients: list[list[float]]
@@ -13618,7 +13651,7 @@ TransitionItem: TypeAlias = list[float]
 
 class RegimeFitDict(TypedDict):
     """
-    State estimates, transition probabilities and separate filtered and retrospective probabilities.
+    State-specific regressions ordered by the mean at training-average predictors.
     """
 
     coefficients: list[list[float]]
@@ -13974,7 +14007,7 @@ class ReleasesAsOfSpec(TypedDict):
     Unsorted releases of any entity and series. Every row is validated.
     """
 
-ReportBand: TypeAlias = Literal["confidence", "credible", "prediction", "unavailable"]
+ReportBand: TypeAlias = Literal["confidence", "percentile", "credible", "prediction", "unavailable"]
 """
 Statistical interpretation of a bound pair.
 """
@@ -14006,6 +14039,74 @@ class ReportModelLogit(TypedDict):
     Original outcomes, zero or one in estimation order.
     """
 
+class ReportModelCount(TypedDict):
+    """
+    Fit a count regression including known offsets and exposures.
+    """
+
+    kind: Literal["count"]
+    response: str
+    """
+    Original response label.
+    """
+    robust: NotRequired[bool]
+    """
+    Select independent-row HC0 covariance over model-based inference. Defaults to false.
+    """
+    spec: CountSpec
+    """
+    Original counts, regressors, likelihood family and exposure settings.
+    """
+
+class ReportModelCensored(TypedDict):
+    """
+    Fit a censored or truncated regression in observed units.
+    """
+
+    kind: Literal["censored"]
+    response: str
+    """
+    Original response label.
+    """
+    spec: CensoredSpec
+    """
+    Original sample, latent distribution and observation limits.
+    """
+
+class ReportModelChoice(TypedDict):
+    """
+    Fit binary, ordered or multinomial response probabilities.
+    """
+
+    kind: Literal["choice"]
+    response: str
+    """
+    Original response label.
+    """
+    spec: ChoiceSpec
+    """
+    Category codes, predictor labels and original choice design.
+    """
+
+class ReportModelQuantile(TypedDict):
+    """
+    Conditional quantiles with one equation per probability.
+    """
+
+    fit: QuantileFit
+    """
+    Stored estimates and bootstrap summaries in increasing quantile order.
+    """
+    kind: Literal["quantile"]
+    predict: NotRequired[list[float] | None]
+    """
+    Optional new predictor rows in fitted order, omitting implicit constants.
+    """
+    response: str
+    """
+    Original response label.
+    """
+
 class ReportOptions(TypedDict):
     """
     Presentation, logging and inference controls. Omitted settings inherit the outer choice.
@@ -14017,8 +14118,8 @@ class ReportOptions(TypedDict):
     """
     level: NotRequired[float | None]
     """
-    Two-sided probability in (0,1). Defaults to the stored linear level,
-    0.90 for logit, 0.68 for VAR or the stored 0.80 Bayesian predictive interval.
+    Two-sided probability in (0,1). Defaults to stored regression coverage,
+    0.90 for other micro models, 0.68 for classical time series and 0.80 for Bayesian VAR.
     """
     log: NotRequired[bool | None]
     """
@@ -14087,7 +14188,7 @@ class ReportedPrediction(TypedDict):
     """
     estimate: NotRequired[float | None]
     """
-    Mean in response units, absent outside the verified predictive mean range.
+    Prediction in response units, absent outside the verified predictive mean range.
     """
     lower: NotRequired[float | None]
     """
@@ -14808,7 +14909,7 @@ class RiskTest(TypedDict):
 
 class RobustFit(TypedDict):
     """
-    Huber coefficients, final observation weights, residual scale and optional uncertainty.
+    Fitted Huber regression and final observation weights.
     """
 
     coefficients: list[float]
@@ -17454,7 +17555,182 @@ class StudyFingerprint(TypedDict):
     Lowercase hexadecimal SHA-256 of the supplied bytes.
     """
 
-StudyMethod: TypeAlias = Literal["regression", "data", "series", "posterior", "structural", "generator", "report"]
+class Logit(TypedDict):
+    predict: NotRequired[list[float] | None]
+    """
+    Additional rows in the same units and column order, or omit for fit only.
+    """
+    spec: LogitSpec
+    """
+    Estimator settings and ordered predictor labels.
+    """
+    x: list[float]
+    """
+    Training predictors by row, excluding the implicit constant.
+    """
+    y: list[float]
+    """
+    Binary responses, zero or one, in training order.
+    """
+
+class StudyInputLogit(TypedDict):
+    """
+    Binary logit with optional out-of-sample rows.
+    """
+
+    logit: Logit
+
+class Robust1(TypedDict):
+    predict: NotRequired[list[float] | None]
+    """
+    Additional rows in the same units and column order, or omit for fit only.
+    """
+    spec: RobustSpec
+    """
+    Estimator settings and ordered predictor labels.
+    """
+    x: list[float]
+    """
+    Training predictors by row, excluding the implicit constant.
+    """
+    y: list[float]
+    """
+    Responses in their original units in training order.
+    """
+
+class StudyInputRobust(TypedDict):
+    """
+    Huber regression with optional out-of-sample rows.
+    """
+
+    robust: Robust1
+
+class Quantile2(TypedDict):
+    predict: NotRequired[list[float] | None]
+    """
+    Additional rows in the same units and column order, or omit for fit only.
+    """
+    spec: QuantileSpec
+    """
+    Estimator settings and ordered predictor labels.
+    """
+    x: list[float]
+    """
+    Training predictors by row, excluding the implicit constant.
+    """
+    y: list[float]
+    """
+    Responses in their original units in training order.
+    """
+
+class StudyInputQuantile(TypedDict):
+    """
+    Quantile regression with optional out-of-sample rows.
+    """
+
+    quantile: Quantile2
+
+class Pca(TypedDict):
+    project: NotRequired[list[float] | None]
+    """
+    New rows to score in the original units and column order.
+    """
+    spec: PcaSpec
+    """
+    Ordered variable names, scaling and component selection.
+    """
+    x: list[float]
+    """
+    Complete training observations flattened by row.
+    """
+
+class StudyInputPca(TypedDict):
+    """
+    Principal components with an optional out-of-sample projection.
+    """
+
+    pca: Pca
+
+class Arima1(TypedDict):
+    spec: ArimaSpec
+    """
+    Orders, selection policy and horizon in periods.
+    """
+    y: list[float]
+    """
+    Observed levels in chronological order before differencing.
+    """
+
+class StudyInputArima(TypedDict):
+    """
+    Differenced univariate model with original-scale forecasts.
+    """
+
+    arima: Arima1
+
+class Ardl(TypedDict):
+    periods: list[int]
+    """
+    Fiscal quarter ordinal for each training row.
+    """
+    predict: NotRequired[ArdlPredictionSpec | None]
+    """
+    Released history, driver scenario and forecast end, or omit for fit only.
+    """
+    spec: ArdlSpec
+    """
+    Candidate lag orders, deterministic terms and driver labels.
+    """
+    x: list[float]
+    """
+    Training drivers flattened by quarter in label order.
+    """
+    y: list[float | None]
+    """
+    Quarterly outcomes with unobserved entries left missing.
+    """
+
+class StudyInputArdl(TypedDict):
+    """
+    Distributed lags and a conditional forecast with dated drivers.
+    """
+
+    ardl: Ardl
+
+class Kalman1(TypedDict):
+    spec: KalmanSpec
+    """
+    Initial state, system matrices and horizon in observation periods.
+    """
+    y: list[float | None]
+    """
+    Chronological measurements in observation equation order, including null cells.
+    """
+
+class StudyInputKalman(TypedDict):
+    """
+    Gaussian state filtering, smoothing and forecasting with missing observations.
+    """
+
+    kalman: Kalman1
+
+StudyMethod: TypeAlias = Literal[
+    "regression",
+    "logit",
+    "robust",
+    "quantile",
+    "pca",
+    "arima",
+    "ardl",
+    "kalman",
+    "garch",
+    "data",
+    "series",
+    "posterior",
+    "structural",
+    "generator",
+    "report",
+]
 """
 Production operation associated with one payload.
 """
@@ -17476,6 +17752,81 @@ class StudyRecipes(TypedDict):
     """
     ECMAScript module for an HTTP-served Quant WASM application.
     """
+
+class Logit1(TypedDict):
+    fit: LogitFit
+    """
+    Fitted coefficients and inference under the original settings.
+    """
+    prediction: NotRequired[list[float] | None]
+    """
+    Conditional probabilities in prediction row order.
+    """
+
+class StudyResultLogit(TypedDict):
+    """
+    Binary logit estimates, diagnostics and predictions.
+    """
+
+    logit: Logit1
+
+class Robust2(TypedDict):
+    fit: RobustFit
+    """
+    Fitted coefficients and inference under the original settings.
+    """
+    prediction: NotRequired[list[float] | None]
+    """
+    Fitted conditional locations in prediction row order.
+    """
+
+class StudyResultRobust(TypedDict):
+    """
+    Huber regression estimates, diagnostics and predictions.
+    """
+
+    robust: Robust2
+
+class Quantile3(TypedDict):
+    fit: QuantileFit
+    """
+    Fitted coefficients and inference under the original settings.
+    """
+    prediction: NotRequired[QuantilePrediction | None]
+    """
+    Conditional quantile paths and crossing count.
+    """
+
+class StudyResultQuantile(TypedDict):
+    """
+    Quantile regression estimates, diagnostics and predictions.
+    """
+
+    quantile: Quantile3
+
+class Pca1(TypedDict):
+    fit: PcaFit
+    """
+    Reconstructed training scores, loadings and diagnostics.
+    """
+    projection: NotRequired[list[list[float]] | None]
+    """
+    Projected scores by new observation and retained component.
+    """
+
+class StudyResultPca(TypedDict):
+    """
+    Principal components and scores on additional rows.
+    """
+
+    pca: Pca1
+
+class StudyResultKalman(TypedDict):
+    """
+    Gaussian likelihood, state estimates and forecast distributions.
+    """
+
+    kalman: KalmanFit
 
 class StudyResultStructural(TypedDict):
     """
@@ -24889,6 +25240,131 @@ class ExhibitDataDynamics(TypedDict):
 
     dynamics: Dynamics
 
+class Bvar(TypedDict):
+    fit: BvarFit
+    """
+    Stored horizons and pointwise predictive percentiles.
+    """
+    units: list[str]
+    """
+    Measurement units in model order.
+    """
+
+class ExhibitDataBvar(TypedDict):
+    """
+    Posterior predictive medians with central 80% prediction limits.
+    """
+
+    bvar: Bvar
+
+class Quantile(TypedDict):
+    fit: QuantileFit
+    """
+    Fitted conditional quantiles.
+    """
+    units: list[str]
+    """
+    One coefficient unit per term, including any intercept.
+    """
+
+class ExhibitDataQuantile(TypedDict):
+    """
+    Coefficient paths across quantiles with any stored bootstrap limits.
+    """
+
+    quantile: Quantile
+
+class ExhibitDataLogit(TypedDict):
+    """
+    Fitted probabilities of outcome one, in training order.
+    """
+
+    logit: LogitFit
+
+class ExhibitDataCount(TypedDict):
+    """
+    Fitted expected counts, including any exposure.
+    """
+
+    count: CountFit
+
+class Robust(TypedDict):
+    fit: RobustFit
+    """
+    Fitted robust regression.
+    """
+    unit: str
+    """
+    Original outcome unit.
+    """
+
+class ExhibitDataRobust(TypedDict):
+    """
+    Fitted outcomes, residuals and final observation weights.
+    """
+
+    robust: Robust
+
+class Hp(TypedDict):
+    fit: HpFit
+    """
+    Historical HP or boosted HP decomposition.
+    """
+    unit: str
+    """
+    Units shared by trend and cycle.
+    """
+    variable: str
+    """
+    Original series label.
+    """
+
+class ExhibitDataHp(TypedDict):
+    """
+    Dated trend and cycle grouped by component.
+    """
+
+    hp: Hp
+
+class Kalman(TypedDict):
+    fit: KalmanFit
+    """
+    Stored conditional means by date.
+    """
+    names: list[str]
+    """
+    Names in state order, or observation order for forecasts.
+    """
+    units: list[str]
+    """
+    One measurement unit per supplied name.
+    """
+    view: ExhibitStateView
+    """
+    Conditional means to expose.
+    """
+
+class ExhibitDataKalman(TypedDict):
+    """
+    State paths or observation forecasts for a fixed Gaussian system.
+    """
+
+    kalman: Kalman
+
+class ExhibitDataRegime(TypedDict):
+    """
+    Predicted, filtered and smoothed probabilities by modeled row and regime.
+    """
+
+    regime: RegimeFit
+
+class ExhibitDataPca(TypedDict):
+    """
+    Explained fractions of total variance by retained principal component.
+    """
+
+    pca: PcaFit
+
 class Did(TypedDict):
     fit: DidFit
     """
@@ -26116,6 +26592,24 @@ class GeneralizedFactorsSpec(TypedDict):
     values: list[list[float | None]]
     """
     Chronological rows of finite levels in original units. Null marks a missing observation.
+    """
+
+class GeneratorBatchFit(TypedDict):
+    """
+    Indexed results retaining numerical failures without resampling.
+    """
+
+    failed: int
+    """
+    Number of paths without a sample. No failed outcome is discarded.
+    """
+    outcomes: list[GeneratorOutcome]
+    """
+    One result per requested index, in request order across chunk boundaries.
+    """
+    seed: str
+    """
+    Master PCG64 seed, a canonical decimal string on every host.
     """
 
 class GmmFit(TypedDict):
@@ -30606,7 +31100,7 @@ class ReportFit(TypedDict):
     """
     log_likelihood: NotRequired[float | None]
     """
-    Gaussian or Bernoulli log likelihood, absent when unsupported or degenerate.
+    Maximized or conditional log likelihood, absent when unsupported or degenerate.
     """
     model: str
     """
@@ -30670,7 +31164,7 @@ class ReportFit(TypedDict):
     """
     spectral_radius: NotRequired[float | None]
     """
-    Largest absolute companion root for VAR models.
+    Largest absolute autoregressive companion root.
     """
     terms: list[str]
     """
@@ -30718,6 +31212,40 @@ class ReportModelLinear(TypedDict):
     y: list[float]
     """
     Original outcomes in retained row order.
+    """
+
+class ReportModelRobust(TypedDict):
+    """
+    Huber regression with optional pairs-bootstrap inference.
+    """
+
+    fit: RobustFit
+    """
+    Stored Huber estimates, diagnostics and any bootstrap summary.
+    """
+    kind: Literal["robust"]
+    predict: NotRequired[list[float] | None]
+    """
+    Optional new predictor rows in fitted order, omitting implicit constants.
+    """
+    response: str
+    """
+    Original response label.
+    """
+
+class ReportModelArima(TypedDict):
+    """
+    Conditional-sum-of-squares ARIMA with level forecasts.
+    """
+
+    fit: ArimaFit
+    """
+    Differenced equation, scored innovations and original-level forecasts.
+    """
+    kind: Literal["arima"]
+    response: str
+    """
+    Original response label.
     """
 
 class ReportModelBvar(TypedDict):
@@ -31228,7 +31756,7 @@ class SeasonalChoice(TypedDict):
 
 class SeasonalComponents(TypedDict):
     """
-    Components, reconstructed original values and adjusted levels with seasonality and calendar effects removed.
+    Reconstructed observations and adjusted levels in chronological order.
     """
 
     adjusted: list[float]
@@ -32281,6 +32809,27 @@ class StudyInputRegression(TypedDict):
 
     regression: Regression
 
+class Garch1(TypedDict):
+    forecast: NotRequired[VolatilitySpec | None]
+    """
+    Horizon, seed and simulation budget, or omit for fit only.
+    """
+    spec: GarchSpec
+    """
+    Variance process, mean and innovation law.
+    """
+    y: list[float]
+    """
+    Chronological returns in consistent units.
+    """
+
+class StudyInputGarch(TypedDict):
+    """
+    Conditional volatility with an optional future variance path.
+    """
+
+    garch: Garch1
+
 class StudyInputData(TypedDict):
     """
     Dated data container with missingness, transformations and release rules.
@@ -32358,6 +32907,30 @@ class StudyResultRegression(TypedDict):
     """
 
     regression: Regression1
+
+class StudyResultArima(TypedDict):
+    """
+    Selected model, innovation diagnostics and forecast moments in levels.
+    """
+
+    arima: ArimaFit
+
+class Ardl1(TypedDict):
+    fit: ArdlFit
+    """
+    Coefficients and candidate diagnostics in the estimation sample.
+    """
+    prediction: NotRequired[ArdlPrediction | None]
+    """
+    Projected outcomes indexed by fiscal quarter.
+    """
+
+class StudyResultArdl(TypedDict):
+    """
+    Selected distributed lag equation and optional conditional forecasts.
+    """
+
+    ardl: Ardl1
 
 class StudyResultPosterior(TypedDict):
     """
@@ -32511,7 +33084,7 @@ class SvecSpec(TypedDict):
 
 class SwitchingFit(TypedDict):
     """
-    Model parameters, training likelihood and diagnostics, modeled periods, predicted, filtered and smoothed probabilities by date and state, the next state prior and optional simulated forecast summaries in outcome units. The smoother conditions on all rows. Estimated labels ascend by the regression mean at training-average predictors. Fixed labels follow supplied order. Retained draws are replication by horizon.
+    Conditional likelihood, probability paths and optional predictive distribution.
     """
 
     contributions: list[float]
@@ -33520,7 +34093,7 @@ class VarFitDict(TypedDict):
     True when the estimated spectral radius is below 1 − 64 × machine epsilon.
     """
 
-class Garch(TypedDict):
+class Garch3(TypedDict):
     indicator: list[float]
     """
     Finite aligned proxy observations, in one consistent unit.
@@ -33535,7 +34108,7 @@ class VarianceShiftMethodGarch(TypedDict):
     Use log conditional variance from a fitted univariate GARCH proxy.
     """
 
-    garch: Garch
+    garch: Garch3
 
 VarianceShiftMethod: TypeAlias = (
     VarianceShiftMethodMarkov
@@ -33762,7 +34335,7 @@ class VineEdge(TypedDict):
 
 class VolatilityForecast(TypedDict):
     """
-    Conditional variance and volatility predictions at each forecast horizon.
+    Expected future conditional variances at fixed fitted coefficients.
     """
 
     paths: int
@@ -35129,6 +35702,76 @@ class ExhibitDataVar(TypedDict):
 
     var: Var
 
+class ConditionalVar(TypedDict):
+    fit: ConditionalVarFit
+    """
+    Unrestricted and conditioned scenario paths.
+    """
+    units: list[str]
+    """
+    Driver units in the order common to all scenarios.
+    """
+
+class ExhibitDataConditionalVar(TypedDict):
+    """
+    Quarterly driver means grouped by scenario.
+    """
+
+    conditional_var: ConditionalVar
+
+class VolatilityForecastModel(TypedDict):
+    fit: VolatilityForecast
+    """
+    Forecast conditional on fitted coefficients.
+    """
+    unit: str
+    """
+    One-period return unit.
+    """
+    variance_unit: str
+    """
+    Corresponding squared return unit.
+    """
+
+class ExhibitDataVolatilityForecast(TypedDict):
+    """
+    Expected variance and volatility at each future lead.
+    """
+
+    volatility_forecast: VolatilityForecastModel
+
+class LinearState(TypedDict):
+    fit: LinearStateFit
+    """
+    Fitted state space output including initialization.
+    """
+    names: list[str]
+    """
+    Names in state order, or observation order for forecasts.
+    """
+    units: list[str]
+    """
+    One measurement unit per supplied name.
+    """
+    view: ExhibitStateView
+    """
+    Conditional means to expose.
+    """
+
+class ExhibitDataLinearState(TypedDict):
+    """
+    State paths or observation forecasts for a fitted linear system.
+    """
+
+    linear_state: LinearState
+
+class ExhibitDataSwitching(TypedDict):
+    """
+    Predicted, filtered and smoothed state probabilities by model date.
+    """
+
+    switching: SwitchingFit
+
 class Projection(TypedDict):
     fit: ProjectionFit
     """
@@ -35221,28 +35864,6 @@ class ExhibitDataNetwork(TypedDict):
 
     network: Network
 
-ExhibitData: TypeAlias = (
-    ExhibitDataSeries
-    | ExhibitDataShocks
-    | ExhibitDataDynamics
-    | ExhibitDataVar
-    | ExhibitDataDid
-    | ExhibitDataProjection
-    | ExhibitDataLinear
-    | ExhibitDataCorrelogram
-    | ExhibitDataSpectrum
-    | ExhibitDataRevision
-    | ExhibitDataNetwork
-    | ExhibitDataPolicy
-    | ExhibitDataArima
-)
-"""
-Typed model outputs or already labelled paths for additional estimators.
-
-Supply one external tag. Every view copies stored values without
-inference, coverage changes, percentage conversion or presentation rounding.
-"""
-
 class ExhibitPanel(TypedDict):
     """
     A homogeneous vertical scale containing one or more labelled series.
@@ -35271,64 +35892,6 @@ class ExhibitPanel(TypedDict):
     y_range: list[float]
     """
     Extent of estimates and limits, equal endpoints for a constant panel.
-    """
-
-class ExhibitSpec(TypedDict):
-    """
-    Labelled result coordinates, display order, scales and publication metadata.
-    """
-
-    annotations: NotRequired[list[ExhibitAnnotation]]
-    """
-    Optional text anchors. Variable-specific annotations follow their selected series.
-    """
-    data: ExhibitData
-    """
-    Full-precision result coordinates or typed fit.
-    """
-    groups: NotRequired[list[str] | None]
-    """
-    Distinct group labels in requested display order, omitted for all groups.
-    """
-    level: NotRequired[float | None]
-    """
-    Optional requested coverage. Every selected series must already have this level.
-    """
-    panels: NotRequired[ExhibitGrouping]
-    """
-    Panel partition, default variable.
-    """
-    shared_x: NotRequired[bool]
-    """
-    Share the union of x domains, default false.
-    """
-    shared_y: NotRequired[bool]
-    """
-    Share the union of y domains across like units, default false.
-    """
-    shocks: NotRequired[list[str] | None]
-    """
-    Distinct shock labels in requested display order, omitted for all shocks.
-    """
-    source: str
-    """
-    Source and vintage or a reproducible study identifier.
-    """
-    title: str
-    """
-    Plain figure title, never interpreted as markup.
-    """
-    variables: NotRequired[list[str] | None]
-    """
-    Distinct variable labels in requested display order, omitted for source order.
-    """
-    x_label: str
-    """
-    Horizontal quantity, for example horizon or event time.
-    """
-    x_unit: str
-    """
-    Common horizontal unit, such as calendar quarters or cycles per sample.
     """
 
 class FacilityPathSpec(TypedDict):
@@ -35400,7 +35963,7 @@ class FactorPrediction(TypedDict):
 
 class FeFitDict(TypedDict):
     """
-    Fixed-effects estimates, covariance and panel support diagnostics.
+    Estimated within slopes and a record of the absorbed effects.
     """
 
     entities: list[int]
@@ -35989,7 +36552,7 @@ class IoReadFit(TypedDict):
 
 class IvFitDict(TypedDict):
     """
-    Instrumental-variable estimates, covariance and first-stage diagnostics.
+    Two-stage least squares estimates and first-stage relevance diagnostics.
     """
 
     first_stage: InstrumentTest
@@ -36279,6 +36842,25 @@ class RegionalFit(TypedDict):
     Combined bilateral exports, excluding domestic sales.
     """
 
+class ReportModelGarch(TypedDict):
+    """
+    Conditional variance forecasts from a GARCH family model.
+    """
+
+    fit: GarchFit
+    """
+    Return model and observed-information errors when available.
+    """
+    forecast: VolatilitySpec
+    """
+    Horizon in periods, seed and simulation controls.
+    """
+    kind: Literal["garch"]
+    response: str
+    """
+    Label for variances in squared return units.
+    """
+
 class ReportModelVar(TypedDict):
     """
     Reduced-form vector autoregression.
@@ -36298,14 +36880,26 @@ class ReportModelVar(TypedDict):
     Original time by series values, including the conditioning lags, flattened by date.
     """
 
-ReportModel: TypeAlias = ReportModelLinear | ReportModelLogit | ReportModelVar | ReportModelBvar
+ReportModel: TypeAlias = (
+    ReportModelLinear
+    | ReportModelLogit
+    | ReportModelCount
+    | ReportModelCensored
+    | ReportModelChoice
+    | ReportModelRobust
+    | ReportModelQuantile
+    | ReportModelArima
+    | ReportModelGarch
+    | ReportModelVar
+    | ReportModelBvar
+)
 """
 Fitted model and original inputs needed to reconstruct the estimation sample.
 """
 
 class ReportSpec(TypedDict):
     """
-    Fitted regression or VAR, sample inputs, optional forecast origin and local reporting settings.
+    Model-specific fit or estimation inputs, optional prediction rows or forecast origin and local reporting settings.
     """
 
     model: ReportModel
@@ -36655,7 +37249,7 @@ class SarimaFit(TypedDict):
 
 class SeasonalFit(TypedDict):
     """
-    Fitted SARIMA and selection details, dated effects and preadjusted series, chronological forecasts and backcasts, actual method and components on the original scale. Logs use multiplicative factors and median predictions. Calendar and seasonality are removed from adjusted values. Revision differences use full minus earlier adjusted values. Failed extraction returns a diagnostic without substituted components. X-11 diagnostics give actual spans, selection ratios and observation weights.
+    Regression, decomposition and endpoint revision evidence.
     """
 
     backcasts: list[float]
@@ -36879,7 +37473,7 @@ class StabilityFit(TypedDict):
 
 class StaticFactorFit(TypedDict):
     """
-    Ranks and spectra by block, scores by date, original-unit loadings by series, reconstructed levels and residuals. Optional forecasts include pointwise intervals and recursive panel responses to score innovations.
+    Retained subspaces, reconstructed common components and optional predictions.
     """
 
     block_ranks: list[int]
@@ -37026,6 +37620,23 @@ class StudyManifest(TypedDict):
     """
     Native Quant archive version.
     """
+
+class Garch2(TypedDict):
+    fit: GarchFit
+    """
+    Parameters, residual diagnostics and one-step variance.
+    """
+    forecast: NotRequired[VolatilityForecast | None]
+    """
+    Future one-period variances and volatilities by horizon.
+    """
+
+class StudyResultGarch(TypedDict):
+    """
+    Conditional volatility diagnostics and optional forecast.
+    """
+
+    garch: Garch2
 
 class StudyResultSeries(TypedDict):
     """
@@ -37739,6 +38350,161 @@ class EvaluateSignalsFitDict(TypedDict):
     Horizon-specific samples and estimates in requested order.
     """
 
+class Iv(TypedDict):
+    fit: IvFit
+    """
+    Second stage fit.
+    """
+    unit: str
+    """
+    Response or common coefficient unit.
+    """
+    view: ExhibitLinearView
+    """
+    Selected diagnostic, subject to availability in the fit.
+    """
+
+class ExhibitDataIv(TypedDict):
+    """
+    Instrumental variable estimates and diagnostics.
+    """
+
+    iv: Iv
+
+class FixedEffects(TypedDict):
+    fit: FeFit
+    """
+    Fitted panel with absorbed effects.
+    """
+    unit: str
+    """
+    Response or common coefficient unit.
+    """
+    view: ExhibitLinearView
+    """
+    Selected diagnostic, subject to availability in the fit.
+    """
+
+class ExhibitDataFixedEffects(TypedDict):
+    """
+    Within-estimator results on retained panel rows.
+    """
+
+    fixed_effects: FixedEffects
+
+class Seasonal(TypedDict):
+    fit: SeasonalFit
+    """
+    Adjustment result with available components.
+    """
+    unit: str
+    """
+    Unit for levels and additive effects. Multipliers use ratios.
+    """
+
+class ExhibitDataSeasonal(TypedDict):
+    """
+    Reconstructed seasonal components by observation index.
+    """
+
+    seasonal: Seasonal
+
+class Garch(TypedDict):
+    fit: GarchFit
+    """
+    GARCH-family fit including initialization.
+    """
+    variance_unit: str
+    """
+    Squared return unit, without annualization.
+    """
+
+class ExhibitDataGarch(TypedDict):
+    """
+    Conditional variances and standardized residuals in sample.
+    """
+
+    garch: Garch
+
+class StaticFactor(TypedDict):
+    fit: StaticFactorFit
+    """
+    Original-unit results by row and series.
+    """
+    units: list[str]
+    """
+    Measurement units in series order.
+    """
+
+class ExhibitDataStaticFactor(TypedDict):
+    """
+    Training reconstructions and residuals grouped by component.
+    """
+
+    static_factor: StaticFactor
+
+class Sarima(TypedDict):
+    fit: SarimaFit
+    """
+    Fitted seasonal model. Coverage is not stored in this result.
+    """
+    unit: str
+    """
+    Unit of the reported point forecasts.
+    """
+    variable: str
+    """
+    Original observation name.
+    """
+
+class ExhibitDataSarima(TypedDict):
+    """
+    Seasonal ARIMA point forecasts at leads starting with one.
+    """
+
+    sarima: Sarima
+
+ExhibitData: TypeAlias = (
+    ExhibitDataSeries
+    | ExhibitDataShocks
+    | ExhibitDataDynamics
+    | ExhibitDataVar
+    | ExhibitDataBvar
+    | ExhibitDataConditionalVar
+    | ExhibitDataQuantile
+    | ExhibitDataIv
+    | ExhibitDataFixedEffects
+    | ExhibitDataLogit
+    | ExhibitDataCount
+    | ExhibitDataRobust
+    | ExhibitDataHp
+    | ExhibitDataSeasonal
+    | ExhibitDataGarch
+    | ExhibitDataVolatilityForecast
+    | ExhibitDataKalman
+    | ExhibitDataLinearState
+    | ExhibitDataRegime
+    | ExhibitDataSwitching
+    | ExhibitDataPca
+    | ExhibitDataStaticFactor
+    | ExhibitDataSarima
+    | ExhibitDataDid
+    | ExhibitDataProjection
+    | ExhibitDataLinear
+    | ExhibitDataCorrelogram
+    | ExhibitDataSpectrum
+    | ExhibitDataRevision
+    | ExhibitDataNetwork
+    | ExhibitDataPolicy
+    | ExhibitDataArima
+)
+"""
+Typed model outputs or already labelled paths for additional estimators.
+
+Supply one external tag. Every view copies stored values without
+inference, coverage changes, percentage conversion or presentation rounding.
+"""
+
 class ExhibitFitDict(TypedDict):
     """
     Ordered exhibit panels with unmodified model estimates, missing values and bands.
@@ -37779,6 +38545,64 @@ class ExhibitFitDict(TypedDict):
     x_unit: str
     """
     Common horizontal unit.
+    """
+
+class ExhibitSpec(TypedDict):
+    """
+    Labelled result coordinates, display order, scales and publication metadata.
+    """
+
+    annotations: NotRequired[list[ExhibitAnnotation]]
+    """
+    Optional text anchors. Variable-specific annotations follow their selected series.
+    """
+    data: ExhibitData
+    """
+    Full-precision result coordinates or typed fit.
+    """
+    groups: NotRequired[list[str] | None]
+    """
+    Distinct group labels in requested display order, omitted for all groups.
+    """
+    level: NotRequired[float | None]
+    """
+    Optional requested coverage. Every selected series must already have this level.
+    """
+    panels: NotRequired[ExhibitGrouping]
+    """
+    Panel partition, default variable.
+    """
+    shared_x: NotRequired[bool]
+    """
+    Share the union of x domains, default false.
+    """
+    shared_y: NotRequired[bool]
+    """
+    Share the union of y domains across like units, default false.
+    """
+    shocks: NotRequired[list[str] | None]
+    """
+    Distinct shock labels in requested display order, omitted for all shocks.
+    """
+    source: str
+    """
+    Source and vintage or a reproducible study identifier.
+    """
+    title: str
+    """
+    Plain figure title, never interpreted as markup.
+    """
+    variables: NotRequired[list[str] | None]
+    """
+    Distinct variable labels in requested display order, omitted for source order.
+    """
+    x_label: str
+    """
+    Horizontal quantity, for example horizon or event time.
+    """
+    x_unit: str
+    """
+    Common horizontal unit, such as calendar quarters or cycles per sample.
     """
 
 class ExplanationSpec(TypedDict):
@@ -37970,6 +38794,14 @@ class StudyResultData(TypedDict):
 
 StudyResult: TypeAlias = (
     StudyResultRegression
+    | StudyResultLogit
+    | StudyResultRobust
+    | StudyResultQuantile
+    | StudyResultPca
+    | StudyResultArima
+    | StudyResultArdl
+    | StudyResultKalman
+    | StudyResultGarch
     | StudyResultData
     | StudyResultSeries
     | StudyResultPosterior
@@ -38064,7 +38896,7 @@ Economic law and the parameters defining its population and latent quantities.
 
 class GeneratorSpec(TypedDict):
     """
-    Economic design, retained rows, burn-in, observation mask and fixed or indexed standard-normal draws.
+    One indexed study. Burn-in and masking never change the primitive draw sequence.
     """
 
     burn_in: NotRequired[int]
@@ -38224,6 +39056,14 @@ class StudyInputGenerator(TypedDict):
 
 StudyInput: TypeAlias = (
     StudyInputRegression
+    | StudyInputLogit
+    | StudyInputRobust
+    | StudyInputQuantile
+    | StudyInputPca
+    | StudyInputArima
+    | StudyInputArdl
+    | StudyInputKalman
+    | StudyInputGarch
     | StudyInputData
     | StudyInputSeries
     | StudyInputPosterior
@@ -38234,6 +39074,25 @@ StudyInput: TypeAlias = (
 """
 A reproducible, closed request. No variant contains executable code.
 """
+
+class GeneratorBatchSpec(TypedDict):
+    """
+    Seeded economic design, initial path index, replicate count and chunk size.
+    """
+
+    chunk_size: int
+    """
+    Paths scheduled together, from one to replications. All results are retained.
+    """
+    replications: int
+    """
+    Number of consecutive replicate indices, positive and without u32 wrap.
+    """
+    sample: GeneratorSpec
+    """
+    Shared design, mask and observation schedule. The seeded source supplies
+    the master seed and the first replicate index. Fixed inputs are excluded.
+    """
 
 class StudyEntry(TypedDict):
     """
@@ -38740,6 +39599,7 @@ __all__ = [
     "ExhibitSeries",
     "ExhibitShockView",
     "ExhibitSpec",
+    "ExhibitStateView",
     "ExitCause",
     "ExpectationFit",
     "ExpectationSpec",
@@ -38839,8 +39699,11 @@ __all__ = [
     "GeneralizedFactorsFit",
     "GeneralizedFactorsSpec",
     "GeneralizedSpectrum",
+    "GeneratorBatchFit",
+    "GeneratorBatchSpec",
     "GeneratorDesign",
     "GeneratorFit",
+    "GeneratorOutcome",
     "GeneratorSource",
     "GeneratorSpec",
     "GmmFit",

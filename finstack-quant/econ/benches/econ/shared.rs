@@ -5,8 +5,9 @@
 use criterion::Criterion;
 use finstack_quant_econ::{
     BoundOptimizer, BoundedRegressionSpec, CholeskyPolicy, ExpectationSpec, ForecastLaw,
-    ForecastMoment, InversePolicy, MatrixDiagnosticsSpec, ParameterBound, bounded_regression,
-    expectation, matrix_diagnostics,
+    ForecastMoment, GeneratorBatchSpec, GeneratorDesign, GeneratorSource, GeneratorSpec,
+    InversePolicy, MatrixDiagnosticsSpec, ParameterBound, bounded_regression, expectation,
+    generate_batch, matrix_diagnostics,
 };
 use std::{hint::black_box, time::Duration};
 
@@ -58,6 +59,42 @@ pub(super) fn studies(c: &mut Criterion) {
     );
     group.bench_function("bounded", |b| {
         b.iter(|| bounded_regression(black_box(&spec)).expect("bounded exposure"))
+    });
+
+    let active = BoundedRegressionSpec {
+        method: BoundOptimizer::ActiveSet,
+        ..spec
+    };
+    let fit = bounded_regression(&active).expect("active face");
+    assert!((fit.objective - 6.).abs() <= 2e-12);
+    assert!((fit.upper_multipliers[0] - 4.).abs() <= 2e-12);
+    assert!(fit.projected_gradient.iter().all(|v| v.abs() <= 2e-12));
+    group.bench_function("active_set", |b| {
+        b.iter(|| bounded_regression(black_box(&active)).expect("active face"))
+    });
+
+    // Independent indexed NumPy coordinates in tests/golden/generators.md.
+    let batch = GeneratorBatchSpec {
+        sample: GeneratorSpec {
+            design: GeneratorDesign::Hac { rho: 0.5 },
+            observations: 64,
+            burn_in: 1,
+            mask: None,
+            source: GeneratorSource::Seeded {
+                seed: "18446744073709551615".into(),
+                replicate: 1_234_567,
+            },
+        },
+        replications: 64,
+        chunk_size: 32,
+    };
+    let draws = generate_batch(&batch).expect("indexed batch");
+    assert_eq!(draws.failed, 0);
+    assert_eq!(draws.outcomes.len(), 64);
+    let third = draws.outcomes[2].sample.as_ref().expect("third stream");
+    assert!((third.innovations[0][0] - 1.1188575611885438).abs() <= 1e-13);
+    group.bench_function("batch_64x64", |b| {
+        b.iter(|| generate_batch(black_box(&batch)).expect("indexed batch"))
     });
 
     let law = ExpectationSpec {

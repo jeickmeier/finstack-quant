@@ -271,7 +271,8 @@ pub fn wild_cluster(x: &[f64], y: &[f64], spec: &WildClusterSpec) -> Result<Wild
             }
             // Regressing only the weighted errors subtracts the generating
             // coefficient analytically and avoids cancellation for large levels.
-            let simulated = fit_without_diagnostics(x, &response, &model)?;
+            let simulated = fit_without_diagnostics(x, &response, &model)
+                .map_err(|e| Error::Computation(format!("wild cluster draw {draw}: {e}")))?;
             let t = simulated.statistics[j].ok_or_else(|| {
                 Error::Computation(format!(
                     "undefined CR1 statistic in wild cluster draw {draw}"

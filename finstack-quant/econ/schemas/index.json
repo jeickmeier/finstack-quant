@@ -470,7 +470,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_fit.schema.json",
-      "bytes": 4616,
+      "bytes": 5547,
       "kind": "output",
       "path": "schemas/econ/1/bounded_regression_fit.schema.json",
       "summary": "Estimated exposures, transforms, projected gradients and numerical convergence.",
@@ -479,7 +479,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_spec.schema.json",
-      "bytes": 4006,
+      "bytes": 4188,
       "kind": "input",
       "path": "schemas/econ/1/bounded_regression_spec.schema.json",
       "summary": "Named exposure observations, coefficient limits, initial values and optimizer.",
@@ -1415,7 +1415,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/exhibit_spec.schema.json",
-      "bytes": 116842,
+      "bytes": 253210,
       "kind": "input",
       "path": "schemas/econ/1/exhibit_spec.schema.json",
       "summary": "Labelled result coordinates, display order, scales and publication metadata.",
@@ -1745,6 +1745,24 @@
       "summary": "Recover generalized dynamic factors and ragged-panel nowcasts with Bartlett spectra.",
       "title": "GeneralizedFactorsSpec",
       "type_name": "GeneralizedFactorsSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/generator_batch_fit.schema.json",
+      "bytes": 6721,
+      "kind": "output",
+      "path": "schemas/econ/1/generator_batch_fit.schema.json",
+      "summary": "Indexed results retaining numerical failures without resampling.",
+      "title": "GeneratorBatchFit",
+      "type_name": "GeneratorBatchFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/generator_batch_spec.schema.json",
+      "bytes": 118958,
+      "kind": "input",
+      "path": "schemas/econ/1/generator_batch_spec.schema.json",
+      "summary": "Seeded economic design, initial path index, replicate count and chunk size.",
+      "title": "GeneratorBatchSpec",
+      "type_name": "GeneratorBatchSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/generator_fit.schema.json",
@@ -3314,7 +3332,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/report_fit.schema.json",
-      "bytes": 16969,
+      "bytes": 17162,
       "kind": "output",
       "path": "schemas/econ/1/report_fit.schema.json",
       "summary": "Named post-estimation diagnostics, coefficient and prediction tables, CSV, text, HTML and LaTeX.",
@@ -3323,10 +3341,10 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/report_spec.schema.json",
-      "bytes": 39474,
+      "bytes": 76612,
       "kind": "input",
       "path": "schemas/econ/1/report_spec.schema.json",
-      "summary": "Fitted regression or VAR, sample inputs, optional forecast origin and local reporting settings.",
+      "summary": "Model-specific fit or estimation inputs, optional prediction rows or forecast origin and local reporting settings.",
       "title": "ReportSpec",
       "type_name": "ReportSpec"
     },
@@ -3962,7 +3980,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_fit.schema.json",
-      "bytes": 254731,
+      "bytes": 339205,
       "kind": "output",
       "path": "schemas/econ/1/study_archive_fit.schema.json",
       "summary": "Portable bytes, typed study records, manifests, replication recipes and differences.",
@@ -3971,7 +3989,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_spec.schema.json",
-      "bytes": 184451,
+      "bytes": 246319,
       "kind": "input",
       "path": "schemas/econ/1/study_archive_spec.schema.json",
       "summary": "Named study inputs, a host-owned archive or a pair of archives for verification.",

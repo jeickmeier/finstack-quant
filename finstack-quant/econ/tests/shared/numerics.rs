@@ -1,7 +1,8 @@
 //! Independent R, LAPACK and exact controls in tests/golden/numerics.md.
 use finstack_quant_econ::{
     BoundOptimizer, BoundedRegressionSpec, CholeskyPolicy, InversePolicy, MatrixDiagnosticsSpec,
-    ParameterBound, bounded_regression, matrix_diagnostics,
+    MinimumBound, MinimumSpec, ModelEquation, ModelOp, ModelSpec, ModelVariable, ParameterBound,
+    SteadySolver, bounded_regression, constrained_minimum, matrix_diagnostics, steady_state,
 };
 
 fn close(a: f64, b: f64) {
@@ -157,6 +158,7 @@ fn constrained_exposure_matches_the_kkt_solution_and_r() {
     for method in [
         BoundOptimizer::Lbfgs,
         BoundOptimizer::Bfgs,
+        BoundOptimizer::ActiveSet,
         BoundOptimizer::Simplex,
     ] {
         let spec = exposures(method);
@@ -165,6 +167,8 @@ fn constrained_exposure_matches_the_kkt_solution_and_r() {
         assert!(fit.coefficients[1].abs() <= 1e-7);
         close(fit.objective, 6.);
         close(fit.gradient[0], -4.);
+        row(&fit.lower_multipliers, &[0., 0.]);
+        row(&fit.upper_multipliers, &[4., 0.]);
         assert!(fit.gradient[1].abs() <= 1e-7);
         assert!(fit.projected_gradient.iter().all(|v| v.abs() <= 1e-7));
         assert!(fit.iterations > 0);
@@ -189,11 +193,174 @@ fn scalar_minimum_accepts_endpoints_and_interior_score_roots() {
     };
     close(bounded_regression(&spec).unwrap().coefficients[0], 3.);
     spec.y = vec![-2., -1.];
-    close(bounded_regression(&spec).unwrap().coefficients[0], 0.);
+    let lower = bounded_regression(&spec).unwrap();
+    close(lower.coefficients[0], 0.);
+    row(&lower.lower_multipliers, &[3.]);
+    row(&lower.upper_multipliers, &[0.]);
     spec.y = vec![5., 6.];
-    close(bounded_regression(&spec).unwrap().coefficients[0], 4.);
+    let upper = bounded_regression(&spec).unwrap();
+    close(upper.coefficients[0], 4.);
+    row(&upper.lower_multipliers, &[0.]);
+    row(&upper.upper_multipliers, &[3.]);
     spec.bounds = None;
     assert!(bounded_regression(&spec).is_err());
+}
+
+fn two_limits() -> BoundedRegressionSpec {
+    BoundedRegressionSpec {
+        x: vec![vec![1., 0.], vec![0., 1.], vec![1., 1.]],
+        y: vec![-3., 4., 3.],
+        names: vec!["floor".into(), "cap".into()],
+        initial: vec![0.5, 0.5],
+        bounds: Some(vec![
+            ParameterBound {
+                lower: Some(0.),
+                upper: None,
+            },
+            ParameterBound {
+                lower: None,
+                upper: Some(1.),
+            },
+        ]),
+        method: BoundOptimizer::ActiveSet,
+        max_iterations: 10,
+    }
+}
+
+#[test]
+fn active_face_checks_both_sides_with_correlated_exposures() {
+    let mut spec = two_limits();
+    let fit = bounded_regression(&spec).unwrap();
+    row(&fit.coefficients, &[0., 1.]);
+    row(&fit.fitted, &[0., 1., 1.]);
+    row(&fit.residuals, &[-3., 3., 2.]);
+    close(fit.objective, 11.);
+    row(&fit.gradient, &[1., -5.]);
+    row(&fit.lower_multipliers, &[1., 0.]);
+    row(&fit.upper_multipliers, &[0., 5.]);
+    row(&fit.projected_gradient, &[0., 0.]);
+    spec.max_iterations = 1;
+    let error = bounded_regression(&spec).unwrap_err().to_string();
+    assert!(error.contains("active-set iteration limit"));
+}
+
+#[test]
+fn wrong_sign_releases_the_first_blocking_limit() {
+    let mut spec = two_limits();
+    spec.x = vec![vec![1., 0.], vec![1., 1.]];
+    spec.y = vec![-2., 4.];
+    spec.initial = vec![0.1, 0.];
+    let fit = bounded_regression(&spec).unwrap();
+    row(&fit.coefficients, &[0.5, 1.]);
+    row(&fit.fitted, &[0.5, 1.5]);
+    row(&fit.residuals, &[-2.5, 2.5]);
+    close(fit.objective, 6.25);
+    row(&fit.gradient, &[0., -2.5]);
+    row(&fit.lower_multipliers, &[0., 0.]);
+    row(&fit.upper_multipliers, &[0., 2.5]);
+    row(&fit.projected_gradient, &[0., 0.]);
+}
+
+#[test]
+fn scaled_free_face_retains_the_smaller_exposure_and_rejects_rank_loss() {
+    let mut spec = two_limits();
+    spec.x = vec![vec![1e8, 0.], vec![0., 1.], vec![0., 1.]];
+    spec.y = vec![2e8, -3., -1.];
+    let fit = bounded_regression(&spec).unwrap();
+    row(&fit.coefficients, &[2., -2.]);
+    row(&fit.lower_multipliers, &[0., 0.]);
+    row(&fit.upper_multipliers, &[0., 0.]);
+    close(fit.objective, 1.);
+    spec.x = vec![vec![1., 2.], vec![2., 4.], vec![1., 2.]];
+    assert!(bounded_regression(&spec).is_err());
+    spec.x = vec![vec![1., 0.], vec![1., 1.], vec![1., 2.]];
+    spec.max_iterations = usize::MAX;
+    assert!(bounded_regression(&spec).is_err());
+}
+
+#[test]
+fn nonlinear_stationarity_does_not_satisfy_an_equilibrium_equation() {
+    use ModelOp::{Add, Constant, Current, Mul};
+    for solver in [SteadySolver::TrustRegion, SteadySolver::Newton] {
+        let spec = ModelSpec {
+            solver,
+            variables: vec![ModelVariable {
+                name: "q".into(),
+                initial: 0.,
+                ..Default::default()
+            }],
+            equations: vec![ModelEquation {
+                label: "clearing".into(),
+                residual: vec![
+                    Current("q".into()),
+                    Current("q".into()),
+                    Mul,
+                    Constant(1.),
+                    Add,
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let error = steady_state(&spec).unwrap_err().to_string();
+        assert!(
+            error.contains("stationary non-root") && error.contains("clearing"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn structural_sqp_resolves_the_same_correlated_floor_and_cap() {
+    use ModelOp::{Add, Constant, Current, Mul, Pow, Sub};
+    let spec = MinimumSpec {
+        variables: vec!["floor".into(), "cap".into()],
+        initial: vec![0.5, 0.5],
+        objective: vec![
+            Current("floor".into()),
+            Constant(3.),
+            Add,
+            Pow(2.),
+            Current("cap".into()),
+            Constant(4.),
+            Sub,
+            Pow(2.),
+            Add,
+            Current("floor".into()),
+            Current("cap".into()),
+            Add,
+            Constant(3.),
+            Sub,
+            Pow(2.),
+            Add,
+            Constant(0.5),
+            Mul,
+        ],
+        bounds: vec![
+            MinimumBound {
+                variable: "floor".into(),
+                lower: Some(0.),
+                upper: None,
+            },
+            MinimumBound {
+                variable: "cap".into(),
+                lower: None,
+                upper: Some(1.),
+            },
+        ],
+        ..Default::default()
+    };
+    let fit = constrained_minimum(&spec).unwrap();
+    assert!(fit.levels[0].abs() <= 1e-8);
+    assert!((fit.levels[1] - 1.).abs() <= 1e-8);
+    assert!((fit.lower_multipliers[0] - 1.).abs() <= 1e-8);
+    assert!((fit.upper_multipliers[1] - 5.).abs() <= 1e-8);
+    close(fit.lower_multipliers[1], 0.);
+    close(fit.upper_multipliers[0], 0.);
+    assert!(fit.feasibility <= 1e-8);
+    assert!(fit.complementarity <= 1e-8);
+    assert!(fit.max_error <= 1e-8);
+    assert!(fit.stationarity.iter().all(|score| score.abs() <= 1e-8));
 }
 #[test]
 fn transforms_cover_open_tails_near_endpoints_and_the_free_line() {

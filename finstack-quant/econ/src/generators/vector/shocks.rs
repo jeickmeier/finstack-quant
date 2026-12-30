@@ -1,10 +1,7 @@
 //! Unit-variance distributions and volatility paths.
 
 use super::{VariancePath, VectorInnovation as Margin};
-use crate::{
-    check_work,
-    generators::{Simulation, invalid},
-};
+use crate::generators::{Budget, Simulation, invalid};
 use finstack_quant_core::{
     Result,
     math::{
@@ -14,7 +11,13 @@ use finstack_quant_core::{
     },
 };
 
-pub(super) fn width(margins: &[Margin], n: usize, rows: usize, work: usize) -> Result<usize> {
+pub(super) fn width(
+    margins: &[Margin],
+    n: usize,
+    rows: usize,
+    work: usize,
+    budget: Budget,
+) -> Result<usize> {
     if margins.len() != n {
         return Err(invalid("one marginal per shock required"));
     }
@@ -40,7 +43,7 @@ pub(super) fn width(margins: &[Margin], n: usize, rows: usize, work: usize) -> R
             _ => return Err(invalid("invalid structural shock marginal")),
         }
     }
-    check_work(
+    budget.work(
         work.saturating_add(rows.saturating_mul(quantiles).saturating_mul(2048)),
         "Structural quantiles",
     )?;

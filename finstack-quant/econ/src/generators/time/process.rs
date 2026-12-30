@@ -1,5 +1,5 @@
 //! Recursions in observable units, with the entire latent history retained.
-use super::{Simulation, TimeCycle, TimeDesign, TimeTransition, TimeWeights, invalid, pairs};
+use super::{Simulation, TimeCycle, TimeDesign, TimeTransition, TimeWeights, pairs};
 use crate::{
     TransferSpec, check_finite,
     conditional_variance::{standardize, variance_path},
@@ -383,7 +383,9 @@ pub(in crate::generators) fn simulate(design: &TimeDesign, z: &[Vec<f64>]) -> Re
             for (r, u) in z.iter().zip(&innovations) {
                 let v = exp(h);
                 if v <= 0. || !v.is_finite() {
-                    return Err(invalid("unrepresentable SV variance"));
+                    return Err(finstack_quant_core::Error::Computation(
+                        "unrepresentable SV variance".into(),
+                    ));
                 }
                 out.push("variance", v);
                 out.push("log_variance", h);

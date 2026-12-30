@@ -251,7 +251,7 @@ impl System {
             }
             sim.values.push(row);
         }
-        check_finite(&history)?;
+        // Study::run checks all emitted paths together for finite values.
         sim.truth.insert("historical".into(), history);
         sim.truth.insert("deterministic".into(), deterministic);
         sim.truth.insert("shocks".into(), shocks);

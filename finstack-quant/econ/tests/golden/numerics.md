@@ -106,11 +106,73 @@ The [offline R controls](stage13_packages.R) also estimate the
 coefficients with PORT. The feasible score is zero. The absolute
 tolerance 1e−7 on the free component and score covers
 the optimizer stopping thresholds of 6e−8 and 1e−8. A one-update budget fails for
-all three multivariate methods. Separate scalar controls use sample
+all four multivariate methods. Separate scalar controls use sample
 means 3, −1.5 and 5.5 on [0,4]. The four transform cases cover a finite
 interval near its upper endpoint, a lower limit, an upper limit, and a
 free coefficient. The inverse slopes include a negative derivative for
 the upper limit. The total log absolute Jacobian is −15.712631042821524.
+
+## Active limits and stationary points
+
+The `active_set` choice solves a least-squares problem on the current
+free columns using Core's column-normalized thin SVD. The original
+design must still pass the same rank check as the other methods. Each
+iteration fixes the first blocking limit on the segment to the free
+optimum or accepts the unrestricted step on that face. Column order
+breaks ties. Once a face optimum is feasible, an active variable with
+a wrong-sign score can return to the free set. The method stops only
+after checking the projected score of every coefficient. A one-iteration
+budget can end at a blocking point and fail that check. The work estimate
+allows for a decomposition at every step. See [Nocedal and Wright,
+§16.5](https://doi.org/10.1007/978-0-387-40065-5) for feasible active sets.
+
+All five optimizers report the nonnegative `lower_multipliers` and
+`upper_multipliers` of the half-sum-of-squares criterion in coefficient
+order. A slack or absent bound has zero multiplier. The gradient minus
+the lower multipliers plus the upper multipliers is the projected
+gradient. Each multiplier is in units of squared response per coefficient
+unit. A positive multiplier gives the local cost of tightening its
+bound by one marginal unit. Multipliers describe optimization sensitivity
+and carry no sampling uncertainty estimate.
+
+Both independent quadratic controls impose a floor of zero on the first
+coefficient and a cap of one on the second.
+
+| Design rows and responses | Independent solution | Residual and dual checks |
+| --- | --- | --- |
+| (1,0), (0,1), (1,1) against −3, 4, 3 | (0,1), objective 11 | Residuals (−3,3,2) give gradient (1,−5). Floor and cap multipliers are 1 and 5. |
+| (1,0), (1,1) against −2, 4 | (0.5,1), objective 6.25 | Residuals (−2.5,2.5) give gradient (0,−2.5). Only the cap binds, with multiplier 2.5. |
+
+The second design has unconstrained solution (−2,6). Starting at
+(0.1,0) reaches the floor before the cap. With both coordinates fixed
+at (0,1), the first score is −1, so the solver must release the floor.
+At the final point the residuals sum to zero.
+
+These commands use R 4.6.1 with `quadprog` 1.5-8. Both positive definite
+quadratics are specified directly. The package drops the constant
+terms 17 and 10 and returns objective values −6 and −3.75 up to
+rounding. On macOS arm64, estimates differed from the analytic values
+by at most 2.23e−16 and multipliers by at most 6.67e−16.
+
+```r
+library(quadprog)
+options(digits=17)
+solve.QP(matrix(c(2,1,1,2),2), c(0,7), diag(c(1,-1)), c(0,-1))
+solve.QP(matrix(c(2,1,1,1),2), c(2,4), diag(c(1,-1)), c(0,-1))
+```
+
+The active-set checks use absolute tolerance 2e−12 for rounding in
+the factorizations. A second production path, structural SQP with
+Clarabel subproblems, solves the first problem expressed as a scalar
+objective and checks primal feasibility, stationarity, complementarity
+and multipliers to the configured 1e−8 threshold. Separately, the
+scaled free design (10⁸,0), (0,1), (0,1) against (2×10⁸,−3,−1) must
+recover (2,−2) with objective 1. Rank loss and excessive work fail.
+
+Stationarity alone is insufficient for equilibrium. The production
+Newton and dogleg solvers both reject the starting point q = 0 for
+the clearing equation q² + 1 = 0. Its derivative vanishes there
+while the residual is exactly one. The error identifies the equation.
 
 ## Production paths and remaining numerical evidence
 

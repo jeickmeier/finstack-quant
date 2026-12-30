@@ -59,7 +59,7 @@ def test_exhibit_order_gap_uncertainty_and_annotations() -> None:
 
 def test_offline_publication_controls_and_exports(tmp_path: Path) -> None:
     example = runpy.run_path(str(_SCRIPT))
-    names, views, bands = example["_python_views"]()
+    names, views, bands, differences, summary = example["_python_views"]()
     assert names == ["output", "prices"]
     assert len(views) == 9
     grouped = views[0].plot()
@@ -69,14 +69,23 @@ def test_offline_publication_controls_and_exports(tmp_path: Path) -> None:
     assert len(single.axes) == 1
     assert len(single.axes[0].lines) == 1
     np.testing.assert_allclose(single.axes[0].lines[0].get_ydata(), [1, 0.5, 0.25], atol=1e-11, rtol=0)
+    # Paired group differences and percentile limits in golden/2026-12-30-shared.md.
+    series = differences.panels[0]["series"][0]
+    assert series["x"] == [0.25, 0.75]
+    np.testing.assert_allclose(series["y"], [3, 12], atol=1e-10, rtol=0)
+    np.testing.assert_allclose(series["band"]["lower"], [2, 3.45], atol=1e-10, rtol=0)
+    np.testing.assert_allclose(series["band"]["upper"], [12, 15], atol=1e-10, rtol=0)
+    assert "Amount [q=0.25]" in summary
     document = json.dumps({
         "names": names,
         "responses": [json.loads(view.to_json()) for view in views],
         "intervals": json.loads(bands.to_json()),
+        "differences": json.loads(differences.to_json()),
+        "summary": summary,
     })
     restored = example["_read_views"](document)
-    assert restored == (names, views, bands)
-    example["_publish"](tmp_path, *restored)
+    assert restored == (names, views, bands, differences, summary)
+    example["_publish"](tmp_path, restored)
     assert (tmp_path / "responses.pdf").read_bytes().startswith(b"%PDF-")
     svg = (tmp_path / "intervals.svg").read_text(encoding="utf-8")
     assert "Policy &lt;A&gt; &amp; B" in svg
@@ -94,7 +103,9 @@ def test_offline_publication_controls_and_exports(tmp_path: Path) -> None:
     assert 'id="s2"' in html
     assert 'class="v2 s2"' in html
     images = re.findall(r'src="data:image/svg\+xml;base64,([^"]+)"', html)
-    assert len(images) == 10
+    assert len(images) == 11
+    assert "Amount [q=0.75]" in html
+    assert (tmp_path / "differences.png").read_bytes().startswith(b"\x89PNG")
     for encoded in images:
         svg = b64decode(encoded, validate=True)
         assert b"<svg" in svg

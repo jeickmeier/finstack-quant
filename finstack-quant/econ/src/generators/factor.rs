@@ -1,8 +1,8 @@
 //! Common factors, conditional covariance and structural observation equations.
-use super::{FactorDesign, GeneratorDesign, Layout, Simulation, invalid};
-use crate::{check_finite, check_work, check_workspace, structural::perturb::PrunedPolicy};
+use super::{Budget, FactorDesign, GeneratorDesign, Layout, Simulation, invalid};
+use crate::{check_finite, structural::perturb::PrunedPolicy};
 use finstack_quant_core::{
-    Result,
+    Error, Result,
     math::{
         elementary::exp,
         special_functions::{norm_cdf, standard_normal_inv_cdf, student_t_inv_cdf},
@@ -19,7 +19,7 @@ fn matrix(data: &[Vec<f64>], rows: usize, columns: usize) -> Result<()> {
     check_finite(data.iter().flatten())
 }
 
-pub(super) fn layout(s: &GeneratorDesign, rows: usize) -> Result<Layout> {
+pub(super) fn layout(s: &GeneratorDesign, rows: usize, budget: Budget) -> Result<Layout> {
     use GeneratorDesign::*;
     let (innovations, columns, prefix) = match s {
         Factors(f) => {
@@ -53,7 +53,7 @@ pub(super) fn layout(s: &GeneratorDesign, rows: usize) -> Result<Layout> {
                 if !df.is_finite() || df <= 2. {
                     return Err(invalid("factor Student degrees must exceed two"));
                 }
-                check_work(
+                budget.work(
                     rows.saturating_mul(n).saturating_mul(2048),
                     "factor quantiles",
                 )?;
@@ -61,7 +61,7 @@ pub(super) fn layout(s: &GeneratorDesign, rows: usize) -> Result<Layout> {
             for block in [&f.lagged, &f.log_scale].into_iter().flatten() {
                 matrix(block, n, r)?;
             }
-            check_work(
+            budget.work(
                 rows.saturating_mul(r)
                     .saturating_mul(r.saturating_add(3 * n).saturating_add(shocks)),
                 "factor paths",
@@ -97,7 +97,7 @@ pub(super) fn layout(s: &GeneratorDesign, rows: usize) -> Result<Layout> {
                     ));
                 }
             }
-            check_work(
+            budget.work(
                 rows.saturating_mul(n.saturating_pow(2)),
                 "multivariate GARCH",
             )?;
@@ -134,7 +134,7 @@ pub(super) fn layout(s: &GeneratorDesign, rows: usize) -> Result<Layout> {
                     "invalid pruned policy scale, order, initial or measurement axes",
                 ));
             }
-            check_workspace(m.saturating_mul(16))?;
+            budget.workspace(m.saturating_mul(16))?;
             return Ok(Layout {
                 innovations: k + m,
                 names: observables.clone(),
@@ -153,7 +153,7 @@ pub(super) fn layout(s: &GeneratorDesign, rows: usize) -> Result<Layout> {
         }
         _ => return Err(invalid("expected a multivariate measurement design")),
     };
-    check_workspace(columns.saturating_mul(16))?;
+    budget.workspace(columns.saturating_mul(16))?;
     Ok(Layout {
         innovations,
         names: (1..=columns).map(|j| format!("{prefix}{j}")).collect(),
@@ -239,7 +239,42 @@ fn factors(f: &FactorDesign, z: &[Vec<f64>]) -> Result<Simulation> {
     Ok(out)
 }
 
-pub(super) fn simulate(s: &GeneratorDesign, z: &[Vec<f64>]) -> Result<Simulation> {
+// Solve the shared policy once before allocating draws or scheduling workers.
+pub(super) fn policy(
+    s: &GeneratorDesign,
+    rows: usize,
+    budget: Budget,
+) -> Result<Option<PrunedPolicy>> {
+    let GeneratorDesign::Structural {
+        policy,
+        order,
+        scale,
+        ..
+    } = s
+    else {
+        return Ok(None);
+    };
+    let law = PrunedPolicy::new(policy, *order, *scale)?;
+    let k = law.shocks.len();
+    let n = law.variables.len();
+    let size = (k + n).saturating_pow(*order as u32).saturating_mul(n);
+    budget.work(
+        rows.saturating_mul(size.saturating_add(law.domain.work)),
+        "structural simulation",
+    )?;
+    budget.workspace(
+        rows.saturating_mul(n)
+            .saturating_mul(4)
+            .saturating_add(law.domain.workspace),
+    )?;
+    Ok(Some(law))
+}
+
+pub(super) fn simulate(
+    s: &GeneratorDesign,
+    z: &[Vec<f64>],
+    law: Option<&PrunedPolicy>,
+) -> Result<Simulation> {
     use GeneratorDesign::*;
     let mut out = Simulation::default();
     match s {
@@ -283,28 +318,14 @@ pub(super) fn simulate(s: &GeneratorDesign, z: &[Vec<f64>]) -> Result<Simulation
             out.truth.insert("effects".into(), effects.clone());
         }
         Structural {
-            policy,
-            order,
-            scale,
             initial,
             observables,
             trends,
             measurement_std,
+            ..
         } => {
-            let law = PrunedPolicy::new(policy, *order, *scale)?;
+            let law = law.ok_or_else(|| invalid("missing structural policy"))?;
             let k = law.shocks.len();
-            let n = law.variables.len();
-            let size = (k + n).saturating_pow(*order as u32).saturating_mul(n);
-            check_work(
-                z.len().saturating_mul(size.saturating_add(law.domain.work)),
-                "structural simulation",
-            )?;
-            check_workspace(
-                z.len()
-                    .saturating_mul(n)
-                    .saturating_mul(4)
-                    .saturating_add(law.domain.workspace),
-            )?;
             let indices = observables
                 .iter()
                 .map(|name| {
@@ -316,7 +337,11 @@ pub(super) fn simulate(s: &GeneratorDesign, z: &[Vec<f64>]) -> Result<Simulation
                 .collect::<Result<Vec<_>>>()?;
             let mut state = law.initial(initial)?;
             for (t, row) in z.iter().enumerate() {
-                let levels = law.advance(&mut state, &row[..k])?;
+                // A valid initial state can leave the model's open domain on a
+                // particular innovation path. Only this path has failed.
+                let levels = law.advance(&mut state, &row[..k]).map_err(|e| {
+                    Error::Computation(format!("structural simulation step {t}: {e}"))
+                })?;
                 for &x in &levels {
                     out.push("states", x);
                 }

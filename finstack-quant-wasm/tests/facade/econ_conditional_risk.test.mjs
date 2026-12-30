@@ -16,6 +16,17 @@ test('GJR checks the two feasible shock slopes before accepting a boundary optim
   assert.ok(Math.abs(fit.log_likelihood - 89.5011802648649) < 1e-9);
   assert.ok(Math.abs(fit.next_variance - 5.069066681934672e-5) < 1e-10);
   assert.equal(fit.std_errors, null);
+  const report = econ.report({
+    model: {
+      kind: 'garch',
+      fit,
+      response: 'variance',
+      forecast: { horizon: 1, seed: 42, simulations: 1000 },
+    },
+  });
+  assert.equal(report.coefficient_band, 'unavailable');
+  assert.ok(Math.abs(report.predictions[0].estimate - 5.069066681934672e-5) < 1e-10);
+  assert.equal(report.predictions[0].lower, null);
 });
 
 test('BVAR preserves quantiles and scores when long horizon means are undefined', () => {
@@ -72,6 +83,28 @@ test('BVAR preserves quantiles and scores when long horizon means are undefined'
       expected.forEach((value, i) => assert.ok(Math.abs(result[field][i] - value) < 1e-10, field));
     }
     assert.deepEqual(result.forecasts.slice(3), [null, null, null]);
+    const chart = econ.exhibit({
+      title: 'Posterior forecasts',
+      source: 'One AR pair',
+      x_label: 'Horizon',
+      x_unit: 'periods',
+      data: { bvar: { fit: result, units: ['decimal'] } },
+    });
+    const median = chart.panels[0].series[0];
+    assert.deepEqual(median.x, [1, 2, 3, 4, 5, 6]);
+    assert.equal(median.band.kind, 'prediction');
+    assert.equal(median.band.level, 0.8);
+    for (const [field, actual] of [
+      ['p50', median.y],
+      ['p10', median.band.lower],
+      ['p90', median.band.upper],
+    ]) {
+      assert.equal(actual.length, 6);
+      controls[seed][field].forEach((value, i) => {
+        assert.ok(Number.isFinite(actual[i]));
+        assert.ok(Math.abs(actual[i] - value) < 1e-10, field);
+      });
+    }
     assert.deepEqual(result.forecast_unavailable.slice(0, 3), [null, null, null]);
     assert.ok(result.forecast_unavailable.slice(3).every((reason) => reason?.length));
     assert.equal(result.coverage, 1);

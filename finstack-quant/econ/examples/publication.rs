@@ -1,6 +1,9 @@
 //! Pass native shock responses and selected exhibits to the offline publication consumer.
 //! Pipe stdout to the Python example's --stdin option. See tests/golden/publication.md.
-use finstack_quant_econ::{ExhibitSpec, ShockSpec, exhibit, shocks};
+use finstack_quant_econ::{
+    ExhibitSpec, QuantileSpec, ReportModel, ReportSpec, ShockSpec, exhibit, quantile, report,
+    shocks,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -10,6 +13,15 @@ struct Study {
     response: Value,
     units: Vec<String>,
     intervals: ExhibitSpec,
+    distribution: Distribution,
+}
+
+#[derive(Deserialize)]
+struct Distribution {
+    x: Vec<f64>,
+    y: Vec<f64>,
+    spec: QuantileSpec,
+    figure: Value,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -30,8 +42,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             responses.push(exhibit(&spec)?);
         }
     }
-    let publication = json!({"names": study.model.spec.names, "responses": responses,
-                             "intervals": exhibit(&study.intervals)?});
+    let d = study.distribution;
+    let fit = quantile(&d.x, &d.y, &d.spec)?;
+    let mut figure = d.figure;
+    figure["data"] = json!({"quantile": {"fit": fit, "units": ["USD", "USD"]}});
+    let summary = report(&ReportSpec {
+        model: ReportModel::Quantile {
+            fit: Box::new(fit),
+            response: "Amount".into(),
+            predict: None,
+        },
+        options: None,
+        scope: None,
+    })?;
+    let publication = json!({
+        "names": study.model.spec.names,
+        "responses": responses,
+        "intervals": exhibit(&study.intervals)?,
+        "differences": exhibit(&serde_json::from_value(figure)?)?,
+        "summary": summary.text
+    });
     serde_json::to_writer(std::io::stdout().lock(), &publication)?;
     Ok(())
 }

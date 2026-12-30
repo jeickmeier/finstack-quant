@@ -227,7 +227,9 @@ function inspect_group(mod, id, lead, entries, selectors, direct, seen, details)
                 if previous != label
                     alias = previous
                 end
-                signature = digest(string(method.sig))
+                notation = string(method.sig)
+                signature = digest(notation)
+                details.signatures[signature] = notation
                 keywords = join(sort!(string.(Base.kwarg_decl(method))), " ")
                 push!(methods_out, join((id, label, signature, method.nargs - 1,
                                          method.isva, keywords), '\t'))
@@ -248,6 +250,101 @@ function inspect_group(mod, id, lead, entries, selectors, direct, seen, details)
                  other_count, multiple, fingerprint), ',')
 end
 
+function host_links()
+    hosts = Dict{String, String}()
+    wasm = read(joinpath(ROOT, "finstack-quant-wasm/tests/facade/econ_workflow.mjs"), String)
+    for line in readlines(joinpath(@__DIR__, "shared-hosts.tsv"))[2:end]
+        case, operation, relation, rust, python, js, limits = split(line, '\t')
+        @assert !haskey(hosts, case) && !isempty(limits)
+        @assert relation in ("control", "related", "difference", "unsupported")
+        @assert (operation == "-") == (relation == "unsupported")
+        @assert (rust == python == js == "-") == (relation == "unsupported")
+        if rust != "-"
+            file, name = split(rust, ':')
+            path = joinpath(GOLDEN, "..", contains(file, '/') ? file : "shared/$file") * ".rs"
+            @assert occursin("fn $name(", read(path, String)) rust
+        end
+        if python != "-"
+            file, name = split(python, ':')
+            path = joinpath(ROOT, "finstack-quant-py/tests/$file.py")
+            @assert occursin("def $name(", read(path, String)) python
+        end
+        if js != "-"
+            @assert occursin("'$js'(econ)", wasm) js
+        end
+        hosts[case] = relation
+    end
+    return hosts
+end
+
+# The independently executed shared study verifies these call records. This
+# metadata pass reconciles them to the public method inventory. No result on a
+# generic function propagates to another positional dispatch or keyword.
+function shared_dispatch(out, rows, details)
+    hosts = host_links()
+    calls = Dict{Tuple{String,String},Vector{NamedTuple}}()
+    cases = Set{String}()
+    for line in readlines(joinpath(@__DIR__, "shared-cases.tsv"))[2:end]
+        case, name, signature, outcome, keywords, count = split(line, '\t')
+        @assert haskey(hosts, case) && parse(Int, count) > 0
+        push!(cases, case)
+        if signature == "-"
+            @assert outcome == "MethodError"
+            continue # No positional method exists for this input.
+        end
+        supplied = keywords == "-" ? String[] : split(keywords)
+        push!(get!(calls, (name, signature), NamedTuple[]), (; case, outcome, supplied))
+    end
+    @assert cases == keys(hosts)
+    ids = Set(row.id for row in rows if row.lead in ("S13.2", "S13.3", "S13.4", "S13.6", "S13.7", "S13.8"))
+    push!(ids, "P001")
+    header = "id\tname\tsignature_sha256\tslot\tstatus\treturned\trejected\tomitted\torigin\tsignature"
+    ledger = [header]
+    for line in details.methods
+        id, name, signature, _, _, keywords = split(line, '\t')
+        id in ids && name != "refs" || continue
+        observations = pop!(calls, (name, signature), NamedTuple[])
+        declared = split(keywords)
+        slots = Set(declared)
+        for call in observations
+            union!(slots, call.supplied)
+        end
+        for slot in vcat(["-"], sort!(collect(slots)))
+            origin = slot == "-" ? "method" : slot in declared ? "declared" : "extra"
+            returned, rejected, omitted = String[], String[], String[]
+            for call in observations
+                if slot != "-" && slot ∉ call.supplied
+                    if origin == "declared" && !endswith(slot, "...") && call.outcome == "returned"
+                        push!(omitted, call.case)
+                    end
+                elseif call.outcome == "returned"
+                    push!(returned, call.case)
+                else
+                    push!(rejected, "$(call.case):$(call.outcome)")
+                end
+            end
+            status = if id == "E123"
+                "platform"
+            elseif endswith(slot, "...")
+                "forwarding"
+            elseif !isempty(returned)
+                "observed"
+            elseif !isempty(rejected)
+                "rejected"
+            else
+                "unverified"
+            end
+            cells = map(xs -> isempty(xs) ? "-" : join(unique(xs), " "), (returned, rejected, omitted))
+            push!(ledger, join((id, name, signature, slot, status, cells..., origin,
+                                details.signatures[signature]), '\t'))
+        end
+    end
+    @assert isempty(calls) "Observed dispatch outside the selected inventory: $(keys(calls))"
+    report = join(ledger, '\n') * "\n"
+    write(joinpath(out, "shared-dispatch.tsv"), report)
+    println("Shared dispatch rows: ", length(ledger)-1, " SHA-256 ", digest(report))
+end
+
 function main()
     extensions = check_pin()
     rows = scope()
@@ -255,7 +352,7 @@ function main()
     check_paths(rows, extensions)
     groups = reconcile(rows)
     selectors, direct = api_pages(rows)
-    details = (names=String[], methods=String[])
+    details = (names=String[], methods=String[], signatures=Dict{String,String}())
     seen = IdDict{Method, String}()
     summary = [GROUP_HEADER]
     for r in rows
@@ -285,6 +382,7 @@ function main()
     println("Local coverage metadata: $out")
     @assert report == read(SUMMARY, String) "Release metadata differs. Compare groups.csv with $SUMMARY"
     println("Coverage metadata SHA-256 ", digest(report))
+    shared_dispatch(out, rows, details)
 end
 
 main()

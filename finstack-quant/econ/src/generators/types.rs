@@ -266,3 +266,40 @@ pub struct GeneratorFit {
     /// Zero-based stream index, absent for fixed inputs.
     pub replicate: Option<u32>,
 }
+
+/// A contiguous range of independent, replayable economic simulation paths.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratorBatchSpec {
+    /// Shared design, mask and observation schedule. The seeded source supplies
+    /// the master seed and the first replicate index. Fixed inputs are excluded.
+    pub sample: GeneratorSpec,
+    /// Number of consecutive replicate indices, positive and without u32 wrap.
+    pub replications: u32,
+    /// Paths scheduled together, from one to replications. All results are retained.
+    pub chunk_size: usize,
+}
+
+/// One attempted simulation. Exactly one of sample and error is present.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratorOutcome {
+    /// Absolute stream index, including the offset in the input source.
+    pub replicate: u32,
+    /// Complete observable and latent history when the simulation succeeded.
+    pub sample: Option<GeneratorFit>,
+    /// Numerical failure for this path, without replacement or reseeding.
+    pub error: Option<String>,
+}
+
+/// Economic simulation paths in ascending stream order, including failures.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratorBatchFit {
+    /// Master PCG64 seed, a canonical decimal string on every host.
+    pub seed: String,
+    /// Number of paths without a sample. No failed outcome is discarded.
+    pub failed: usize,
+    /// One result per requested index, in request order across chunk boundaries.
+    pub outcomes: Vec<GeneratorOutcome>,
+}

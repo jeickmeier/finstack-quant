@@ -40,6 +40,29 @@
     "percent",
     "percent"
   ],
+  "distribution": {
+    "x": [0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+    "y": [0, 2, 1, 4, 2, 8, 3, 15, 4, 19],
+    "spec": {
+      "names": ["Group"],
+      "intercept": true,
+      "quantiles": [0.25, 0.75],
+      "bootstrap": {
+        "seed": 11,
+        "replications": 24,
+        "level": 0.9,
+        "clusters": [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]
+      }
+    },
+    "figure": {
+      "title": "Group differences across conditional quantiles",
+      "source": "Five synthetic pairs · 24 cluster draws for illustration",
+      "x_label": "Quantile",
+      "x_unit": "probability",
+      "variables": ["Group"],
+      "level": 0.9
+    }
+  },
   "intervals": {
     "title": "Demand <supply> & policy",
     "source": "Synthetic study, 2026",

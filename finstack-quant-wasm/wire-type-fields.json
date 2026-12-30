@@ -1073,12 +1073,14 @@
     "gradient",
     "iterations",
     "log_jacobian",
+    "lower_multipliers",
     "method",
     "names",
     "objective",
     "projected_gradient",
     "residuals",
-    "unconstrained"
+    "unconstrained",
+    "upper_multipliers"
   ],
   "BoundedRegressionSpec": ["bounds", "initial", "max_iterations", "method", "names", "x", "y"],
   "BoundsParams": ["max", "min", "start"],
@@ -4789,6 +4791,7 @@
     "x_label",
     "x_unit"
   ],
+  "ExhibitStateView": [],
   "ExitCause": [],
   "ExpectationFit": ["changes", "nodes", "order", "values"],
   "ExpectationSpec": ["law", "order", "terms", "tolerance"],
@@ -6158,9 +6161,12 @@
     "projector_imag",
     "projector_real"
   ],
+  "GeneratorBatchFit": ["failed", "outcomes", "seed"],
+  "GeneratorBatchSpec": ["chunk_size", "replications", "sample"],
   "GeneratorDesign": ["family", "parameters"],
   "GeneratorFit": ["burn_in", "innovations", "names", "replicate", "seed", "truth", "values"],
   "GeneratorMatrix": ["data", "regularization_l1", "round_trip_error", "scale"],
+  "GeneratorOutcome": ["error", "replicate", "sample"],
   "GeneratorSource": ["kind"],
   "GeneratorSpec": ["burn_in", "design", "mask", "observations", "source"],
   "GenericFactorSeries": ["spec", "values"],
@@ -10612,7 +10618,7 @@
     "warnings",
     "weights"
   ],
-  "ReportModel": ["fit", "kind"],
+  "ReportModel": ["kind"],
   "ReportOptions": ["digits", "level", "log", "replication", "simultaneous", "terms"],
   "ReportSpec": ["model", "options", "scope"],
   "ReportedCoefficient": [

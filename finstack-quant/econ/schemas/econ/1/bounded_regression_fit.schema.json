@@ -14,6 +14,11 @@
           "type": "string"
         },
         {
+          "const": "active_set",
+          "description": "Active-set least squares with a rank-checked thin SVD on each free face.",
+          "type": "string"
+        },
+        {
           "const": "simplex",
           "description": "Feasible Nelder–Mead with an independent projected-score check.",
           "type": "string"
@@ -56,6 +61,10 @@
       ],
       "iterations": 2,
       "log_jacobian": -0.69314718056,
+      "lower_multipliers": [
+        0.0,
+        0.0
+      ],
       "method": "lbfgs",
       "names": [
         "beta",
@@ -75,6 +84,10 @@
       "unconstrained": [
         0.0,
         0.25
+      ],
+      "upper_multipliers": [
+        4.0,
+        0.0
       ]
     }
   ],
@@ -130,6 +143,14 @@
       "format": "double",
       "type": "number"
     },
+    "lower_multipliers": {
+      "description": "Nonnegative floor multipliers in coefficient order. These are subtracted\nfrom the objective gradient in the stationarity equation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
     "method": {
       "$ref": "#/$defs/BoundOptimizer",
       "description": "Solver selected by the caller."
@@ -169,6 +190,14 @@
         "type": "number"
       },
       "type": "array"
+    },
+    "upper_multipliers": {
+      "description": "Nonnegative cap multipliers in coefficient order. These are added\nto the objective gradient in the stationarity equation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
     }
   },
   "required": [
@@ -180,6 +209,8 @@
     "objective",
     "gradient",
     "projected_gradient",
+    "lower_multipliers",
+    "upper_multipliers",
     "iterations",
     "unconstrained",
     "decoded",

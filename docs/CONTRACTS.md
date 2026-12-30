@@ -377,6 +377,7 @@ Table cells retain full precision independently of display settings.
 | `bounded_regression` | `boundedRegression` | `bounded_regression_spec` | `bounded_regression_fit` |
 | `expectation` | `expectation` | `expectation_spec` | `expectation_fit` |
 | `generate_sample` | `generateSample` | `generator_spec` | `generator_fit` |
+| `generate_batch` | `generateBatch` | `generator_batch_spec` | `generator_batch_fit` |
 | `dataset` | `dataset` | `dataset_spec` | `dataset_fit` |
 | `citations` | `citations` | `citation_spec` | `citation_fit` |
 | `study_archive` | `studyArchive` | `study_archive_spec` | `study_archive_fit` |
@@ -384,7 +385,10 @@ Table cells retain full precision independently of display settings.
 
 A dataset catalogue lookup performs no network I/O. Supply normalized
 bytes explicitly for an import. Keep large generator seeds as decimal
-strings across JSON boundaries. Pairs bootstrap results expose
+strings across JSON boundaries. A batch uses consecutive replicate indices
+starting at `sample.source.replicate`. Each index selects its own stream,
+so changing the chunk size preserves both order and draw identity. Retain
+each failed outcome when analyzing the simulations. Pairs bootstrap results expose
 `successful` in draw order, including failed replicates. Percentiles
 require at least two usable draws and at most 5% failures.
 The [archive format](../finstack-quant/econ/tests/golden/archive.md)
