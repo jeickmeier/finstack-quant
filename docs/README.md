@@ -11,6 +11,7 @@ physically lives here and who owns it.
 | --- | --- |
 | [`index.md`](index.md) | Public documentation map: getting started, concepts, notebooks, package surfaces. |
 | [`plans/`](plans/) | Dated plans grouped by delivery status. Open Econ work includes [Julia parity](plans/todo/ECON-2026-12-13-PARITY.md) and [financial networks, bubbles and early warning](plans/todo/ECON-2026-12-29-FINANCIAL-NETWORKS-AND-EARLY-WARNING.md). |
+| [Shapley roadmap](plans/todo/SHAPLEY-2026-12-30.md) | Proposed shared mathematics and implementation plans for [SHAP predictions](plans/todo/SHAPLEY-2026-12-30-PREDICTIONS.md) and [financial change attribution](plans/todo/SHAPLEY-2026-12-30-CHANGES.md). |
 | [`decisions/`](decisions/README.md) | Accepted ADRs and explicitly labeled drafts grouped by subject, with enforcement requirements and separate follow-up registers for outstanding work. |
 | [`decisions/financial/`](decisions/financial/README.md) | Financial conventions, algorithm catalogues and source coverage for the audited financial/numerical crates, and adoption records with separate decision, implementation, and validation statuses. |
 | [`REFERENCES.md`](REFERENCES.md) | Canonical citation anchors for formulas, market conventions, and standards. Rustdoc `# References` sections link into it by anchor. |
