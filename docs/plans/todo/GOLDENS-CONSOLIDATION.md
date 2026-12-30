@@ -1,15 +1,14 @@
 # Goldens harness: spec and implementation plan
 
-**Approved · 2026-12-29 · Inventoried on `master` at `95f6334fbc` · Implementation has not started.**
+**Revised 2026-12-29 after review · Inventoried on `master` at `7ce6581067` · Implementation has not started.**
 
 A golden is a test that runs the engine's public API and compares the result
 with values produced outside this repository: vendor screens, third-party
-library runs or cited formulas. Every golden lives in one top-level harness,
-`goldens/`. The harness holds the reference data, the generators, the
-reconciliation write-ups and the Rust, Python and WASM tests that read them.
-Nothing outside `goldens/` reads golden data. Crate tests keep regression pins
-and inputs. Benches measure speed and memory on synthetic data and assert
-nothing.
+library runs or cited formulas. Every golden, its reference data, its generator
+and its reconciliation write-up lives in one top-level harness, `goldens/`.
+Crate tests keep behavior tests, regression pins, inputs and unit checks of
+internals. Benches move to synthetic data under a separate plan,
+[SYNTHETIC-BENCHES.md](SYNTHETIC-BENCHES.md).
 
 [Spec](#spec) · [Inventory](#inventory) · [Slices](#implementation-slices) · [Verification](#verification) · [Risks](#risks) · [Decisions](#decisions)
 
@@ -17,33 +16,27 @@ nothing.
 
 ### Problem
 
-External-source fixtures and their readers are spread across 86 test
-directories in eight crates, 14 `src/` unit-test modules, 9 benches and
-examples, 17 Python and 17 WASM test files. Generators live in
-[scripts/golden/](../../../scripts/golden/) and in 33 scripts beside their
-data. Write-ups live in
-[docs/vendor-reconciliation/](../../vendor-reconciliation/). The Python and
-WASM suites reach into crate test trees by relative path.
+External-source fixtures and their readers are spread across crate test trees,
+`src/` unit tests, and the Python and WASM suites. Generators live in
+[scripts/golden/](../../../scripts/golden/) and beside their data. Write-ups
+live in [docs/vendor-reconciliation/](../../vendor-reconciliation/). The Python
+and WASM suites reach into crate test trees by relative path.
 
-Three practices blur what a golden is:
+Four practices blur what a golden is:
 
-- **Unit tests check internals against outside references.** Examples are
-  `pub(super)` 30/360 variants in
-  [thirty360.rs](../../../finstack-quant/core/src/dates/daycount/thirty360.rs),
-  `pub(crate)` quantile solver internals in
-  [quantile.rs](../../../finstack-quant/econ/src/regression/quantile.rs), and
-  the `pub(super)` `HomogeneousPool` in
-  [cds_tranche/pricing/tests.rs](../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/tests.rs).
-- **Benches assert correctness.** About 130 bench files across 21 bench
-  directories check results against about 170 data files before timing.
-  Those include QuantLib, NumPy and Decimal "controls" prepared offline, such
-  as [models/benches/support](../../../finstack-quant/models/benches/support/README.md)
-  and [core/benches/data](../../../finstack-quant/core/benches/data/README.md).
-  The ledger tags these controls `regression_pin`, though their stated basis
-  is independent.
-- **Regression pins share the golden runner.** 28 pins in
-  `valuations/tests/golden/data/pricing/regression_goldens/` are walked as
-  goldens in all three hosts.
+- **Unit tests check internals against golden files.** Examples are the
+  `pub(super)` 30/360 functions in
+  [thirty360.rs](../../../finstack-quant/core/src/dates/daycount/thirty360.rs)
+  and the private quantile solver in
+  [quantile.rs](../../../finstack-quant/econ/src/regression/quantile.rs).
+- **Ordinary tests borrow goldens as input.** Boundary, type and theta tests
+  load a golden for its market and instrument and never compare its expected
+  values.
+- **Regression pins share the golden runner.** 28 pins in `regression_goldens/`
+  are walked as goldens by the Rust and Python suites.
+- **External evidence is ledgered as something else.** For example,
+  `vol_models_quantlib.json` has an in-tree QuantLib generator but is tagged
+  `earlier`.
 
 [ADR 0048](../../decisions/project/0048-reference-provenance-and-version-pinning.md)
 rejected a central fixture directory. This plan replaces its location rule and
@@ -53,18 +46,18 @@ keeps every provenance, citation and version-pinning requirement.
 
 | Term | Meaning |
 | --- | --- |
-| Golden | A `goldens/` test that calls the public API of a released engine crate or binding and asserts its output against an external-source fixture, within a declared tolerance |
+| Golden | A `goldens/` test that calls the public API of an engine crate or binding and asserts its output against an external-source fixture, within a declared tolerance |
 | External-source fixture | A data file ledgered as `vendor`, `external_generator` or `cited_formula` |
 | `vendor` | Values copied from a vendor screen, API or published table |
-| `external_generator.<name>` | An in-tree script that calls an independent third-party library (QuantLib, R, SciPy, NumPy, statsmodels, arch, Julia packages). The clause "or a declared non-financial schema/registry snapshot generator" is removed. |
+| `external_generator.<name>` | An in-tree script that calls an independent third-party library. The clause "or a declared non-financial schema/registry snapshot generator" is removed. |
 | `cited_formula.<name>` | A short in-tree script implementing a formula from a cited source |
 | `inputs`, `regression_pin`, `earlier` | Crate-local categories, unchanged |
-| Bench | A Criterion target that measures time or memory on deterministic synthetic input. It contains no assertions about results and reads no data files. |
+| Unit test with cited constants | A crate unit test of a private item that holds external constants inline and cites their source. It is not a golden and is never named one: `golden` does not appear in its name, module, comments or helpers. |
+| Fixture sweep | A harness test that runs over every pricing golden to check an invariant, such as a finite theta. It asserts no external value. |
 
-A value prepared offline with an independent tool but without an in-tree
-generator is not evidence the harness can regenerate. Under this plan such a
-value either gets a reproducing generator and becomes `external_generator`, or
-is deleted. See [decision 1](#decisions).
+A value prepared offline without an in-tree generator is not evidence the
+harness can regenerate. It gets a reproducing generator, or it is deleted. See
+[decision 1](#decisions).
 
 ### Target layout
 
@@ -72,134 +65,175 @@ is deleted. See [decision 1](#decisions).
 goldens/
   README.md                  entry point: definitions, layout, commands, how to add a golden
   fixtures.toml              repository-wide origin ledger (from scripts/golden/)
-  __init__.py                makes goldens.generators.* runnable with `python -m`
-  data/
-    pricing/                 golden-schema fixtures walked by all three hosts
-      known_discrepancies.json
-      bloomberg/<instrument>/   JSON, screenshots, RECONCILIATION.md
+  known_discrepancies.json   unresolved-metric list read by the runners, ledgered `inputs`
+  __init__.py                makes goldens.generators.* and goldens.python.* importable
+  data/                      external-source fixtures only
+    pricing/                 golden-schema fixtures walked by the Rust and Python runners
+      bloomberg/<instrument>/   JSON, CSV, screenshots, RECONCILIATION.md
       quantlib/<instrument>/
       published/<instrument>/   the 16 external fixtures from regression_goldens/
-    market_data/sabr/
-    core/  curve_fit/  econ/  models/  valuations/  (plus a folder per crate
-                             whose bench controls are reproduced in slice 10)
+    core/  curve_fit/  econ/  models/  valuations/
   generators/
     quantlib/  bloomberg/  academic/   multi-folder suites (from scripts/golden/)
   reconciliation/            from docs/vendor-reconciliation/
   rust/                      crate finstack-quant-goldens, publish = false
-    Cargo.toml
     src/lib.rs               shared fixture schema, tolerance, walker and report
-    tests/pricing.rs         golden-schema walk, sharded by source
+    tests/pricing.rs         golden-schema walk, sharded by source, and fixture sweeps
     tests/{core,curve_fit,econ,models,valuations}.rs
-  python/                    pytest suite: conftest, schema, tolerance, runners, tests
+  python/                    pytest package: conftest, schema, tolerance, runners, tests
   wasm/                      node --test suite and goldens.mjs path helper
 ```
 
 Rules:
 
 1. Every data file under `goldens/data/` is ledgered in an external-source
-   category, and every external-source file is under `goldens/data/`.
-   Domain-local generators sit beside the data they write. `generators/` holds
-   suites that write into several folders.
-2. Under `data/pricing/`, the first path segment names the source. The runners
+   category, and every external-source file is under `goldens/data/`. The only
+   exceptions are the two Joe–Kuo Sobol tables, which check a private table and
+   stay in `core/tests/data/` ([decision 5](#decisions)).
+2. A generator that writes one domain sits beside its data. `generators/` holds
+   suites that write several folders.
+3. Under `data/pricing/`, the first path segment names the source. The runners
    shard on it and validate `metadata.source` against it.
-3. Golden tests use only public API: the crates' published items, the
-   `finstack_quant` Python package and the WASM facade. A golden that needs an
-   internal quantity gets a documented public API for it, or it is not a
-   golden.
-4. Only `goldens/rust`, `goldens/python`, `goldens/wasm` and generators read
-   `goldens/data`.
-5. Benches build synthetic input in code, at sizes chosen to expose scaling,
-   and contain no result assertions. A bench may check a shape precondition
-   (for example, a non-empty result) to stop the optimizer removing work.
-6. Regression pins are ordinary crate tests with explicit inputs and pinned
-   values. No walker discovers them.
-7. ADR 0039 applies throughout. Golden tests call production code and compare
-   with fixed fixture values under declared tolerances.
+4. Golden tests use only public API: published crate items, the
+   `finstack_quant` package and the WASM facade.
+5. Only `goldens/` reads `goldens/data`. A test elsewhere that needs a market or
+   instrument owns an `inputs` fixture without expected values.
+6. Regression pins are ordinary crate tests. No walker discovers them.
+7. [ADR 0039](../../decisions/standards/0039-behavior-and-invariant-tests.md)
+   applies throughout.
+
+### Tests that move and tests that stay
+
+| Test | Where it goes |
+| --- | --- |
+| Compares public API output with a fixture's external values | `goldens/` |
+| Borrows a golden's market or instrument and asserts something else | Stays. It gets its own `inputs` fixture holding only what it uses. |
+| Checks a private item against external constants | Stays as a unit test with cited constants, without `golden` in its name |
+| Mixes these | Split. The golden part moves with its assertions unchanged. |
+| Sweeps every pricing golden for an invariant | `goldens/rust` as a fixture sweep |
+
+### Moving data without losing identity
+
+External fixtures embed the path or module of their generator. A scan matched
+such a string in 196 of 245 files, and
+[common.py](../../../scripts/golden/quantlib/common.py) writes `regen_command`
+into every QuantLib pricing fixture. A pure rename would therefore leave
+generators that no longer reproduce their output. Each slice that moves data or
+renames a generator module does two steps, each its own commit:
+
+1. **Move.** `git mv` the data, and update readers, ledger and generator paths.
+   Data files are 100% renames.
+2. **Refresh provenance.** Update the embedded paths, module names and commands
+   by running the generator, or by editing only those fields where a file is
+   transcribed or its toolchain is missing. Compare old and new files as parsed
+   data: only provenance fields may differ. A changed input, expected value or
+   tolerance stops the slice.
+
+`sifma_settlement_search.json` stores the path and hash of
+`sifma_settlement_source.json`, so refresh the source file first.
+[valuation_tranche_reference.py](../../../scripts/golden/academic/valuation_tranche_reference.py)
+has its hash recorded in a sealed fixture. Before changing it, check whether
+that hash is still live; a recorded historical hash is not rewritten.
 
 ### How each host finds its data
 
-- **Rust:** `goldens/rust` reads `concat!(env!("CARGO_MANIFEST_DIR"), "/../data/...")`
-  with `include_str!`, and the pricing walker uses the same root at run time.
-  No `.cargo/config.toml` change is needed.
-- **Python:** `goldens/python/conftest.py` defines `DATA = Path(__file__).parents[1] / "data"`.
-  `pyproject.toml` adds `goldens/python` to `testpaths`.
-- **WASM:** `goldens/wasm/goldens.mjs` exports the data root and a JSON
-  reader. Tests import the facade from `../../finstack-quant-wasm/index.js`.
-  [run-facade-tests.mjs](../../../finstack-quant-wasm/scripts/run-facade-tests.mjs)
-  takes a root argument so the same runner serves `tests/facade` and
-  `goldens/wasm`.
-- **Generators:** each one resolves output paths from the repository root. The
-  QuantLib package runs as `python -m goldens.generators.quantlib.generate`.
+- **Rust:** `concat!(env!("CARGO_MANIFEST_DIR"), "/../data/...")` with
+  `include_str!`. The pricing walker uses the same root at run time.
+- **Python:** `goldens/python/conftest.py` defines
+  `DATA = Path(__file__).parents[1] / "data"`. Every folder is a package, so
+  module names cannot collide with `finstack-quant-py/tests`.
+- **WASM:** `goldens/wasm/goldens.mjs` exports the data root and a JSON reader.
+  Tests import the facade from `../../finstack-quant-wasm/index.js`.
+- **Generators:** each resolves output paths from the repository root. The
+  QuantLib suite runs as `python -m goldens.generators.quantlib.generate`.
 
 ### Running goldens
 
-- `mise run goldens` runs all three hosts. Flags select one host
-  (`--rust`, `--python`, `--wasm`), and `--filter <pattern>` narrows the Rust
-  and Python runs. The Python and WASM runs reuse the built extension and
-  package, as `python-test-file` and `wasm-test-built` already do.
-- `mise run all` gains a `goldens` stage after the host builds. CI follows
-  through `mise run all`.
-- [slice_gate.py](../../../scripts/ci/slice_gate.py) selects the stage:
-  - for any non-doc change under `finstack-quant/`;
-  - for binding changes, running the Python or WASM host;
-  - for `goldens/rust`, `goldens/python` or `goldens/wasm`, running that host;
-  - for `goldens/data` or `goldens/generators`, running all three hosts plus
-    lint.
-  `.md` files under `goldens/` select lint only.
+Goldens run inside the existing host stages. There is no new gate stage, so
+`mise run all`, `checks.yml` and `slice_gate.STAGES` keep the stage set that
+[test_gate_parity.py](../../../scripts/tests/test_gate_parity.py) compares.
+
+| Host | How the existing stage picks goldens up |
+| --- | --- |
+| Rust | `finstack-quant-goldens` is a workspace member, so `rust-test` runs it |
+| Python | `goldens/python` joins `testpaths`, so `python-test` runs it |
+| WASM | [run-facade-tests.mjs](../../../finstack-quant-wasm/scripts/run-facade-tests.mjs) discovers `goldens/wasm` beside `tests/facade`, so `wasm-test` and `wasm-test-built` run it |
+
+- **Slow goldens keep their tier.** The pricing shards and long theta sweeps
+  stay `#[ignore]` and run under `rust-test --slow` in the nightly tier.
+- **`mise run goldens`** is a convenience command that runs only the harness in
+  all three hosts against existing builds. It takes `--rust`, `--python`,
+  `--wasm`, `--slow` and `--filter <pattern>`.
+- **[slice_gate.py](../../../scripts/ci/slice_gate.py)** gains path rules:
+
+  | Changed path | Stages |
+  | --- | --- |
+  | `goldens/**/*.md` | lint |
+  | `goldens/rust/` | lint, rust-test |
+  | `goldens/python/` | lint, python-test |
+  | `goldens/wasm/` | lint, wasm-test |
+  | `goldens/generators/` | lint, python-test |
+  | `goldens/data/`, `fixtures.toml`, `known_discrepancies.json` | lint, rust-test, wasm-test, python-test |
+
 - `mise run rust-test-crate -- <package>` no longer runs that crate's goldens.
-  Use `mise run goldens --rust --filter <domain>` alongside it.
+  Use `mise run goldens --rust --filter <domain>` with it.
 
 ### Enforcement
 
-[check_fixture_origins.py](../../../scripts/checks/check_fixture_origins.py) gains:
+[check_fixture_origins.py](../../../scripts/checks/check_fixture_origins.py)
+gains these rules in slice 2, before any bulk move:
 
-- `LEDGER = "goldens/fixtures.toml"` and `ACADEMIC_DIR = "goldens/generators/academic/"`.
-- **Location:** external-source entries start with `goldens/data/`, and
-  crate-local entries do not.
-- **Readers:** no Rust, Python or JavaScript file outside `goldens/` names
-  `goldens/data` or a path into it. Docs and the docs site may link to it.
-- **Benches:** no ledger entry and no file other than `.rs` or `.md` under any
-  `benches/` directory.
+- **Paths:** `LEDGER = "goldens/fixtures.toml"` and
+  `ACADEMIC_DIR = "goldens/generators/academic/"`.
+- **Location:** external-source entries are under `goldens/data/`, and all
+  other entries are not.
+- **Readers:** no code file under `finstack-quant/`, `finstack-quant-py/`,
+  `finstack-quant-wasm/` or `scripts/` names `goldens/data`. The checker,
+  `slice_gate.py` and their tests are exempt. Docs may link to it.
+- **Pending list:** external files still at their old location are listed in
+  the checker. An entry that no longer applies is an error, so the list only
+  shrinks, and a new external file must go straight into the harness. Slice 9
+  deletes the list.
+- **Permanent exceptions:** the two Sobol tables, each with its reason.
 
-Because `goldens/rust` is a separate crate, it cannot reach private items, so
-rule 3 is enforced by the compiler for Rust. The Python and WASM suites import
-only the public package and facade.
-
-The `fixture-origins` hook pattern in `.pre-commit-config.yaml` becomes
-`^goldens/`. A test in
+The `fixture-origins` hook keeps its data-suffix trigger. Its `^scripts/golden/`
+part becomes `^goldens/`, and it also fires on `.rs`, `.py`, `.js`, `.mjs`,
+`.ts` and `.html` so the reader rule runs. Tests in
 [test_check_fixture_origins.py](../../../scripts/tests/test_check_fixture_origins.py)
-covers each new rule in both directions.
+cover each rule in both directions.
+
+For Rust, the separate harness crate means the compiler enforces public API.
 
 ### Consequences
 
-- Engine crates no longer carry external evidence. Their tests cover
-  invariants, behavior and regression pins.
-- The harness crate depends on most engine crates. It compiles only for the
-  `goldens` stage and the workspace build, which already compile those
-  crates.
-- Moved data keeps identical bytes, recorded as 100% renames. Moved test
-  functions keep their names, assertions, fixed values and tolerances.
-- Python and WASM stop running the 28 regression pins. Rust crate tests keep
-  them.
-- Benches lose their correctness checks. Each check is kept as a golden
-  (reproducible external control), a crate test (useful regression pin) or
-  deleted, and the slice records which.
-- Historical records keep their old paths: `docs/qualification/`, including
-  [goldens.csv](../../qualification/test-suite/goldens.csv),
+- Engine crates carry no golden files. They keep invariants, behavior tests,
+  pins and unit tests with cited constants.
+- The credit crate gains a public finite-pool loss API, with Python and WASM
+  bindings (slice 5).
+- The harness crate depends on most engine crates. It compiles in every
+  workspace test build and in clippy.
+- Moved golden tests keep their names, assertions, fixed values and tolerances.
+- The Python walk stops running the 28 pins. Rust crate tests keep them. WASM
+  has no fixture walk.
+- Historical records keep their old paths: `docs/qualification/`,
   `docs/plans/complete/` and released changelogs.
 
 ### Out of scope
 
 - Changing any expected value, tolerance or comparison schema.
-- Merging the three host runners into one.
-- New external references beyond those needed to keep existing checks.
+- Merging the host runners into one, or adding a WASM fixture walk.
+- New external references beyond those needed to keep existing checks, except
+  the loss-distribution reference for slice 5's new API.
+- Turning unit tests with cited constants into goldens.
+- Benches, except the econ benches that read goldens today (slice 7).
 
 ## Inventory
 
-Counts come from [fixtures.toml](../../../scripts/golden/fixtures.toml) at
-`95f6334fbc`. Slice 1 re-derives them.
+Counts come from the committed ledger and tree at `7ce6581067`. Reader lists
+come from a scan of path literals. Slice 1 re-derives both, because econ is
+still changing.
 
-**Ledger by category:**
+**Ledger by category (811 files):**
 
 | Category | Files |
 | --- | ---: |
@@ -210,385 +244,430 @@ Counts come from [fixtures.toml](../../../scripts/golden/fixtures.toml) at
 | `earlier` | 60 |
 | `cited_formula` | 15 |
 
-**External-source data to move (about 240 files):**
+**Data to move.** Of the 245 external files, slice 1 retags three as pins and
+adds three from `earlier`.
 
-| From | To |
-| --- | --- |
-| `valuations/tests/golden/data/pricing/{bloomberg,quantlib}/**` (43 + 104 JSON, 118 PNG, 7 `RECONCILIATION.md`) | `data/pricing/` |
-| 16 external files in `regression_goldens/` (Hull–White 2004 tranches, QuantLib convertibles, Hagan CMS floorlet, degenerate barrier) | `data/pricing/published/` |
-| `valuations/tests/golden/known_benchmark_discrepancies.json` | `data/pricing/known_discrepancies.json` |
-| `models/tests/data/market_data/sabr/`, `models/tests/fixtures/{quantlib_implied_vol,entity_recovery}.json` | `data/market_data/sabr/`, `data/models/` |
-| Core golden, date, money and Sobol vendor files, with 7 generators and 2 extractors | `data/core/` |
-| `curve_fit/tests/data/reference/` with `generate.R` | `data/curve_fit/` |
-| Econ `tests/golden/` external files, R, Python and Julia scripts, evidence notes | `data/econ/` |
-| Valuations `quantlib_parity/`, `vendor_swaption.json`, `spx_variance_intervals.csv`, `production_tranche_loss_reference.json`, exotics and fx barrier boundaries | `data/valuations/` |
-| `scripts/golden/{quantlib,bloomberg,academic}/`, `fixtures.toml` | `generators/`, root |
-| `docs/vendor-reconciliation/` (9) | `reconciliation/` |
+| From | To | Slice |
+| --- | --- | ---: |
+| `valuations/tests/golden/data/pricing/bloomberg/` (41 JSON, 2 CSV, 118 PNG, 7 notes) and `quantlib/` (104 JSON) | `data/pricing/` | 4 |
+| 16 external files in `regression_goldens/` | `data/pricing/published/` | 4 |
+| `vendor_swaption.json`, `spx_variance_intervals.csv` | `data/valuations/` | 4 |
+| `known_benchmark_discrepancies.json` | `goldens/known_discrepancies.json` | 4 |
+| `production_tranche_loss_reference.json` | `data/valuations/` | 5 |
+| Core `tests/golden/data/`, `dates/fixtures/` and `money/fixtures/` external files, with generators and extractors | `data/core/` | 6 |
+| `curve_fit/tests/data/reference/` with `generate.R` | `data/curve_fit/` | 6 |
+| Models `market_data/sabr/`, `quantlib_implied_vol`, `production_lr_quantlib`, `entity_recovery`, `vol_models_quantlib`, `merton_reference`, `sabr_derivative_references` | `data/models/` | 6 |
+| Econ `tests/golden/` external files with the scripts that write or cross-check them | `data/econ/` | 7 |
+| Valuations `quantlib_parity/`, exotics and fx barrier boundaries | `data/valuations/` | 8 |
+| `scripts/golden/{quantlib,bloomberg,academic}/`, `fixtures.toml` | `generators/`, root | 2 |
+| `docs/vendor-reconciliation/` | `reconciliation/` | 9 |
 
-**Tests to move:**
+**Rust test files that read external fixtures: 66, by crate:** econ 30, core 16,
+valuations 11, models 4, and one each in attribution, curve_fit, equity, exotics
+and fx. One of the 66 reads only `registry_snapshot.json` and stays.
 
-| From | To |
-| --- | --- |
-| Rust golden runner and tests in `valuations/tests/golden/`: `walk`, `pricing`, `runner`, `schema`, `tolerance`, `pricing_common`, `theta_horizons`, `variance_strip`, `vendor_swaption` | `goldens/rust` (runner code in `src/`) |
-| 76 Rust integration-test files across 13 crates that read external fixtures | `goldens/rust/tests/<domain>.rs`. Files with mixed content are split, and non-golden tests stay. |
-| 8 `src/` unit-test modules reading external fixtures: econ `quantile`, `scenarios`, `ardl`, `scoring`; core `sobol`, `calendar/tests/rule`, `thirty360`; `cds_tranche/pricing/tests` (finite pool) | Rewritten against public API in `goldens/rust` |
-| `finstack-quant-py/tests/golden/` (13 files) and other Python tests reading external fixtures | `goldens/python/` |
-| `vendor_reconciliation.test.mjs` and other WASM facade tests reading external fixtures | `goldens/wasm/` |
+**Host tests by kind:**
 
-The other six `src/` modules my earlier filename search matched read only
-inputs or examples, so they stay: `correlation`, `hierarchical`, `bayesian`,
-`year_cache`, and `recalibration/tests/hazard`.
+| Kind | Python | WASM |
+| --- | --- | --- |
+| Golden, moves whole | `tests/golden/`, `test_sabr_golden`, `test_econ_choice`, `test_econ_comparisons`, `test_vendor_reconciliation` | `vendor_reconciliation`, `vintage_forecast`, `econ_choice`, `econ_comparisons` |
+| Mixed, split | `test_curve_fit_fit`, `test_curve_fit_publish`, `test_econ`, `test_production_audit`, `test_typed_fx_instruments`, `test_typed_swaption_capfloor` | `curve_fit`, `explain_provenance`, `models_volatility`, `valuations_audit_regressions`, `econ_cases.mjs` |
+| Borrows input, stays | `test_theta_market_fixings`, `test_theta_observed_state`, `test_calibration_audit_trail`, `test_valuations_pricing` | `boundary_input`, `calibration_parity`, `contract_types`, `theta_market_fixings`, `theta_observed_state`, `valuation_seed` |
+| Borrows a pin, repointed in slice 3 | `test_typed_structured_credit_surface`, `test_valuations_pricing` (which also borrows a golden) | `plain_object_returns` |
 
-**Not golden today, retagged in place:**
+"Moves whole" is provisional: slice 1 reads each file and splits any with
+non-golden tests. `scripts/tests/test_bloomberg_rates_fixtures.py` and
+`test_bloomberg_swaption.py` check the engine against Bloomberg fixtures and
+move to `goldens/python/`.
 
-- `valuations/tests/data/registry_snapshot.json` and
-  `finstack-quant-wasm/tests/facade/schema_parity.golden.json` become
+**Unit tests in `src/` that read external fixtures:**
+
+| Module | Decision | Slice |
+| --- | --- | ---: |
+| core `thirty360` | Delete. `daycount_matches_quantlib` checks the same days through `DayCount`. | 6 |
+| core `calendar/tests/rule` (Japan) | Delete. `japan_matches_cabinet_office_holidays_1970_through_2027` checks the same list through public calendars. | 6 |
+| core `sobol` | Keep. The public API returns only normals, so it cannot show the direction table. | – |
+| econ `scoring` | Delete. `forecast_inference.rs` checks the same fixture through public API. | 7 |
+| econ `ardl` | Rewrite against `ardl` and `predict_ardl` | 7 |
+| econ `scenarios` | Rewrite the dense-R comparison against `conditional_var`. The other tests check invariants and get an `inputs` copy. | 7 |
+| econ `quantile` | Keep as a unit test with one 13-row case inline, and rename `clarabel_matches_r_quantreg_golden_fixture`. It covers the Clarabel fallback, which the public call reaches only when Frisch–Newton fails. | 7 |
+| credit `cds_tranche/pricing/tests` | Move all 10 finite-pool cases to the new public API | 5 |
+
+Before a unit test is deleted, compare its assertions with the public test. Any
+case or bound the public test lacks is added there first.
+
+At least 18 econ source modules also hold inline constants computed by scripts
+in `tests/golden/`, for example `bayesian.rs` and `hierarchical.rs`. They
+stay as unit tests with cited constants. Their scripts write no ledgered fixture
+and move to `econ/tests/reference/`.
+
+**Retagged in place:**
+
+- `registry_snapshot.json` and `schema_parity.golden.json` become
   `regression_pin`.
-- `econ/tests/golden/investment_cases.json` becomes `regression_pin`. It moves
-  with the investment study to `econ/tests/data/investment/`.
+- `investment_cases.json` becomes `regression_pin` and moves with the investment
+  study to `econ/tests/data/investment/`.
 
-**Benches:**
-
-- 21 bench directories, 146 Rust files and about 170 data files (excluding READMEs).
-- Data files by crate: factor 55, core 34, cashflows 31, features 15,
-  models 14, analytics 13, valuations 2, curve_fit 2, calibration 1.
-- The ledger tags 140 of them `regression_pin` and 18 `inputs`; the rest are
-  unledgered.
-- Benches also read golden fixtures directly:
-  - econ `var.json` and `kalman.json`;
-  - valuations bucketed risk;
-  - calibration credit;
-  - econ examples `vintage_forecast` and `investment`.
+**Non-golden folders named `golden`.** `finstack-quant-wasm/tests/facade/golden/`
+and `statements-analytics/tests/checks/golden/` hold parity and behavior
+fixtures. Slice 9 renames them so the name is unique to the harness.
 
 ## Implementation slices
 
 Each slice leaves the product working and passes `mise run slice-gate` before
-commit. Data moves use `git mv` with no content edits. Slices 4–9 touch
-disjoint domains and can run in any order after slice 3, except that slice 6
-needs slice 5. Slice 7 waits until any open econ work lands. Slice 10 can
-start after slice 2.
+commit. **Every slice moves a fixture and all its readers together**, including
+benches, examples and the host suites. Each borrowing test gets its `inputs`
+fixture in the slice that moves the golden it reads.
+
+```text
+1 ─ 2 ─┬─ 3 ─ 4 ─┬─ 8 ─┐
+       │         └─ 5 ─┤
+       ├─ 6 ───────────┼─ 9
+       └─ 7 ───────────┘
+```
+
+Commit open econ work before slice 1, so the audit sees a stable ledger. No
+other econ work should be in flight during slice 7.
 
 ### 1 · Decision, definitions and ledger audit
 
-**After** none · no moves
+**After** open econ work is committed · no moves
 
 - Write `docs/decisions/project/0051-goldens-harness.md`. It adopts
-  [the spec](#spec): the golden definition, the harness, public-API-only
-  goldens, assertion-free synthetic benches and pins as ordinary tests. It
-  supersedes ADR 0048 clause 2's location sentence and its rejection of a
-  central directory. Also record the rejected options:
-  - external data in `goldens/` with tests in crates, rejected because readers
-    stay scattered;
-  - goldens in the engine crates' own tests, rejected because unit tests
-    reach internals.
-- Update [INVARIANTS.md §6](../../../INVARIANTS.md#6-test-discipline), its
-  table row and the T-clauses in
+  [the spec](#spec) and supersedes ADR 0048 clause 2's location sentence and
+  its rejection of a central directory. Record the rejected options:
+  - external data in `goldens/` with tests in crates, because readers stay
+    scattered;
+  - goldens in the engine crates' own tests, because unit tests reach internals;
+  - a separate `goldens` gate stage, because the host stages would run the same
+    tests a second time.
+- Update [INVARIANTS.md §6](../../../INVARIANTS.md#6-test-discipline) and
   [INVARIANT_MAP.md](../../decisions/INVARIANT_MAP.md#6-test-discipline).
-  Add a bench clause: no assertions, no data files, synthetic input.
-- Narrow `external_generator` in the checker docstring and ledger header.
-  Retag `registry_snapshot`, `wasm_facade_snapshots` and
-  `econ_investment_cases` as `regression_pin`.
-- Add the bibliographic citation for the published rules behind
-  `entity_recovery.json` and retag it as `cited_formula`, moving its script to
-  `goldens/generators/academic/` ([decision 2](#decisions)). The data moves to
-  `goldens/data/models/` in slice 6.
-- Audit `regression_pin` entries whose provenance notes claim an independent
-  basis: the bench controls, `tranche_distribution.json` and
-  `tranche_performance_reference.json`. Record each in a table in the ADR as
-  *reproduce* (an in-tree generator with the documented tool recomputes it) or
-  *delete* (it cannot be reproduced), per [decision 1](#decisions). Checks with
-  no independent basis are recorded as *pin*.
+- Narrow `external_generator` in the checker docstring and ledger header, and
+  make the three retags above.
+- Reclassify the `earlier` entries with external evidence:
+  - `vol_models_quantlib.json` and `merton_reference.json` have QuantLib
+    generators and become `external_generator`;
+  - `sabr_derivative_references.json` has a Decimal script. It becomes
+    `cited_formula` with a citation, or `regression_pin` if none applies.
+- Add the citation for `entity_recovery.json` and retag it
+  ([decision 2](#decisions)).
+- Audit the remaining `earlier` entries and every non-bench `regression_pin`
+  whose notes claim an independent basis. These include
+  `tranche_distribution.json`, `tranche_performance_reference.json`,
+  `vendor_bond.json` and `host_valuation_references.json`. Record each in the
+  ADR as *reproduce*, *pin* or *delete* under [decision 1](#decisions).
+- Re-derive the reader lists. Assign every reader to a row of
+  [tests that move and stay](#tests-that-move-and-tests-that-stay), and split
+  the econ scripts into those with a ledgered fixture and those behind unit
+  tests.
+- Save the baseline used in [Verification](#verification).
 
-**Accept when** the fixture-origins hook and `scripts/tests` pass.
+**Accept when** the fixture-origins hook and `scripts/tests` pass, and every
+external fixture and reader has a recorded destination.
 
 ### 2 · Scaffold the harness
 
 **After** 1
 
 - `git mv` `scripts/golden/{fixtures.toml,quantlib,bloomberg,academic,__init__.py}`
-  into `goldens/` and `goldens/generators/`.
-  - Rewrite `scripts.golden.` to `goldens.generators.` in module strings and
-    `MODULE` constants.
-  - Point the checker, ledger `script =` paths, pre-commit pattern and
-    `scripts/tests` at the new locations.
-  - Generator output roots stay at today's crate paths until their data moves.
-- Create `goldens/rust` (workspace member and default member,
-  `publish = false`, workspace lints), `goldens/python` with its conftest, and
-  `goldens/wasm` with `goldens.mjs`.
-- Add a root argument to `run-facade-tests.mjs`. Add `goldens/python` to
-  `testpaths`.
-- Add the `mise run goldens` task and the `goldens` stage of `mise run all`.
-  Add the `slice_gate.py` rules, with cases in
+  into the harness.
+  - Rewrite `scripts.golden.` to `goldens.generators.`, including the imports in
+    the models generators.
+  - Output paths stay at today's crate locations until their data moves.
+  - Refresh the provenance fields that name the old modules, following
+    [the move procedure](#moving-data-without-losing-identity).
+- Create `goldens/rust` as a workspace member, outside `default-members`, with
+  `publish = false` and the workspace lints. Create `goldens/python` and
+  `goldens/wasm`.
+- Wire the three hosts as described in [Running goldens](#running-goldens). Add
+  the convenience task and the slice-gate path rules, with cases in
   [test_slice_gate.py](../../../scripts/tests/test_slice_gate.py).
-- Prove the path end to end with one small core vendor golden per host. Move
-  its data to `goldens/data/core/` and its tests into the three host suites,
-  and delete the old copies.
+- Extend repository tooling to the new tree: ruff per-file ignores, ESLint and
+  Prettier roots, and the coverage ignore pattern. Check that the version-stamp
+  and publish-check scripts handle the new crate.
+- Add the [enforcement](#enforcement) rules with the pending list.
+- Prove the path end to end with one small core golden that has a test in each
+  host. Move its data and all its readers.
 - Write `goldens/README.md` from the golden sections of
-  [scripts/README.md](../../../scripts/README.md), leaving a pointer there. Add
-  the harness crate to the crate map in
-  [ARCHITECTURE.md](../../../ARCHITECTURE.md).
+  [scripts/README.md](../../../scripts/README.md), and leave a pointer there.
+  Add the crate to [ARCHITECTURE.md](../../../ARCHITECTURE.md). Update
+  [AGENTS.md](../../../AGENTS.md) and
+  [selective-test-running.mdc](../../../.agents/rules/selective-test-running.mdc)
+  to say that `rust-test-crate` does not run goldens and `mise run goldens`
+  does.
 
 **Accept when:**
-- `mise run goldens` passes in all three hosts.
+
+- the proof golden runs once in each of `rust-test`, `python-test` and
+  `wasm-test`, and `mise run goldens` runs all three;
+- `test_gate_parity.py` passes unchanged;
 - `uv run --no-sync python -m goldens.generators.quantlib.generate --family pricing --product all --check`
-  reports no drift where QuantLib is installed.
-- `mise run slice-gate` passes.
+  and the `attribution` family report no drift where QuantLib is installed. Run
+  the same check before the slice, so existing drift is known;
+- the provenance refresh changed only provenance fields.
 
 ### 3 · Regression pins become ordinary tests
 
-**After** 2 · valuations family
+**After** 2 · valuations, Python, WASM
 
-- For each of the 28 pins in `regression_goldens/`, write an integration test
-  in the owning instrument crate's tests. It takes the fixture's explicit
-  inputs and asserts the pinned values with the fixture's tolerance. Group
-  pins by instrument, one test file per instrument family.
-- Delete the pin JSON files and their ledger entries. The 16 external files
-  stay in place until slice 4.
+- `git mv` the 28 pin JSON files to `valuations/tests/data/pins/<instrument>/`.
+  They stay ledgered as `regression_pin`.
+- Add one named test per pin in the umbrella `valuations` crate. All 28 markets
+  are calibration envelopes, and the instrument family crates do not depend on
+  calibration. Each test calibrates and prices through public API and compares
+  every expected value with its recorded tolerance.
+- Keep the other checks that use pins, in `valuations` tests:
+  - the structured-credit tests in `pricing_common.rs`;
+  - the theta checks for the pinned families and the registry examples, with
+    the bond-future entry in `EXPECTED_FAILURES`;
+  - the `walk.rs` tests that load a pin, using an external fixture instead.
+- Update the theta partition test so it covers the fixtures still walked.
+- Repoint `test_typed_structured_credit_surface.py`,
+  `test_valuations_pricing.py`, the golden `test_conftest.py` and
+  `plain_object_returns.test.mjs`.
 
 **Accept when:**
-- every pinned value and tolerance appears unchanged in a Rust test;
-- `rust-test-crate` passes for the touched crates;
-- the Python and WASM golden walks still pass, with exactly 28 fewer fixtures.
+
+- every pinned value and tolerance is unchanged and asserted by a Rust test;
+- fast and slow `rust-test-crate -- finstack-quant-valuations` pass;
+- the Rust and Python walks pass with exactly 28 fewer fixtures;
+- the facade tests pass.
 
 ### 4 · Pricing goldens
 
-**After** 3 · valuations, Python, WASM
+**After** 3 · valuations, Python, WASM, scripts
 
-- Move `bloomberg/`, `quantlib/`, the 16 published files, screenshots,
-  `RECONCILIATION.md` notes and the discrepancy list into `goldens/data/pricing/`.
-- Move the Rust runner into `goldens/rust`:
-  - the shared code (`schema`, `tolerance`, `walk`, `runner`,
-    `pricing_common`) into `src/`;
-  - the shards and the `theta_horizons`, `variance_strip` and
-    `vendor_swaption` tests into `tests/pricing.rs`.
-  - Shards become `bloomberg`, `bloomberg/swaption`, `quantlib` and
-    `published`.
-  - The report moves to `target/golden-reports/` under the same file name,
-    keyed by path relative to `goldens/data`.
-- Move `finstack-quant-py/tests/golden/` to `goldens/python/pricing/`, and
-  convert other Python readers of pricing fixtures.
-- Move `vendor_reconciliation.test.mjs` and the other facade tests that read
-  pricing fixtures into `goldens/wasm/`.
-- Delete `valuations/tests/golden/` and its module declaration. Repoint the
-  QuantLib, Bloomberg and academic generators at `goldens/data/pricing/`.
+- Move the pricing data, `vendor_swaption.json`, `spx_variance_intervals.csv`
+  and the discrepancy list to the locations in the [inventory](#inventory).
+- Move the Rust runner: `schema`, `tolerance`, `walk`, `runner` and
+  `pricing_common` into `src/`, and the shards, `variance_strip`,
+  `vendor_swaption` and the bloomberg, quantlib and published theta sweeps into
+  `tests/pricing.rs`.
+  - Shards become `bloomberg`, `bloomberg/swaption`, `quantlib` and `published`,
+    and keep their `#[ignore]` attributes.
+  - The report path is resolved from the harness crate, so it stays
+    `target/golden-reports/golden-comparisons.csv`.
+- Move the Python and WASM pricing goldens and the two Bloomberg script tests.
+  Split the mixed files.
+- Settle the other Rust readers:
+  - equity `test_greeks.rs`: the QuantLib rho comparison moves; the unit-parity
+    loop stays with its own inputs;
+  - `cdx_ig_46.rs`, `test_bloomberg_cdsw_parity.rs` and
+    `fx_barrier_option/theta_observed_state.rs` stay with their own inputs.
+- Give borrowing tests in all hosts their `inputs` fixtures. The FX barrier
+  market is used by six tests across the hosts, so it becomes one shared file
+  in `valuations/tests/fixtures/`.
+- Delete `valuations/tests/golden/` and `finstack-quant-py/tests/golden/`, and
+  repoint the generators.
+- Update the globs in
+  [source-backed-golden-tests.mdc](../../../.agents/rules/source-backed-golden-tests.mdc).
 
-**Accept when** `mise run goldens` passes, including the slow shards. The
-report lists the same fixtures and outcomes as before the move, apart from the
-28 pins and the path column.
+**Accept when** `mise run goldens --slow` and `mise run goldens` pass, and the
+report lists the same fixtures and outcomes as the baseline, apart from the 28
+pins and the path column.
 
-### 5 · Public finite-pool loss distribution
+### 5 · Public finite-pool loss API
 
-**After** 2 · credit, bindings
+**After** 4 · credit, bindings
 
-- Promote the finite homogeneous-pool calculation in
-  [pool.rs](../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/pool.rs)
-  to a documented public API.
-  - Inputs: pool size, default probability, recovery, effective correlation,
-    loss cap and exposure.
-  - Outputs: the loss distribution and capped expected loss.
-  - A params struct carries the inputs, so the signature stays within the
-    seven-argument limit.
-  - The public type wraps the existing implementation; there is no second code
-    path. The internal callers in the pricer use the same public type.
-- Add Rust docs with `# Arguments`, units and conventions: decimal probability
-  and recovery, correlation in [0, 1), and cap as a fraction of notional.
-  Expose the API in Python and WASM, with stubs, facade, docs and the parity
-  ledger entry. Run `mise run gen-write`.
-- Move `production_tranche_loss_reference.json` and its generator to
-  `goldens/data/valuations/`. Move the test into `goldens/rust/tests/valuations.rs`
-  against the public API, and add the matching Python and WASM goldens. Delete
-  the `src/` unit test.
+The credit crate calculates finite homogeneous-pool losses in the private
+[pool.rs](../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/pool.rs).
+This slice makes that calculation public in two steps, each its own commit. The
+names below follow the naming strategy in `AGENTS.md`.
+
+| Rust and Python | WASM | Returns |
+| --- | --- | --- |
+| `PoolLossParams` | the schema-generated type | Inputs shared by both functions |
+| `expected_pool_loss(params, cap)` | `expectedPoolLoss` | `E[min(L, cap)]` as a fraction of pool notional |
+| `pool_loss_distribution(params)` | `poolLossDistribution` | Loss levels for 0 to N defaults, and their probabilities |
+
+`PoolLossParams` holds the number of names (at least 1), default probability and
+recovery (decimals in [0, 1]), correlation (a decimal in [0, 1)) and a
+`CopulaSpec`. The copula is required, because
+[CREDIT-17](../../decisions/financial/models-and-valuations-credit/17-tranche-loss-distribution.md)
+does not let a missing copula mean Gaussian. `cap` is a non-negative fraction of
+pool notional.
+
+The correlation is the effective one and is used exactly as given. The tranche
+pricer smooths correlation near 0.01 and 0.99 before it reaches the pool, and
+the docs state that difference. A recovery exposure input is not needed: passing
+`1 − recovery` gives the capped recovered amount.
+
+**Step 1 · Expected loss**
+
+- Add `PoolLossParams` and `expected_pool_loss` beside `CdsTranchePricer`.
+  Validate every input, then call the existing `HomogeneousPool` calculation.
+  The tranche pricer keeps using the same code, so there is one calculation.
+- Bind both in Python and WASM beside `CdsTrancheParams`, with the schema,
+  stubs, facade, docs and parity-ledger entries. Run `mise run gen-write`.
+- Move `production_tranche_loss_reference.json` and
+  `tranche_loss_reference.py` into the harness. Assert all 10 cases, including
+  the three at 0.99 correlation, through the new function in Rust, Python and
+  WASM. Delete the `src/` unit test.
+- Keep the existing Python and WASM check of one case through
+  `price_instrument`, as a golden.
+
+**Step 2 · Loss distribution**
+
+- Add `pool_loss_distribution`. It averages the existing conditional binomial
+  probabilities over the copula factors with the existing integrator. This is
+  new behavior, because the engine returns only capped expectations today.
+- Extend the SciPy generator to write the default-count probabilities for the
+  same 10 cases to a new ledgered fixture. Set the tolerance from the
+  integrator's error budget before comparing with the engine.
+- Add the matching goldens and bindings.
+- Record the public API in CREDIT-17 and add an `unreleased.md` entry.
 
 **Accept when:**
-- the moved test asserts the same 10 cases with the same 2e-10 bound;
-- `mise run rust-lint-crate` passes for credit, and `mise run python-lint`
-  and `mise run wasm-doc` pass;
-- the parity ledger test passes.
+
+- all 10 expected-loss cases pass at the unchanged 2e-10 bound in all three
+  hosts;
+- the distribution matches its SciPy reference in all three hosts;
+- behavior tests cover each rejected input, and a Student-t, random factor
+  loading and two-factor case each return a result;
+- tranche prices are unchanged: `rust-test-crate` passes for credit and
+  valuations;
+- `rust-lint-crate` for credit, `python-lint`, `wasm-doc` and the parity-ledger
+  test pass.
 
 ### 6 · Core, curve fitting and models
 
 **After** 2
 
-- Move the core golden, date, money and Sobol vendor data with their
-  generators, `curve_fit` reference data with `generate.R`, the SABR market
-  data, `quantlib_implied_vol.json` and `entity_recovery.json`.
-- Move the integration tests that read them into `goldens/rust/tests/{core,curve_fit,models}.rs`
-  and the matching Python and WASM tests into the harness.
-- Rewrite these unit tests against public API:
-  - `sobol` uses `SobolRng` with the Joe–Kuo direction table.
-  - `thirty360` uses the public 30/360 `DayCount` variants.
-  - `calendar/tests/rule` uses the public calendar API with the Japan holiday
-    list.
-  - Each keeps its fixed values and bounds. If an internal quantity has no
-    public equivalent, stop and raise it; do not widen visibility without a
-    decision.
-- Sobol regression pins (`sobol_raw_*`, `sobol_states_*`, …) stay in core.
+- Move the core, curve_fit and models data with generators, extractors and all
+  Rust, Python and WASM readers. The fixed-income `merton_mc_reference.rs` also
+  reads `merton_reference.json`.
+- Apply the [unit-test decisions](#inventory) for `thirty360` and
+  `calendar/tests/rule`. The Sobol tables and pins stay in core.
+- Delete `core/tests/golden/` and `models/tests/golden/`, which are then empty.
+- Update the transcription path in
+  [sifma_settlements.provenance.json](../../../finstack-quant/core/data/sifma_settlements.provenance.json).
 
-**Accept when** `mise run goldens` and `rust-test-crate` pass for core,
-curve_fit and models.
+**Accept when** `mise run goldens` passes, and `rust-test-crate` passes for
+core, curve_fit, models and fixed-income.
 
 ### 7 · Econ
 
-**After** 2 · requires no open econ work
+**After** 2 · no other econ work in flight
 
-- Move the external econ data, scripts, `julia/` and evidence notes to
-  `goldens/data/econ/`. Move the investment study, its inputs and
-  `crossed_medians.json` to `econ/tests/data/investment/`.
-- Move about 25 econ integration-test files into `goldens/rust/tests/econ.rs`
-  (split into modules if large). Rewrite the `quantile`, `scenarios`, `ardl`
-  and `scoring` unit tests against the public econ API.
-- Remove the `tests/golden` exclusions from
-  [econ/Cargo.toml](../../../finstack-quant/econ/Cargo.toml). Move the Python
-  and WASM econ goldens, `econ_cases.mjs` and the `vintage-forecast` browser
-  page reader into the harness.
-- Fix the relative links in the moved notes.
+- Move the external econ data to `goldens/data/econ/` with the scripts that
+  write it, the `julia/` cross-checks and the evidence notes. Move the scripts
+  behind unit tests to `econ/tests/reference/`, and update the source comments
+  that name them.
+- Move the investment study, its inputs and `crossed_medians.json` to
+  `econ/tests/data/investment/`, and repoint the Python and WASM investment
+  examples.
+- Move the golden parts of the 30 econ integration-test files into
+  `goldens/rust/tests/econ.rs`, split into modules. Apply the unit-test
+  decisions for `scoring`, `ardl`, `scenarios` and `quantile`.
+- Move the Python and WASM econ goldens and the `vintage-forecast` browser page.
+- Remove golden reads from non-test code:
+  - `benches/econ/estimation.rs`, `benches/econ/empirical.rs` and
+    [benchmarks/econ.mjs](../../../finstack-quant-wasm/benchmarks/econ.mjs)
+    build synthetic input in code, following
+    [SYNTHETIC-BENCHES.md](SYNTHETIC-BENCHES.md);
+  - the `vintage_forecast` example gets its own input file.
+- Move what remains in `econ/tests/golden/` (six `inputs` files, such as
+  `host_rejections.json` and `moments.csv`) to `econ/tests/data/`, then delete
+  the folder.
+- Update the `exclude` list in
+  [econ/Cargo.toml](../../../finstack-quant/econ/Cargo.toml), the Julia manifest
+  path in `.gitleaks.toml`, and links in the moved notes.
 
-**Accept when** `mise run goldens` and `rust-test-crate -- finstack-quant-econ`
-pass. Each R, Julia and Python reference script must reproduce its output from
-the documented command where its toolchain exists.
+**Accept when** `mise run goldens` and
+`rust-test-crate -- finstack-quant-econ` pass, the changed benches run with
+`rust-bench-crate … --test`, and the example runs. Each reference script
+reproduces its output where its toolchain exists.
 
 ### 8 · Remaining valuations goldens
 
 **After** 4
 
-- Move `quantlib_parity/`, `vendor_swaption.json`,
-  `spx_variance_intervals.csv` and the exotics and fx barrier-boundary data
-  with generators. Move their readers from the valuations, exotics, fx,
-  fixed-income, equity, scenarios and attribution test trees into
-  `goldens/rust/tests/valuations.rs`.
-- Apply slice 1's audit to `tranche_distribution.json` and
-  `tranche_performance_reference.json`. Reproduce each into
-  `goldens/data/valuations/` as a public-API golden, or keep it as a
-  `regression_pin` crate test if it only guards the engine against itself.
+- Move `quantlib_parity/` with its readers in attribution and valuations, and
+  the exotics and fx barrier-boundary data with generators and readers.
+- Apply slice 1's audit to the tranche references, `vendor_bond.json` and
+  `host_valuation_references.json`: *reproduce* becomes a public-API golden,
+  *pin* stays, and *delete* is listed in the commit message.
 
-**Accept when** `mise run goldens` and `rust-test-crate` pass for each
+**Accept when** `mise run goldens` passes, and `rust-test-crate` passes for each
 touched crate.
 
-### 9 · Reconciliation write-ups
+### 9 · Write-ups and close
 
-**After** 4
+**After** 5, 6, 7 and 8
 
-- `git mv docs/vendor-reconciliation goldens/reconciliation`, and rewrite the
-  links into and out of it.
-
-**Accept when** no live file links to `docs/vendor-reconciliation`.
-
-### 10 · Synthetic benches
-
-**After** 2 · four sub-slices, one crate group each
-
-Groups:
-
-- **10a:** core, curve_fit.
-- **10b:** cashflows, analytics, features, factor.
-- **10c:** models, calibration, econ.
-- **10d:** the valuations family, portfolio, scenarios, statements,
-  attribution.
-
-For every bench in the group:
-
-1. Replace file-loaded inputs with deterministic synthetic builders in
-   `benches/support/` (fixed seeds, closed-form curves and panels). Use a
-   small, a medium and a large size, so time per element exposes super-linear
-   cost. Keep existing Criterion ids where the workload is unchanged.
-2. Remove result assertions and control comparisons. Decide each removed check
-   per slice 1's audit:
-   - **Reproduce:** add an in-tree generator that recomputes the control with
-     the stated tool, commit the data under `goldens/data/<domain>/` as
-     `external_generator`, and add a golden test with the same bound.
-   - **Pin:** if it guards behavior with no independent basis, add an
-     ordinary crate test.
-   - **Delete:** if neither applies, delete it and list it in the commit
-     message.
-3. Delete the data files, ledger entries and data READMEs. Rewrite the bench
-   README to describe workloads and sizes.
-
-Also move realistic inputs used by examples (econ `vintage_forecast` and
-`investment`) into the example's own data, or make them synthetic, so no
-example reads golden data.
-
-**Accept when:**
-- each group's benches compile under `rust-lint-crate` and run once with
-  `mise run rust-bench-crate -- <package> <bench> -- --test`;
-- the crate has no `benches/` data files;
-- every removed check is accounted for in the commit message.
-
-### 11 · Memory measurement
-
-**After** 10
-
-- Add heap measurement for the large synthetic cases with the library chosen
-  in [decision 3](#decisions), `dhat`. Make it a separate bench target per
-  crate so the allocator swap does not affect Criterion timings.
-- Report peak bytes and allocation count per case. Document how to compare two
-  runs in each bench README.
-
-**Accept when** one target per crate group runs and reports peak heap for its
-large cases.
-
-### 12 · Enforce and close
-
-**After** 3–11
-
-- Add the location, reader and bench rules to the checker, with tests.
-- If only the harness uses `finstack-quant-test-utils::golden` (loader,
-  compare, types), move it into `goldens/rust/src` and delete it from
-  test-utils.
-- Sweep live files for the retired paths and update what matches:
-  `scripts/golden`, `tests/golden`, `econ/tests/golden`,
-  `tests/dates/fixtures`, `money/fixtures`, `data/reference`,
-  `market_data/sabr`, `known_benchmark_discrepancies`,
-  `vendor-reconciliation`, `benches/data` and `benches/support/*.json`.
-  Update about 90 decision records, crate READMEs, ARCHITECTURE.md,
-  CONTRIBUTING.md, `scripts/README.md`, `pyproject.toml` per-file ignores
-  and `docs-site` reference pages.
+- `git mv docs/vendor-reconciliation goldens/reconciliation`, and rewrite links
+  into and out of it.
+- Delete the pending list from the checker. It must be empty.
+- If only the harness uses `finstack-quant-test-utils::golden`, move it into
+  `goldens/rust/src`.
+- Rename the two non-golden `golden` folders.
+- Rename crate unit tests, modules and comments that call themselves golden,
+  such as `mod golden` in core `sobol.rs` and
+  `test_tail_dependence_golden_values` in models. Names only; assertions do not
+  change. Golden-section search, the golden ratio and Golden Week keep theirs.
+- Sweep live files for the retired paths: `scripts/golden`, `scripts.golden`,
+  `tests/golden`, `regression_goldens`, `known_benchmark_discrepancies`,
+  `vendor-reconciliation`, `tests/data/reference` and `market_data/sabr`. Update
+  decision records, READMEs, `ARCHITECTURE.md`, `CONTRIBUTING.md`,
+  `pyproject.toml` and `docs-site`.
 - Add an `unreleased.md` entry. Run `mise run gen-write`, then
   `mise run all --full`.
 
 **Accept when** the full gate passes and the sweep matches only historical
-records.
+records and this plan.
 
 ## Verification
 
-- **Content identity.** Each move slice shows moved data as 100% renames, and
-  `git diff -M --diff-filter=M -- goldens/data` is empty.
-- **Same goldens, same outcomes.** Before slice 3, record the test names,
-  fixture lists and comparison report of every golden in all three hosts.
-  After slice 8, the harness runs the same set minus the 28 pins, with the
-  same outcomes. A golden that is no longer discovered is a failure.
-- **Same assertions.** Every moved or rewritten golden keeps its fixed values
-  and tolerances. Review compares them side by side, and this matters most for
-  the unit tests rewritten against public API.
-- **Removed checks.** Slices 3 and 10 account for every deleted assertion as
-  reproduced, pinned or deleted.
-- **Generators.** Each moved or new generator reproduces its output where its
-  toolchain is installed. Report a missing toolchain rather than claiming the
-  check.
+- **Same goldens, same outcomes.** Slice 1 saves the golden test names, fixture
+  lists and comparison report from the Rust and Python runners, with slow shards
+  included, and the names of the WASM tests that compare external values. At
+  slice 9 the harness runs the same set, apart from the 28 pins and the listed
+  unit-test decisions. A golden that is no longer discovered is a failure.
+- **Content identity.** Move commits show data as 100% renames. Provenance
+  commits change only provenance fields.
+- **Same assertions.** Review compares every moved, split or rewritten test side
+  by side. Values and tolerances do not change.
+- **Removed checks.** Each deleted assertion names the test that still covers
+  it, or its *delete* entry in the audit.
+- **Generators.** Each moved generator reproduces its output where its toolchain
+  is installed. Report a missing toolchain rather than claiming the check.
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| A rewritten unit test checks less through the public API | Same values and bounds, side-by-side review, stop-and-raise rule in slice 6 |
-| A bench control cannot be reproduced and evidence is lost | Slice 1 audit decides each one up front; deletions are listed |
-| Harness compile time slows the gate | It builds once per `goldens` stage; measure it in slice 2 and shard test binaries by domain |
-| Python test module names collide with `finstack-quant-py/tests` | Package `goldens/python` subfolders or use `--import-mode=importlib` |
-| Engine changes skip goldens during scoped work | `slice-gate` runs the `goldens` stage for any engine change |
-| Conflicts with in-flight econ and binding work | Domain slices are independent; slice 7 waits for open econ work |
+| A rewritten or deleted unit test checks less | Decisions are listed per module, missing cases move first, and slice 5 keeps all 10 cases at their bound |
+| A provenance refresh changes a number | Parsed comparison allows only provenance fields to differ |
+| A slice moves data but misses a reader | Slice 1 reader list, the reader rule from slice 2, and slice-gate |
+| Harness compile time slows the gate | Measure it in slice 2, and split test binaries by domain |
+| New econ work adds files in the old layout | The location rule rejects them from slice 2 |
+| Slow goldens break between nightly runs | Slices 3 and 4 run the slow shards, and `mise run goldens --slow` is available for later pricing work |
 
 ## Decisions
 
-Settled with the maintainer on 2026-12-29.
+Settled with the maintainer on 2026-12-29:
 
 1. **Independent controls with no in-tree generator.** These are the bench
    controls and the two tranche references. Each is reproduced by an in-tree
    generator using its documented tool and kept as a golden, or deleted if it
    cannot be reproduced. There is no ledger category for offline worksheets.
+   Slice 1 applies the same rule to any other such value its audit finds.
 2. **`entity_recovery.json`.** Add the citation for its published rules and
    retag it as `cited_formula`. If slice 1 finds no citable source, it becomes
    a `regression_pin` in models instead.
-3. **Memory measurement.** Use [`dhat`](https://docs.rs/dhat) heap statistics
-   in dedicated bench targets, reporting peak bytes and allocation counts.
-4. **Public pool-loss API.** Slice 5 settles its name and shape under the
-   naming strategy in `AGENTS.md`, with Rust, Python and WASM names kept
-   consistent.
+3. **Memory measurement.** Use `dhat`. This now belongs to
+   [SYNTHETIC-BENCHES.md](SYNTHETIC-BENCHES.md).
+4. **Public pool-loss API.** The finite-pool calculation becomes public API in
+   Rust, Python and WASM, returning the capped expected loss and the loss
+   distribution. [Slice 5](#5--public-finite-pool-loss-api) gives its names and
+   shape.
+5. **Sobol tables stay in core.** They are the one exception to layout rule 1,
+   because the public API returns only normals.
+6. **Unit tests may hold cited constants.** A unit test of a private item may
+   keep external constants inline. It stays a unit test and is not called a
+   golden.
+7. **No separate `goldens` gate stage.** The host stages run the harness, and
+   `mise run goldens` is a convenience command.
+8. **Benches have their own plan.** The goldens work can finish without them.
