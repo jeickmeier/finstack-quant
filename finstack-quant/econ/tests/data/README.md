@@ -17,7 +17,7 @@ The Rust support files load fixed controls or construct model inputs.
 
 | Control group | Consumers |
 | --- | --- |
-| Borrower inputs and forecasts | [Forecast kernels](../forecast/kernels.rs) use the same September cutoff to compare driver histories, scenario moments and forecasts. |
+| Borrower inputs and forecasts | [Forecast kernels](../forecast/kernels.rs) feed the September inputs to the estimators and compare scenario moments and forecasts with `quarterly_forecasts.json`. |
 | Factor releases | [Nowcast workflows](../forecast/nowcast_workflows.rs) compare release selection and factor estimates. |
 | Lag archive | [Calibration tests](../../src/calibration/tests.rs) check forecast eligibility and interval recalibration. |
 | Mixed panel | [Hierarchical model tests](../../src/hierarchical.rs) compare fitted effects and forecasts for known and new issuers. |

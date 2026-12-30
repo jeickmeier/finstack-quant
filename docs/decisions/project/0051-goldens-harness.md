@@ -118,7 +118,10 @@ hold no expected values and became `inputs`. So did
 `quarterly_borrower_inputs.json`: its values are reproduced in
 `goldens/data/econ/quarterly_borrower.json`, and the crate copy only feeds other
 tests. `ardl.json` was removed because its remaining cases check private code,
-and those unit tests keep their R constants inline.
+and those unit tests keep their R constants inline. The depth-one scoring case
+is a unit test for the same reason. The scenario goldens call the public
+`conditional_var`; the unit tests of its private parts read
+`conditional_history.json`, an `inputs` file.
 
 ## Verification
 
