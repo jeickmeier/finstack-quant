@@ -351,6 +351,9 @@ econ.adf(typedValues, adfSpec) satisfies AdfTest;
 // @ts-expect-error Regression must use a supported deterministic term.
 econ.adf(typedValues, { ...adfSpec, regression: 'quadratic' });
 econ.hurst(typedValues, 2) satisfies HurstFit;
+econ.hp({ y: [1, 2, 3], lambda: 1, iterations: 1 }).cycle satisfies number[];
+econ.spectrum({ y: [0, 1, 0, -1], demean: true, taper: 0, overlap: 0, smooth: 0 })
+  .power satisfies number[];
 const reversion: MeanReversion = econ.meanReversion(numberValues);
 // @ts-expect-error Nonstationary AR coefficients have no finite reversion half-life.
 reversion.half_life satisfies number;

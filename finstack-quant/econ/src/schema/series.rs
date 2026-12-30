@@ -16,6 +16,28 @@ pub(super) const SPREAD: [f64; 32] = [
     16., 19., 17., 12., 13., 15., 14., 17., 15., 18., 21., 16., 14.,
 ];
 
+pub(super) fn hp_spec() -> crate::HpSpec {
+    crate::HpSpec {
+        y: vec![1., 2., 10., 4., 5.],
+        periods: Some(vec![1, 2, 3, 4, 5]),
+        lambda: 1.,
+        iterations: 1,
+    }
+}
+
+pub(super) fn spectrum_spec() -> crate::SpectrumSpec {
+    crate::SpectrumSpec {
+        y: vec![0., 1., 0., -1.],
+        periods: Some(vec![0, 1, 2, 3]),
+        other: Some(vec![1., 0., -1., 0.]),
+        demean: true,
+        taper: 0.,
+        segment_length: None,
+        overlap: 0,
+        smooth: 0,
+    }
+}
+
 pub(super) fn adf_spec() -> AdfSpec {
     AdfSpec {
         lags: 1,

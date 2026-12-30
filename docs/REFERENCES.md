@@ -3168,7 +3168,19 @@ each implementation. The sources below describe the underlying methods.
   Joint test for serial correlation through a given order.
 - Andrews, D. W. K. (1991). [Heteroskedasticity and Autocorrelation
   Consistent Covariance Matrix Estimation](https://personal.utdallas.edu/~d.sul/Econo2/andrews91.pdf).
-  Long-run covariance estimators with a lag window.
+  Long-run covariance estimators with a lag window. See the
+  [calendar conventions](../finstack-quant/econ/tests/golden/2026-12-29-time-series.md)
+  for the bandwidth and support of each window.
+
+### Trend extraction and spectral estimates
+
+- [Hodrick and Prescott](https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation)
+  use a second-difference penalty. [Phillips and Shi](https://arxiv.org/abs/1905.00175)
+  describe the iterated smoother. The [HP controls](../finstack-quant/econ/tests/golden/hp.md)
+  cover a fixed number of passes on the complete history.
+- [Welch (1967)](https://doi.org/10.1109/TAU.1967.1161901) estimates power
+  by averaging segment periodograms. The [spectral controls](../finstack-quant/econ/tests/golden/spectrum.md)
+  compare tapering and frequency conventions with [R stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/spec.pgram.html).
 
 <a id="econ-metric-test"></a>
 

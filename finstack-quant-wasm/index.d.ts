@@ -4242,7 +4242,7 @@ export interface EconNamespace {
    * Estimate ordinary or analytically weighted least squares with coefficient inference.
    * @param x - Finite predictor rows or a flat row-major buffer. Supply one column per name and omit the intercept.
    * @param y - Finite outcomes in predictor row order, one per observation.
-   * @param spec - Ordered predictor names, intercept flag, covariance rule, confidence level in (0, 1) and optional positive weights. Supply signed 32-bit codes in clusters for cr0 or cr1 and in both clusters and other_clusters for cr0_two_way or cr1_two_way. For HAC use {hac: {bandwidth: 1, kernel: "bartlett"}} or the "parzen" kernel. Optional strictly increasing HAC period ordinals preserve calendar gaps.
+   * @param spec - Ordered predictor names, intercept flag, covariance rule, confidence level in (0, 1) and optional positive weights. Supply signed 32-bit codes in clusters for cr0 or cr1 and in both clusters and other_clusters for cr0_two_way or cr1_two_way. For HAC use {hac: {bandwidth: 1, kernel: "bartlett"}} or choose parzen, tukey_hanning or quadratic_spectral. Zero bandwidth gives HC0. Positive b sets scale b + 1 with all pairs retained for quadratic spectral. Optional strictly increasing HAC period ordinals preserve calendar gaps.
    * @returns Named estimates, covariance, tests, residuals and diagnostics, including marginal and intersection counts for two-way clustering. For each term with zero or numerically unresolved variance, statistics, p_values, lower and upper contain null and a warning identifies the term. The estimate and standard error remain available.
    * @throws Error - Throws for invalid types, mismatched or nonfinite inputs, rank loss, invalid inference options or numerical failure.
    */
@@ -4445,7 +4445,7 @@ export interface EconNamespace {
   readonly panelChoice: typeof wasm.panelChoice;
   /**
    * Estimate panel coefficients with Driscoll–Kraay or panel-corrected standard errors.
-   * @param spec - Supply finite outcomes y and flat row-major x with one column per name in names. Panel entities and integer periods must identify unique rows. For within fits set intercept false and optionally enable panel time_effects. Pooled fits may include an intercept and a one-step Prais–Winsten correction with ar set to common or individual. Use none for no AR correction. Choose covariance pairwise or casewise with at least two common dates per estimated moment, or driscoll_kraay with an integer bandwidth below the number of dates and a bartlett or parzen kernel.
+   * @param spec - Supply finite outcomes y and flat row-major x with one column per name in names. Panel entities and integer periods must identify unique rows. For within fits set intercept false and optionally enable panel time_effects. Pooled fits may include an intercept and a one-step Prais–Winsten correction with ar set to common or individual. Use none for no AR correction. Choose covariance pairwise or casewise with at least two common dates per estimated moment, or driscoll_kraay with an integer bandwidth below the number of dates and a bartlett, parzen, tukey_hanning or quadratic_spectral kernel. Positive b sets scale b + 1. Quadratic spectral uses all dates at positive bandwidth.
    * @returns Coefficients in outcome units per predictor unit, sampling covariance and standard errors, transformed residuals, retained source rows, lag or overlap counts and any estimated AR coefficients. Inference is conditional on the AR estimates.
    * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
    */
@@ -4718,11 +4718,25 @@ export interface EconNamespace {
   /**
    * Estimate serial dependence using exact calendar pairs when period codes are supplied.
    * @param y - Finite series in observation order, one value per period.
-   * @param spec - Maximum lag, fitted degrees of freedom, HAC kernel, bandwidth, demeaning flag and optional integer periods or second series.
+   * @param spec - Maximum lag, fitted degrees of freedom, HAC kernel (bartlett, parzen, tukey_hanning or quadratic_spectral), bandwidth, demeaning flag and optional integer periods or second series. Zero bandwidth selects lag zero. Positive b sets scale b + 1, using all pairs for quadratic spectral.
    * @returns Pair counts, autocorrelations, partial autocorrelations, optional cross-correlations, long-run covariance and Ljung–Box diagnostics when available.
    * @throws Error - Throws for invalid lag or bandwidth choices, incompatible series, degenerate variation or numerical failure.
    */
   readonly correlogram: typeof wasm.correlogram;
+  /**
+   * Separate a historical series into a Hodrick–Prescott trend and a cycle.
+   * @param spec - Supply at least three finite levels in y, optional consecutive increasing integer periods (default zero-based), finite nonnegative lambda in sampling-period units and positive integer iterations. One pass is ordinary HP. Further passes smooth the residual and add it to the trend. Zero penalty interpolates the data.
+   * @returns Trend and cycle in input units at every date, including endpoints, and the penalty and pass count. Both components use the whole sample, including later dates.
+   * @throws Error - Throws for missing periods within the series, invalid input, excessive work or numerical failure.
+   */
+  readonly hp: typeof wasm.hp;
+  /**
+   * Estimate a one-sided periodogram, Welch average or smoothed cross spectrum.
+   * @param spec - Supply at least three finite levels in y and optionally aligned other and consecutive increasing integer periods (default row order). Set demean to remove each segment mean and taper to the cosine fraction per end from 0 to 0.5. Choose segment_length from three to the sample size (default full sample), nonnegative overlap below this length and nonnegative Daniell half-width smooth in bins. The odd circular window must fit a segment. Zero overlap and smooth disable each operation.
+   * @returns Frequencies in cycles per period, power in squared units per bin, segment counts and omitted tail length. With other as input X and y as response Y, includes Y times conjugate X, squared coherence, gain and phase in radians. Undefined ratios and angles are null at bins with insufficient power.
+   * @throws Error - Throws for missing periods within the series, invalid input, excessive work or numerical failure.
+   */
+  readonly spectrum: typeof wasm.spectrum;
   /**
    * Test a scalar metric or paired difference with a circular block bootstrap.
    * @param a - At least two finite consecutive observations in chronological order, in the units expected by the metric.

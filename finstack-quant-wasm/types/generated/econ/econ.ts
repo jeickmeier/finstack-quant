@@ -37,11 +37,11 @@ export type Covariance =
   | {
       hac: {
         /**
-         * Largest included calendar lag, from zero through the sample size minus one.
+         * HAC bandwidth from zero through sample size minus one. Zero gives HC0.
          */
         bandwidth: number;
         /**
-         * Bartlett for Newey–West, or the cubic Parzen lag window.
+         * Lag window at scale bandwidth + 1. Quadratic spectral uses all pairs at positive bandwidth.
          */
         kernel: HacKernel;
       };
@@ -53,7 +53,7 @@ export type Covariance =
 /**
  * Weight at lag h, with u equal to h divided by one plus the bandwidth.
  */
-export type HacKernel = "bartlett" | "parzen";
+export type HacKernel = "bartlett" | "parzen" | "tukey_hanning" | "quadratic_spectral";
 /**
  * Reference distribution of a joint excluded-instrument test.
  */
@@ -385,11 +385,11 @@ export type PanelCovariance =
   | {
       driscoll_kraay: {
         /**
-         * Largest exact calendar lag, strictly below the number of retained dates.
+         * HAC bandwidth below the date count. Positive b sets scale b + 1.
          */
         bandwidth: number;
         /**
-         * Lag window evaluated at lag divided by one plus bandwidth.
+         * Quadratic spectral includes all pairs at positive bandwidth. Other windows stop at b.
          */
         kernel: HacKernel;
       };
@@ -3550,7 +3550,7 @@ export interface CorrelogramFit {
    */
   autocovariance: number[];
   /**
-   * Maximum included lag in the long-run covariance.
+   * HAC bandwidth in periods. Zero uses only contemporaneous products.
    */
   bandwidth: number;
   /**
@@ -3606,7 +3606,8 @@ export interface CorrelogramFit {
  */
 export interface CorrelogramSpec {
   /**
-   * Largest included HAC lag, from zero through N − 1, independent of `max_lag`.
+   * HAC bandwidth from zero through N − 1, independent of `max_lag`.
+   * Positive b sets scale b + 1, with unbounded support for quadratic spectral only.
    */
   bandwidth: number;
   /**
@@ -8595,6 +8596,53 @@ export interface HeckmanSpec {
   y: (number | null)[];
 }
 /**
+ * Two-sided Hodrick–Prescott trend and residual cycle for every input date.
+ */
+export interface HpFit {
+  /**
+   * Residual levels after the last smoothing pass, in input units.
+   */
+  cycle: number[];
+  /**
+   * Number of smoothing passes used, including the initial fit.
+   */
+  iterations: number;
+  /**
+   * Weight applied to squared second differences in every pass.
+   */
+  lambda: number;
+  /**
+   * Consecutive integer dates shared by both components, in input order.
+   */
+  periods: number[];
+  /**
+   * Smoothed levels after accumulating all passes, in input units.
+   */
+  trend: number[];
+}
+/**
+ * Historical levels, consecutive periods, HP penalty and smoothing pass count.
+ */
+export interface HpSpec {
+  /**
+   * Positive number of passes, including the first ordinary HP fit.
+   */
+  iterations: number;
+  /**
+   * Nonnegative finite weight on squared second differences per period.
+   * Zero interpolates the observations. No adjustment for frequency is made.
+   */
+  lambda: number;
+  /**
+   * Consecutive integer periods aligned with the levels. Omit to start at zero.
+   */
+  periods?: number[] | null;
+  /**
+   * At least three finite levels in chronological order.
+   */
+  y: number[];
+}
+/**
  * Hurst exponent and dispersion of changes by lag.
  */
 export interface HurstFit {
@@ -10984,7 +11032,7 @@ export interface PanelErrorsFit {
    */
   entities: number[];
   /**
-   * Counts of exact date pairs at lags zero through the HAC bandwidth, otherwise empty.
+   * Counts of exact date pairs at lags zero through the reported bandwidth only, otherwise empty.
    */
   lag_counts: number[];
   /**
@@ -12827,7 +12875,7 @@ export interface RollingFit {
  */
 export interface RollingSpec {
   /**
-   * Largest included calendar lag. Must be smaller than the window.
+   * HAC bandwidth below the window length. Positive b sets scale b + 1.
    */
   bandwidth: number;
   /**
@@ -13220,6 +13268,112 @@ export interface SmmSpec {
    * Positive number of simulated periods retained after burn-in.
    */
   simulation_length: number;
+}
+/**
+ * One-sided Fourier powers, optional cross spectrum, phase, gain and coherence.
+ */
+export interface SpectrumFit {
+  /**
+   * Magnitude squared coherence in [0, 1], unavailable if either power vanishes. Absent without X.
+   */
+  coherence?: (number | null)[] | null;
+  /**
+   * Imaginary part of Y times conjugate X in product units per bin. Absent without X.
+   */
+  cross_imag?: number[] | null;
+  /**
+   * Real part of Y times conjugate X in product units per bin. Absent without X.
+   */
+  cross_real?: number[] | null;
+  /**
+   * Whether each segment's mean was removed.
+   */
+  demean: boolean;
+  /**
+   * Unused trailing row count after the last complete segment.
+   */
+  dropped_tail: number;
+  /**
+   * Fourier frequencies in cycles per sampling period from zero through floor(length/2)/length.
+   */
+  frequency: number[];
+  /**
+   * Cross magnitude divided by X power, unavailable at zero X power. Absent without X.
+   */
+  gain?: (number | null)[] | null;
+  /**
+   * Input row count including unused trailing rows.
+   */
+  n_obs: number;
+  /**
+   * X power per bin in squared input units. Absent for a single series.
+   */
+  other_power?: number[] | null;
+  /**
+   * Shared row count between adjacent segments.
+   */
+  overlap: number;
+  /**
+   * Cross phase in radians from −π to π. Unavailable at zero cross magnitude. Absent without X.
+   */
+  phase?: (number | null)[] | null;
+  /**
+   * Y power in squared response units per bin. Total power equals mean square for untapered data.
+   */
+  power: number[];
+  /**
+   * Number of consecutive observations per segment, without zero padding.
+   */
+  segment_length: number;
+  /**
+   * Count of complete segments entering the average.
+   */
+  segments: number;
+  /**
+   * Circular Daniell half-width in bins before folding.
+   */
+  smooth: number;
+  /**
+   * Requested cosine taper fraction per end.
+   */
+  taper: number;
+}
+/**
+ * Consecutive series, cosine taper, Welch segmentation and Daniell smoothing.
+ */
+export interface SpectrumSpec {
+  /**
+   * Remove the arithmetic mean separately in each segment before tapering.
+   */
+  demean: boolean;
+  /**
+   * Optional finite input series X aligned to the response Y for cross spectra.
+   */
+  other?: number[] | null;
+  /**
+   * Rows shared by consecutive segments, strictly less than segment length.
+   */
+  overlap: number;
+  /**
+   * Consecutive increasing integer dates aligned with y. Omit for consecutive rows.
+   */
+  periods?: number[] | null;
+  /**
+   * Welch segment length from three to the sample size. Omit for the full sample.
+   */
+  segment_length?: number | null;
+  /**
+   * Ordinary circular Daniell half-width in Fourier bins. The odd window must fit one segment.
+   */
+  smooth: number;
+  /**
+   * Fraction in [0, 0.5] tapered at each end. The cosine ramp covers floor(length × taper) rows.
+   */
+  taper: number;
+  /**
+   * At least three finite measurements, oldest first.
+   */
+  y: number[];
 }
 /**
  * Predictor grid, fitted responses, basis rows and coefficients in increasing basis order followed by control coefficients.

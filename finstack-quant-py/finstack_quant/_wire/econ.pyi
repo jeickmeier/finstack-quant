@@ -3481,7 +3481,7 @@ class GrangerTest(TypedDict):
     Homoskedastic Wald F statistic for the joint exclusion.
     """
 
-HacKernel: TypeAlias = Literal["bartlett", "parzen"]
+HacKernel: TypeAlias = Literal["bartlett", "parzen", "tukey_hanning", "quadratic_spectral"]
 """
 Weight at lag h, with u equal to h divided by one plus the bandwidth.
 """
@@ -3589,6 +3589,27 @@ class HeckmanSpec(TypedDict):
     """
     Observed outcomes in input units, with None for each unselected row.
     """
+
+HpFit = TypedDict(
+    "HpFit",
+    {
+        "cycle": list[float],
+        "iterations": int,
+        "lambda": float,
+        "periods": list[int],
+        "trend": list[float],
+    },
+)
+
+HpSpec = TypedDict(
+    "HpSpec",
+    {
+        "iterations": int,
+        "lambda": float,
+        "periods": NotRequired[list[int] | None],
+        "y": list[float],
+    },
+)
 
 class HurstFit(TypedDict):
     """
@@ -4937,11 +4958,11 @@ Treatment of persistent heterogeneity in binary panels.
 class DriscollKraay(TypedDict):
     bandwidth: int
     """
-    Largest exact calendar lag, strictly below the number of retained dates.
+    HAC bandwidth below the date count. Positive b sets scale b + 1.
     """
     kernel: HacKernel
     """
-    Lag window evaluated at lag divided by one plus bandwidth.
+    Quadratic spectral includes all pairs at positive bandwidth. Other windows stop at b.
     """
 
 class PanelCovarianceDriscollKraay(TypedDict):
@@ -6804,7 +6825,7 @@ class RollingSpec(TypedDict):
 
     bandwidth: int
     """
-    Largest included calendar lag. Must be smaller than the window.
+    HAC bandwidth below the window length. Positive b sets scale b + 1.
     """
     intercept: bool
     """
@@ -7364,6 +7385,114 @@ class SimulationSpec(TypedDict):
     seed: int
     """
     Unsigned seed shared across paired scenarios with the same axes and training sample.
+    """
+
+class SpectrumFit(TypedDict):
+    """
+    One-sided Fourier powers, optional cross spectrum, phase, gain and coherence.
+    """
+
+    coherence: NotRequired[list[float | None] | None]
+    """
+    Magnitude squared coherence in [0, 1], unavailable if either power vanishes. Absent without X.
+    """
+    cross_imag: NotRequired[list[float] | None]
+    """
+    Imaginary part of Y times conjugate X in product units per bin. Absent without X.
+    """
+    cross_real: NotRequired[list[float] | None]
+    """
+    Real part of Y times conjugate X in product units per bin. Absent without X.
+    """
+    demean: bool
+    """
+    Whether each segment's mean was removed.
+    """
+    dropped_tail: int
+    """
+    Unused trailing row count after the last complete segment.
+    """
+    frequency: list[float]
+    """
+    Fourier frequencies in cycles per sampling period from zero through floor(length/2)/length.
+    """
+    gain: NotRequired[list[float | None] | None]
+    """
+    Cross magnitude divided by X power, unavailable at zero X power. Absent without X.
+    """
+    n_obs: int
+    """
+    Input row count including unused trailing rows.
+    """
+    other_power: NotRequired[list[float] | None]
+    """
+    X power per bin in squared input units. Absent for a single series.
+    """
+    overlap: int
+    """
+    Shared row count between adjacent segments.
+    """
+    phase: NotRequired[list[float | None] | None]
+    """
+    Cross phase in radians from −π to π. Unavailable at zero cross magnitude. Absent without X.
+    """
+    power: list[float]
+    """
+    Y power in squared response units per bin. Total power equals mean square for untapered data.
+    """
+    segment_length: int
+    """
+    Number of consecutive observations per segment, without zero padding.
+    """
+    segments: int
+    """
+    Count of complete segments entering the average.
+    """
+    smooth: int
+    """
+    Circular Daniell half-width in bins before folding.
+    """
+    taper: float
+    """
+    Requested cosine taper fraction per end.
+    """
+
+class SpectrumSpec(TypedDict):
+    """
+    Consecutive series, cosine taper, Welch segmentation and Daniell smoothing.
+    """
+
+    demean: bool
+    """
+    Remove the arithmetic mean separately in each segment before tapering.
+    """
+    other: NotRequired[list[float] | None]
+    """
+    Optional finite input series X aligned to the response Y for cross spectra.
+    """
+    overlap: int
+    """
+    Rows shared by consecutive segments, strictly less than segment length.
+    """
+    periods: NotRequired[list[int] | None]
+    """
+    Consecutive increasing integer dates aligned with y. Omit for consecutive rows.
+    """
+    segment_length: NotRequired[int | None]
+    """
+    Welch segment length from three to the sample size. Omit for the full sample.
+    """
+    smooth: int
+    """
+    Ordinary circular Daniell half-width in Fourier bins. The odd window must fit one segment.
+    """
+    taper: float
+    """
+    Fraction in [0, 0.5] tapered at each end. The cosine ramp covers floor(length × taper) rows.
+    """
+    y: list[float]
+    """
+    At least three finite measurements, oldest first.
     """
 
 class SplineFit(TypedDict):
@@ -9179,7 +9308,7 @@ class CorrelogramFitDict(TypedDict):
     """
     bandwidth: int
     """
-    Maximum included lag in the long-run covariance.
+    HAC bandwidth in periods. Zero uses only contemporaneous products.
     """
     cross_correlation: NotRequired[list[float] | None]
     """
@@ -9236,7 +9365,8 @@ class CorrelogramSpec(TypedDict):
 
     bandwidth: int
     """
-    Largest included HAC lag, from zero through N − 1, independent of `max_lag`.
+    HAC bandwidth from zero through N − 1, independent of `max_lag`.
+    Positive b sets scale b + 1, with unbounded support for quadratic spectral only.
     """
     demean: bool
     """
@@ -9321,11 +9451,11 @@ class CountFit(TypedDict):
 class Hac(TypedDict):
     bandwidth: int
     """
-    Largest included calendar lag, from zero through the sample size minus one.
+    HAC bandwidth from zero through sample size minus one. Zero gives HC0.
     """
     kernel: HacKernel
     """
-    Bartlett for Newey–West, or the cubic Parzen lag window.
+    Lag window at scale bandwidth + 1. Quadratic spectral uses all pairs at positive bandwidth.
     """
 
 class CovarianceHac(TypedDict):
@@ -12182,7 +12312,7 @@ class PanelErrorsFit(TypedDict):
     """
     lag_counts: list[int]
     """
-    Counts of exact date pairs at lags zero through the HAC bandwidth, otherwise empty.
+    Counts of exact date pairs at lags zero through the reported bandwidth only, otherwise empty.
     """
     names: list[str]
     """
@@ -14884,6 +15014,8 @@ __all__ = [
     "HeckmanFit",
     "HeckmanMethod",
     "HeckmanSpec",
+    "HpFit",
+    "HpSpec",
     "HurstFit",
     "InitialMoments",
     "InstrumentTest",
@@ -15089,6 +15221,8 @@ __all__ = [
     "SignalStudy",
     "SimulationSpec",
     "SmmSpec",
+    "SpectrumFit",
+    "SpectrumSpec",
     "SplineFit",
     "SplinePenalty",
     "SplineSpec",

@@ -17,9 +17,9 @@ use std::collections::BTreeMap;
 pub enum PanelCovariance {
     /// Unscaled HAC of date sums of coefficient influences.
     DriscollKraay {
-        /// Largest exact calendar lag, strictly below the number of retained dates.
+        /// HAC bandwidth below the date count. Positive b sets scale b + 1.
         bandwidth: usize,
-        /// Lag window evaluated at lag divided by one plus bandwidth.
+        /// Quadratic spectral includes all pairs at positive bandwidth. Other windows stop at b.
         kernel: HacKernel,
     },
     /// Estimate each residual second moment on its pair's common dates.
@@ -86,7 +86,7 @@ pub struct PanelErrorsFit {
     pub pair_counts: Vec<usize>,
     /// Estimated lag coefficient per entity, repeated if common and empty if unused.
     pub rho: Vec<f64>,
-    /// Counts of exact date pairs at lags zero through the HAC bandwidth, otherwise empty.
+    /// Counts of exact date pairs at lags zero through the reported bandwidth only, otherwise empty.
     pub lag_counts: Vec<usize>,
     /// Dates used to estimate each residual cross moment, empty for HAC.
     pub overlap: Vec<Vec<usize>>,

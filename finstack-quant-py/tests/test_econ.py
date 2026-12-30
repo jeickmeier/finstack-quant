@@ -1671,10 +1671,67 @@ def test_wild_cluster_seeded_webb() -> None:
     assert fit["exceedances"] == [3, 1, 24, 15, 3]
 
 
+def test_hp_historical_components_and_periods() -> None:
+    spec: wire.HpSpec = {"y": [1.0, 2.0, 10.0, 4.0, 5.0], "periods": [1, 2, 3, 4, 5], "lambda": 1.0, "iterations": 1}
+    fit = econ.hp(spec)
+    assert fit["periods"] == [1, 2, 3, 4, 5]
+    assert fit["trend"] == pytest.approx(
+        [1.2916666666666667, 3.75, 5.916666666666667, 5.75, 5.291666666666667], abs=2e-12
+    )
+    assert fit["cycle"][2] == pytest.approx(4.083333333333333, abs=2e-12)
+    boosted = econ.hp({**spec, "iterations": 2})
+    assert boosted["iterations"] == 2
+    assert boosted["trend"][2] == pytest.approx(6.71875, abs=2e-12)
+    with pytest.raises(ValueError, match="consecutive"):
+        econ.hp({**spec, "periods": [1, 2, 3, 5, 6]})
+
+
+def test_cross_spectrum_direction_and_missing_phase() -> None:
+    spec: wire.SpectrumSpec = {
+        "y": [0.0, 1.0, 0.0, -1.0],
+        "other": [1.0, 0.0, -1.0, 0.0],
+        "periods": [0, 1, 2, 3],
+        "demean": True,
+        "taper": 0.0,
+        "overlap": 0,
+        "smooth": 0,
+    }
+    fit = econ.spectrum(spec)
+    assert fit["frequency"] == [0.0, 0.25, 0.5]
+    assert fit["power"] == pytest.approx([0.0, 0.5, 0.0], abs=2e-12)
+    assert fit.get("cross_imag") == pytest.approx([0.0, -0.5, 0.0], abs=2e-12)
+    assert fit.get("phase") == [None, pytest.approx(-1.5707963267948966, abs=2e-12), None]
+    assert fit.get("coherence") == [None, 1.0, None]
+    with pytest.raises(ValueError, match="consecutive"):
+        econ.spectrum({**spec, "periods": [0, 1, 3, 4]})
+
+
+def test_welch_odd_segments_and_circular_daniell() -> None:
+    # Independent R mvfft and Daniell controls in tests/golden/spectrum.R.
+    fit = econ.spectrum({
+        "y": [2.0, -1.0, 0.0, 5.0, 2.0, 3.0, -2.0, 3.0, 0.0, 1.0, -1.0, 0.0, 3.0],
+        "other": [-1.0, 2.0, 1.0, 0.0, 0.0, 5.0, 2.0, 1.0, -2.0, 3.0, 4.0, 3.0, 2.0],
+        "demean": True,
+        "taper": 0.0,
+        "segment_length": 7,
+        "overlap": 2,
+        "smooth": 1,
+    })
+    assert (fit["segments"], fit["dropped_tail"]) == (2, 1)
+    assert fit["power"] == pytest.approx(
+        [0.3492731859888245, 0.5690951539070893, 1.360544217687075, 1.802720095478237], abs=2e-12
+    )
+    assert fit.get("coherence") == pytest.approx(
+        [0.009454280465106013, 0.2533499808515342, 0.06434947319214203, 0.08280047932473368], abs=2e-12
+    )
+
+
 def test_calendar_gap_against_consecutive_rows_and_dated_hac() -> None:
     y = [1.0, 3.0, 5.0, 8.0, 2.0, 9.0, 4.0]
     for kernel, regular, dated in (
         ("bartlett", 1.9744897959183676, 1.9336734693877553),
+        ("tukey_hanning", 2.352776671759101, 2.400720394308438),
+        ("quadratic_spectral", 2.523487117570883, 2.840716638522222),
         ("parzen", 1.7838010204081631, 1.3692602040816324),
     ):
         settings: wire.CorrelogramSpec = {

@@ -44,6 +44,8 @@ mod forecast_inference;
 #[path = "causal/gmm.rs"]
 mod gmm;
 mod hac;
+#[path = "series/hp.rs"]
+mod hp;
 #[path = "macro_econ/input_output.rs"]
 mod io;
 #[path = "causal/iv.rs"]
@@ -80,6 +82,8 @@ mod selection;
 #[path = "series/sharpe.rs"]
 mod sharpe;
 mod signals;
+#[path = "series/spectrum.rs"]
+mod spectrum;
 #[path = "series/state_space.rs"]
 mod state_space;
 #[path = "macro_econ/structural.rs"]

@@ -17,6 +17,7 @@ mod research;
 mod results;
 mod risk;
 mod schema;
+mod series;
 mod spreads;
 mod validation;
 
@@ -59,6 +60,8 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(evaluation::conditional_var_table, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::releases_as_of, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::splice_drivers, &m)?)?;
+    m.add_function(wrap_pyfunction!(series::hp, &m)?)?;
+    m.add_function(wrap_pyfunction!(series::spectrum, &m)?)?;
     m.add_function(wrap_pyfunction!(models::correlogram, &m)?)?;
     m.add_function(wrap_pyfunction!(research::cusum_test, &m)?)?;
     m.add_function(wrap_pyfunction!(models::decompose, &m)?)?;
@@ -245,6 +248,8 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "conditional_var",
             "conditional_var_table",
             "correlogram",
+            "hp",
+            "spectrum",
             "cusum_test",
             "dcc",
             "decompose",

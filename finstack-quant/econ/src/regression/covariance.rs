@@ -158,7 +158,7 @@ pub(crate) fn estimate(
         let variance_bound = columns
             .iter()
             .zip(bounds.chunks_exact(n))
-            .map(|(s, d)| hac_bound(s, d, bandwidth))
+            .map(|(s, d)| hac_bound(s, d, kernel.support(bandwidth, n)))
             .collect();
         return Ok(Estimate {
             matrix,

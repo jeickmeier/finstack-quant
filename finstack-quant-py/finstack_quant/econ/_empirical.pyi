@@ -915,7 +915,8 @@ def panel_errors(spec: PanelErrorsSpec) -> PanelErrorsFit:
         panel time_effects. Pooled fits may include an intercept and a one-step Prais–Winsten correction with
         ar set to common or individual. Use none for no AR correction. Choose covariance pairwise or casewise
         with at least two common dates per estimated moment, or driscoll_kraay with an integer bandwidth
-        below the number of dates and a bartlett or parzen kernel.
+        below the number of dates and a bartlett, parzen, tukey_hanning or quadratic_spectral
+        kernel. Positive b sets scale b + 1. Quadratic spectral uses all pairs at positive bandwidth.
 
     Returns
     -------

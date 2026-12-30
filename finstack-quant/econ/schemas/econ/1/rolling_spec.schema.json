@@ -12,6 +12,16 @@
           "const": "parzen",
           "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
           "type": "string"
+        },
+        {
+          "const": "tukey_hanning",
+          "description": "Raised cosine with zero weight for u ≥ 1. This window can give indefinite matrices.",
+          "type": "string"
+        },
+        {
+          "const": "quadratic_spectral",
+          "description": "Andrews quadratic spectral weights over all observed calendar distances.\nPositive bandwidth b sets the scale to b + 1. Zero selects only lag zero.",
+          "type": "string"
         }
       ]
     }
@@ -44,7 +54,7 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Largest included calendar lag. Must be smaller than the window.",
+      "description": "HAC bandwidth below the window length. Positive b sets scale b + 1.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

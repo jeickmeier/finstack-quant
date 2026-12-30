@@ -185,7 +185,7 @@
       "type": "array"
     },
     "lag_counts": {
-      "description": "Counts of exact date pairs at lags zero through the HAC bandwidth, otherwise empty.",
+      "description": "Counts of exact date pairs at lags zero through the reported bandwidth only, otherwise empty.",
       "items": {
         "format": "uint",
         "minimum": 0,

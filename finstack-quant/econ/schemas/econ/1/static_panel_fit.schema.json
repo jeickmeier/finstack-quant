@@ -80,14 +80,14 @@
               "additionalProperties": false,
               "properties": {
                 "bandwidth": {
-                  "description": "Largest included calendar lag, from zero through the sample size minus one.",
+                  "description": "HAC bandwidth from zero through sample size minus one. Zero gives HC0.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "kernel": {
                   "$ref": "#/$defs/HacKernel",
-                  "description": "Bartlett for Newey–West, or the cubic Parzen lag window."
+                  "description": "Lag window at scale bandwidth + 1. Quadratic spectral uses all pairs at positive bandwidth."
                 }
               },
               "required": [
@@ -135,6 +135,16 @@
         {
           "const": "parzen",
           "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        },
+        {
+          "const": "tukey_hanning",
+          "description": "Raised cosine with zero weight for u ≥ 1. This window can give indefinite matrices.",
+          "type": "string"
+        },
+        {
+          "const": "quadratic_spectral",
+          "description": "Andrews quadratic spectral weights over all observed calendar distances.\nPositive bandwidth b sets the scale to b + 1. Zero selects only lag zero.",
           "type": "string"
         }
       ]

@@ -33,6 +33,30 @@ fn null() -> WaldSpec {
 }
 
 #[test]
+fn dense_calendar_windows_match_the_gapped_ols_sandwich() -> Result<()> {
+    // Fixed slope variances from golden/hac_windows.R, including the HC0 limit.
+    for (kernel, expected) in [
+        (HacKernel::TukeyHanning, 0.00860349749782756),
+        (HacKernel::QuadraticSpectral, 0.007111914623317875),
+    ] {
+        let mut model = spec(Covariance::Hac {
+            bandwidth: 2,
+            kernel,
+        });
+        model.periods = Some(vec![-2, -1, 1, 4, 5, 6, 7, 8]);
+        let fit = linear(&X, &Y, &model)?;
+        assert!((fit.covariance[1][1] - expected).abs() < 2e-12);
+        model.covariance = Covariance::Hac {
+            bandwidth: 0,
+            kernel,
+        };
+        let zero = linear(&X, &Y, &model)?;
+        assert!((zero.covariance[1][1] - 0.01655801209372641).abs() < 2e-12);
+    }
+    Ok(())
+}
+
+#[test]
 fn newey_west_uses_exact_lags_and_preserves_covariance_units() -> Result<()> {
     let mut model = spec(Covariance::Hac {
         bandwidth: 0,

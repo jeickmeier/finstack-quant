@@ -208,6 +208,8 @@ export const econ = {
   projectPca: wasm.projectPca,
   reconstructPca: wasm.reconstructPca,
   correlogram: wasm.correlogram,
+  hp: wasm.hp,
+  spectrum: wasm.spectrum,
   metricTest: wasm.metricTest,
   jointMetricTest: wasm.jointMetricTest,
   adjustPValues: wasm.adjustPValues,

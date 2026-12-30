@@ -141,7 +141,7 @@ pub fn arima(
 
 /// Estimate serial dependence using exact calendar pairs when period codes are supplied.
 /// @param y - Finite series in observation order, one value per period.
-/// @param spec - Maximum lag, fitted degrees of freedom, HAC kernel, bandwidth, demeaning flag and optional integer periods or second series.
+/// @param spec - Maximum lag, fitted degrees of freedom, HAC kernel (bartlett, parzen, tukey_hanning or quadratic_spectral), bandwidth, demeaning flag and optional integer periods or second series. Zero bandwidth selects lag zero. Positive b sets scale b + 1, using all pairs for quadratic spectral.
 /// @returns Pair counts, autocorrelations, partial autocorrelations, optional cross-correlations, long-run covariance and Ljung–Box diagnostics when available.
 /// @throws Error - Throws for invalid lag or bandwidth choices, incompatible series, degenerate variation or numerical failure.
 #[wasm_bindgen(js_name = correlogram, unchecked_return_type = "generated.econ.CorrelogramFit")]

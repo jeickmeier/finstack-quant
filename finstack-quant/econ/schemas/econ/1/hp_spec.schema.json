@@ -1,0 +1,65 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/hp_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Historical levels, consecutive periods, HP penalty and smoothing pass count.",
+  "examples": [
+    {
+      "iterations": 1,
+      "lambda": 1.0,
+      "periods": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "y": [
+        1.0,
+        2.0,
+        10.0,
+        4.0,
+        5.0
+      ]
+    }
+  ],
+  "properties": {
+    "iterations": {
+      "description": "Positive number of passes, including the first ordinary HP fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lambda": {
+      "description": "Nonnegative finite weight on squared second differences per period.\nZero interpolates the observations. No adjustment for frequency is made.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "Consecutive integer periods aligned with the levels. Omit to start at zero.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "y": {
+      "description": "At least three finite levels in chronological order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "lambda",
+    "iterations"
+  ],
+  "title": "HpSpec",
+  "type": "object"
+}

@@ -11,6 +11,9 @@ remain partial against the [roadmap](../../../../docs/plans/todo/ECON-2026-12-13
 The original controls use synthetic inputs. The [empirical extension](2026-12-29-empirical.md) also uses public reference data. See the [method records](../../../../docs/decisions/financial/econ/README.md)
 and [published references](../../../../docs/REFERENCES.md#econometrics).
 
+The [time-series extension](2026-12-29-time-series.md) records exact-date
+covariance windows, two-sided HP decomposition and spectral estimates.
+
 See the [remediation controls and measurements](REMEDIATION.md) for
 the revised inference rules, quarterly forecast records, host tests and
 benchmarks. The [Juniper verification record](INVESTMENT.md) covers the

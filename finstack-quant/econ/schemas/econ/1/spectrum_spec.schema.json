@@ -1,0 +1,104 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/spectrum_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Consecutive series, cosine taper, Welch segmentation and Daniell smoothing.",
+  "examples": [
+    {
+      "demean": true,
+      "other": [
+        1.0,
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "overlap": 0,
+      "periods": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "segment_length": null,
+      "smooth": 0,
+      "taper": 0.0,
+      "y": [
+        0.0,
+        1.0,
+        0.0,
+        -1.0
+      ]
+    }
+  ],
+  "properties": {
+    "demean": {
+      "description": "Remove the arithmetic mean separately in each segment before tapering.",
+      "type": "boolean"
+    },
+    "other": {
+      "description": "Optional finite input series X aligned to the response Y for cross spectra.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "overlap": {
+      "description": "Rows shared by consecutive segments, strictly less than segment length.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "description": "Consecutive increasing integer dates aligned with y. Omit for consecutive rows.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "segment_length": {
+      "description": "Welch segment length from three to the sample size. Omit for the full sample.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "smooth": {
+      "description": "Ordinary circular Daniell half-width in Fourier bins. The odd window must fit one segment.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "taper": {
+      "description": "Fraction in [0, 0.5] tapered at each end. The cosine ramp covers floor(length × taper) rows.",
+      "format": "double",
+      "type": "number"
+    },
+    "y": {
+      "description": "At least three finite measurements, oldest first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "demean",
+    "taper",
+    "overlap",
+    "smooth"
+  ],
+  "title": "SpectrumSpec",
+  "type": "object"
+}

@@ -34,9 +34,9 @@ pub enum Covariance {
     Hc3,
     /// Serially robust covariance without prewhitening or finite-sample correction.
     Hac {
-        /// Largest included calendar lag, from zero through the sample size minus one.
+        /// HAC bandwidth from zero through sample size minus one. Zero gives HC0.
         bandwidth: usize,
-        /// Bartlett for Newey–West, or the cubic Parzen lag window.
+        /// Lag window at scale bandwidth + 1. Quadratic spectral uses all pairs at positive bandwidth.
         kernel: HacKernel,
     },
     /// Sum score vectors within cluster before taking outer products.

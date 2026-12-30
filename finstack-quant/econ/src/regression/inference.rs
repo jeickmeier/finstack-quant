@@ -226,7 +226,7 @@ pub struct RollingSpec {
     pub window: usize,
     /// Strictly increasing ordinals, or consecutive zero-based dates if omitted.
     pub periods: Option<Vec<i32>>,
-    /// Largest included calendar lag. Must be smaller than the window.
+    /// HAC bandwidth below the window length. Positive b sets scale b + 1.
     pub bandwidth: usize,
     /// Symmetric HAC kernel for the coefficient influence scores.
     pub kernel: HacKernel,
@@ -291,7 +291,11 @@ pub fn rolling_linear(x: &[f64], y: &[f64], spec: &RollingSpec) -> Result<Rollin
         .saturating_mul(spec.window)
         .saturating_mul(k)
         .saturating_mul(k)
-        .saturating_mul(spec.bandwidth.saturating_add(1));
+        .saturating_mul(
+            spec.kernel
+                .support(spec.bandwidth, spec.window)
+                .saturating_add(1),
+        );
     crate::check_work(visits, "rolling regression")?;
     check_workspace(
         count

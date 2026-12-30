@@ -24,11 +24,37 @@ pub enum HacKernel {
     Bartlett,
     /// Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.
     Parzen,
+    /// Raised cosine with zero weight for u ≥ 1. This window can give indefinite matrices.
+    TukeyHanning,
+    /// Andrews quadratic spectral weights over all observed calendar distances.
+    /// Positive bandwidth b sets the scale to b + 1. Zero selects only lag zero.
+    QuadraticSpectral,
 }
 
 impl HacKernel {
+    /// Maximum contributing offsets per observation, for work and error bounds.
+    pub(crate) fn support(self, bandwidth: usize, rows: usize) -> usize {
+        if self == Self::QuadraticSpectral && bandwidth > 0 {
+            rows.saturating_sub(1)
+        } else {
+            bandwidth
+        }
+    }
+
     pub(crate) fn weight(self, u: f64) -> f64 {
         match self {
+            Self::QuadraticSpectral => {
+                let v = (6.0 * std::f64::consts::PI / 5.0) * u;
+                let v2 = v * v;
+                // Avoid subtracting nearly equal numbers close to the origin.
+                if v.abs() < 0.05 {
+                    1.0 + v2 * (-0.1 + v2 * (1.0 / 280.0 - v2 / 15120.0))
+                } else {
+                    3.0 * (elementary::sin(v) / v - elementary::cos(v)) / v2
+                }
+            }
+            _ if u >= 1.0 => 0.0,
+            Self::TukeyHanning => 0.5 * (1.0 + elementary::cos(std::f64::consts::PI * u)),
             Self::Bartlett => 1.0 - u,
             Self::Parzen if u <= 0.5 => 1.0 - 6.0 * u * u * (1.0 - u),
             Self::Parzen => 2.0 * elementary::powi(1.0 - u, 3),
@@ -49,7 +75,8 @@ pub struct CorrelogramSpec {
     /// Number of fitted parameters subtracted from the Ljung–Box order.
     /// Must be strictly smaller than `max_lag`.
     pub fit_df: usize,
-    /// Largest included HAC lag, from zero through N − 1, independent of `max_lag`.
+    /// HAC bandwidth from zero through N − 1, independent of `max_lag`.
+    /// Positive b sets scale b + 1, with unbounded support for quadratic spectral only.
     pub bandwidth: usize,
     /// Symmetric lag window for the long-run covariance estimate.
     pub kernel: HacKernel,
@@ -88,7 +115,7 @@ pub struct CorrelogramFit {
     pub long_run_covariance: Vec<Vec<f64>>,
     /// Weight function used for the long-run covariance.
     pub kernel: HacKernel,
-    /// Maximum included lag in the long-run covariance.
+    /// HAC bandwidth in periods. Zero uses only contemporaneous products.
     pub bandwidth: usize,
     /// Whether sample means were removed before computing lag products.
     pub demean: bool,
@@ -118,8 +145,7 @@ pub struct CorrelogramFit {
 pub fn correlogram(y: &[f64], spec: &CorrelogramSpec) -> Result<CorrelogramFit> {
     let n = y.len();
     let m = spec.max_lag;
-    let last = m.max(spec.bandwidth);
-    if spec.fit_df >= m || last >= n {
+    if spec.fit_df >= m || m.max(spec.bandwidth) >= n {
         return Err(Error::Validation(
             "Require fit_df < max_lag < sample size and bandwidth < sample size".into(),
         ));
@@ -131,7 +157,12 @@ pub fn correlogram(y: &[f64], spec: &CorrelogramSpec) -> Result<CorrelogramFit> 
             "Dates and paired series must have the same length as y".into(),
         ));
     }
+    let full = spec.kernel == HacKernel::QuadraticSpectral && spec.bandwidth > 0;
+    let last = if full { m } else { m.max(spec.bandwidth) };
     crate::check_work(n.saturating_mul(last + 1), "Correlogram lag")?;
+    if full {
+        check_spectral_work(n, 1 + usize::from(spec.other.is_some()))?;
+    }
     // Row permutation, dates, aligned series and temporary entity codes.
     // Per lag, allow for five product fields, reports and recursion scratch.
     crate::check_workspace(
@@ -197,7 +228,17 @@ pub fn correlogram(y: &[f64], spec: &CorrelogramSpec) -> Result<CorrelogramFit> 
         df,
         p_value,
         unavailable,
-        long_run_covariance: hac(&lags[..=spec.bandwidth], &y, other.as_ref(), spec.kernel)?,
+        long_run_covariance: if full {
+            let columns = [&y, other.as_ref().unwrap_or(&y)];
+            spectral_covariance(
+                &dates,
+                &columns[..1 + usize::from(other.is_some())],
+                spec.bandwidth,
+                n as f64,
+            )?
+        } else {
+            hac(&lags[..=spec.bandwidth], &y, other.as_ref(), spec.kernel)?
+        },
         kernel: spec.kernel,
         bandwidth: spec.bandwidth,
         demean: spec.demean,
@@ -430,6 +471,10 @@ fn long_run_scaled(
             .saturating_mul(bandwidth.saturating_add(1)),
         "HAC lag calculation",
     )?;
+    let full = kernel == HacKernel::QuadraticSpectral && bandwidth > 0;
+    if full {
+        check_spectral_work(n, k)?;
+    }
     crate::check_workspace(n * (k + 1) + cells + 4 * k)?;
     let order: Vec<_> = (0..n).collect();
     let scaled = columns
@@ -437,6 +482,14 @@ fn long_run_scaled(
         .map(|x| Series::scaled(x, &order, demean))
         .collect::<Result<Vec<_>>>()?;
     let divisor = if divide_by_n { n as f64 } else { 1.0 };
+    if full {
+        return spectral_covariance(
+            dates,
+            &scaled.iter().collect::<Vec<_>>(),
+            bandwidth,
+            divisor,
+        );
+    }
     let mut cov = vec![vec![0.0; k]; k];
     for (a, left) in scaled.iter().enumerate() {
         for (b, right) in scaled.iter().enumerate().skip(a) {
@@ -457,6 +510,56 @@ fn long_run_scaled(
         }
     }
     Ok(cov)
+}
+
+fn check_spectral_work(n: usize, k: usize) -> Result<()> {
+    let size = n.saturating_mul(k);
+    crate::check_work(size.saturating_mul(size), "Quadratic spectral HAC")?;
+    crate::check_workspace(size + 4 * k * k + 6 * k + n)
+}
+
+// Visit only observed pairs. Iterating through calendar lags would both
+// truncate the noncompact tail and make long gaps expensive.
+fn spectral_covariance(
+    dates: &[i64],
+    columns: &[&Series],
+    bandwidth: usize,
+    divisor: f64,
+) -> Result<Vec<Vec<f64>>> {
+    let k = columns.len();
+    let mut sums = vec![NeumaierAccumulator::new(); k * k];
+    let error = |e| crate::map_core_numeric("Quadratic spectral HAC overflowed", e);
+    for (i, &date) in dates.iter().enumerate() {
+        for (j, &earlier) in dates[..=i].iter().enumerate() {
+            let u = (date - earlier) as f64 / (bandwidth + 1) as f64;
+            let w = HacKernel::QuadraticSpectral.weight(u);
+            for (a, left) in columns.iter().enumerate() {
+                for (b, right) in columns.iter().enumerate().skip(a) {
+                    let sum = &mut sums[a * k + b];
+                    sum.add(w * left.values[i] * right.values[j])
+                        .map_err(error)?;
+                    if i != j {
+                        sum.add(w * left.values[j] * right.values[i])
+                            .map_err(error)?;
+                    }
+                }
+            }
+        }
+    }
+    let mut result = vec![vec![0.0; k]; k];
+    for (a, left) in columns.iter().enumerate() {
+        for (b, right) in columns.iter().enumerate().skip(a) {
+            let entry = rescale(
+                sums[a * k + b].get_total().map_err(error)?,
+                divisor,
+                left,
+                right,
+            )?;
+            result[a][b] = entry;
+            result[b][a] = entry;
+        }
+    }
+    Ok(result)
 }
 
 fn hac(lags: &[Lag], y: &Series, x: Option<&Series>, kernel: HacKernel) -> Result<Vec<Vec<f64>>> {

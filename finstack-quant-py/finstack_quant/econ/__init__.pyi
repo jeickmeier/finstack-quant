@@ -38,6 +38,7 @@ from finstack_quant.econ import schema as schema
 from finstack_quant.econ._custom import (
     custom_covariance as custom_covariance,
 )
+from finstack_quant.econ._series import hp as hp, spectrum as spectrum
 from finstack_quant.econ._empirical import (
     adoption as adoption,
     anderson_rubin_set as anderson_rubin_set,
@@ -278,6 +279,8 @@ __all__ = [
     "conditional_var",
     "conditional_var_table",
     "correlogram",
+    "hp",
+    "spectrum",
     "cusum_test",
     "dcc",
     "decompose",

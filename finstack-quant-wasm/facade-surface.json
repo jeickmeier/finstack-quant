@@ -2035,6 +2035,7 @@
       "goodnessOfFit",
       "halfLifeInterval",
       "heckman",
+      "hp",
       "hurst",
       "inverseTransform",
       "iv",
@@ -2121,6 +2122,7 @@
       "simulateArdl",
       "smm",
       "spaTest",
+      "spectrum",
       "spliceDrivers",
       "spline",
       "spreadStudy",
@@ -2586,6 +2588,12 @@
     "kind": "function"
   },
   "econ.correlogram": {
+    "kind": "function"
+  },
+  "econ.hp": {
+    "kind": "function"
+  },
+  "econ.spectrum": {
     "kind": "function"
   },
   "econ.metricTest": {

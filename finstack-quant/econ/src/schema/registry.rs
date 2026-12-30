@@ -30,11 +30,11 @@ use crate::{
     FamaMacBethFit, FamaMacBethSpec, FeFit, FeSpec, FoldsFit, FoldsSpec, ForecastEvaluation,
     ForecastEvaluationSpec, ForecastExplanation, ForwardReturns, ForwardSpec, GarchFit, GarchSpec,
     GmmFit, GmmSpec, GoodnessFit, GoodnessSpec, HalfLifeInterval, HalfLifeSpec, HeckmanFit,
-    HeckmanSpec, HurstFit, InstrumentTest, IoFit, IoSpec, IvFit, IvSpec, JohansenSpec,
-    JohansenTest, JointMetricSpec, JointMetricTest, KClassFit, KClassSpec, KalmanFit, KalmanSpec,
-    KpssSpec, KpssTest, LagSelection, LinearFit, LinearSpec, LocalProjectionSpec, LocalSmoothFit,
-    LocalSmoothSpec, LogitFit, LogitSpec, MeanReversion, MetricSpec, MetricTest, MigrationFit,
-    MigrationSpec, MixedEffectsFit, MixedEffectsSpec, ModelConfidenceSetFit,
+    HeckmanSpec, HpFit, HpSpec, HurstFit, InstrumentTest, IoFit, IoSpec, IvFit, IvSpec,
+    JohansenSpec, JohansenTest, JointMetricSpec, JointMetricTest, KClassFit, KClassSpec, KalmanFit,
+    KalmanSpec, KpssSpec, KpssTest, LagSelection, LinearFit, LinearSpec, LocalProjectionSpec,
+    LocalSmoothFit, LocalSmoothSpec, LogitFit, LogitSpec, MeanReversion, MetricSpec, MetricTest,
+    MigrationFit, MigrationSpec, MixedEffectsFit, MixedEffectsSpec, ModelConfidenceSetFit,
     ModelConfidenceSetSpec, ModelSearchFit, ModelSearchSpec, MomentFit, MomentSpec, NardlFit,
     NardlSpec, NewsFit, NewsSpec, NormalityFit, NormalitySpec, NowcastFit, NowcastSpec, OuFit,
     PanelArdlFit, PanelArdlSpec, PanelChoiceFit, PanelChoiceSpec, PanelDependence, PanelErrorsFit,
@@ -48,10 +48,11 @@ use crate::{
     ResistantSpec, ReversionReport, ReversionSpec, RiskBacktest, RiskReplay, RiskReplaySpec,
     RiskSpec, RobustFit, RobustSpec, RollingFit, RollingSpec, Sample, SampleSpec, SandwichFit,
     SandwichSpec, SelectionSpec, SelectionTest, SharpeSpec, SharpeTest, SignalSpec, SignalStudy,
-    SmmSpec, SplineFit, SplineSpec, SpreadStudy, SpreadStudySpec, StaticPanelFit, StaticPanelSpec,
-    SurvivalFit, SurvivalSpec, SystemFit, SystemGmmFit, SystemGmmSpec, SystemSpec, ThresholdFit,
-    ThresholdSpec, VarFit, VarSpec, VarianceRatioTest, VecmFit, VecmSpec, VolatilityForecast,
-    VolatilitySpec, WaldSpec, WaldTest, WildClusterSpec, WildClusterTest,
+    SmmSpec, SpectrumFit, SpectrumSpec, SplineFit, SplineSpec, SpreadStudy, SpreadStudySpec,
+    StaticPanelFit, StaticPanelSpec, SurvivalFit, SurvivalSpec, SystemFit, SystemGmmFit,
+    SystemGmmSpec, SystemSpec, ThresholdFit, ThresholdSpec, VarFit, VarSpec, VarianceRatioTest,
+    VecmFit, VecmSpec, VolatilityForecast, VolatilitySpec, WaldSpec, WaldTest, WildClusterSpec,
+    WildClusterTest,
 };
 
 macro_rules! econ_schema {
@@ -947,6 +948,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         super::limited::heckman()
     ),
     econ_schema!(
+        HpFit,
+        "hp_fit",
+        Output,
+        "Two-sided Hodrick–Prescott trend and residual cycle for every input date.",
+        crate::hp(&series::hp_spec())?
+    ),
+    econ_schema!(
+        HpSpec,
+        "hp_spec",
+        Input,
+        "Historical levels, consecutive periods, HP penalty and smoothing pass count.",
+        series::hp_spec()
+    ),
+    econ_schema!(
         HurstFit,
         "hurst_fit",
         Output,
@@ -1747,6 +1762,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Fit simulated moments under common random numbers.",
         super::moments::smm()
+    ),
+    econ_schema!(
+        SpectrumFit,
+        "spectrum_fit",
+        Output,
+        "One-sided Fourier powers, optional cross spectrum, phase, gain and coherence.",
+        crate::spectrum(&series::spectrum_spec())?
+    ),
+    econ_schema!(
+        SpectrumSpec,
+        "spectrum_spec",
+        Input,
+        "Consecutive series, cosine taper, Welch segmentation and Daniell smoothing.",
+        series::spectrum_spec()
     ),
     econ_schema!(
         SplineFit,

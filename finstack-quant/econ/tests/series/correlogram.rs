@@ -314,13 +314,23 @@ fn invalid_dates_lengths_moments_and_orders_fail_before_estimation() {
 
 #[test]
 fn calendar_gap_and_consecutive_rows_are_distinct_information_sets() {
-    // R stats::acf, Box.test and dense kernel matrices, see 2026-12-29-inference.md.
+    // R stats::acf, Box.test and dense kernel matrices, see 2026-12-29-inference.md and hac_windows.R.
     let y = [1., 3., 5., 8., 2., 9., 4.];
     for (kernel, consecutive, dated) in [
         (
             HacKernel::Bartlett,
             [4.817784256559768, 1.9744897959183676, 3.2142857142857144],
             [4.446064139941691, 1.9336734693877553, 3.0714285714285716],
+        ),
+        (
+            HacKernel::TukeyHanning,
+            [4.57927936277351, 2.352776671759101, 3.539739227578861],
+            [4.0499648732991975, 2.400720394308438, 3.101015254455221],
+        ),
+        (
+            HacKernel::QuadraticSpectral,
+            [4.315016394538223, 2.523487117570883, 2.8598788319819684],
+            [4.2822760156895665, 2.840716638522222, 2.867787356842096],
         ),
         (
             HacKernel::Parzen,

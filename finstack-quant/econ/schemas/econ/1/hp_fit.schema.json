@@ -1,0 +1,79 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/hp_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Two-sided Hodrick–Prescott trend and residual cycle for every input date.",
+  "examples": [
+    {
+      "cycle": [
+        -0.291666666667,
+        -1.75,
+        4.08333333333,
+        -1.75,
+        -0.291666666667
+      ],
+      "iterations": 1,
+      "lambda": 1.0,
+      "periods": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "trend": [
+        1.29166666667,
+        3.75,
+        5.91666666667,
+        5.75,
+        5.29166666667
+      ]
+    }
+  ],
+  "properties": {
+    "cycle": {
+      "description": "Residual levels after the last smoothing pass, in input units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Number of smoothing passes used, including the initial fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lambda": {
+      "description": "Weight applied to squared second differences in every pass.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "Consecutive integer dates shared by both components, in input order.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "trend": {
+      "description": "Smoothed levels after accumulating all passes, in input units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "trend",
+    "cycle",
+    "lambda",
+    "iterations"
+  ],
+  "title": "HpFit",
+  "type": "object"
+}

@@ -148,3 +148,14 @@ pub fn cos(x: f64) -> f64 {
 pub fn asin(x: f64) -> f64 {
     libm::asin(x)
 }
+
+/// Signed angle of a Cartesian vector from the positive horizontal axis, in radians.
+///
+/// # Arguments
+/// * `y` - Vertical component, in the same units as the horizontal component.
+/// * `x` - Horizontal component. Its sign selects the quadrant in the range −π through π.
+#[inline]
+#[must_use]
+pub fn atan2(y: f64, x: f64) -> f64 {
+    libm::atan2(y, x)
+}

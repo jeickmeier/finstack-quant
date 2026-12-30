@@ -1,0 +1,210 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/spectrum_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One-sided Fourier powers, optional cross spectrum, phase, gain and coherence.",
+  "examples": [
+    {
+      "coherence": [
+        null,
+        1.0,
+        null
+      ],
+      "cross_imag": [
+        0.0,
+        -0.5,
+        0.0
+      ],
+      "cross_real": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "demean": true,
+      "dropped_tail": 0,
+      "frequency": [
+        0.0,
+        0.25,
+        0.5
+      ],
+      "gain": [
+        null,
+        1.0,
+        null
+      ],
+      "n_obs": 4,
+      "other_power": [
+        0.0,
+        0.5,
+        0.0
+      ],
+      "overlap": 0,
+      "phase": [
+        null,
+        -1.57079632679,
+        null
+      ],
+      "power": [
+        0.0,
+        0.5,
+        0.0
+      ],
+      "segment_length": 4,
+      "segments": 1,
+      "smooth": 0,
+      "taper": 0.0
+    }
+  ],
+  "properties": {
+    "coherence": {
+      "description": "Magnitude squared coherence in [0, 1], unavailable if either power vanishes. Absent without X.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "cross_imag": {
+      "description": "Imaginary part of Y times conjugate X in product units per bin. Absent without X.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "cross_real": {
+      "description": "Real part of Y times conjugate X in product units per bin. Absent without X.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "demean": {
+      "description": "Whether each segment's mean was removed.",
+      "type": "boolean"
+    },
+    "dropped_tail": {
+      "description": "Unused trailing row count after the last complete segment.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "frequency": {
+      "description": "Fourier frequencies in cycles per sampling period from zero through floor(length/2)/length.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "gain": {
+      "description": "Cross magnitude divided by X power, unavailable at zero X power. Absent without X.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "n_obs": {
+      "description": "Input row count including unused trailing rows.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "other_power": {
+      "description": "X power per bin in squared input units. Absent for a single series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "overlap": {
+      "description": "Shared row count between adjacent segments.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "phase": {
+      "description": "Cross phase in radians from −π to π. Unavailable at zero cross magnitude. Absent without X.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "power": {
+      "description": "Y power in squared response units per bin. Total power equals mean square for untapered data.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "segment_length": {
+      "description": "Number of consecutive observations per segment, without zero padding.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "segments": {
+      "description": "Count of complete segments entering the average.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "smooth": {
+      "description": "Circular Daniell half-width in bins before folding.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "taper": {
+      "description": "Requested cosine taper fraction per end.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "segment_length",
+    "segments",
+    "dropped_tail",
+    "demean",
+    "taper",
+    "overlap",
+    "smooth",
+    "frequency",
+    "power"
+  ],
+  "title": "SpectrumFit",
+  "type": "object"
+}

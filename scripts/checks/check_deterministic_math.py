@@ -88,6 +88,7 @@ BACKEND = {
         "sin",
         "cos",
         "asin",
+        "atan2",
         "sinh",
         "tanh",
     },

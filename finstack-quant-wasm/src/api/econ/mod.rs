@@ -13,5 +13,6 @@ pub mod moments;
 pub mod regression;
 pub mod research;
 pub mod risk;
+pub mod series;
 pub mod spreads;
 pub mod validation;

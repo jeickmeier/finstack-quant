@@ -54,9 +54,10 @@ def linear(
         "cr1_two_way". Use one signed 32-bit code per observation and at least two groups
         on each axis. Optional weights are positive inverse variances. Omit weights for
         ordinary least squares. For serial correlation use covariance
-        {"hac": {"bandwidth": 2, "kernel": "bartlett"}} with a maximum lag from
-        zero through sample size minus one and kernel "bartlett" (Newey–West)
-        or "parzen". Only HAC accepts optional strictly increasing integer
+        {"hac": {"bandwidth": 2, "kernel": "bartlett"}} with bandwidth from
+        zero through sample size minus one and kernel "bartlett" (Newey–West),
+        "parzen", "tukey_hanning" or "quadratic_spectral". Zero gives HC0.
+        Positive b sets scale b + 1. Quadratic spectral includes every date pair. Only HAC accepts optional strictly increasing integer
         periods, one per row. Gaps retain their length. Omitting periods assumes
         consecutive observations. HAC uses no finite-sample correction.
 

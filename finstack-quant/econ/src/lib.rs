@@ -296,10 +296,12 @@ pub use selection::{
 pub use series::adf::{AdfRegression, AdfSpec, AdfTest, adf};
 pub use series::arima::{ArimaFit, ArimaSpec, arima};
 pub use series::correlogram::{CorrelogramFit, CorrelogramSpec, HacKernel, correlogram};
+pub use series::hp::{HpFit, HpSpec, hp};
 pub use series::metric::{MetricSpec, MetricTest, metric_test};
 pub use series::pca::{PcaFit, PcaSpec, pca, project_pca, reconstruct_pca};
 pub use series::reversion::{HurstFit, MeanReversion, hurst, mean_reversion};
 pub use series::sharpe::{SharpeSpec, SharpeTest, sharpe_test};
+pub use series::spectrum::{SpectrumFit, SpectrumSpec, spectrum};
 pub use series::state_space::{KalmanFit, KalmanSpec, kalman};
 pub use series::transform::{inverse_transform, transform};
 pub use series::var::{GrangerTest, LagScore, LagSelection, VarFit, VarSpec, select_lags, var};

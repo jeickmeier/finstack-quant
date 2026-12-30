@@ -1,0 +1,164 @@
+//! Historical [Hodrick–Prescott](https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation)
+//! smoothing and [fixed-count boosting](https://arxiv.org/abs/1905.00175).
+
+use crate::{
+    check_finite, check_work, check_workspace, ensure_finite_computation, scale::scaled_levels,
+};
+use finstack_quant_core::{Error, Result};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// A regular univariate history and the penalty and pass count for HP smoothing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HpSpec {
+    /// At least three finite levels in chronological order.
+    pub y: Vec<f64>,
+    /// Consecutive integer periods aligned with the levels. Omit to start at zero.
+    pub periods: Option<Vec<i32>>,
+    /// Nonnegative finite weight on squared second differences per period.
+    /// Zero interpolates the observations. No adjustment for frequency is made.
+    pub lambda: f64,
+    /// Positive number of passes, including the first ordinary HP fit.
+    pub iterations: usize,
+}
+
+/// Full-sample two-sided decomposition, including both endpoints.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HpFit {
+    /// Consecutive integer dates shared by both components, in input order.
+    pub periods: Vec<i32>,
+    /// Smoothed levels after accumulating all passes, in input units.
+    pub trend: Vec<f64>,
+    /// Residual levels after the last smoothing pass, in input units.
+    pub cycle: Vec<f64>,
+    /// Weight applied to squared second differences in every pass.
+    pub lambda: f64,
+    /// Number of smoothing passes used, including the initial fit.
+    pub iterations: usize,
+}
+
+/// Split a regular history into trend and cycle with the Hodrick–Prescott filter.
+///
+/// Each pass minimizes squared error plus `lambda` times the sum of squared
+/// second differences of the fitted trend. Further passes smooth the previous
+/// cycle and add the fitted component to the trend. All estimates can change
+/// when future observations are added. This is a historical filter.
+///
+/// # Arguments
+///
+/// * `spec` - Chronological finite levels, optional consecutive dates, nonnegative
+///   penalty per sampling interval and a positive pass count. One pass gives HP.
+///
+/// # Errors
+///
+/// Returns a validation error for invalid inputs or excessive work or storage,
+/// and a computation error for a failed factorization or nonfinite result.
+pub fn hp(spec: &HpSpec) -> Result<HpFit> {
+    let n = spec.y.len();
+    if n < 3 || !spec.lambda.is_finite() || spec.lambda < 0.0 || spec.iterations == 0 {
+        return Err(Error::Validation(
+            "HP requires at least three levels, finite nonnegative lambda and positive iterations"
+                .into(),
+        ));
+    }
+    check_workspace(n.saturating_mul(7))?;
+    check_work(n.saturating_mul(spec.iterations), "HP filtering")?;
+    if let Some(periods) = &spec.periods
+        && (periods.len() != n
+            || periods
+                .windows(2)
+                .any(|p| p[0].checked_add(1) != Some(p[1])))
+    {
+        return Err(Error::Validation(
+            "HP requires consecutive periods aligned with levels".into(),
+        ));
+    }
+    let (trend, cycle) = if spec.lambda == 0.0 {
+        check_finite(&spec.y)?;
+        (spec.y.clone(), vec![0.0; n])
+    } else {
+        components(spec)?
+    };
+    Ok(HpFit {
+        periods: spec
+            .periods
+            .clone()
+            .unwrap_or_else(|| (0..n as i32).collect()),
+        trend,
+        cycle,
+        lambda: spec.lambda,
+        iterations: spec.iterations,
+    })
+}
+
+fn components(spec: &HpSpec) -> Result<(Vec<f64>, Vec<f64>)> {
+    let n = spec.y.len();
+    let (mut cycle, scale) = scaled_levels(&spec.y)?;
+    let weight = spec.lambda.min(1.0);
+    let factor = factor_curvature(n - 2, weight, 1.0 / spec.lambda.max(1.0))?;
+    let mut rhs = vec![0.0; n - 2];
+    for _ in 0..spec.iterations {
+        for (entry, y) in rhs.iter_mut().zip(cycle.windows(3)) {
+            *entry = weight * ((y[0] - y[1]) - (y[1] - y[2]));
+        }
+        solve(&factor, &mut rhs);
+        // Apply D' with natural boundary rows. No endpoint extrapolation.
+        cycle.fill(0.0);
+        for (i, &z) in rhs.iter().enumerate() {
+            cycle[i] += z;
+            cycle[i + 1] -= 2.0 * z;
+            cycle[i + 2] += z;
+        }
+    }
+    let mut trend = Vec::with_capacity(n);
+    for (&y, c) in spec.y.iter().zip(&mut cycle) {
+        *c = ensure_finite_computation(*c * scale, "HP cycle overflow")?;
+        trend.push(ensure_finite_computation(y - *c, "HP trend overflow")?);
+    }
+    Ok((trend, cycle))
+}
+
+// For second difference D, the cycle is D' z where
+// (I + lambda D D') z = lambda D y. Divide the system by max(1, lambda).
+// D D' has constant bands (6, -4, 1), even on the shortest sample.
+// Store just the diagonal and two subdiagonals of the Cholesky factor.
+fn factor_curvature(m: usize, weight: f64, shift: f64) -> Result<Vec<[f64; 3]>> {
+    let mut rows = vec![[0.0; 3]; m];
+    for i in 0..m {
+        let second = if i >= 2 { weight / rows[i - 2][0] } else { 0.0 };
+        let first = if i >= 1 {
+            (-4.0 * weight - second * rows[i - 1][1]) / rows[i - 1][0]
+        } else {
+            0.0
+        };
+        let pivot = shift + 6.0 * weight - first * first - second * second;
+        if !pivot.is_finite() || pivot <= 0.0 {
+            return Err(Error::Computation("unresolved HP curvature pivot".into()));
+        }
+        rows[i] = [pivot.sqrt(), first, second];
+    }
+    Ok(rows)
+}
+
+fn solve(factor: &[[f64; 3]], rhs: &mut [f64]) {
+    for (i, &[diag, first, second]) in factor.iter().enumerate() {
+        if i >= 1 {
+            rhs[i] -= first * rhs[i - 1];
+        }
+        if i >= 2 {
+            rhs[i] -= second * rhs[i - 2];
+        }
+        rhs[i] /= diag;
+    }
+    for (i, &[diag, first, second]) in factor.iter().enumerate().rev() {
+        rhs[i] /= diag;
+        if i >= 1 {
+            rhs[i - 1] -= first * rhs[i];
+        }
+        if i >= 2 {
+            rhs[i - 2] -= second * rhs[i];
+        }
+    }
+}

@@ -308,8 +308,10 @@ def correlogram(
     y : SeriesInput
         Finite values in chronological order.
     spec : CorrelogramSpec
-        Maximum positive lag, fitted degrees of freedom, bandwidth, kernel (bartlett or
-        parzen) and demeaning flag. Supply periods to pair observations by calendar lag
+        Maximum positive lag, fitted degrees of freedom, bandwidth, kernel (bartlett, parzen,
+        tukey_hanning or quadratic_spectral) and demeaning flag. Zero bandwidth
+        retains only lag zero. Positive b sets scale b + 1. Quadratic spectral
+        includes all observed pairs. Supply periods to pair observations by calendar lag
         and other for bivariate diagnostics.
 
     Returns

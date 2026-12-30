@@ -325,7 +325,9 @@ def rolling_linear(x: MatrixInput, y: SeriesInput, spec: RollingSpec) -> Rolling
         Finite outcomes in the same date order and outcome units for all windows.
     spec : RollingSpec
         Set names, intercept, window size in observations, maximum HAC lag bandwidth, kernel
-        'bartlett' or 'parzen' and confidence level in (0, 1). Optional strictly increasing integer
+        'bartlett', 'parzen', 'tukey_hanning' or 'quadratic_spectral' and confidence
+        level in (0, 1). Positive bandwidth b sets scale b + 1. Quadratic spectral
+        uses all pairs at positive bandwidth. Optional strictly increasing integer
         periods preserve gaps for lag products. Omit for consecutive rows.
 
     Returns

@@ -18,12 +18,12 @@ neither completeness nor statistical equivalence.
 | Stage | CSV rows | Partial evidence | No cited case |
 | --- | ---: | ---: | ---: |
 | 8 · Empirical methods | 57 | 57 | 0 |
-| 9 · Time series and shocks | 83 | 12 | 71 |
+| 9 · Time series and shocks | 83 | 17 | 66 |
 | 10 · Latent states and simulation | 46 | 5 | 41 |
 | 11 · Input–output economics | 23 | 8 | 15 |
 | 12 · Structural macroeconomics | 54 | 4 | 50 |
 | 13 · Shared capabilities | 75 | 12 | 63 |
-| **Total** | **338** | **98** | **240** |
+| **Total** | **338** | **103** | **235** |
 
 The [22 operations](EVIDENCE.md#case-map) cite 49 distinct IDs. The
 [policy notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/policy_effects.ipynb)
@@ -31,8 +31,9 @@ adds D174 and D177 and also exercises D161. The [vintage study](EVIDENCE.md#fore
 adds D078 and D109. The [installation and replay guide](../../examples/README.md)
 adds D188, D189, D191 and D192. The [29 December inference controls](2026-12-29-inference.md)
 add E110. The [empirical evidence map](2026-12-29-empirical.md) adds
-25 manual pages and 15 export groups. Together these reference 57 manual
-pages and 41 export groups. Each stage 8 row now has a cited case.
+25 manual pages and 15 export groups. The [time-series controls](2026-12-29-time-series.md)
+add D036, D038, D039, E098 and E100. Together these reference 60 manual
+pages and 43 export groups. Each stage 8 row now has a cited case.
 Live Julia comparisons for the new variants, browser runs and release
 qualification are still open. No cited case means that the
 evidence record gives no explicit mapping for that ID. Related code
@@ -56,7 +57,7 @@ belongs to S8.1 even when used in S8.2. D001 stays in S8.1 for prediction.
 | S8.7 · Quantile and robust fits | 6 | D023–D025, E108, E112, E114 | — |
 | S8.8 · Smoothing and cutoffs | 7 | D026–D030, E096, E109 | — |
 | S8.9 · Adoption and event studies | 3 | D031–D032, E084 | — |
-| S9.1 · Filters and dependence | 11 | D037, E078, E097 | D033–D036, D038–D039, E098, E100 |
+| S9.1 · Filters and dependence | 11 | D036–D039, E078, E097–E098, E100 | D033–D035 |
 | S9.2 · Persistence and breaks | 12 | — | D040–D046, E041, E043, E045, E049, E051 |
 | S9.3 · Cointegration and distributed lags | 11 | — | D047–D053, E046, E050, E079, E118 |
 | S9.4 · VAR and conditional forecasts | 6 | D054, E053, E055 | D055, E011, E074 |

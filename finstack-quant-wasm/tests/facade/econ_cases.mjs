@@ -81,6 +81,58 @@ function cashRelease(slot, value, delay = 0) {
 
 export const econCases = {
   ...empiricalCases,
+  'two-sided HP components on the input calendar'(econ) {
+    const spec = { y: [1, 2, 10, 4, 5], periods: [1, 2, 3, 4, 5], lambda: 1, iterations: 1 };
+    const fit = econ.hp(spec);
+    equal(JSON.stringify(fit.periods), '[1,2,3,4,5]');
+    [1.2916666666666667, 3.75, 5.916666666666667, 5.75, 5.291666666666667].forEach((value, i) =>
+      reference(fit.trend[i], value)
+    );
+    reference(fit.cycle[2], 4.083333333333333);
+    const boosted = econ.hp({ ...spec, iterations: 2 });
+    equal(boosted.iterations, 2);
+    reference(boosted.trend[2], 6.71875);
+    rejects('validation', () => econ.hp({ ...spec, periods: [1, 2, 3, 5, 6] }), /consecutive/);
+  },
+  'overlapping Welch segments with ordinary circular Daniell smoothing'(econ) {
+    const fit = econ.spectrum({
+      y: [2, -1, 0, 5, 2, 3, -2, 3, 0, 1, -1, 0, 3],
+      other: [-1, 2, 1, 0, 0, 5, 2, 1, -2, 3, 4, 3, 2],
+      demean: true,
+      taper: 0,
+      segment_length: 7,
+      overlap: 2,
+      smooth: 1,
+    });
+    equal(fit.segments, 2);
+    equal(fit.dropped_tail, 1);
+    [0.3492731859888245, 0.5690951539070893, 1.360544217687075, 1.802720095478237].forEach(
+      (value, i) => reference(fit.power[i], value)
+    );
+    [0.009454280465106013, 0.2533499808515342, 0.06434947319214203, 0.08280047932473368].forEach(
+      (value, i) => reference(fit.coherence[i], value)
+    );
+  },
+  'cross spectrum keeps signed phase and unresolved bins'(econ) {
+    const spec = {
+      y: [0, 1, 0, -1],
+      other: [1, 0, -1, 0],
+      periods: [0, 1, 2, 3],
+      demean: true,
+      taper: 0,
+      overlap: 0,
+      smooth: 0,
+    };
+    const fit = econ.spectrum(spec);
+    equal(JSON.stringify(fit.frequency), '[0,0.25,0.5]');
+    [0, 0.5, 0].forEach((value, i) => reference(fit.power[i], value));
+    [0, -0.5, 0].forEach((value, i) => reference(fit.cross_imag[i], value));
+    equal(fit.phase[0], null);
+    reference(fit.phase[1], -1.5707963267948966);
+    equal(fit.phase[2], null);
+    equal(JSON.stringify(fit.coherence), '[null,1,null]');
+    rejects('validation', () => econ.spectrum({ ...spec, periods: [0, 1, 3, 4] }), /consecutive/);
+  },
   'wild cluster CR1 with enumerated and fixed multipliers'(econ) {
     // R offset regressions and dense cluster indicators in golden/wild.R.
     const design = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -162,6 +214,8 @@ export const econCases = {
     const values = [1, 3, 5, 8, 2, 9, 4];
     for (const [kernel, regular, dated] of [
       ['bartlett', 1.9744897959183676, 1.9336734693877553],
+      ['tukey_hanning', 2.352776671759101, 2.400720394308438],
+      ['quadratic_spectral', 2.523487117570883, 2.840716638522222],
       ['parzen', 1.7838010204081631, 1.3692602040816324],
     ]) {
       const spec = {
