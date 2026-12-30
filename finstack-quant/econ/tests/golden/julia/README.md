@@ -25,7 +25,7 @@ the assertions.
 | 10 | [Filtering, memory, X-11, thresholds, volatility, Bayesian VAR, factors and bridge vintages](latent_extended_check.jl) | [123 checks](latent_extended.md) |
 | 11 | [Input-output accounts, trade and production networks](io_check.jl) | [180 checks in the separate Stage 11 run](io.md) |
 | 12 | [Structural models and policy](structural_check.jl), [grid decisions](bellman_check.jl) and [preset controls](structural_presets_check.jl) | [68 numerical checks and four Bellman runs](structural.md), [67 checks across 40 presets](../structural_presets.md) |
-| 13 | [Public API](coverage_check.jl) and [shared workflows](shared_check.jl) | [Dispatch inventory](../2026-12-30-coverage.md), [180 assertions and optional JLD2 exchange](shared.md) and [optional solver checks](optional/README.md) |
+| 13 | [Public API](coverage_check.jl) and [shared workflows](shared_check.jl) | [Dispatch inventory](../2026-12-30-coverage.md), [180 assertions and optional JLD2 exchange](shared.md) and [separate optional solver comparison](optional/README.md) |
 
 ## Results for policy studies
 
@@ -156,9 +156,24 @@ mise run econ-julia-test --stage 9
 mise run econ-julia-test --stage 10
 mise run econ-julia-test --stage 11
 mise run econ-julia-test --stage 12
+```
+
+For stage 13 or a complete run, build the native example and pass its
+absolute path to include the [JLD2 exchange](shared.md). Without
+`ECON_QUANT_BRIDGE`, the [shared study](shared_check.jl) prints
+`Host-assisted Quant archive exchange skipped` and can still pass the
+other checks. Choose one of the last two commands.
+
+```sh
+cargo build -p finstack-quant-econ --example regression_exchange
+export ECON_QUANT_BRIDGE="$PWD/target/debug/examples/regression_exchange"
 mise run econ-julia-test --stage 13
 mise run econ-julia-test
 ```
+
+The [optional numerical backends](optional/README.md) run separately
+from these 19 studies. Both recorded optional runs passed 54 of 58
+assertions and exited with a nonzero status.
 
 The runner uses Julia 1.13.5 installed through mise or on PATH.
 Run
@@ -170,9 +185,8 @@ VAR study. Listing needs neither runtime. The
 [manual CI workflow](../../../../../.github/workflows/econ-julia.yml)
 provisions the tools and accepts the same stage choices. Choosing `13`
 or `all` also builds the native Rust example and runs the
-[JLD2 exchange](shared.md) against it. For the same comparison locally,
-build the example and set `ECON_QUANT_BRIDGE` as in the
-[replay instructions](../2026-12-30-replay.md#timing-and-reproduction).
+JLD2 exchange against it. The [replay instructions](../2026-12-30-replay.md#timing-and-reproduction)
+include the matching Rust, R, Python and WASM checks.
 
 The runner instantiates the project once per invocation. It uses
 `target/econ-julia/depot` unless you supply `JULIA_DEPOT_PATH`.

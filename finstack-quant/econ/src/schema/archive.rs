@@ -1,4 +1,6 @@
-//! Canonical regression archive, with host-owned bytes.
+//! Study archive example with one linear regression entry. The request omits a timestamp
+//! and leaves storage of the packed bytes to the host.
+
 use super::registry::econ_schema;
 use crate::{StudyArchiveFit, StudyArchiveSpec, StudyEntry, StudyInput};
 use finstack_quant_core::schema::SchemaArtifact;

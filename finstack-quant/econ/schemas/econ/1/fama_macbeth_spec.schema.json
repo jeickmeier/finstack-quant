@@ -11,7 +11,7 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Maximum lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.",
+      "description": "Maximum Bartlett lag for direct regression inference in decision periods. Use at least\nthe holding horizon minus one, even when some cross sections fail.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

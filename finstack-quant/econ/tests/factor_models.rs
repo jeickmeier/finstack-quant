@@ -1,3 +1,5 @@
+//! Factor estimation checks cover original measurement units, standardization and tied
+//! principal subspaces.
 //! Independent dense R conditioning and principal component controls in golden/factor_models.R.
 use finstack_quant_econ::{FactorBlock, FactorRank, StaticFactorSpec, static_factors};
 

@@ -1,4 +1,8 @@
 //! Impulses, normalization and forecast-error variance.
+//!
+//! Compute shares, band integrals and historical paths before applying
+//! reporting scales and cumulative sums. This preserves unit innovations
+//! for variance and accounting calculations.
 
 use super::{accounting, inference, model::*};
 use crate::{
@@ -187,10 +191,61 @@ fn generalized_shares(raw: &[f64], generalized: &[f64], k: usize) -> Result<Vec<
 ///
 /// # Arguments
 ///
-/// * `spec` - Ordered reduced form, identification method, horizon in periods,
-///   optional impact targets in response units and frequency bands in radians
-///   per period. Historical values and innovations are chronological, with the
-///   series index varying fastest. All shock and response indices start at zero.
+/// * `spec` - [`crate::ShockSpec`] sets a positive lag order and horizon in
+///   observation periods, a reduced form and an identification strategy.
+///   Supply either complete chronological levels including the initial lag
+///   window, or fixed equations with covariance and optional [`crate::ShockHistory`].
+///   Flatten historical rows with series varying fastest. An event must
+///   match an innovation date. Index responses and shocks from zero, set
+///   any impact targets in the affected series' units and provide frequency
+///   bands in radians per period. Leave `scales` empty for unit standard
+///   deviation shocks. Only estimated systems accept inference requests.
+///
+/// # Returns
+///
+/// [`crate::ShockFit`] gives H + 1 square impulse blocks starting at
+/// impact and H variance-share blocks starting at one step. The selected
+/// factor drives historical accounting when innovations are available.
+/// Sampling bounds and event or band breakdowns follow the request.
+///
+/// # References
+///
+/// - Pesaran and Shin (1998), [Generalized impulse response analysis in linear multivariate models](https://doi.org/10.1016/S0165-1765%2897%2900214-0),
+///   for conditional responses to one-standard-deviation innovations.
+/// - Baruník and Křehlík (2017 revision), [Measuring the frequency dynamics of financial connectedness and systemic risk](https://arxiv.org/abs/1507.01729),
+///   for frequency decomposition. This implementation integrates a finite
+///   H-term response polynomial over the requested bands.
+///
+/// # Examples
+///
+/// Identify output before the rate and isolate the first historical
+/// innovation. Here the initial lag window precedes period 10.
+///
+/// ```
+/// use finstack_quant_econ::{
+///     IdentificationMethod, ShockHistory, ShockSource, ShockSpec, VarSpec, shocks,
+/// };
+///
+/// let fit = shocks(&ShockSpec {
+///     spec: VarSpec {
+///         names: vec!["output".into(), "rate".into()], lags: 1, intercept: false, horizon: 2,
+///     },
+///     source: ShockSource::Fixed {
+///         coefficients: vec![0.4, 0.2, 0., 0.5],
+///         covariance: vec![4., 2., 2., 2.],
+///         history: Some(ShockHistory {
+///             initial: vec![1., 2.], periods: vec![10, 11],
+///             innovations: vec![2., 1., 0., 1.], deterministic: None,
+///         }),
+///     },
+///     method: IdentificationMethod::Cholesky, scales: vec![], events: vec![10],
+///     cumulative: false, bands: vec![], inference: None,
+/// })?;
+/// assert_eq!(fit.responses.len(), 12);
+/// assert_eq!(fit.fevd.len(), 8);
+/// assert_eq!(fit.history.as_ref().map(|h| h.events.len()), Some(1));
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///

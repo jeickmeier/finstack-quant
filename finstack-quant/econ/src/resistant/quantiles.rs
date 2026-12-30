@@ -1,4 +1,8 @@
 //! Linear quantile solver selection and pointwise inference.
+//!
+//! The primal-dual solution supplies a check-loss certificate even for the reweighted
+//! solver. Analytic inference uses an estimated density at zero residual. Paired
+//! inference draws one common sample for the full quantile grid.
 use super::common::{controls, design, sandwich};
 use crate::{
     BootstrapFit, BootstrapSpec, QuantileFit, QuantileSpec, check_workspace, normal_critical,
@@ -36,10 +40,14 @@ pub enum QuantileSolver {
 }
 
 /// Inference for each requested probability.
+///
+/// Choose an analytic method for one covariance matrix per probability or resample pairs
+/// to preserve dependence among estimates across the grid.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum QuantileInference {
-    /// IID error sparsity using the 95% Hall–Sheather probability bandwidth.
+    /// IID error sparsity using the 95% Hall–Sheather probability bandwidth. Both
+    /// band endpoints must lie in (0, 1) with positive residual quantile spacing.
     HallSheather,
     /// Powell sandwich with a Gaussian residual kernel.
     Powell {
@@ -48,24 +56,31 @@ pub enum QuantileInference {
     },
     /// Paired row or whole-cluster resampling across quantiles.
     Pairs {
-        /// Seed, replication count, coverage and optional cluster assignments.
+        /// Configure [`crate::BootstrapSpec`] for paired rows or whole clusters.
+        /// Cluster resampling needs at least two distinct groups.
         settings: BootstrapSpec,
     },
 }
 
 /// Common regression sample, solver and uncertainty selection.
+///
+/// Provide more rows than fitted coefficients. Each conditional quantile uses the same
+/// predictors and response rows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuantileInferenceSpec {
-    /// Finite predictors, flattened by observation, excluding the constant.
+    /// Finite predictors flattened by observation in `names` order, excluding the
+    /// constant. For an intercept-only fit supply no values or labels.
     pub x: Vec<f64>,
-    /// Finite response in observation order.
+    /// One finite response per design row. Each probability uses the full response
+    /// vector.
     pub y: Vec<f64>,
     /// Unique labels in predictor column order.
     pub names: Vec<String>,
     /// Estimate a leading constant.
     pub intercept: bool,
-    /// Strictly increasing probabilities in (0,1).
+    /// One or more strictly increasing probabilities in (0, 1). Each probability defines
+    /// a separate conditional quantile.
     pub quantiles: Vec<f64>,
     /// Numerical method for all point estimates and resamples.
     pub solver: QuantileSolver,
@@ -74,12 +89,15 @@ pub struct QuantileInferenceSpec {
 }
 
 /// Unconstrained quantile estimates and inference, in increasing probability order.
+///
+/// Index the outer vectors by `quantiles`. Fits at different probabilities can cross.
+/// Analytic uncertainty and paired-resample uncertainty occupy separate fields.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuantileInferenceFit {
     /// Coefficient names, constant first when included.
     pub names: Vec<String>,
-    /// Requested probabilities.
+    /// Input probabilities in increasing order, one per coefficient vector.
     pub quantiles: Vec<f64>,
     /// Coefficients per probability, in design order.
     pub coefficients: Vec<Vec<f64>>,
@@ -101,7 +119,8 @@ pub struct QuantileInferenceFit {
     pub covariance: Vec<Vec<Vec<f64>>>,
     /// Analytic standard errors in coefficient order per quantile, empty for pairs.
     pub std_errors: Vec<Vec<f64>>,
-    /// Pairs-bootstrap results flattened by probability then coefficient, absent for analytic methods.
+    /// One shared pairs run, flattened by probability then coefficient. Inspect the
+    /// failed count before using optional limits. Absent for analytic inference.
     pub bootstrap: Option<BootstrapFit>,
 }
 
@@ -225,12 +244,51 @@ fn density(residuals: &[f64], tau: f64, inference: &QuantileInference) -> Result
 /// Estimate conditional quantiles with pointwise analytic or paired uncertainty.
 ///
 /// # Arguments
-/// * `spec` - Complete row-major sample, ordered probabilities, solver controls
-///   and one inference method applied to every quantile. No crossing correction.
+///
+/// * `spec` - Use [`crate::QuantileInferenceSpec`] with finite predictors flattened by
+///   observation, matching responses and strictly increasing probabilities in (0, 1). Supply
+///   more rows than fitted terms. Choose one solver and inference rule for the entire grid.
+///   Hall–Sheather requires interior probability bands. Powell needs a positive bandwidth in
+///   response units. Paired bootstrap inference shares each resample across the grid.
+///   Estimates may cross.
+///
+/// # Returns
+///
+/// A [`crate::QuantileInferenceFit`] with fitted values and loss diagnostics for each
+/// probability. Analytic methods return coefficient covariance and standard errors.
+/// Pairs returns `bootstrap` instead, with optional uncertainty estimates when enough
+/// draws succeed.
 ///
 /// # Errors
+///
 /// Rejects invalid inputs, rank deficiency, oversized work, failed certification,
 /// unsupported probability bands and singular covariance derivatives.
+///
+/// # References
+///
+/// * Hall and Sheather (1988), [On the Distribution of a Studentized
+///   Quantile](https://doi.org/10.1111/j.2517-6161.1988.tb01735.x). The bandwidth uses the 95%
+///   reference level for independent errors.
+/// * Koenker and Bassett (1978), [Regression Quantiles](https://doi.org/10.2307/1913643). All
+///   methods estimate the same check-loss target.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     QuantileInference, QuantileInferenceSpec, QuantileSolver, quantile_inference,
+/// };
+///
+/// let fit = quantile_inference(&QuantileInferenceSpec {
+///     x: vec![], y: vec![1., 2., 3., 5., 8.], names: vec![], intercept: true,
+///     quantiles: vec![0.5], solver: QuantileSolver::InteriorPoint,
+///     inference: QuantileInference::Powell { bandwidth: 1. },
+/// })?;
+/// assert_eq!(fit.coefficients, [vec![3.]]);
+/// assert_eq!(fit.covariance.len(), 1);
+/// assert!(fit.bootstrap.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn quantile_inference(spec: &QuantileInferenceSpec) -> Result<QuantileInferenceFit> {
     let steps = match spec.solver {
         QuantileSolver::InteriorPoint => 1,

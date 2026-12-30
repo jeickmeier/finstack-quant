@@ -1,3 +1,6 @@
+//! Sparse input-output example with zero-based supplier and purchaser indices. The solve
+//! requests only the first column of the untransposed system.
+
 pub(super) fn spec() -> crate::SparseIoSpec {
     crate::SparseIoSpec {
         sectors: vec!["A".into(), "B".into()],

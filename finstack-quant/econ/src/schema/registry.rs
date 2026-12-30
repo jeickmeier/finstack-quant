@@ -1945,6 +1945,10 @@ const BASE: &[SchemaArtifact] = &[
 ];
 
 /// All Econ contracts in publication order.
+///
+/// Use each artifact's canonical ID or crate-relative path for lookup.
+/// Positions reflect the grouping of estimators and can change as the
+/// catalogue grows. See [`crate::schema`] for an example lookup.
 pub const ARTIFACTS: &[SchemaArtifact] = &{
     const GROUPS: &[&[SchemaArtifact]] = &[
         BASE,

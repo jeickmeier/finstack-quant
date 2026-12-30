@@ -1,4 +1,9 @@
 //! Switching model axes and bounded input validation.
+//!
+//! State-dependent equations, transition rows and probability paths must
+//! agree on label order. Validate history growth and prediction storage
+//! before allocating the filter or fitting free parameters.
+
 use crate::{
     SimulationSpec, check_finite, check_level, check_names, check_work, check_workspace,
     optimize::MAX_PARAMETERS,
@@ -8,6 +13,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Gaussian regression equations and transition law in supplied state order.
+///
+/// The switching flags determine the row counts for AR terms and variances.
+/// Each transition row is a distribution over the same `K` next states.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SwitchingParameters {
@@ -19,24 +27,36 @@ pub struct SwitchingParameters {
     /// Positive innovation variances in squared outcome units, one shared or K.
     pub variances: Vec<f64>,
     /// K by K transition probabilities, previous state by next state.
+    /// Each row must be nonnegative and sum to one.
     pub transition: Vec<Vec<f64>>,
 }
 
 /// Conditional predictive distribution request after the last observation.
+///
+/// Supply `horizon × names.len()` predictor values. Each simulation uses
+/// the same future inputs and draws a terminal state history followed by
+/// future regimes and outcomes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SwitchingForecast {
     /// Positive number of periods to simulate.
     pub horizon: usize,
-    /// Known future predictor rows in chronological order, flattened by row.
+    /// One finite predictor row per forecast period, flattened in training
+    /// column order and units. Use an empty vector for intercept-only means.
     pub x: Vec<f64>,
     /// Equal-tail central interval coverage strictly between zero and one.
     pub level: f64,
-    /// Path count, unsigned seed and optional retention of every path.
+    /// At least two paths, an unsigned seed and optional path retention.
+    /// Keeping draws adds one outcome per path and forecast period.
     pub simulation: SimulationSpec,
 }
 
 /// Gaussian switching regression, optionally with autoregressive departures from the state means.
+///
+/// The training prefix must extend beyond the conditioning lags. Estimation
+/// requires more post-lag training rows than free parameters, at most 32 free
+/// parameters and stationary initialization. Filtering supplied parameters
+/// also permits an explicit prior for the very first row.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SwitchingSpec {
@@ -58,7 +78,8 @@ pub struct SwitchingSpec {
     pub switching_ar: bool,
     /// Supply known equations to evaluate, otherwise estimate from the training rows.
     pub parameters: Option<SwitchingParameters>,
-    /// Prior probabilities for the first input row, only with fixed parameters.
+    /// One prior probability per state summing to one for the first input row,
+    /// only with fixed parameters.
     /// The default is the unique stationary distribution.
     pub initial: Option<Vec<f64>>,
     /// Training row count including conditioning observations. Defaults to all rows.
@@ -83,13 +104,13 @@ pub struct SwitchingPrediction {
     pub mean: Vec<f64>,
     /// Sample standard deviations in outcome units.
     pub standard_deviation: Vec<f64>,
-    /// Lower equal-tail empirical quantiles.
+    /// Lower equal-tail quantile of simulated outcomes at each horizon in outcome units.
     pub lower: Vec<f64>,
-    /// Empirical median by horizon.
+    /// Pointwise median of the simulated outcomes in horizon order.
     pub median: Vec<f64>,
-    /// Upper equal-tail empirical quantiles.
+    /// Upper equal-tail quantile of simulated outcomes at each horizon in outcome units.
     pub upper: Vec<f64>,
-    /// Optional unsorted outcome paths by replication then horizon.
+    /// Unsorted outcome paths by replication then horizon, absent unless `retain_draws` is true.
     pub draws: Option<Vec<Vec<f64>>>,
 }
 
@@ -133,7 +154,7 @@ pub struct SwitchingFit {
     /// Largest absolute derivative of mean negative log likelihood in standardized
     /// unconstrained coordinates at the optimum. Absent for fixed parameters.
     pub score_norm: Option<f64>,
-    /// Predictive summaries conditional on fitted or fixed equations.
+    /// Predictive summaries conditional on the final observed history, absent without a forecast request.
     pub forecast: Option<SwitchingPrediction>,
 }
 

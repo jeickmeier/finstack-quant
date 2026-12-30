@@ -1,3 +1,9 @@
+//! Recover regression samples and inference in original response units.
+//!
+//! Linear and binary fits use the supplied estimation rows. Structural IV
+//! and absorbed models rebuild the retained sample so any pruned rows stay
+//! out of the design and the fitted values include absorbed effects.
+
 use super::{estimates::*, types::*};
 use crate::{
     FeSpec, IvSpec, LinearDesign, LinearFit, LogitFit, PanelSummary,

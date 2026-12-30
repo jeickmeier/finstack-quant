@@ -1,4 +1,8 @@
 //! Pooled, mean-group, cross-sectionally augmented and stationarity statistics.
+//!
+//! Use the same transformation for the observed panel and each simulated
+//! panel. Individual statistics remain in unit order for combinations and
+//! cross-sectional augmentation. Pooled scores have no unit decomposition.
 
 use super::{
     PanelRootMethod, PanelRootSpec,

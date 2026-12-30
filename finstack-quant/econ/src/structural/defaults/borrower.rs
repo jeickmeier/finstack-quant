@@ -1,4 +1,9 @@
 //! Conditional sovereign choices and integration of transitory shocks.
+//!
+//! For a given inherited face value, compare the exclusion value with the best
+//! feasible repayment choice. Lenders use the resulting probabilities when updating
+//! issue prices.
+
 use super::sovereign::DefaultSpec;
 use finstack_quant_core::{
     Error, Result,

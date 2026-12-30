@@ -59,7 +59,7 @@
           "type": "array"
         },
         "name": {
-          "description": "Supplied group label.",
+          "description": "Group label shared by all included series, matched exactly.",
           "type": "string"
         },
         "news": {

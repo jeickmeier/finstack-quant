@@ -24,7 +24,17 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
     from finstack_quant._wire.econ import MetricTest
-    from finstack_quant.econ import CorrelogramFit, DidFit, FeFit, IvFit, LinearFit, RollingFit
+    from finstack_quant.econ import (
+        CorrelogramFit,
+        DidFit,
+        FeFit,
+        IvFit,
+        LinearFit,
+        LogitFit,
+        QuantileFit,
+        RobustFit,
+        RollingFit,
+    )
 
 
 def metric_tests(
@@ -35,9 +45,10 @@ def metric_tests(
     Parameters
     ----------
     tests : mapping of str to MetricTest
-        Results of econ.metric_test keyed by label, such as one manager per
-        test, drawn top to bottom in mapping order. Every test must use one
-        confidence level and one hypothesized value.
+        Nonempty mapping of labels to ``econ.metric_test`` results, drawn top
+        to bottom in mapping order. Use the same metric units, confidence
+        level and null value throughout. The plotted estimate is the first
+        sample's metric for a single series or A minus B for a paired test.
     xlabel : str
         Horizontal axis label naming the displayed units, such as
         "Monthly return over the index (bp)". Defaults to "Estimate".
@@ -56,6 +67,8 @@ def metric_tests(
 
     Raises:
     ------
+    KeyError
+        A result lacks ``level``, ``null_value``, ``estimate``, ``lower`` or ``upper``.
     ValueError
         If no tests are supplied, the factor is not positive and finite, or
         the tests differ in confidence level or null value.
@@ -115,12 +128,13 @@ def coefficients(
     Parameters
     ----------
     fits : mapping of str to LinearFit
-        One fitted regression per label in display order. Use the fit
-        attribute for instrumental variables or fixed effects. A cross
-        marks a missing interval.
+        One or more regressions in top-to-bottom display order. Use the same
+        confidence level and comparable coefficient units throughout. Pass
+        the ``.fit`` attribute of instrumental-variable or fixed-effects results.
     term : str or None
-        Coefficient name to compare across a mapping of fits. Omit when each
-        fit has a single coefficient.
+        Exact entry in each model's ``names``, such as ``"intercept"``. Omit
+        only when each fit has a single coefficient. In that case the plot
+        selects each fit's sole estimate even if the names differ.
     reference : float
         Vertical reference value in coefficient units, such as a known true
         effect. Defaults to zero.
@@ -133,17 +147,20 @@ def coefficients(
     Returns:
     -------
     Axes
-        Panel showing each estimate against the vertical reference.
+        Each estimate against the vertical reference. Crosses mark estimates
+        without pointwise confidence intervals.
 
     Raises:
     ------
     ModuleNotFoundError
         If Matplotlib is unavailable. Install finstack-quant-py[plots].
     TypeError
-        If fits is not a mapping of labels to regression results.
+        If ``fits`` is not a mapping.
+    AttributeError
+        A mapping value lacks the linear fit attributes, for example when
+        an instrumental-variable result is supplied without selecting ``.fit``.
     ValueError
-        If coefficient names, estimates and confidence limits differ in
-        length, a mapping is empty, its fits use different confidence levels,
+        If the mapping is empty, the fits use different confidence levels,
         or ``term`` is absent from a fit or needed to choose a coefficient.
 
     Examples:
@@ -185,6 +202,23 @@ def coefficients(
     return _coefficient_panel(names, estimates, lower, upper, level, title, reference, xlabel, ax)
 
 
+def _coefficient_axes(
+    names: list[str], title: str, reference: float, xlabel: str, ax: Axes | None
+) -> tuple[Axes, range]:
+    """Place the first term at the top and keep predictor labels literal."""
+    if not names:
+        raise ValueError("No coefficients to plot.")
+    own_figure = ax is None
+    ax = _axes(ax, title=title, xlabel=xlabel, ylabel="", grid="x")
+    if own_figure and len(names) > 8 and (figure := ax.get_figure(root=True)) is not None:
+        figure.set_figheight(min(36, 1.6 + 0.3 * len(names)))
+    ax.axvline(reference, color=_MUTED, linewidth=0.9)
+    positions = range(len(names) - 1, -1, -1)
+    ax.set_yticks(positions, labels=names, parse_math=False, usetex=False)
+    ax.margins(y=0.16)
+    return ax, positions
+
+
 def _coefficient_panel(
     names: list[str],
     estimates: list[float],
@@ -196,13 +230,9 @@ def _coefficient_panel(
     xlabel: str,
     ax: Axes | None,
 ) -> Axes:
-    ax = _axes(ax, title=title, xlabel=xlabel, ylabel="", grid="x")
-    ax.axvline(reference, color=_MUTED, linewidth=0.9)
-    positions = range(len(names) - 1, -1, -1)
-    ax.set_yticks(positions, labels=names)
+    ax, positions = _coefficient_axes(names, title, reference, xlabel, ax)
     rows = zip(positions, estimates, lower, upper, strict=True)
     _intervals(ax, rows, level, horizontal=True)
-    ax.margins(y=0.16)
     return ax
 
 
@@ -246,7 +276,8 @@ class LinearFitPlots(_ObjectPlots):
         Returns:
         -------
         Axes
-            Panel showing each estimate against the vertical reference.
+            Estimates in fitted order against the vertical reference.
+            Crosses mark estimates without pointwise confidence intervals.
 
         Raises:
         ------
@@ -279,7 +310,8 @@ class LinearFitPlots(_ObjectPlots):
         Returns:
         -------
         Axes
-            Scatter plot of retained residuals with a horizontal zero reference.
+            Observed minus fitted values in response units by zero-based
+            input row, with a horizontal zero reference.
 
         Raises:
         ------
@@ -316,7 +348,10 @@ class LinearFitPlots(_ObjectPlots):
         Returns:
         -------
         Axes
-            Influence plot identifying the source row with the largest positive distance.
+            Leverage on the horizontal axis and residuals in response units
+            on the vertical axis. Marker area increases with Cook's distance.
+            Crosses mark unavailable distances. The annotation identifies
+            the zero-based source row with the largest positive distance, if any.
 
         Raises:
         ------
@@ -374,6 +409,211 @@ class LinearFitPlots(_ObjectPlots):
         return ax
 
 
+def _bootstrap_coefficients(
+    fit: RobustFit | QuantileFit,
+    title: str,
+    reference: float,
+    xlabel: str,
+    ax: Axes | None,
+    term: str | None = None,
+) -> Axes:
+    """Keep the engine's estimates and bootstrap limits together when selecting terms."""
+    rows = fit.to_arrow().to_records()
+    if term is not None:
+        rows = [row for row in rows if row["term"] == term]
+        if not rows:
+            raise ValueError(f"Unknown coefficient {term!r}. Choose from {fit.names}.")
+    labels = [f"{row['term']} · τ={row['quantile']}" if "quantile" in row else row["term"] for row in rows]
+    ax, positions = _coefficient_axes(labels, title, reference, xlabel, ax)
+    bootstrap = fit.uncertainty
+    if bootstrap is None:
+        ax.plot([row["estimate"] for row in rows], positions, "o", label="Estimate only")
+        _legend(ax)
+    else:
+        points = ((y, row["estimate"], row["lower"], row["upper"]) for y, row in zip(positions, rows, strict=True))
+        _intervals(ax, points, bootstrap["level"], horizontal=True, band="pointwise percentile CI")
+    return ax
+
+
+class RobustFitPlots(_ObjectPlots):
+    """Display the fitted Huber coefficients and any pointwise bootstrap intervals.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> fit = econ.robust([], [1, 2, 3, 4, 5], {"names": [], "intercept": True})
+    >>> ax = fit.plot(xlabel="Sales (USD m)", ax=Figure().subplots())
+    >>> ax.get_xlabel()
+    'Sales (USD m)'
+    """
+
+    __slots__ = ()
+    _obj: RobustFit
+
+    def __call__(self, *, reference: float = 0.0, xlabel: str = "Estimate", ax: Axes | None = None) -> Axes:
+        """Plot Huber estimates in fitted term order, with the intercept first when present.
+
+        Parameters
+        ----------
+        reference : float
+            Vertical reference in the original coefficient units. Defaults to zero.
+        xlabel : str
+            Label for the horizontal coefficient scale. Defaults to "Estimate".
+        ax : Axes or None
+            Matplotlib axes to reuse. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Points show fitted coefficients. Bars show pointwise percentile limits
+            when supplied. Crosses mark suppressed bootstrap inference.
+
+        Raises:
+        ------
+        ModuleNotFoundError
+            If Matplotlib is unavailable. Install finstack-quant-py[plots].
+        ValueError
+            If the fit has no terms or the coefficient and bootstrap dimensions disagree.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant import econ
+        >>> fit = econ.robust([], [1, 2, 3, 4, 5], {"names": [], "intercept": True})
+        >>> ax = Figure().subplots()
+        >>> fit.plot(reference=3.0, ax=ax) is ax
+        True
+        """
+        return _bootstrap_coefficients(self._obj, "Huber coefficients", reference, xlabel, ax)
+
+
+class LogitFitPlots(_ObjectPlots):
+    """Show binary logit coefficients and available model-based standard errors.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> fit = econ.logit([], [0, 1, 1, 1], {"names": [], "intercept": True})
+    >>> fit.plot(ax=Figure().subplots()).get_xlabel()
+    'Log odds'
+    """
+
+    __slots__ = ()
+    _obj: LogitFit
+
+    def __call__(self, *, reference: float = 0.0, xlabel: str = "Log odds", ax: Axes | None = None) -> Axes:
+        """Draw log-odds coefficients with one standard error on either side when available.
+
+        Parameters
+        ----------
+        reference : float
+            Vertical reference on the log-odds scale. The default zero corresponds
+            to no change in event odds for a one-unit increase in a predictor.
+        xlabel : str
+            Horizontal axis label. Defaults to "Log odds". Slopes measure changes
+            per original predictor unit. The intercept is the log odds at zero predictors.
+        ax : Axes or None
+            Matplotlib axes to reuse. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Estimates in term order. Penalized slopes suppress standard errors
+            for the entire fit, leaving only the estimates.
+
+        Raises:
+        ------
+        ModuleNotFoundError
+            If Matplotlib is unavailable. Install finstack-quant-py[plots].
+        ValueError
+            If the fit has invalid terms, inconsistent diagnostics or mismatched
+            estimate and standard error dimensions.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant import econ
+        >>> fit = econ.logit([[0], [0], [1], [1]], [0, 0, 1, 1], {"names": ["event"], "intercept": True, "ridge": 1})
+        >>> ax = Figure().subplots()
+        >>> fit.plot(ax=ax) is ax
+        True
+        """
+        columns = self._obj.to_arrow().to_dict()
+        ax, positions = _coefficient_axes(columns["term"], "Logit coefficients", reference, xlabel, ax)
+        errors = columns["std_error"]
+        if all(value is None for value in errors):
+            ax.plot(columns["estimate"], positions, "o", label="Estimate only")
+        else:
+            ax.errorbar(columns["estimate"], positions, xerr=errors, fmt="o", label="Estimate ± 1 SE")
+        _legend(ax)
+        return ax
+
+
+class QuantileFitPlots(_ObjectPlots):
+    """Compare conditional quantile regression coefficients at the fitted probabilities.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> spec = {"names": [], "intercept": True, "quantiles": [0.25, 0.75]}
+    >>> fit = econ.quantile([], [0, 1, 3, 5, 100], spec)
+    >>> ax = fit.plot("intercept", ax=Figure().subplots())
+    >>> [tick.get_text() for tick in ax.get_yticklabels()]
+    ['intercept · τ=0.25', 'intercept · τ=0.75']
+    """
+
+    __slots__ = ()
+    _obj: QuantileFit
+
+    def __call__(
+        self, term: str | None = None, *, reference: float = 0.0, xlabel: str = "Estimate", ax: Axes | None = None
+    ) -> Axes:
+        """Show each term at successive quantiles with available percentile bounds.
+
+        Parameters
+        ----------
+        term : str or None
+            Exact coefficient name to compare across quantiles, such as "intercept".
+            Omit to show every term in fitted order within each quantile.
+        reference : float
+            Vertical reference in coefficient units, shared by every quantile.
+            Defaults to zero.
+        xlabel : str
+            Horizontal label for the original coefficient units. Defaults to "Estimate".
+        ax : Axes or None
+            Matplotlib axes to reuse. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            One row per probability and selected coefficient, in increasing probability
+            order. Bars show pointwise bootstrap intervals. Crosses indicate suppressed
+            intervals. Fits without resampling show only estimates.
+
+        Raises:
+        ------
+        ModuleNotFoundError
+            If Matplotlib is unavailable. Install finstack-quant-py[plots].
+        ValueError
+            If the term is unknown, the fit is empty or coefficient and interval
+            dimensions disagree.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant import econ
+        >>> spec = {"names": [], "intercept": True, "quantiles": [0.25, 0.75], "bootstrap": {"seed": 42}}
+        >>> fit = econ.quantile([], [0, 1, 3, 5, 100], spec)
+        >>> ax = Figure().subplots()
+        >>> fit.plot(ax=ax) is ax
+        True
+        """
+        return _bootstrap_coefficients(self._obj, "Quantile coefficients", reference, xlabel, ax, term)
+
+
 class RollingFitPlots(_ObjectPlots):
     """Track a rolling regression exposure and its pointwise HAC confidence band.
 
@@ -411,7 +651,8 @@ class RollingFitPlots(_ObjectPlots):
         Returns:
         -------
         Axes
-            Coefficient path and engine-supplied confidence limits by window end.
+            Coefficient path in fitted units by inclusive window end period.
+            Crosses mark estimates without pointwise confidence limits.
 
         Raises:
         ------
@@ -505,7 +746,8 @@ class CorrelogramFitPlots(_ObjectPlots):
         Returns:
         -------
         Axes
-            Bar chart of the selected correlations, excluding the lag-zero identity.
+            Correlations at positive lags with observed pairs. Unsupported lags
+            remain blank. The title reports the Ljung–Box p-value when available.
 
         Raises:
         ------
@@ -565,8 +807,9 @@ class DidFitPlots(_ObjectPlots):
         Returns:
         -------
         Axes
-            Supported event times with pointwise intervals and crosses where
-            inference is unavailable. Unsupported horizons remain blank.
+            Cohort-size-weighted contrasts in outcome units relative to the
+            period before adoption (−1). Zero marks adoption. Crosses indicate
+            unavailable pointwise intervals. Unsupported horizons remain blank.
 
         Raises:
         ------

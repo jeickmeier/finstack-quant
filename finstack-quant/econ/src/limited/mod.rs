@@ -1,4 +1,9 @@
 //! Location-scale censoring, count and sample-selection regressions.
+//!
+//! Select the observation mechanism first. Censored outcomes retain the
+//! boundary observations, truncated samples exclude them, and sample
+//! selection records missing outcomes explicitly. Counts can have different
+//! known exposures even when observations share identical predictors.
 
 mod censor;
 mod common;

@@ -1,3 +1,7 @@
+//! Local continuous-time equilibrium under constant mortality. Capital is
+//! predetermined. Consumption jumps to the stable direction of the selected stationary
+//! root.
+
 use super::cohorts::{CohortFit, bracket, controls, failed, invalid};
 use crate::{check_finite, check_work, check_workspace};
 use finstack_quant_core::Result;
@@ -9,11 +13,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct YouthSpec {
-    /// Positive instantaneous subjective discount rate.
+    /// Positive continuous discount rate per unit of elapsed time.
     pub discount: f64,
     /// Nonnegative constant death hazard paid to survivors as an annuity premium.
     pub mortality: f64,
-    /// Positive total factor productivity.
+    /// Positive flow output at unit capital and unit aggregate labor.
     pub productivity: f64,
     /// Capital income fraction strictly between zero and one.
     pub capital_share: f64,
@@ -30,13 +34,15 @@ pub struct YouthSpec {
     pub root: Option<usize>,
     /// Positive predetermined capital at time zero.
     pub initial_capital: f64,
-    /// Strictly increasing nonnegative times to sample the stable mode.
+    /// Nonempty, strictly increasing nonnegative observation times in the time unit
+    /// used by the mortality and discount rates.
     pub times: Vec<f64>,
     /// Target instantaneous log inflation rate.
     pub inflation_target: f64,
     /// Active Taylor response to inflation deviations, strictly above one.
     pub feedback: f64,
-    /// Additive nominal policy shifts at observation times, in rate units.
+    /// One additive nominal rate shift per observation time in the same units as the
+    /// inflation target. Use zero at dates without intervention.
     pub policy: Vec<f64>,
     /// Absolute stationary Euler residual bound per unit of consumption in [1e-14, 1e-4].
     pub tolerance: f64,
@@ -50,9 +56,9 @@ pub struct YouthSpec {
 pub struct YouthDate {
     /// Elapsed time in the units of the death hazard.
     pub time: f64,
-    /// Physical capital per capita.
+    /// Capital stock per person along the selected local solution.
     pub capital: f64,
-    /// Consumption rate per capita.
+    /// Consumption in real goods per person per unit of elapsed time.
     pub consumption: f64,
     /// Real net interest rate before annuitization.
     pub rate: f64,

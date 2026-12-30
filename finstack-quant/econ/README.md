@@ -5,8 +5,10 @@ the Finstack Quant workspace. It builds on Core's checked numerical primitives
 and shared result contracts while keeping econometric design and model
 assumptions within this crate. Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
 
-Use `finstack_quant::econ` in Rust, `from finstack_quant import econ` in
-Python and the `econ` namespace of `finstack-quant-wasm` in JavaScript.
+Import `finstack_quant_econ` directly in Rust, or use `finstack_quant::econ`
+if you already depend on the umbrella crate. In Python use
+`from finstack_quant import econ`. In JavaScript import the `econ` namespace
+from `finstack-quant-wasm`.
 Specifications and results share the `econ` schema namespace. Rust and
 Python use snake case. JavaScript function names use camel case and
 specification fields retain their Rust names.
@@ -50,6 +52,16 @@ shows how to reconcile the case across hosts.
 
 ## First fit
 
+For a standalone Rust binary, add these entries under `[dependencies]` in
+`Cargo.toml`. Replace `/path/to/checkout` with the workspace root. The
+example calls Econ directly and names Core's result type in `main`.
+
+```toml
+finstack-quant-econ = { path = "/path/to/checkout/finstack-quant/econ" }
+finstack-quant-core = { path = "/path/to/checkout/finstack-quant/core" }
+```
+
+Save the following as `src/main.rs` and run `cargo run` in the binary project.
 Rows are observations. Supply finite predictors in the order of the slope
 labels and let the model add the constant. The following regression has an
 intercept of 2 and slope of 1.3. At x = 2, the fitted mean is 4.6.
@@ -124,6 +136,11 @@ and charts use the full-precision estimates. Coefficients also export directly
 with `to_pandas()`, `to_polars()` or `to_pyarrow()`. To focus on a single slope,
 call `report.plot.coefficients(terms="orders")`. For several equations, select
 one by name with `equation=` when drawing predictions or sample diagnostics.
+
+For a fixed-loading state-space report, `n_obs` counts calendar dates,
+including gaps. Check the measurement count separately. Its fitted signal
+uses the full sample for smoothing and can change when later observations
+arrive. For a historical decision, use the information available on that date.
 
 See [report families and reuse](tests/golden/reporting_contract.md) for the
 available diagnostics, [exhibits](tests/golden/exhibits.md) for grouped views
@@ -290,8 +307,10 @@ scoring side of the replay.
 | Are exposures changing? | [Regimes and relative value](../../docs/decisions/financial/econ/expansion-7.md) · `regime`, `threshold`, `dynamic_regression`, `ecm`, `vecm` | Use filtered states and estimation windows ending at each decision. Require support for long-run relations. |
 | What is the joint outlook? | [Conditional risk](../../docs/decisions/financial/econ/expansion-8.md) · `garch` with `gjr_garch`, `dcc`, `bvar` | Covariances are per forecast period. Check `forecast_unavailable` before ranking on Bayesian means. Quantiles remain available outside the supported moment range. |
 
-Each new function accepts a typed specification. For a runnable input in
-Python, load the first example from the Econ schema registry.
+For a single-specification call such as `folds`, load a runnable input
+from the Econ schema registry. Some calls also take observations. For
+example, `garch(y, spec)` takes a return series separately from the
+specification that selects the volatility model.
 
 ```python
 import json
@@ -430,7 +449,8 @@ fit = econ.constrained_basket(
 held_out = econ.basket_spread([[6, 3, 5], [8, 2, 6]], fit["weights"])
 ```
 
-The same example panel can illustrate the other formation methods. For
+Run the next two blocks in the same Python session to reuse `panel` and
+the import above. The first block also defines `names` for the second. For
 each comparison below the sample ends before the observations being scored.
 Choose parameters on an earlier validation window in a real study.
 
@@ -681,8 +701,15 @@ with 49 simulations, and carries the issued forecasts forward as the
 history for later combination weights. An attempt that cannot be made keeps
 a null value and its reason. Pass `--full` (after `--` for Cargo) for all 35
 decisions of the [synthetic case](examples/quarterly_borrower.json) from
-2018 with 199 simulations, or `--json` in Rust and Python for the issued
-forecasts and scores. The [generator](tests/golden/quarterly_borrower.py)
+2018 with 199 simulations. In Rust and Python, `--json` writes the target
+`schedule`, all `forecasts` and the comparison `scores`. Join each attempt's
+`schedule_id` to the schedule's `id`. Count issued forecasts by non-null
+`value`, including zero. An attempt with no value retains its `reason`.
+The score counts cover only the models included in the comparison. In the
+short run there are 51 scheduled targets and 408 attempts, of which 357
+belong to the seven scored models. JSON cash flows are in USD.
+
+The [generator](tests/golden/quarterly_borrower.py)
 supplies 12 issuers, monthly indicators, dated guidance and staggered
 releases. A shorter schedule can change the history available for
 combination weights.
@@ -883,7 +910,11 @@ method to independent controls, applicable options and known limitations.
 | Instruments and moments | `iv`, `k_class` with multiple endogenous columns, `anderson_rubin`, `anderson_rubin_set` and `gmm` for linear moments | Anderson–Rubin inversion takes one treatment. Robust and panel inversion requires a grid. Linear GMM assumes independent observations |
 | Policy and cutoffs | `did` with group-time, event and treated-cell estimates and joint covariance; `rd` with sharp and fuzzy local-linear estimates and bias correction | DiD uses balanced absorbing adoption, never-treated comparisons and a common pre-adoption baseline per cohort. For RD, supply both bandwidths. |
 | [Trend and spectrum](tests/golden/2026-12-29-time-series.md) | `hp` for ordinary or fixed-pass boosted smoothing, `spectrum` for tapered periodograms, Welch segments, Daniell smoothing and cross spectra | Both require consecutive rows. HP uses the full history. Power is per frequency bin. |
-| Series | `correlogram`, VAR order selection, forecasts, recursive shocks, variance shares and Granger tests; Kalman filtering and smoothing with missing measurements, nonseasonal ARIMA by conditional sums of squares, static PCA and seven series transformations | VAR identification is recursive; Kalman takes a specified system, not an estimated one |
+| Series | `correlogram`, VAR order selection, forecasts, recursive shocks, variance shares and Granger tests; Kalman filtering and smoothing with missing measurements, nonseasonal ARIMA by conditional sums of squares, static PCA and seven series transformations | `var` orders recursive Cholesky shocks by series name position. `kalman` takes a specified system. |
+| Structural identification | [`identify`](src/identification/estimate.rs) with [long-run, system, rotation, proxy and maximum-share methods](src/identification/types.rs) | Only the target column is identified for proxy and maximum-share fits. Other columns complete the factor for variance accounting. |
+| Dated samples | [`prepare_sample`](src/preparation/prepare.rs), [`prepared_table`](src/preparation/views.rs) and `releases_as_of` | The table includes rows excluded from estimation. `available` dates a source observation. Prepare the as-of vintage and check transformed cells against `usable`, `uses_future` and the row mask `retained`. |
+| Mixed frequencies | [`mixed_var`](src/mixed_frequency/model.rs) maps monthly responses to reporting frequencies | Horizon zero is the first month after the sample. The grid follows reference months. Apply publication delays separately. |
+| Reporting and replay | [`report`](src/reporting/estimates.rs), [`exhibit`](src/exhibits/layout.rs) and [`study_archive`](src/archive/bundle.rs) | Keep the original axes, model specification and source vintage with a fit. Native Rust supports additional file and HDF5 operations. |
 | Borrower forecasting | `nowcast`, `conditional_var`, `ardl`, `predict_ardl`, `simulate_ardl`, `combine_forecasts` and `explain_forecast` | Compose over dated releases, fiscal calendars and scheduled decisions |
 | Evaluation | `evaluate_forecasts` on common dated support and `evaluate_events` for binary probabilities and review capacity | Forecast comparison requires at least two named models; event scoring requires known outcomes |
 | Economic systems | `leontief` sector accounts and shocks, `balance` by RAS or GRAS, `decompose` across two periods, `equilibrium` and `bellman` | Supplied backward-looking systems and finite discounted decisions |
@@ -897,11 +928,17 @@ publishes the request and result schemas.
 
 | Domain / layer | Modules under `src/` | Tests | Responsibility |
 | --- | --- | --- | --- |
-| Shared infrastructure | [`checks.rs`](src/checks.rs), [`scale.rs`](src/scale.rs), [`optimize.rs`](src/optimize.rs), [`tables.rs`](src/tables.rs) | inline unit tests | Work/workspace bounds, name and finiteness checks, scaling, BFGS optimization, and all table export adapters |
+| Shared infrastructure | [`checks.rs`](src/checks.rs), [`scale.rs`](src/scale.rs), [`optimize.rs`](src/optimize.rs), [`tables.rs`](src/tables.rs) | inline unit tests | Work/workspace bounds, name and finiteness checks, scaling, BFGS optimization, and shared table adapters |
+| Dated inputs and transformations | [`datasets/`](src/datasets/), [`preparation/`](src/preparation/), [`views.rs`](src/preparation/views.rs) | [Dataset tests](tests/shared/datasets.rs), [sample tests](tests/shared/preparation.rs) | Source labels, cell availability, retained rows and prepared tables |
+| Tables, reports and exhibits | [`regression/report.rs`](src/regression/report.rs), [`reporting/tables.rs`](src/reporting/tables.rs), [`exhibits/`](src/exhibits/) | [Report tests](tests/shared/reporting.rs), [exhibit tests](tests/shared/exhibits.rs) | Linear coefficients, labelled report and prediction tables, plotting coordinates and intervals |
+| Study replay | [`archive/`](src/archive/) | [Archive tests](tests/shared/archive.rs) | Checked study members, version matching and native file operations |
 | Regression | [`regression/`](src/regression/) | [Regression tests](tests/regression/), [HAC tests](tests/hac.rs) | OLS/WLS, HC/HAC/CR covariance, logit, quantile, Huber, bootstrap, overlap, design, and prediction |
 | Panel and hierarchical | [`panel/`](src/panel/), [`dynamic_panel.rs`](src/dynamic_panel.rs), [`hierarchical.rs`](src/hierarchical.rs) | [Panel tests](tests/panel/), inline unit tests | Dated sample selection, fixed effects, dependence checks, Arellano–Bond dynamic panels, and REML mixed effects |
 | Causal | [`causal/`](src/causal/) | [Causal tests](tests/causal/), [coverage](tests/coverage.rs) | IV, Anderson–Rubin, GMM, DiD, and RD |
 | Series and cointegration | [`series/`](src/series/), [`persistence/`](src/persistence/), [`cointegration.rs`](src/cointegration.rs), [`correction.rs`](src/correction.rs), [`diagnostic.rs`](src/diagnostic.rs), [`structural_change/`](src/structural_change/) | [Series tests](tests/series/), [persistence](tests/persistence.rs), [cointegration](tests/cointegration.rs), [diagnostic](tests/diagnostic.rs) | Transforms, ADF/KPSS/VR/Hurst/OU, ARIMA, correlogram, HP, spectra, VAR, Kalman, PCA, Sharpe/metric tests, Johansen, VECM/ECM, NARDL, and structural breaks |
+| Shock identification | [`identification/`](src/identification/), [`shocks/`](src/shocks/), [`projections/`](src/projections/) | [Identification tests](tests/identification.rs), [shock tests](tests/shocks.rs), [projections](tests/projections.rs) | Restrictions, impulse paths and scenario projections |
+| Latent states and mixed frequencies | [`linear_states/`](src/linear_states/), [`mixed_frequency/`](src/mixed_frequency/), [`factor_models/`](src/factor_models/) | [State tests](tests/linear_states.rs), [mixed-frequency tests](tests/mixed_frequency.rs), [factors](tests/factor_models.rs) | Filtering, smoothing, monthly mapping and factor estimation |
+| Pairs and baskets | [`baskets/`](src/baskets/), [`fractional/`](src/fractional/), [`regimes/`](src/regimes/) | [Relative value](tests/relative_value.rs), [fractional models](tests/fractional.rs), [regimes](tests/regimes.rs) | Spread formation, persistence, switching and target signals |
 | Forecasting and nowcasting | [`forecast/`](src/forecast/) (incl. [`nowcast/tests.rs`](src/forecast/nowcast/tests.rs)), [`factors/`](src/factors/), [`projection.rs`](src/projection.rs), [`bayesian.rs`](src/bayesian.rs) | [Forecast tests](tests/forecast/), inline unit tests | ARDL, scenarios, simulation, attribution, combination, bridge/factor nowcasts, DFM EM/news, local projections, and BVAR |
 | Evaluation and calibration | [`evaluation/`](src/evaluation/) (incl. [`types.rs`](src/evaluation/types.rs), [`tests.rs`](src/evaluation/tests.rs)), [`calibration/`](src/calibration/), [`regularization.rs`](src/regularization.rs), [`selection.rs`](src/selection.rs), [`joint.rs`](src/joint.rs), [`signal_evaluation.rs`](src/signal_evaluation.rs) | [Forecast scoring](tests/forecast/forecast_inference.rs), [event scoring](tests/regression/logit.rs), [selection](tests/selection.rs), [joint](tests/joint.rs), [applied coverage](tests/applied_coverage.rs) | Forecast alignment/scoring/cohorts/events, recalibration, MCS, encompassing, elastic net, RC/SPA/DSR, joint bootstrap, and signal evaluation |
 | Finance, volatility and credit | [`signals/`](src/signals/), [`returns/`](src/returns/), [`risk/`](src/risk/), [`fit/`](src/fit/), [`volatility.rs`](src/volatility.rs), [`correlation.rs`](src/correlation.rs), [`switching/`](src/switching/), [`migration/`](src/migration/), [`survival/`](src/survival/) | [Signals](tests/signals.rs), [risk](tests/risk.rs), [fit](tests/fit.rs), [volatility](tests/volatility.rs), [qualification](tests/qualification.rs) | Forward returns, signal/event studies, predictive regression, VaR backtest/replay, ARCH/distribution/regime fits, GARCH/EGARCH/GJR, DCC, switching/TAR, rating migration, and competing-risks survival |
@@ -909,8 +946,22 @@ publishes the request and result schemas.
 | Structural models | [`structural/`](src/structural/) | [Equation, solver and policy tests](tests/structural/) | [Model register](tests/golden/structural_presets.md) and [numerical controls](tests/golden/2026-12-30-structural.md) |
 | Schemas and wire examples | [`schema/`](src/schema/) and [registry](src/schema/registry.rs) | [Schema registry tests](src/schema/finance.rs) | Published JSON schemas and canonical wire examples |
 
+### Finding the method behind a result
+
+Open the public function in rustdoc for the method's original references,
+then check its input and fit types for the conventions used here. For example,
+the [matrix diagnostics](src/numerics/diagnostics.rs) cite Penrose's inverse
+identities and explain how the rank cutoff changes the matrix being checked.
 The [method decisions](../../docs/decisions/financial/econ/README.md) explain
-estimator choices, conventions and reference comparisons.
+estimator choices and the [reference cases](tests/golden/EVIDENCE.md) describe
+the numerical comparisons.
+
+For the families listed in [CitationMethod](src/citations/types.rs),
+[`citations`](src/citations/resolve.rs) can also produce a bibliography.
+Pass a fitted source to include supported options such as a covariance
+estimator. Supply dataset credits separately and check the returned `unknown`
+keys before publishing. The bibliography covers a subset of the methods
+documented in rustdoc.
 
 ## Policy studies
 

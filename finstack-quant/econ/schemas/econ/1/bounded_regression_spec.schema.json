@@ -1,7 +1,7 @@
 {
   "$defs": {
     "BoundOptimizer": {
-      "description": "Solver for the closed coefficient box.",
+      "description": "Solver for the closed coefficient box.\n\nAll methods must pass the same projected-gradient check. Choose `Scalar`\nfor one coefficient with two finite endpoints or `ActiveSet` to refit the\nfree coefficients as constraints become active.",
       "oneOf": [
         {
           "const": "lbfgs",
@@ -32,7 +32,7 @@
     },
     "ParameterBound": {
       "additionalProperties": false,
-      "description": "Open interval for one parameter, in model units.",
+      "description": "Open interval for one parameter, in model units.\n\nUse finite endpoints where specified and place the initial value strictly inside the\ninterval. Omit both endpoints to leave this parameter unconstrained.",
       "properties": {
         "lower": {
           "description": "Strict lower limit, omitted for no lower limit.",
@@ -108,7 +108,7 @@
   ],
   "properties": {
     "bounds": {
-      "description": "One pair per coefficient. Missing limits are unbounded. Initial transforms\nuse the open interior, and minimization permits either endpoint.",
+      "description": "Lower and upper limits in the same order and units as `initial`.\nOmit the vector for an unconstrained fit or leave an individual limit\nabsent to allow movement without bound in that direction. The final\nestimate can equal either endpoint.",
       "items": {
         "$ref": "#/$defs/ParameterBound"
       },
@@ -118,7 +118,7 @@
       ]
     },
     "initial": {
-      "description": "Starting coefficients strictly inside all supplied limits, in model units.",
+      "description": "One finite starting coefficient per column in response units per unit\nof the predictor. Each start must be strictly inside its limits so\nthat the initial change of coordinates has a finite value.",
       "items": {
         "format": "double",
         "type": "number"
@@ -127,7 +127,7 @@
     },
     "max_iterations": {
       "default": 500,
-      "description": "Positive iteration budget, default 500.",
+      "description": "Positive search budget, default 500 on deserialization. Exhausting\nthe budget before convergence fails the request.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -135,17 +135,17 @@
     "method": {
       "$ref": "#/$defs/BoundOptimizer",
       "default": "lbfgs",
-      "description": "Solver, defaulting to projected limited-memory BFGS."
+      "description": "Search algorithm, defaulting to projected limited-memory BFGS on\ndeserialization. The scalar solver requires exactly one coefficient\nwith both a finite lower and a finite upper limit."
     },
     "names": {
-      "description": "Unique nonempty coefficient names in column order.",
+      "description": "One label per design column, nonempty and unique after trimming.\nLabels are copied verbatim to the result.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "x": {
-      "description": "Finite observations by named regressor, including any constant explicitly.",
+      "description": "One row per observation with a finite value for every named regressor.\nSupply any intercept as an explicit column of ones. All columns must\nbe linearly independent at the numerical rank cutoff.",
       "items": {
         "items": {
           "format": "double",
@@ -156,7 +156,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Finite response in observation order.",
+      "description": "One finite observed response per design row, in the desired prediction units.",
       "items": {
         "format": "double",
         "type": "number"

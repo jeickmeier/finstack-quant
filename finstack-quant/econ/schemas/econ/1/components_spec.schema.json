@@ -2,7 +2,7 @@
   "$defs": {
     "ComponentData": {
       "additionalProperties": false,
-      "description": "Univariate measurements and independent process variances for a built-in state model.",
+      "description": "Univariate measurements and independent process variances for a built-in state model.\n\nThe model determines the state dimension. Supply one mean and process\nvariance per state and a square initial covariance in that same order.\nOnly univariate observations are supported by the built-in models.",
       "properties": {
         "horizon": {
           "default": 0,
@@ -12,7 +12,7 @@
           "type": "integer"
         },
         "initial_covariance": {
-          "description": "Row-major covariance of the first predicted state, in squared state units.",
+          "description": "Prior covariance before the first update, a row-major k × k matrix for k\nstates. Each entry has the product units of its row and column states.",
           "items": {
             "format": "double",
             "type": "number"
@@ -20,7 +20,7 @@
           "type": "array"
         },
         "initial_mean": {
-          "description": "First predicted state mean, in state order.",
+          "description": "One finite prior mean per state before the first measurement, in the\norder defined by the selected model and in that state’s units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -113,7 +113,7 @@
         },
         {
           "const": "observation_offset",
-          "description": "Deterministic measurement intercepts.",
+          "description": "Measurement intercepts in observed units, one per series in measurement order.",
           "type": "string"
         },
         {
@@ -129,7 +129,7 @@
       ]
     },
     "ComponentModel": {
-      "description": "A built-in unobserved-component model or an explicitly parameterized linear system.",
+      "description": "A built-in unobserved-component model or an explicitly parameterized linear system.\n\nChoose a level or trend for fixed observation loadings and a drifting\nregression for dated predictors. Custom systems can include several\nmeasurements and require explicit parameter targets.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -189,7 +189,7 @@
               "type": "array"
             },
             "x": {
-              "description": "One finite predictor row per date, including missing outcomes and\nforecast dates. Slopes are response units per unit of the predictor.",
+              "description": "One finite predictor row per date, including missing outcomes and\nforecast dates. Supply one column per entry in `names`, in that order.\nSlopes are response units per unit of the predictor.",
               "items": {
                 "items": {
                   "format": "double",
@@ -217,7 +217,7 @@
               "type": "string"
             },
             "names": {
-              "description": "Unique labels in state order.",
+              "description": "One unique, nonblank label per state in the supplied system order.",
               "items": {
                 "type": "string"
               },
@@ -239,7 +239,7 @@
     },
     "ComponentParameter": {
       "additionalProperties": false,
-      "description": "One scalar likelihood parameter, optionally shared by multiple system entries.",
+      "description": "One scalar likelihood parameter, optionally shared by multiple system entries.\n\nSharing a parameter ties the target entries across the optimization.\nBounds constrain the parameter itself. The implied covariance and other\nsystem restrictions apply after all target assignments.",
       "properties": {
         "lower": {
           "default": null,
@@ -406,7 +406,7 @@
     },
     "LinearStateSpec": {
       "additionalProperties": false,
-      "description": "Linear state system with separate availability and correlated noises.",
+      "description": "Linear state system with separate availability and correlated noises.\n\nSupply one mask entry per measurement, including fully missing dates.\nOn date t the measurement innovation can inform the transition to t + 1\nvia `cross`. The combined shock covariance must be positive semidefinite\nbefore regularization.",
       "properties": {
         "cross": {
           "description": "Row-major k × m covariance of w and v on the same date. Omit for zero.",
@@ -424,7 +424,7 @@
           "description": "Initial moments or flat initial effects before the first measurement update."
         },
         "observation_path": {
-          "description": "Optional date-major m × k row-major loadings replacing the fixed observation\nmatrix on all in-sample and forecast dates. Offsets remain fixed.",
+          "description": "Optional date-major m × k row-major loadings replacing the fixed observation\nmatrix on all in-sample and forecast dates. Supply exactly\n`(periods + horizon) * m * k` values or omit for fixed loadings.\nOffsets remain fixed.",
           "items": {
             "format": "double",
             "type": "number"
@@ -435,7 +435,7 @@
           ]
         },
         "observed": {
-          "description": "True to observe a cell, false to ignore it. Same order and length as y.",
+          "description": "One flag per cell in the same order as `y`. True includes the measurement\nin the update. An all-false date still advances the state by one period.",
           "items": {
             "type": "boolean"
           },
@@ -469,7 +469,7 @@
       "type": "object"
     },
     "StateInitialization": {
-      "description": "Prior at the first date, before conditioning on any measurements.",
+      "description": "Prior at the first date, before conditioning on any measurements.\n\nExplicit, stationary and large-variance starts are proper distributions\nand count the first observed density. Diffuse initialization integrates\nunrestricted effects and changes the likelihood normalization.",
       "oneOf": [
         {
           "const": "explicit",
@@ -513,7 +513,7 @@
               "additionalProperties": false,
               "properties": {
                 "states": {
-                  "description": "Unique zero-based indices of initial coordinates with improper priors.",
+                  "description": "Nonempty list of unique zero-based initial coordinates with improper priors.\nTheir prior covariance rows and columns are replaced. All must be identified\nby the observed sample.",
                   "items": {
                     "format": "uint",
                     "minimum": 0,

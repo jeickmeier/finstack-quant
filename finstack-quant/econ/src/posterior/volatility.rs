@@ -1,4 +1,7 @@
 //! Posterior stochastic volatility with leverage and optional standardized Student returns.
+//!
+//! The latent path uses all supplied observations. Each predictive trajectory
+//! starts at the final sampled state and uses its own random stream.
 use super::{
     draws::{DrawSummary, SamplingChain, SamplingSpec, Summary, invalid},
     mixture::{Latent, Params, accept},
@@ -15,10 +18,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Independent normal priors on unconstrained parameters. Centers are given in model units.
+///
+/// Supply four widths for Gaussian observations or five for Student
+/// observations, all finite and nonnegative. Choose zero widths for fixed
+/// parameters, including zero leverage when a symmetric model is required.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VolatilityPrior {
-    /// Long-run mean of the natural logarithm of conditional variance.
+    /// Long-run mean of log conditional variance in the squared observation units.
+    /// Its exponential must be representable, finite and strictly positive.
     pub mean: f64,
     /// Stationary autoregression coefficient strictly between −1 and 1.
     pub persistence: f64,
@@ -34,24 +42,33 @@ pub struct VolatilityPrior {
 }
 
 /// Univariate stationary stochastic volatility for equally spaced, centered observations.
+///
+/// Center the data before estimation and retain the same observation
+/// units at every date. Scaling the input changes the implied long-run
+/// log variance, which matters when choosing the prior center.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StochasticVolatilitySpec {
-    /// Nonempty complete residual series in consistent units. Zero observations are allowed.
+    /// Nonempty chronological residual series in consistent units. Supply finite centered
+    /// observations at every step. Zero observations are allowed.
     pub y: Vec<f64>,
     /// Stationary parameter centers, shock law and independent transformed prior scales.
     pub prior: VolatilityPrior,
     /// Future returns per draw, starting one observation ahead. Zero disables forecasts.
     pub horizon: usize,
-    /// Chain schedule and draw storage.
+    /// Independent chains, proposal schedule, seed and optional draw storage.
     pub sampling: SamplingSpec,
 }
 
 /// Stochastic volatility posterior summaries in chronological order.
+///
+/// In-sample volatility is smoothed using all observations. For a historical
+/// decision, estimate on the available prefix. Averaging variance draws
+/// directly retains the effect of uncertainty in the latent log variance.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StochasticVolatilityFit {
-    /// Number of observations.
+    /// Number of supplied dates in each smoothed variance path.
     pub periods: usize,
     /// Number of future returns per draw.
     pub horizon: usize,
@@ -73,11 +90,11 @@ pub struct StochasticVolatilityFit {
     pub residual_acf: Option<f64>,
     /// Lag-one correlation of squared standardized residuals, absent if undefined.
     pub squared_acf: Option<f64>,
-    /// Original sampling and storage settings.
+    /// User-supplied chain lengths, thinning, burn-in, seed and retention flag.
     pub sampling: SamplingSpec,
-    /// Per-chain transition and rejection counts.
+    /// Transition and proposal rejection counts in zero-based chain order.
     pub chains: Vec<SamplingChain>,
-    /// Optional rows in chain then draw order. Each row concatenates parameters,
+    /// Absent unless retention is enabled. Each row in chain then draw order contains parameters,
     /// log variances in sample order and future returns from one through horizon.
     pub draws: Option<Vec<Vec<f64>>>,
 }
@@ -212,9 +229,52 @@ fn autocorrelation(y: &[f64]) -> Result<Option<f64>> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete centered observations, prior centers and widths, forecast
-///   horizon and chain controls. Both Gaussian and Student shocks have unit variance.
-///   Leverage couples today's Gaussian driver to tomorrow's log variance innovation.
+/// * `spec` - [`crate::StochasticVolatilitySpec`] controls the observation law,
+///   prior, sampling schedule and forecast length. Supply a nonempty finite
+///   series of centered observations at equal intervals in one unit. Set
+///   `prior.nu` above two for Student innovations or omit it for Gaussian
+///   innovations. Both have unit variance. Leverage couples today's Gaussian
+///   driver to tomorrow's log variance innovation. Set a transformed prior
+///   width to zero to fix that parameter. The horizon counts future periods,
+///   with zero disabling forecasts. Draw counts apply per chain after burn-in
+///   and thinning, and retention controls storage of individual draws.
+///
+/// # Returns
+///
+/// [`crate::StochasticVolatilityFit`] with constrained parameter moments,
+/// smoothed log variance and variance by sample date, and future returns
+/// by step if the horizon is positive. The residual diagnostics use posterior
+/// mean standardized residuals. Constant or too-short series give no
+/// autocorrelation estimate.
+///
+/// # References
+///
+/// Kim, Shephard and Chib (1998), [Stochastic Volatility: Likelihood Inference and Comparison with ARCH Models](https://doi.org/10.1111/1467-937X.00050),
+/// supply the normal mixture for log squared disturbances. Here it
+/// provides a proposal for the latent path, with a separate acceptance
+/// step using the chosen return law.
+///
+/// # Examples
+///
+/// Keep leverage fixed at zero while estimating persistence and volatility.
+///
+/// ```
+/// use finstack_quant_econ::{
+///     SamplingSpec, StochasticVolatilitySpec, VolatilityPrior, stochastic_volatility,
+/// };
+///
+/// let fit = stochastic_volatility(&StochasticVolatilitySpec {
+///     y: vec![0.9, -1.1, 0., 0.5], horizon: 2,
+///     prior: VolatilityPrior {
+///         mean: 0., persistence: 0.8, sigma: 0.25, leverage: 0., nu: None,
+///         widths: vec![0.5, 0.3, 0.2, 0.],
+///     },
+///     sampling: SamplingSpec { chains: 2, draws: 8, burn_in: 4, thin: 1, seed: 17, retain: false },
+/// })?;
+/// assert_eq!(fit.variance.mean.len(), 4);
+/// assert!(fit.predictive.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///

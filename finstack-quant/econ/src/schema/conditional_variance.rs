@@ -1,4 +1,6 @@
-//! Conditional variance recursion with a known two-step forecast.
+//! Conditional variance example with a fixed Gaussian GARCH(1,1) recursion. One observation
+//! updates the initial variance before the two-step forecast.
+
 pub(super) fn conditional_variance() -> crate::ConditionalVarianceSpec {
     crate::ConditionalVarianceSpec {
         y: vec![3.],

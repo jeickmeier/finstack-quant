@@ -16,7 +16,7 @@
           "type": "integer"
         },
         "first_month": {
-          "description": "First inclusive monthly ordinal in the estimation grid.",
+          "description": "First inclusive monthly ordinal of a grid spanning at least three months.",
           "format": "int32",
           "type": "integer"
         },
@@ -26,7 +26,7 @@
           "type": "integer"
         },
         "max_iterations": {
-          "description": "Positive limit on expectation-maximization updates.",
+          "description": "Positive EM update budget per estimation cutoff. Exhaustion before\nconvergence fails the fit.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -64,7 +64,7 @@
       "type": "object"
     },
     "FactorAggregation": {
-      "description": "How a series measures the monthly common factors, newest month first.",
+      "description": "How a series measures the monthly common factors, newest month first.\n\nEvery rule except `Monthly` is eligible only in reference months `3q + 2`\nfor fiscal quarter ordinal q. The release can arrive on a later date.\nUse the same rule for all vintages of a series.",
       "oneOf": [
         {
           "const": "monthly",
@@ -78,12 +78,12 @@
         },
         {
           "const": "sum",
-          "description": "Quarterly flow, summing three months.",
+          "description": "Quarterly flow, summing the closing month and the two preceding monthly flows.",
           "type": "string"
         },
         {
           "const": "average",
-          "description": "Quarterly level, averaging three months.",
+          "description": "Quarterly level, equally weighting the closing month and the preceding two levels.",
           "type": "string"
         },
         {
@@ -296,7 +296,7 @@
   ],
   "properties": {
     "allowed": {
-      "description": "Series by factor. False fixes this coefficient at zero.",
+      "description": "One row per series and one column per factor, with at least one true\nentry per row. False fixes the corresponding loading at zero.",
       "items": {
         "items": {
           "type": "boolean"
@@ -306,7 +306,7 @@
       "type": "array"
     },
     "autoregressive": {
-      "description": "Include an additional monthly AR(1) idiosyncratic state for each true entry.\nWhite measurement noise remains at the publication frequency.",
+      "description": "One flag per series. Each true entry adds a monthly AR(1) idiosyncratic state.\nWhite measurement noise remains at the publication frequency.",
       "items": {
         "type": "boolean"
       },
@@ -346,7 +346,7 @@
       ]
     },
     "transition_lags": {
-      "description": "Positive lag order of an unrestricted monthly factor VAR with correlated innovations.\nOmit for independent AR(1) factors with unit innovation variance.",
+      "description": "Positive lag order of an unrestricted monthly factor VAR with correlated\ninnovations. It must be shorter than the panel in months.\nOmit for independent AR(1) factors with unit innovation variance.",
       "format": "uint",
       "minimum": 0,
       "type": [

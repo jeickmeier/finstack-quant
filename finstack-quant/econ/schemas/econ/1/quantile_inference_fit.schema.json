@@ -2,7 +2,7 @@
   "$defs": {
     "BootstrapFit": {
       "additionalProperties": false,
-      "description": "Bootstrap inference for every coefficient, flattened in quantile then coefficient order.\n\nUncertainty is absent if fewer than two draws succeed or more than 5% fail.\nIntervals are pointwise. They do not provide simultaneous coverage across terms.",
+      "description": "Bootstrap uncertainty for one complete set of regression coefficients.\n\nHuber vectors follow the single coefficient order in `RobustFit.names`.\nQuantile vectors list every coefficient for the first probability, then\nevery coefficient for the next, in the order of `QuantileFit.quantiles`.\n\nUncertainty is absent if fewer than two draws succeed or more than 5% fail.\nIntervals are pointwise. They do not provide simultaneous coverage across terms.",
       "properties": {
         "cluster_count": {
           "description": "Distinct resampling groups, absent for independent rows.",
@@ -20,12 +20,12 @@
           "type": "integer"
         },
         "level": {
-          "description": "Requested central coverage probability.",
+          "description": "Central coverage fraction for each supported coefficient interval.",
           "format": "double",
           "type": "number"
         },
         "lower": {
-          "description": "Lower interpolated percentiles in coefficient units.",
+          "description": "Interpolated lower percentile for each term, absent with the standard errors.",
           "items": {
             "format": "double",
             "type": "number"
@@ -48,7 +48,7 @@
           "type": "integer"
         },
         "std_errors": {
-          "description": "Sample deviations of successful estimates, in coefficient units.",
+          "description": "Sample standard deviations over successful draws in coefficient units. Absent\nwhen too few draws succeed or the failure rate exceeds 5%.",
           "items": {
             "format": "double",
             "type": "number"
@@ -66,7 +66,7 @@
           "type": "array"
         },
         "upper": {
-          "description": "Upper interpolated percentiles in coefficient units.",
+          "description": "Interpolated upper percentile for each term, absent with the standard errors.",
           "items": {
             "format": "double",
             "type": "number"
@@ -178,7 +178,7 @@
           "type": "null"
         }
       ],
-      "description": "Pairs-bootstrap results flattened by probability then coefficient, absent for analytic methods."
+      "description": "One shared pairs run, flattened by probability then coefficient. Inspect the\nfailed count before using optional limits. Absent for analytic inference."
     },
     "coefficients": {
       "description": "Coefficients per probability, in design order.",
@@ -257,7 +257,7 @@
       "type": "array"
     },
     "quantiles": {
-      "description": "Requested probabilities.",
+      "description": "Input probabilities in increasing order, one per coefficient vector.",
       "items": {
         "format": "double",
         "type": "number"

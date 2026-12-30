@@ -1,4 +1,9 @@
 //! Monotone finite-volume chain approximation to a log-utility savings problem.
+//!
+//! Use [`crate::continuous_economy()`] with transition intensities per unit time. The
+//! forward equation evolves cell masses. Density on an irregular grid also depends on
+//! cell widths.
+
 use super::cohorts::{bracket, controls, failed, invalid};
 use crate::{
     SparseIoEdge, check_finite, check_work, check_workspace, macro_econ::sparse_io::sparse_solve,
@@ -17,16 +22,16 @@ pub enum ContinuousMarket {
     Fixed {
         /// Net real asset return per time unit.
         rate: f64,
-        /// Positive wage per efficiency unit.
+        /// Positive flow of real wages per labor efficiency unit per unit time.
         wage: f64,
     },
     /// Cobb-Douglas production financed by both types of saving.
     Production {
-        /// Positive flow productivity.
+        /// Positive flow output per unit time at unit capital and labor inputs.
         productivity: f64,
-        /// Capital exponent in (0, 1).
+        /// Elasticity of flow output to capital, strictly between zero and one.
         capital_share: f64,
-        /// Nonnegative capital depreciation intensity.
+        /// Nonnegative proportional capital loss rate per unit of generator time.
         depreciation: f64,
         /// Positive bracket for stationary per-capita capital demand.
         capital_bounds: [f64; 2],
@@ -49,26 +54,34 @@ pub struct IlliquidGrid {
 }
 
 /// Continuous-time savings with Poisson labor risk and state constraints.
+///
+/// [`crate::continuous_economy()`] uses intensities per unit time. Each productivity
+/// multiplier lasts one `step`. An empty shock sequence requests only the stationary
+/// allocation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ContinuousSpec {
-    /// Increasing liquid grid in consumption units, first node is the borrowing limit.
+    /// At least two strictly increasing liquid holdings in consumption units. The
+    /// first node sets the borrowing limit.
     pub assets: Vec<f64>,
     /// Positive labor efficiencies in generator order.
     pub income: Vec<f64>,
-    /// Row generator with nonnegative off-diagonal intensities and zero row sums.
+    /// Square generator with one row per current income state. Off-diagonal entries
+    /// are nonnegative jump intensities to destination states. Choose diagonal entries
+    /// so each row sums to zero within 1e-12.
     pub generator: Vec<Vec<f64>>,
-    /// Positive instantaneous subjective discount rate.
+    /// Positive instantaneous discount rate in the time units of the income generator.
     pub discount: f64,
     /// Fixed prices or endogenous wage and return.
     pub market: ContinuousMarket,
-    /// Optional second asset and costly transfer menu.
+    /// Illiquid stock and transfer menu. Omit to allow only liquid saving.
     pub illiquid: Option<IlliquidGrid>,
     /// Temporary positive productivity multipliers by interval under production.
     /// Beyond the last interval productivity returns to its stationary level.
     #[serde(default)]
     pub shocks: Vec<f64>,
-    /// Positive interval length in time units.
+    /// Positive length of each announced productivity interval in generator time
+    /// units. Required even for a stationary solve.
     pub step: f64,
     /// Absolute equation and market tolerance in [1e-14, 1e-4].
     pub tolerance: f64,
@@ -79,16 +92,19 @@ pub struct ContinuousSpec {
 }
 
 /// Policy at the beginning of an interval and population entering that interval.
+///
+/// Node vectors follow the ordering in [`crate::ContinuousFit`]. Use `mass` for
+/// population averages and `density` for comparison across cells of different widths.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ContinuousDate {
     /// Net real return before liquid holding costs.
     pub rate: f64,
-    /// Wage per labor efficiency unit.
+    /// Real wage flow per unit of labor efficiency at the start of the interval.
     pub wage: f64,
     /// Expected discounted lifetime utility by node.
     pub value: Vec<f64>,
-    /// Consumption flow by node.
+    /// Optimal consumption per unit time at each joint wealth and income node.
     pub consumption: Vec<f64>,
     /// Liquid saving rates net of transfers and costs.
     pub drift: Vec<f64>,
@@ -98,11 +114,11 @@ pub struct ContinuousDate {
     pub mass: Vec<f64>,
     /// Probability density with respect to the reported grid weights.
     pub density: Vec<f64>,
-    /// Marginal probabilities by income state.
+    /// Marginal cell mass summed over both asset dimensions in generator order.
     pub income_mass: Vec<f64>,
     /// Aggregate net liquid plus illiquid wealth.
     pub capital: f64,
-    /// Mean consumption flow.
+    /// Population-weighted consumption per person per unit time.
     pub consumption_mean: f64,
     /// Fraction at the liquid borrowing constraint.
     pub hand_to_mouth: f64,
@@ -116,7 +132,7 @@ pub struct ContinuousDate {
     pub hjb_error: f64,
     /// Maximum absolute forward equation residual on cell probabilities.
     pub kfe_error: f64,
-    /// Number of policy evaluations.
+    /// Policy evaluations used to solve the value equation at this date.
     pub iterations: usize,
 }
 
@@ -125,15 +141,15 @@ pub struct ContinuousDate {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ContinuousFit {
-    /// Liquid holdings in ascending order.
+    /// Liquid grid in ascending order, the fastest-varying state coordinate.
     pub assets: Vec<f64>,
     /// Illiquid holdings, a single zero for a one-asset problem.
     pub illiquid_assets: Vec<f64>,
-    /// Labor efficiencies in generator order.
+    /// Labor efficiency labels in the row order of the income generator.
     pub income: Vec<f64>,
     /// Product of finite-volume cell widths at each state.
     pub weights: Vec<f64>,
-    /// Invariant allocation at baseline productivity.
+    /// Stationary policy and invariant cell masses before the first announced change.
     pub stationary: ContinuousDate,
     /// Response in chronological order, one record per requested interval.
     pub path: Vec<ContinuousDate>,
@@ -809,15 +825,55 @@ impl<'a> Grid<'a> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Liquid and optional illiquid asset nodes, Poisson labor states,
-///   log-utility discount rate, price closure, optional anticipated interval
-///   productivity multipliers and residual limits. Times use the generator's units.
+/// * `spec` - [`crate::ContinuousSpec`]. Supply at least two increasing liquid nodes and
+///   a square generator in income order. Each off-diagonal entry is a nonnegative jump
+///   intensity per unit time and each row sums to zero. Use that time unit for the
+///   positive discount rate and interval length. With fixed prices leave shocks empty.
+///   With production, each positive shock multiplier applies for one interval before
+///   productivity eventually returns to baseline. Adding [`crate::IlliquidGrid`] permits
+///   costly transfers between assets.
+///
+/// # Returns
+///
+/// A [`crate::ContinuousFit`] with grid weights, invariant population and policy, plus
+/// one allocation per requested interval. The terminal mass and its distance from
+/// stationarity refer to the end of the final interval.
 ///
 /// # Errors
 ///
 /// Rejects invalid intensities, multiple invariant classes, unproductive grids,
 /// unpaid borrowing costs, escaping mass, excessive work or storage, unresolved
 /// terminal conditions and unsuccessful policy or price iterations.
+///
+/// # References
+///
+/// - Achdou, Han, Lasry, Lions and Moll (2017), [Income and Wealth Distribution in
+///   Macroeconomics: A Continuous-Time Approach](https://doi.org/10.3386/w23732).
+///   The coupled value and distribution equations motivate the scheme. This solver
+///   uses log utility and a finite menu for any illiquid transfers.
+///
+/// # Examples
+///
+/// Use a two-state intensity matrix with stationary production and a single liquid
+/// asset. The diagonal entries offset the outgoing intensities.
+///
+/// ```
+/// use finstack_quant_econ::{ContinuousMarket, ContinuousSpec, continuous_economy};
+///
+/// let fit = continuous_economy(&ContinuousSpec {
+///     assets: vec![1.0, 2.0, 3.0], income: vec![1.0, 1.0],
+///     generator: vec![vec![-2.0, 2.0], vec![1.0, -1.0]], discount: 2.0,
+///     market: ContinuousMarket::Production {
+///         productivity: 1.0, capital_share: 0.5, depreciation: 0.0,
+///         capital_bounds: [0.5, 1.5],
+///     },
+///     illiquid: None, shocks: vec![], step: 1.0, tolerance: 1e-10,
+///     boundary_tolerance: 1e-6, max_iterations: 100,
+/// })?;
+/// assert_eq!(fit.stationary.income_mass.len(), 2);
+/// assert!(fit.path.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn continuous_economy(spec: &ContinuousSpec) -> Result<ContinuousFit> {
     Grid::new(spec)?.transition()
 }

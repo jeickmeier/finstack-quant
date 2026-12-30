@@ -1,3 +1,5 @@
+//! Mixed-frequency VAR tests check that observed releases constrain every path and later
+//! revisions leave earlier vintages unchanged.
 //! Closed-form and independent quadrature controls in golden/mixed_frequency.md.
 
 use finstack_quant_core::Result;

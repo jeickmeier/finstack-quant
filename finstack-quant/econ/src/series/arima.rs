@@ -93,19 +93,56 @@ pub struct ArimaFit {
 /// The conditional information criteria are comparable only on a shared
 /// response sample and differencing order.
 ///
+/// The MA sign and zero presample shocks follow the conditional sum of squares
+/// convention in R. Here the constant is the
+/// intercept in the differenced equation. For seasonal factors, regressors
+/// or exact Gaussian likelihood use [`crate::sarima()`].
+///
 /// # Arguments
 ///
-/// * `y` - Finite, equally spaced original levels, oldest first. Supply enough
-///   rows to leave positive residual degrees of freedom after differencing,
-///   conditioning and estimating all terms. Resolve missing dates before fitting.
-/// * `spec` - AR, differencing and MA orders, intercept choice, optional AR
-///   selection by BIC and positive forecast horizon.
+/// * `y` - Finite, equally spaced levels in chronological order, before any
+///   differencing. Resolve gaps before fitting. After dropping `d + p` rows, leave
+///   more observations than `p + q` plus the optional intercept.
+/// * `spec` - In [`crate::ArimaSpec`], set `d` to zero, one or two and choose the AR
+///   and MA lag counts. Set `select_p` only with zero MA lags to compare AR orders
+///   from zero through `p` by BIC. The intercept enters after differencing. The
+///   positive horizon counts future sampling periods.
+///
+/// # Returns
+///
+/// The selected [`crate::ArimaFit`] reports coefficients and innovations on
+/// the differenced scale. Forecasts and forecast error variances cover steps
+/// one through `horizon` in original units and squared units respectively.
+/// The variance path treats fitted parameters as known.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{ArimaSpec, arima};
+///
+/// let model = ArimaSpec {
+///     p: 0, d: 1, q: 0, intercept: true, select_p: false, horizon: 3,
+/// };
+/// let fit = arima(&[1., 3., 4., 7., 9.], &model)?;
+/// assert_eq!(fit.n_obs, 4);
+/// assert_eq!(fit.forecasts.len(), 3);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid orders, deficient designs, zero or unresolved innovation variance,
 /// unresolved or inadmissible roots, and excessive work or memory. Returns
 /// a computation error for failed optimization or unrepresentable results.
+///
+/// # References
+///
+/// - Hyndman and Athanasopoulos (2021),
+///   [Forecasting: Principles and Practice](https://otexts.com/fpp3/arima.html).
+///   Chapter 9 covers differencing, ARIMA equations and forecasts.
+/// - R Core Team,
+///   [ARIMA Modelling of Time Series](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/arima.html).
+///   See the conditional sum of squares initialization and MA sign convention.
 pub fn arima(y: &[f64], spec: &ArimaSpec) -> Result<ArimaFit> {
     validate(y.len(), spec)?;
     let x = transform(y, spec.d as u8 + 1)?;

@@ -1,4 +1,8 @@
 //! Joint orthogonal projection on arbitrary categorical designs.
+//!
+//! Peel singleton levels across all dimensions before constructing the
+//! retained dummy matrix. Its numerical rank charges redundant levels only
+//! once against residual degrees of freedom.
 
 use super::estimation::{StaticPanelData, Transformed};
 use crate::{check_work, check_workspace, map_core_numeric, max_abs};

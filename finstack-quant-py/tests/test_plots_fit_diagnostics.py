@@ -56,6 +56,63 @@ def test_forecast_series_preserves_model_names_and_signed_errors() -> None:
         fit.plot(summary=-1, ax=ax)
 
 
+@pytest.mark.parametrize(("policy", "published"), [("first", 100.0), ("latest", 999.0)])
+def test_forecast_paths_align_reordered_submissions_with_gaps_and_publications(policy: str, published: float) -> None:
+    spec = json.loads(econ.schema.get("forecast_evaluation_spec.schema.json"))["examples"][0]
+    review = spec["schedule"][0]
+    spec["policy"] = policy
+    spec["as_of"] = 60
+    spec["schedule"] = [
+        {
+            **review,
+            "id": "q5",
+            "origin": 4,
+            "origin_end": 40,
+            "period": 5,
+            "period_end": 50,
+            "decision": 40,
+            "cutoff": 39,
+        },
+        review,
+        {
+            **review,
+            "id": "q4",
+            "origin": 3,
+            "origin_end": 30,
+            "period": 4,
+            "period_end": 40,
+            "decision": 30,
+            "cutoff": 29,
+        },
+    ]
+    spec["forecasts"] = [
+        {"schedule_id": "q5", "model": "management", "issued": 39, "value": 114.0},
+        {"schedule_id": "q4", "model": "seasonal", "issued": 28, "reason": "Missing inputs"},
+        *spec["forecasts"],
+        {"schedule_id": "q4", "model": "challenger", "issued": 29, "value": 0.0},
+    ]
+    spec["actuals"].append({**spec["actuals"][0], "id": "q4-first", "period": 4, "available": 45, "value": 108.0})
+    fit = econ.evaluate_forecasts(spec)
+    fig = Figure()
+    ax = fig.subplots()
+    assert fit.plot.paths(ax=ax) is ax
+    FigureCanvasAgg(fig).draw()
+    assert [tick.get_text() for tick in ax.get_xticklabels()] == ["review", "q4", "q5"]
+    assert ax.get_ylabel() == "USD"
+    assert [line.get_label() for line in ax.lines] == [
+        "challenger",
+        "management",
+        "seasonal",
+        f"Actual ({policy} release)",
+    ]
+    np.testing.assert_array_equal(ax.lines[0].get_ydata(), [101.0, 0.0, np.nan])
+    np.testing.assert_array_equal(ax.lines[1].get_ydata(), [110.0, np.nan, 114.0])
+    np.testing.assert_array_equal(ax.lines[2].get_ydata(), [96.0, np.nan, np.nan])
+    np.testing.assert_array_equal(ax.lines[3].get_ydata(), [published, 108.0, np.nan])
+    with pytest.raises(ValueError, match="summary index"):
+        fit.plot.paths(summary=1, ax=ax)
+
+
 def test_signal_horizon_and_date_axes_preserve_native_decimal_coordinates() -> None:
     spec = json.loads(econ.schema.get("evaluate_signals_spec.schema.json"))["examples"][0]
     fit = econ.evaluate_signals(spec)

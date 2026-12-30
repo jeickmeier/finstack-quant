@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "aic",
-          "description": "Akaike information criterion.",
+          "description": "Akaike criterion with penalty twice the parameter count.",
           "type": "string"
         },
         {
@@ -15,7 +15,7 @@
         },
         {
           "const": "bic",
-          "description": "Bayesian information criterion.",
+          "description": "Bayesian criterion with log sample size penalty per parameter.",
           "type": "string"
         },
         {
@@ -57,7 +57,7 @@
     },
     "SarimaFixed": {
       "additionalProperties": false,
-      "description": "Fully specified parameter point for filtering without optimization.",
+      "description": "Fully specified parameter point for filtering without optimization.\n\nSupply finite coefficients for exactly one [`crate::SarimaOrder`]. Match\neach factor length to its degree and leave absent factors empty. Supply\nthe factors separately, before generating cross-lags by multiplication.",
       "properties": {
         "ar": {
           "description": "Ordinary AR coefficients in increasing lag order.",
@@ -81,7 +81,7 @@
           "type": "array"
         },
         "regression": {
-          "description": "Level regressor slopes in supplied column order.",
+          "description": "One slope per level regressor, in supplied column order and in series\nunits per unit of that regressor. Leave empty for a univariate fit.",
           "items": {
             "format": "double",
             "type": "number"
@@ -89,7 +89,7 @@
           "type": "array"
         },
         "seasonal_ar": {
-          "description": "Seasonal AR coefficients starting at one period.",
+          "description": "Seasonal AR slopes at one, two and subsequent multiples of `period`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -97,7 +97,7 @@
           "type": "array"
         },
         "seasonal_ma": {
-          "description": "Seasonal MA coefficients starting at one period, positive shock convention.",
+          "description": "Seasonal MA slopes on positive-sign shocks at multiples of `period`,\nin increasing lag order starting with one seasonal lag.",
           "items": {
             "format": "double",
             "type": "number"
@@ -136,14 +136,14 @@
         },
         {
           "const": "css_exact",
-          "description": "Start exact maximum likelihood at the conditional estimate.",
+          "description": "Initialize with CSS on the common trimmed sample, then score by exact likelihood.",
           "type": "string"
         }
       ]
     },
     "SarimaOrder": {
       "additionalProperties": false,
-      "description": "Multiplicative (p,d,q) × (P,D,Q) orders.",
+      "description": "Multiplicative (p,d,q) × (P,D,Q) orders.\n\nThe sum of the four AR and MA degrees may not exceed 32. A seasonal\ncoefficient at index zero acts at lag `period`. Multiplication generates\nadditional cross-lags without adding free parameters.",
       "properties": {
         "d": {
           "description": "Ordinary differences, zero through two.",
@@ -152,13 +152,13 @@
           "type": "integer"
         },
         "p": {
-          "description": "Ordinary AR factor degree.",
+          "description": "Number of consecutive ordinary AR coefficients, starting at lag one.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "q": {
-          "description": "Ordinary MA factor degree.",
+          "description": "Number of consecutive ordinary MA coefficients, starting at lag one.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -197,7 +197,7 @@
       "oneOf": [
         {
           "const": "grid",
-          "description": "Fit every listed model.",
+          "description": "Attempt every listed order and compare all defined scores.",
           "type": "string"
         },
         {
@@ -212,7 +212,7 @@
       "oneOf": [
         {
           "const": "none",
-          "description": "No deterministic constant.",
+          "description": "Set the stationary equation intercept to zero.",
           "type": "string"
         },
         {
@@ -232,7 +232,7 @@
       "description": "Regressors derived from the Gregorian calendar for flow series.",
       "properties": {
         "easter_days": {
-          "description": "Number of days immediately preceding Easter Sunday, from one through 25.",
+          "description": "Number of days immediately preceding Easter Sunday, from one through 25.\nOmit to exclude the Easter regressor.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -265,7 +265,7 @@
           "type": "number"
         },
         "limit": {
-          "description": "Maximum number of newly selected intervention dates.",
+          "description": "Maximum number of new intervention dates, from one through the sample length.\nPreviously supplied interventions do not count against this limit.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -288,7 +288,7 @@
       "description": "Dated deterministic effect in the level regression.",
       "properties": {
         "decay": {
-          "description": "Per-period retention in (0,1), required only for temporary changes.",
+          "description": "Per-period retention strictly between zero and one for temporary changes.\nOmit for a pulse or permanent shift.",
           "format": "double",
           "type": [
             "number",
@@ -297,7 +297,7 @@
         },
         "kind": {
           "$ref": "#/$defs/SeasonalKind",
-          "description": "Shape of the intervention."
+          "description": "Effect pattern beginning in the specified month or quarter."
         },
         "period": {
           "description": "One-based month or quarter within that year.",
@@ -358,7 +358,7 @@
       "oneOf": [
         {
           "const": "additive",
-          "description": "Work in observed units.",
+          "description": "Estimate and extract effects directly in the supplied flow units.",
           "type": "string"
         },
         {
@@ -498,7 +498,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional calendar columns before any intervention regressors."
+      "description": "Optional calendar columns before any intervention regressors. Omit to\nexclude trading-day, leap-year and Easter effects from the regression."
     },
     "criterion": {
       "$ref": "#/$defs/SarimaCriterion",
@@ -513,7 +513,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional automatic intervention search after transformation selection."
+      "description": "Optional automatic intervention search after transformation selection.\nOmit to use only the interventions supplied explicitly."
     },
     "differencing": {
       "anyOf": [
@@ -577,16 +577,16 @@
     },
     "search": {
       "$ref": "#/$defs/SarimaSearch",
-      "description": "Grid search or stepwise search from the first candidate."
+      "description": "Grid search or stepwise search starting from the first successful candidate."
     },
     "start_period": {
-      "description": "One-based quarter or month of the first observation.",
+      "description": "First quarter from one through four or first month from one through twelve,\nconsistent with the number of observations per year.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "start_year": {
-      "description": "Gregorian year of the first observation.",
+      "description": "Gregorian year of the first observation, from 1600 through 9999. The entire\nextended sample, including filter padding, must stay within 1583–9999.",
       "format": "int32",
       "type": "integer"
     },
@@ -596,7 +596,7 @@
     },
     "transform": {
       "$ref": "#/$defs/SeasonalTransform",
-      "description": "Transformation of original levels before fitting."
+      "description": "Observation scale for the regression. Log fitting requires positive levels.\nAutomatic selection compares transformations before detecting interventions."
     },
     "x11": {
       "anyOf": [
@@ -610,7 +610,7 @@
       "description": "Optional X-11 controls. Omission uses symmetric 3×5 and Henderson\n5 quarterly or 13 monthly with no irregular downweighting."
     },
     "y": {
-      "description": "At least four years of finite consecutive levels in observation units.",
+      "description": "Finite flow levels, oldest first, covering at least four complete years of\nobservations or five with revision analysis. Supply at most 120,000 rows.",
       "items": {
         "format": "double",
         "type": "number"

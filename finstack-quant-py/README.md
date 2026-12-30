@@ -147,9 +147,10 @@ curve.plot.discount_factors(ax=right)
 plt.show()
 ```
 
-Each chart returns a Matplotlib Axes. Omit `ax` to get a new figure, or
+Single-panel charts return a Matplotlib Axes. Omit `ax` to get a new figure, or
 pass a panel to build your own layout. Keep working with the returned axes
-to add reference lines, annotations or another series.
+to add reference lines, annotations or another series. An Econ exhibit
+returns its complete figure by default.
 
 Compare independent results with `reporting.plots`. For repricing, use
 `reporting.PriceProfile.sweep(levels, reprice)` and draw the resulting profile. The
@@ -172,11 +173,27 @@ fit.plot.influence(ax=right)
 plt.show()
 ```
 
+For linear, logistic, Huber and quantile regressions, `fit.to_pandas()`
+gives a labelled coefficient table. Use a DataFrame to keep the case names
+when predicting. For example, with the fitted regression above,
+
+```python
+import pandas as pd
+from finstack_quant.reporting import tables
+
+cases = pd.DataFrame({"market": [-1.5, 0.5]}, index=["Stress", "Base"])
+tables.show(tables.predictions(fit, cases))
+```
+
+The [econometrics guide](examples/notebooks/08_econometrics/README.md)
+links each estimator to a worked example, including the
+[comparison of cash flow forecasts](examples/notebooks/08_econometrics/borrower_regression.ipynb).
 Run [performance analytics](examples/notebooks/03_analytics/performance_analytics.ipynb)
 and [risk and factor analytics](examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb)
 for performance, regression and risk examples.
-The [financial research notebook](examples/notebooks/08_econometrics/selection_and_rotation.ipynb)
-compares signal decay, holdout spreads and historical versus GARCH risk forecasts.
+Use [selection and rotation](examples/notebooks/08_econometrics/selection_and_rotation.ipynb)
+for signal decay and [changing exposures](examples/notebooks/08_econometrics/changing_exposures.ipynb)
+for historical and GARCH risk forecasts.
 
 ## Quick start
 

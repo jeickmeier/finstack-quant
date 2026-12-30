@@ -25,7 +25,7 @@
     },
     "ArdlSpec": {
       "additionalProperties": false,
-      "description": "A common set of drivers and a predeclared grid of lag orders.",
+      "description": "A common set of drivers and a predeclared grid of lag orders.\n\n[`crate::ardl()`] requires the lags of the largest candidate orders\neven when fitting a shorter equation. A missing quarter can therefore\nexclude several target dates from every score.",
       "properties": {
         "names": {
           "description": "Distinct driver names in column order at each lag. Include at least one.",
@@ -48,7 +48,7 @@
         },
         "start": {
           "default": null,
-          "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+          "description": "Earliest fiscal quarter for outcomes and their lagged inputs, inclusive.\nOmit to allow the entire supplied history.",
           "format": "int32",
           "type": [
             "integer",
@@ -174,7 +174,7 @@
   "properties": {
     "dynamics": {
       "$ref": "#/$defs/ArdlSpec",
-      "description": "Driver names, BIC candidate orders and optional seasonal effects."
+      "description": "[`crate::ArdlSpec`] for the original driver names, candidate orders and optional\nquarterly effects. Each driver is split internally into cumulative positive and negative\nchanges."
     },
     "horizon": {
       "description": "Last reported response horizon in quarters. Zero returns only the impact.",
@@ -191,7 +191,7 @@
       "type": "array"
     },
     "x": {
-      "description": "Complete raw driver levels in period-major order, one column per dynamics name.",
+      "description": "One finite row per quarter, with raw driver levels in `dynamics.names` order. Keep\ndriver history complete even for missing outcomes so cumulative changes are well\ndefined.",
       "items": {
         "items": {
           "format": "double",
@@ -202,7 +202,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Released outcomes in one unit per quarter. A missing value excludes affected lags.",
+      "description": "One finite outcome in consistent units per quarter, or `None` before release. Missing\nresponses exclude affected lag rows without compressing the time grid. At least one\noutcome must be available.",
       "items": {
         "format": "double",
         "type": [

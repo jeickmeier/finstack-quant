@@ -1,3 +1,6 @@
+//! Mean-group ARDL(1,1) example. Three entities share one regressor path across ten periods
+//! and each contributes its own outcome series.
+
 use crate::{ArdlOrder, PanelArdlMethod, PanelArdlRow, PanelArdlSpec, PanelArdlTrend};
 
 pub(super) fn panel_ardl() -> PanelArdlSpec {

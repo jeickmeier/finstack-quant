@@ -1,4 +1,9 @@
 //! Structural equation models, solution methods, inference and policy analysis.
+//!
+//! Start with [`crate::ModelSpec`] and [`crate::solve_policy()`] for dated equations.
+//! Check the equilibrium classification before interpreting responses from
+//! [`crate::dynamics()`] or testing shock recovery with [`crate::recoverability()`].
+
 pub(crate) mod constraints;
 pub(crate) mod counterfactual;
 pub(crate) mod defaults;

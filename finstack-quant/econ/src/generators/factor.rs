@@ -1,4 +1,7 @@
 //! Common factors, conditional covariance and structural observation equations.
+//! Primitive shocks are kept in simulation order. Quarterly factor outputs
+//! aggregate the unmasked monthly series, including any burn-in history.
+
 use super::{Budget, FactorDesign, GeneratorDesign, Layout, Simulation, invalid};
 use crate::{check_finite, structural::perturb::PrunedPolicy};
 use finstack_quant_core::{

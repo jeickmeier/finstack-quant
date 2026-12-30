@@ -1,4 +1,10 @@
-//! Feasible active-set least squares. See Nocedal and Wright (2006), §16.5.
+//! Feasible active-set least squares.
+//!
+//! Fix coordinates at their limits and solve for the remaining exposures.
+//! Moving toward that solution can activate another limit. A bound with the
+//! wrong multiplier sign must be released before accepting stationarity.
+//! See Nocedal and Wright (2006), [Numerical Optimization](https://doi.org/10.1007/978-0-387-40065-5),
+//! section 16.5.
 
 use super::search::{BoxProblem, Vector};
 use crate::map_core_numeric;

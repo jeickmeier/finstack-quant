@@ -2,7 +2,7 @@
   "$defs": {
     "SarimaFixed": {
       "additionalProperties": false,
-      "description": "Fully specified parameter point for filtering without optimization.",
+      "description": "Fully specified parameter point for filtering without optimization.\n\nSupply finite coefficients for exactly one [`crate::SarimaOrder`]. Match\neach factor length to its degree and leave absent factors empty. Supply\nthe factors separately, before generating cross-lags by multiplication.",
       "properties": {
         "ar": {
           "description": "Ordinary AR coefficients in increasing lag order.",
@@ -26,7 +26,7 @@
           "type": "array"
         },
         "regression": {
-          "description": "Level regressor slopes in supplied column order.",
+          "description": "One slope per level regressor, in supplied column order and in series\nunits per unit of that regressor. Leave empty for a univariate fit.",
           "items": {
             "format": "double",
             "type": "number"
@@ -34,7 +34,7 @@
           "type": "array"
         },
         "seasonal_ar": {
-          "description": "Seasonal AR coefficients starting at one period.",
+          "description": "Seasonal AR slopes at one, two and subsequent multiples of `period`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -42,7 +42,7 @@
           "type": "array"
         },
         "seasonal_ma": {
-          "description": "Seasonal MA coefficients starting at one period, positive shock convention.",
+          "description": "Seasonal MA slopes on positive-sign shocks at multiples of `period`,\nin increasing lag order starting with one seasonal lag.",
           "items": {
             "format": "double",
             "type": "number"
@@ -81,7 +81,7 @@
         },
         {
           "const": "css_exact",
-          "description": "Start exact maximum likelihood at the conditional estimate.",
+          "description": "Initialize with CSS on the common trimmed sample, then score by exact likelihood.",
           "type": "string"
         }
       ]

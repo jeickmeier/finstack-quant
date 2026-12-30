@@ -1,4 +1,6 @@
-//! Method references, data attribution and calibration metadata.
+//! Citation and attribution schemas. The KPSS example requests both a known reference and
+//! an unknown key so unresolved references appear in the output.
+
 use super::registry::econ_schema;
 use crate::{CitationFit, CitationMethod, CitationSpec};
 use finstack_quant_core::schema::SchemaArtifact;

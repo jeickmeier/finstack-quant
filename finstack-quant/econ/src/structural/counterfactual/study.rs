@@ -1,3 +1,9 @@
+//! Solve a common dated policy choice, then evaluate uncertainty and revisions.
+//!
+//! Expected losses average support-specific losses. The signed response box
+//! instead propagates the selected shifts from the fixed reference baseline.
+//! Revision decisions preserve implemented shifts and freeze elapsed outcomes.
+
 use super::{
     adapters::{news, reference, transform},
     bank,
@@ -17,10 +23,66 @@ use finstack_quant_core::Result;
 ///
 /// # Arguments
 ///
-/// * `spec` - Decision and information dates, ordered axes and units, forecast
-///   baseline and causal responses, optional rule, loss, bounds and posterior
-///   support. Date-major rows follow the caller's date order. A one-unit shift
-///   changes the path by the corresponding response column.
+/// * `spec` - A [`crate::CounterfactualSpec`] using information available by
+///   the decision period. List consecutive forecast dates from the following
+///   period in any order, then stack baseline outcomes within each date in
+///   that order. Supply either a fitted source or a matrix with one row per
+///   baseline entry and one column per instrument. Each column measures the
+///   effect of one shift in its declared units. Without a rule the solver
+///   minimizes expected quadratic loss, defaulting to an undiscounted sum of
+///   squares. Optional floors and caps constrain shifts in instrument units.
+///
+/// # Returns
+///
+/// A common shift vector in instrument order, the weighted path, expected
+/// losses and signed residuals. A non-exact rule can return `exact = false`
+/// with the nearest feasible solution. Optional diagnostics distinguish
+/// posterior dispersion from propagation of a fixed response interval.
+///
+/// # Errors
+///
+/// Rejects future vintages, gaps or duplicates on the forecast calendar,
+/// unsupported source horizons, inconsistent labels or dimensions, invalid
+/// weights, crossed bounds or endpoints and unimplementable exact rules.
+/// Model-bank identification, constrained solves, requested auxiliary studies
+/// and resource checks must also succeed.
+///
+/// # Examples
+///
+/// A one-unit rate intervention affects two forecast dates. Check the
+/// available decision and outcome axes before reading the target residuals.
+///
+/// ```
+/// use finstack_quant_econ::{counterfactual, CounterfactualSpec};
+///
+/// let fit = counterfactual(&CounterfactualSpec {
+///     decision: 0,
+///     vintage: 0,
+///     dates: vec![1, 2],
+///     outcomes: vec!["gap".into()],
+///     instruments: vec!["rate".into()],
+///     units: vec!["percentage points".into()],
+///     baseline: vec![1.0, 2.0],
+///     responses: vec![vec![1.0], vec![1.0]],
+///     ..Default::default()
+/// })?;
+/// assert_eq!(fit.shifts.len(), 1);
+/// assert_eq!(fit.path.len(), 2);
+/// assert_eq!(fit.errors.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// - Wolf and McKay (2022), [What Can Time-Series Regressions Tell Us About
+///   Policy Counterfactuals?](https://www.nber.org/papers/w30358). Rule changes
+///   are projected onto the supplied finite menu of response columns.
+/// - Barnichon and Mesters (2023), [A Sufficient Statistics Approach for
+///   Macro Policy](https://doi.org/10.1257/aer.20220581). The
+///   optimum here applies a quadratic loss to a linear response map.
+/// - Caravello, McKay and Wolf (2024), [Evaluating Monetary Policy
+///   Counterfactuals: When Do We Need Structural Models?](https://www.nber.org/papers/w32988).
+///   The optional bank integrates a finite set of models and parameter points.
 pub fn counterfactual(spec: &CounterfactualSpec) -> Result<CounterfactualFit> {
     let s = spec;
     validate(s)?;

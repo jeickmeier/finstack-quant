@@ -1,4 +1,9 @@
 //! Censored and truncated linear regression.
+//!
+//! A boundary observation contributes tail mass to a censored likelihood.
+//! A truncated sample instead conditions each density on the open interval.
+//! The distinction carries through to fitted means and slope derivatives.
+
 use super::common::{Design, budget, log_phi, observed};
 use crate::regression::require_score_overlap;
 use crate::{check_finite, optimize::minimize_checked, scale::Standardized, with_intercept_name};
@@ -18,7 +23,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CensoredModel {
-    /// Gaussian Tobit.
+    /// Gaussian Tobit with probability mass at each observed censoring limit.
     Normal,
     /// Logistic errors with unit logistic scale before multiplication by scale.
     Logistic,
@@ -29,6 +34,11 @@ pub enum CensoredModel {
 }
 
 /// Sample and observation limits for a censored or truncated regression.
+///
+/// Choose the model according to what happens outside the observation
+/// limits. For censoring, record the limit in place of the latent outcome.
+/// For truncation, supply only retained interior rows. The intercept and
+/// error scale count toward the limit of 32 fitted parameters.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CensoredSpec {
@@ -42,7 +52,7 @@ pub struct CensoredSpec {
     pub lower: Option<f64>,
     /// Upper limit in outcome units, absent for an unbounded right tail.
     pub upper: Option<f64>,
-    /// Distribution and observation rule.
+    /// Error distribution and rule for interpreting outcomes at the supplied limits.
     pub model: CensoredModel,
 }
 
@@ -50,7 +60,7 @@ pub struct CensoredSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CensoredEffect {
-    /// Regressor name.
+    /// Slope label in the original predictor design, excluding the intercept.
     pub name: String,
     /// Change in probability of an interior observation per regressor unit.
     pub probability: f64,
@@ -68,13 +78,13 @@ pub struct CensoredEffect {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CensoredFit {
-    /// Fitted observation rule.
+    /// Fitted error distribution and censoring or truncation convention.
     pub model: CensoredModel,
-    /// Intercept followed by slope names.
+    /// Intercept followed by slope labels indexing coefficients and both covariance axes.
     pub names: Vec<String>,
     /// Latent location coefficients in input units.
     pub coefficients: Vec<f64>,
-    /// Observed-information covariance in coefficient order.
+    /// Observed-information covariance of location coefficients, excluding the error scale.
     pub covariance: Vec<Vec<f64>>,
     /// Error scale in outcome units, equal to standard deviation for Gaussian errors.
     pub scale: f64,
@@ -88,7 +98,7 @@ pub struct CensoredFit {
     pub effects: Vec<CensoredEffect>,
     /// Total maximized log likelihood in input units.
     pub log_likelihood: f64,
-    /// Accepted quasi-Newton steps.
+    /// Number of accepted quasi-Newton steps before convergence.
     pub iterations: usize,
 }
 
@@ -173,13 +183,31 @@ impl CensoredModel {
 /// Fit a Tobit or truncated normal model by maximum likelihood.
 ///
 /// # Arguments
-/// * `spec` - One finite design row per outcome, slope labels, distribution and
-///   at least one finite limit. Censoring places mass at each specified limit.
-///   Truncation conditions the likelihood on strict inclusion.
+///
+/// * `spec` - Pair each finite observed response in [`crate::CensoredSpec`] with one
+///   row of finite predictors in label order, excluding the automatic intercept. Give
+///   at least one finite bound in response units, with the lower strictly below the
+///   upper if both are set. Censored observations equal the relevant limit. Truncated
+///   observations must all lie strictly inside. The interior sample must exceed the
+///   number of slopes plus one.
+///
+/// # Returns
+///
+/// Location estimates, scale and fitted observed means in row order.
+/// Each slope has an average derivative decomposition. For censoring,
+/// `observed` includes movements onto or off the limits. For truncation
+/// it measures the derivative of the mean conditional on inclusion.
 ///
 /// # Errors
 /// Rejects inconsistent support, insufficient interior data, rank deficiency
 /// and nonfinite or unidentified likelihood estimates.
+///
+/// # References
+///
+/// Tobin (1958), [Estimation of Relationships for Limited Dependent
+/// Variables](https://doi.org/10.2307/1907382) describes the Gaussian
+/// censoring model. Logistic and extreme-value errors and the conditional
+/// truncated-normal likelihood are separate choices here.
 pub fn censored(spec: &CensoredSpec) -> Result<CensoredFit> {
     let n = spec.y.len();
     let k = spec.names.len() + 1;

@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "two_sided",
-          "description": "Test differences of either sign.",
+          "description": "Count departures in either direction using the absolute statistic.",
           "type": "string"
         },
         {
@@ -47,7 +47,7 @@
           "type": "string"
         },
         "null_value": {
-          "description": "Hypothesized value in metric units.",
+          "description": "Hypothesized value in output units, zero when the null map is empty.",
           "format": "double",
           "type": "number"
         },
@@ -104,12 +104,12 @@
     },
     "JointMetricSpec": {
       "additionalProperties": false,
-      "description": "Hypotheses and circular resampling settings for aligned, consecutive observations.",
+      "description": "Hypotheses and circular resampling settings for aligned, consecutive observations.\n\nInput labels determine the matrix width. Metric labels come from the\ncallback and may be entirely different. Draws resample whole rows to\npreserve dependence among input columns and all derived statistics.",
       "properties": {
         "adjustment": {
           "$ref": "#/$defs/PValueAdjustment",
           "default": "romano_wolf",
-          "description": "Correction for the p-values. Defaults to Romano–Wolf."
+          "description": "Correction for the p-values. Defaults to Romano–Wolf. Simultaneous\nintervals always use a single-step maximum, independent of this choice."
         },
         "alternative": {
           "$ref": "#/$defs/Alternative",
@@ -117,7 +117,7 @@
           "description": "Common alternative for all metrics. Defaults to two-sided."
         },
         "block_length": {
-          "description": "Consecutive observations per block, from one to half the row count.",
+          "description": "Consecutive observations per block, from one to half the row count.\nBlocks wrap at the sample end. A length of one resamples individual dates.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -129,7 +129,7 @@
           "type": "number"
         },
         "names": {
-          "description": "Unique nonblank input names in matrix column order.",
+          "description": "One nonblank name per input column, unique after trimming.\nInclude at least one column in the exact order used by the callback.",
           "items": {
             "type": "string"
           },
@@ -141,7 +141,7 @@
             "type": "number"
           },
           "default": {},
-          "description": "Finite nulls in metric units keyed by every output label, or empty for all zeros.",
+          "description": "Finite nulls in metric units keyed by every output label, or empty\nfor all zeros. A scalar requires the single key `value` if specified.",
           "type": "object"
         },
         "replications": {
@@ -261,7 +261,7 @@
   ],
   "properties": {
     "covariance": {
-      "description": "Bootstrap sample covariance matrix in the same order on both axes.",
+      "description": "Square sample covariance of the bootstrap estimates, in products\nof output units. Both axes follow `metrics`, independent of input names.",
       "items": {
         "items": {
           "format": "double",
@@ -279,7 +279,7 @@
       "type": "array"
     },
     "n_obs": {
-      "description": "Number of aligned dates.",
+      "description": "Number of complete input rows, each representing one observation date.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

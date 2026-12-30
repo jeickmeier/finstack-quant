@@ -1,4 +1,8 @@
 //! Shared panel and single-series unrestricted error-correction row.
+//!
+//! The row order is shared by the panel and time-series estimators. A driver
+//! with zero lag order uses the current level. All other drivers use a lagged
+//! level and changes starting at the current date.
 
 /// Append y level, driver levels, lagged Δy and lag-major Δx columns.
 /// Callers check the complete history and the dimensions before iteration.

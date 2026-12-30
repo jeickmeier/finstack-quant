@@ -1,4 +1,8 @@
 //! Redescending M and high-breakdown regression.
+//!
+//! The score controls how much each residual contributes to the estimate. Inspect the
+//! final weights and scale together. Redescending scores can assign zero weight to an
+//! observation while preserving its fitted value and residual.
 use super::common::{controls, design, sandwich};
 use crate::{RobustFit, RobustSpec, regression, robust, with_intercept_name};
 use finstack_quant_core::{
@@ -18,6 +22,9 @@ const M_C: f64 = 4.685;
 const HUBER_C: f64 = 1.345;
 
 /// Resistant regression criterion and initialization.
+///
+/// Huber and bisquare start from least squares. Fast-S and MM sample elemental subsets,
+/// so the supplied seed and number of starts affect which local solution is found.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ResistantMethod {
@@ -42,18 +49,24 @@ pub enum ResistantMethod {
 }
 
 /// Sample and controls for resistant linear regression.
+///
+/// Each row contributes one response. The number of terms includes the optional constant
+/// and must be smaller than the sample size.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResistantSpec {
-    /// Finite row-major slopes, excluding the implicit constant.
+    /// Finite predictors flattened by observation in `names` order, excluding the
+    /// constant. An intercept-only model takes an empty vector.
     pub x: Vec<f64>,
-    /// Finite responses in observation order.
+    /// One finite response per observation, aligned with the rows of `x`.
     pub y: Vec<f64>,
-    /// Unique labels in slope order.
+    /// Unique slope labels in predictor column order, excluding the fitted constant.
     pub names: Vec<String>,
     /// Include a leading constant.
     pub intercept: bool,
-    /// Score, scale rule and initialization controls.
+    /// Choose the score, residual scale and initialization in
+    /// [`crate::ResistantMethod`]. Fast-S and MM need more than two rows per fitted
+    /// term.
     pub method: ResistantMethod,
     /// Relative change threshold in (0,1) for fitted values and scale.
     pub tolerance: f64,
@@ -62,6 +75,9 @@ pub struct ResistantSpec {
 }
 
 /// Resistant estimates with independent-observation empirical sandwich uncertainty.
+///
+/// Coefficient and covariance axes follow `names`. Residuals and robustness weights
+/// retain the full training order, including observations with zero final weight.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResistantFit {
@@ -71,9 +87,11 @@ pub struct ResistantFit {
     pub coefficients: Vec<f64>,
     /// Robust residual scale in response units.
     pub scale: f64,
-    /// Estimated responses in training order.
+    /// Fitted responses in original units and input order, including zero-weight
+    /// observations.
     pub fitted: Vec<f64>,
-    /// Observed minus fitted responses.
+    /// Observed minus fitted values in response units, before weighting and in training
+    /// order.
     pub residuals: Vec<f64>,
     /// Final IRLS weights in `[0,1]`, zero for rejected points.
     pub weights: Vec<f64>,
@@ -279,12 +297,50 @@ fn fast_s(
 /// scale cross term. Fast-S is a stochastic search for a local minimum.
 ///
 /// # Arguments
-/// * `spec` - Finite sample and score choice. Fast-S and MM require more
-///   than twice as many observations as coefficients and seeded starts.
+///
+/// * `spec` - Supply a [`crate::ResistantSpec`] with finite observation-major predictors,
+///   aligned responses, slope names and an optional constant. Choose the score and
+///   initialization in [`crate::ResistantMethod`]. Each fit needs more observations than
+///   terms. Fast-S and MM require more than twice that term count and seeded starts. Use a
+///   relative tolerance in (0, 1) and a positive refinement limit.
+///
+/// # Returns
+///
+/// A [`crate::ResistantFit`] in original units, including residual scale, final weights,
+/// iteration counts and a coefficient covariance conditional on that scale.
+/// `usable_starts` describes preliminary S fits only.
 ///
 /// # Errors
+///
 /// Rejects invalid designs or controls, zero scale, exhausted starts, singular
 /// score derivatives, nonconvergence and excessive work.
+///
+/// # References
+///
+/// * Huber (1964), [Robust Estimation of a Location
+///   Parameter](https://doi.org/10.1214/aoms/1177703732). The Huber option uses an iterated
+///   residual scale.
+/// * Salibián-Barrera and Yohai (2006), [A Fast Algorithm for S-Regression
+///   Estimates](https://doi.org/10.1198/106186006X113629). This implementation refines the best
+///   surviving preliminary start.
+/// * Yohai (1987), [High Breakdown-Point and High Efficiency Robust Estimates for
+///   Regression](https://doi.org/10.1214/aos/1176350366). MM uses a bisquare score with the
+///   initial S scale held fixed.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{ResistantMethod, ResistantSpec, resistant};
+///
+/// let fit = resistant(&ResistantSpec {
+///     x: vec![], names: vec![], intercept: true,
+///     y: vec![-10., -1., 0., 1., 10.], method: ResistantMethod::Huber,
+///     tolerance: 1e-8, max_iterations: 100,
+/// })?;
+/// assert_eq!(fit.names, ["intercept"]);
+/// assert!(fit.weights[0] < fit.weights[1]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn resistant(spec: &ResistantSpec) -> Result<ResistantFit> {
     controls(spec.tolerance, spec.max_iterations)?;
     let steps = match spec.method {

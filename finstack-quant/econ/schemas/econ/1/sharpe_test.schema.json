@@ -42,7 +42,7 @@
       "type": "number"
     },
     "n_obs": {
-      "description": "Number of matched return periods.",
+      "description": "Number of aligned periods used for both ratios and paired inference.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -58,12 +58,12 @@
       "type": "number"
     },
     "sharpe_a": {
-      "description": "Annualized arithmetic mean excess return divided by sample risk for A.",
+      "description": "A's mean excess return divided by sample standard deviation, scaled by the square root of periods per year.",
       "format": "double",
       "type": "number"
     },
     "sharpe_b": {
-      "description": "Annualized arithmetic mean excess return divided by sample risk for B.",
+      "description": "B's ratio on the same annualization scale and matched observations.",
       "format": "double",
       "type": "number"
     },

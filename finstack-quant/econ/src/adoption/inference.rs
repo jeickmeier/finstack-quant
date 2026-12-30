@@ -1,4 +1,9 @@
 //! Joint event-time inference on unit-level influence vectors.
+//!
+//! Keep point support separate from inference support. The covariance and
+//! pretrend tests use the latter. The pooled point estimate also includes
+//! post-entry contrasts whose uncertainty cannot be estimated.
+
 use super::estimation::*;
 use finstack_quant_core::math::summation::scaled_dot;
 use finstack_quant_core::math::{

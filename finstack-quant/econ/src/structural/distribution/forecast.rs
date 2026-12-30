@@ -1,4 +1,8 @@
 //! Krusell–Smith iteration with exact household mass propagation.
+//!
+//! Estimate the perceived law on the training path after burn-in. The audit
+//! path starts with stationary capital and feeds forecasts back into the law,
+//! keeping realized levels separate for the accuracy calculation.
 use super::{
     AggregateLawFit, AggregateLawSpec, ForecastAudit,
     study::{baseline, failed, invalid},

@@ -25,12 +25,12 @@
       "oneOf": [
         {
           "const": "aic",
-          "description": "Akaike information criterion.",
+          "description": "Akaike information criterion, with a penalty of two per additional lag.",
           "type": "string"
         },
         {
           "const": "bic",
-          "description": "Schwarz information criterion.",
+          "description": "Schwarz information criterion, penalizing each additional lag by the log of the common\nsample size.",
           "type": "string"
         }
       ]
@@ -105,7 +105,7 @@
       "oneOf": [
         {
           "const": "level",
-          "description": "A step in the intercept.",
+          "description": "An intercept shift from the reported break period onward, keeping the trend slope\nunchanged.",
           "type": "string"
         },
         {
@@ -161,7 +161,7 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Largest Bartlett lag in periods, required only for PP and KPSS variants.",
+      "description": "Largest Bartlett lag in periods. Required for Phillips–Perron and KPSS variants, absent\notherwise. Use less than the number of differences for Phillips–Perron or the level\ncount for KPSS.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -179,7 +179,7 @@
       ]
     },
     "frequency": {
-      "description": "Fixed positive integer cycles per sample below the Nyquist frequency for Fourier tests.",
+      "description": "Fixed integer cycles per sample for a Fourier test, positive and below\nNyquist. Omit when searching over frequencies. Fourier tests require\nexactly one frequency setting and other methods reject both.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -196,7 +196,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional information criterion. Omit for a fixed lag order."
+      "description": "Optional criterion minimized from zero through `lags` on common rows. Omit for a fixed\norder and for all Phillips–Perron or KPSS tests."
     },
     "lags": {
       "description": "Fixed augmentation order or largest candidate when searching. Zero for PP and KPSS.",
@@ -205,12 +205,12 @@
       "type": "integer"
     },
     "level": {
-      "description": "Marginal rejection probability strictly between zero and one.",
+      "description": "Marginal significance probability in (0, 1), at least `1 / (simulations + 1)` to allow\nrejection.",
       "format": "double",
       "type": "number"
     },
     "max_frequency": {
-      "description": "Alternative to frequency. Search integer frequencies one through this limit by RSS.",
+      "description": "Inclusive upper search limit in cycles per sample, positive and below\nNyquist. Minimize the residual sum of squares over integers from one\nthrough this limit. Omit for a fixed frequency or a non-Fourier test.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -235,10 +235,10 @@
     },
     "regression": {
       "$ref": "#/$defs/AdfRegression",
-      "description": "None, intercept or intercept and time trend, subject to the family's restrictions."
+      "description": "No deterministic term is allowed only for ADF, Phillips–Perron and HEGY. The\nunknown-break ADF and minimum LM methods require an intercept with trend. Other families\npermit an intercept or intercept with trend."
     },
     "season": {
-      "description": "HEGY cycle length in observations, from two through twelve.",
+      "description": "Required for HEGY only. Supply a cycle of two through twelve observations shorter than\nthe sample, for example four for quarterly seasonality.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -247,7 +247,7 @@
       ]
     },
     "seasonal_dummies": {
-      "description": "Include season-specific intercepts in HEGY. Defaults to false.",
+      "description": "Optional HEGY seasonal intercepts, default false. Enabling them requires a deterministic\nintercept. Omit the field for other methods.",
       "type": [
         "boolean",
         "null"
@@ -277,7 +277,7 @@
       "type": "integer"
     },
     "trim": {
-      "description": "Minimum segment length as a positive sample fraction. Defaults to 0.15 for break scans.",
+      "description": "Minimum segment fraction in (0, 1), default 0.15 for break scans. The implied count\nrounds up, must be at least `lags + 3` and must fit every segment. Omit without breaks.",
       "format": "double",
       "type": [
         "number",
@@ -285,7 +285,7 @@
       ]
     },
     "y": {
-      "description": "Finite levels in common units, oldest observation first.",
+      "description": "At least four consecutive finite levels in common units, oldest first. The largest\ncandidate lag and all terms must leave enough observations to estimate the regression.",
       "items": {
         "format": "double",
         "type": "number"

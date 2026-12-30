@@ -1,4 +1,8 @@
 //! Dated flow regressors on a common sample and filter extension.
+//!
+//! An offset of zero denotes the first sample period. Negative offsets use
+//! Euclidean division so the backcast months and quarters wrap across years
+//! under the same one-based period convention as the in-sample design.
 
 use super::types::*;
 use finstack_quant_core::{

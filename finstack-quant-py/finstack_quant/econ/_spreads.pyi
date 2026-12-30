@@ -1,4 +1,14 @@
-"""Python declarations for the spreads.rs spread and persistence diagnostics."""
+"""Study persistence, form a hedge and score subsequent spread observations.
+
+Keep the hedge and observation units fixed across windows. Numeric inputs must
+be complete, unmasked and finite. Supply matrices as observation rows, with
+one security per column. Target positions describe signals before execution.
+
+>>> from finstack_quant import econ
+>>> spread = econ.basket_spread([[4, 2], [6, 2], [8, 2]], [1, -2])
+>>> econ.spread_scores(spread[:2], spread[2:])
+[3.0]
+"""
 
 from __future__ import annotations
 
@@ -40,18 +50,18 @@ def kpss(y: SeriesInput, spec: KpssSpec) -> KpssTest:
     Parameters
     ----------
     y : SeriesInput
-        Consecutive finite levels in time order, equally spaced and in common units such as spread
-        basis points. Supply at least three observations.
+        At least three consecutive finite levels in common units, equally spaced and oldest first.
     spec : KpssSpec
-        Use regression 'constant' for a fixed mean or 'trend' for a linear trend. Set bandwidth to
-        the maximum Bartlett lag from zero through the sample length minus one.
+        Set regression to 'constant' for a fixed mean or 'trend' for a linear trend. The integer
+        bandwidth is the largest Bartlett lag in periods, from zero through the level count minus
+        one. Zero uses residual variance alone.
 
     Returns
     -------
     KpssTest
-        KPSS statistic, critical values and interpolated right-tail p-value. A p_bound of 'above'
-        or 'below' flags a probability beyond the tabulated range of 0.01 to 0.10. Reject
-        stationarity above the chosen critical value.
+        KPSS statistic, critical values and right-tail probability interpolated between 0.01 and
+        0.10. Outside the table, p_value gives the nearest endpoint and p_bound is 'above' or
+        'below'. Reject stationarity above the chosen critical value.
 
     Raises
     ------
@@ -65,6 +75,10 @@ def kpss(y: SeriesInput, spec: KpssSpec) -> KpssTest:
 
     Sources
     -------
+    - Kwiatkowski, Phillips, Schmidt and Shin (1992). Testing the Null Hypothesis of Stationarity
+      Against the Alternative of a Unit Root.
+      https://doi.org/10.1016/0304-4076(92)90104-Y
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -83,18 +97,18 @@ def variance_ratio(y: SeriesInput, horizons: Sequence[int]) -> VarianceRatioTest
     Parameters
     ----------
     y : SeriesInput
-        Consecutive finite levels in time order, equally spaced and in common units such as spread
-        basis points. Supply log prices to study continuously compounded changes.
+        At least four finite levels with varying changes, equally spaced and oldest first. Use log
+        prices for continuously compounded changes.
     horizons : Sequence[int]
-        Distinct holding periods in observations, each at least two and shorter than the number of
-        one-period changes.
+        One or more distinct integer holding periods measured in observations. Each must be at least
+        two and shorter than the number of one-period changes.
 
     Returns
     -------
     VarianceRatioTest
-        Debiased variance ratios in horizon order, heteroskedasticity-robust statistics, two-sided
-        p-values and Holm corrections across the supplied horizons. A ratio of one is the
-        random-walk benchmark.
+        Debiased variance ratios in the requested order, heteroskedasticity-robust statistics,
+        two-sided p-values and Holm corrections across horizons. A ratio of one is the random-walk
+        benchmark.
 
     Raises
     ------
@@ -103,13 +117,17 @@ def variance_ratio(y: SeriesInput, horizons: Sequence[int]) -> VarianceRatioTest
     OverflowError
         A horizon is negative or exceeds the platform's unsigned index range.
     ValueError
-        The levels are masked or nonfinite, horizons are invalid or the sample cannot identify the
-        variance ratio.
+        The levels are masked or nonfinite, the horizons are invalid or too costly, increments lack
+        variation or a robust standard error is unresolved.
     RuntimeError
-        A horizon variance or standard error is numerically unresolved.
+        A variance sum or tail probability cannot be computed reliably.
 
     Sources
     -------
+    - Lo and MacKinlay (1987). Stock Market Prices Do Not Follow Random Walks: Evidence From a
+      Simple Specification Test.
+      https://www.nber.org/papers/w2168
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -127,32 +145,36 @@ def half_life_interval(y: SeriesInput, spec: HalfLifeSpec) -> HalfLifeInterval:
     Parameters
     ----------
     y : SeriesInput
-        Consecutive finite levels in time order, equally spaced and in common units such as spread
-        basis points. Supply at least four observations. The AR(1) model assumes independent
-        innovations and a nonexplosive coefficient.
+        At least eight consecutive finite levels in common units, equally spaced and oldest first.
+        The AR(1) model assumes independent innovations and nonexplosive persistence.
     spec : HalfLifeSpec
-        Set an unsigned 32-bit seed, bootstrap replications per candidate (default 999) and
-        confidence level in (0, 1 - 2/(B+1)], default 0.95, where B is the number of replications.
+        Supply an unsigned 32-bit seed for the innovation draws shared across candidates. Set
+        replications per candidate (B, at least two, default 999) and equal-tail level in (0, 1 −
+        2/(B+1)], default 0.95.
 
     Returns
     -------
     HalfLifeInterval
-        Persistence bounds and half-life bounds in sampling periods. Negative persistence uses the
-        absolute shock magnitude. A confidence set reaching a unit root has no finite upper
-        half-life, indicated by unbounded and an absent upper endpoint.
+        Unrestricted persistence estimate phi, accepted coefficient range on [−1, 1] and shock
+        magnitude half-life bounds in sampling periods. The point half-life is unavailable when
+        |phi| ≥ 1. If either unit root is accepted, unbounded is true and upper is unavailable.
 
     Raises
     ------
     TypeError
         The input data have an incompatible type or the specification is not a dictionary.
     ValueError
-        The levels are masked, nonfinite, too short or lack residual variation, or the draw count
-        and level are incompatible.
+        The levels are masked, nonfinite, too short or degenerate, coverage is unattainable, work
+        exceeds the limit, more than 5% of resamples at a candidate are degenerate or the accepted
+        grid is empty.
     RuntimeError
         A constrained simulation or inversion fails numerically.
 
     Sources
     -------
+    - Hansen (1999). The Grid Bootstrap and the Autoregressive Model.
+      https://users.ssc.wisc.edu/~behansen/papers/restat_99.pdf
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -177,8 +199,8 @@ def ou_fit(y: SeriesInput, time_step: float) -> OuFit:
     Parameters
     ----------
     y : SeriesInput
-        Consecutive finite levels in time order, equally spaced and in common units such as spread
-        basis points. Supply at least four observations with positive fitted persistence below one.
+        At least four finite levels in common units, consecutive and equally spaced, oldest first.
+        The fitted AR(1) coefficient must lie strictly between zero and one.
     time_step : float
         Positive finite elapsed time per observation. For annual parameters use year fractions, for
         example 1/252 for trading-day observations.
@@ -186,8 +208,9 @@ def ou_fit(y: SeriesInput, time_step: float) -> OuFit:
     Returns
     -------
     OuFit
-        Fitted equilibrium and stationary volatility in level units, speed per time unit, diffusion
-        in level units per square-root time and half-life in the chosen time unit.
+        Equilibrium and stationary standard deviation in level units, reversion speed per chosen
+        time unit, diffusion in level units per square root of time and half-life in the chosen time
+        unit.
 
     Raises
     ------
@@ -201,6 +224,9 @@ def ou_fit(y: SeriesInput, time_step: float) -> OuFit:
 
     Sources
     -------
+    - Uhlenbeck and Ornstein (1930). On the Theory of the Brownian Motion.
+      https://doi.org/10.1103/PhysRev.36.823
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -222,33 +248,41 @@ def engle_granger(y: SeriesInput, x: SeriesInput, spec: EngleGrangerSpec) -> Eng
     Parameters
     ----------
     y : SeriesInput
-        Dependent leg in finite, consecutive levels, oldest first. The first-stage regression fits
-        this series on x.
+        Dependent leg in finite, equally spaced consecutive levels, oldest first. Both legs are
+        assumed integrated of order one.
     x : SeriesInput
-        Hedge leg aligned by date to y, in its own consistent level units. Swapping the two series
-        changes the fitted relation.
+        One finite hedge-leg level per observation of y on the same dates, in consistent units.
+        Swapping the legs changes the fitted relation.
     spec : EngleGrangerSpec
-        Use regression 'constant' or 'trend' for first-stage terms. Set lags to the nonnegative
-        count of lagged residual differences.
+        Use regression 'constant' for an intercept or 'trend' for an intercept and linear trend. Set
+        lags to the nonnegative count of lagged residual changes. Zero gives the unaugmented test.
+        Leave positive residual degrees of freedom in both steps.
 
     Returns
     -------
     EngleGrangerTest
-        Intercept, trend, hedge ratio, fitted spread, residual unit-root statistic and
-        cointegration-specific MacKinnon probabilities and critical values under no cointegration.
+        Hedge slope in y units per x unit, deterministic terms, residuals in y units and residual
+        unit-root statistic. Small asymptotic MacKinnon p-values favor cointegration. Finite-sample
+        critical values extrapolate below 20 first differences.
 
     Raises
     ------
     TypeError
         The input data have an incompatible type or the specification is not a dictionary.
     ValueError
-        A series is masked or nonfinite, dates are mismatched, degrees of freedom are insufficient
-        or a regression is unidentified.
+        A series is masked or nonfinite, lengths differ, regression terms or lags are invalid, a fit
+        lacks rank or degrees of freedom, the first fit is exact or work exceeds the limit.
     RuntimeError
         A regression, residual statistic or probability calculation fails numerically.
 
     Sources
     -------
+    - Engle and Granger (1987). Co-Integration and Error Correction: Representation, Estimation,
+      and Testing.
+      https://doi.org/10.2307/1913236
+    - MacKinnon (2010). Critical Values for Cointegration Tests.
+      https://ageconsearch.umn.edu/record/273723/files/qed_wp_1227.pdf
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -272,15 +306,17 @@ def johansen(x: MatrixInput, spec: JohansenSpec) -> JohansenTest:
         Aligned finite levels in an observation-by-series matrix, oldest first, with consecutive
         periods and consistent units per column.
     spec : JohansenSpec
-        Supply unique names in column order, lags as the VAR order in levels (one or more), and
-        deterministic regression 'none', 'constant' or 'trend'. The differenced design uses one
-        fewer lag.
+        Supply two to twelve nonblank names in column order, unique after trimming. Set lags to the
+        positive VAR order in levels. Project out one fewer lag of changes and the terms selected by
+        regression ('none', 'constant' or 'trend'). Leave at least twice the series count in
+        residual degrees of freedom.
 
     Returns
     -------
     JohansenTest
-        Eigenvalues, normalized cointegration vectors, trace and maximum-eigenvalue tests and
-        sequential rank choices at 5% significance.
+        Descending eigenvalues with one hedge vector per row in column order, scaled so the largest
+        absolute loading becomes +1. Trace and maximum-eigenvalue tests give separate sequential
+        rank choices at 5%.
 
     Raises
     ------
@@ -290,10 +326,15 @@ def johansen(x: MatrixInput, spec: JohansenSpec) -> JohansenTest:
         Columns are masked, nonfinite or mislabelled, the lag order is infeasible or the system has
         insufficient rank.
     RuntimeError
-        The reduced-rank decomposition fails or produces an invalid eigenvalue.
+        The reduced-rank decomposition fails or a hedge weight or test statistic cannot be
+        represented.
 
     Sources
     -------
+    - Johansen (1991). Estimation and Hypothesis Testing of Cointegration Vectors in Gaussian
+      Vector Autoregressive Models.
+      https://doi.org/10.2307/2938278
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -318,29 +359,36 @@ def reversion_report(y: SeriesInput, spec: ReversionSpec) -> ReversionReport:
         Consecutive finite levels in time order, equally spaced and in common units such as spread
         basis points. Use an observed spread or weights frozen before evaluation.
     spec : ReversionSpec
-        Choose ADF lags, KPSS bandwidth, Hurst max_lag and variance ratio horizons in periods. Use
-        matching 'constant' or 'trend' regression. Supply interval seed, replications (default 999)
-        and level 0.90, 0.95 (default) or 0.99.
+        For n levels use nonnegative ADF lags, KPSS bandwidth from 0 to n−1, Hurst max_lag from 2 to
+        n−2 and distinct nonempty variance-ratio horizons from 2 to n−2, all in periods. Set
+        regression to 'constant' or 'trend' for both tests. Supply interval with unsigned 32-bit
+        seed, replications (default 999) and level 0.90, 0.95 (default) or 0.99. Coverage sets test
+        cutoffs even in trend mode.
 
     Returns
     -------
     ReversionReport
-        ADF and KPSS evidence, Hurst slope and variance ratios, plus fixed-mean AR(1) diagnostics,
-        standardized deviation, half-life uncertainty and stability where supported. The
-        unavailable field explains missing diagnostics.
+        Joint ADF and KPSS evidence, Hurst slope and variance ratios. A trend omits the fixed-mean
+        AR(1) fit. Persistence of magnitude at least one retains that fit but omits the stationary
+        deviation, Z-score, CUSUM and half-life interval. See unavailable for the reason.
 
     Raises
     ------
     TypeError
         The input data have an incompatible type or the specification is not a dictionary.
     ValueError
-        The series is masked, nonfinite or insufficient for the requested diagnostics, or a lag or
-        significance setting is unsupported.
+        Levels are masked, nonfinite or insufficient for a component test, settings are unsupported
+        or work exceeds the limit. A stationary fixed-mean fit needs at least eight levels for the
+        interval.
     RuntimeError
         A component test or spread standardization is numerically unresolved.
 
     Sources
     -------
+    - Kwiatkowski, Phillips, Schmidt and Shin (1992). Testing the null hypothesis of stationarity
+      against the alternative of a unit root.
+      https://doi.org/10.1016/0304-4076(92)90104-Y
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -361,7 +409,7 @@ def reversion_report(y: SeriesInput, spec: ReversionSpec) -> ReversionReport:
     ...
 
 def spread_study(data: MatrixInput, spec: SpreadStudySpec) -> SpreadStudy:
-    """Fit a hedge on a training window and evaluate the frozen spread out of sample.
+    """Evaluate a training hedge or supplied weights on a later holdout.
 
     Parameters
     ----------
@@ -369,29 +417,40 @@ def spread_study(data: MatrixInput, spec: SpreadStudySpec) -> SpreadStudy:
         Observation-by-security matrix of finite consecutive levels. For pairs, the first column is
         the dependent leg. Supply all observations in chronological order.
     spec : SpreadStudySpec
-        Supply two to twelve unique names, aligned consecutive integer periods, the inclusive last training
-        period train_end, and report settings for reversion_report with 'constant' regression.
-        Include enough observations in both windows.
+        Supply 2–12 nonblank names unique after trimming in column order and one consecutive
+        increasing signed 32-bit period per row in periods. The inclusive train_end ordinal must
+        leave a holdout. Set report.regression to 'constant'. The holdout ADF lag count report.lags
+        also sets training residual lags for pairs or the Johansen levels order minus one for
+        baskets. Optional weights override the estimated hedge without skipping the training test.
+        Supply one finite multiplier per column, first nonzero.
 
     Returns
     -------
     SpreadStudy
-        Engle–Granger training hedge for a pair or leading Johansen vector for a basket.
-        Holdout Z-scores use fixed training weights and normalization moments. The persistence
-        report uses the holdout alone and is conditional on the training hedge.
+        Training cointegration test and signed weights. By default a pair uses [1, −hedge ratio] and
+        a basket uses the leading Johansen vector. Both windows use uncentered weighted levels.
+        Holdout Z-scores use the training mean and population standard deviation. The separate
+        holdout report uses later observations alone.
 
     Raises
     ------
     TypeError
         The input data have an incompatible type or the specification is not a dictionary.
     ValueError
-        Periods, names, data or split are invalid, a window is too short or the training
-        relationship cannot be estimated.
+        The panel, periods, split, weights or settings are invalid, training dispersion is zero, a
+        fit is unidentified, a test lacks observations or work exceeds the limit.
     RuntimeError
         A training fit, normalization or holdout diagnostic fails numerically.
 
     Sources
     -------
+    - Engle and Granger (1987). Co-integration and Error Correction: Representation, Estimation,
+      and Testing.
+      https://ideas.repec.org/a/ecm/emetrp/v55y1987i2p251-76.html
+    - Johansen (1991). Estimation and Hypothesis Testing of Cointegration Vectors in Gaussian
+      Vector Autoregressive Models.
+      https://doi.org/10.2307/2938278
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -480,7 +539,7 @@ def spread_study(data: MatrixInput, spec: SpreadStudySpec) -> SpreadStudy:
     ...
 
 def variance_ratio_table(test: VarianceRatioTest) -> ArrowTable:
-    """Tabulate variance ratio tests: one row per horizon, in requested order.
+    """Tabulate variance ratio tests with one row per horizon in requested order.
 
     Parameters
     ----------
@@ -560,25 +619,33 @@ def pair_distances(x: MatrixInput, names: Sequence[str]) -> list[list[float]]:
     Parameters
     ----------
     x : MatrixInput
-        At least two rows of positive total-return indices in chronological order, aligned by
-        column. Each column is rebased to one at the first row.
+        At least two finite chronological rows of strictly positive total-return indices including
+        reinvested distributions. Each column is rebased to one at its first value.
     names : Sequence[str]
-        Distinct nonempty security labels in column order, at least two.
+        At least two nonblank security labels in column order, unique after trimming.
 
     Returns
     -------
     list[list[float]]
-        Symmetric matrix of summed squared path differences in column order. A small distance
-        measures similarity without testing cointegration.
+        Symmetric matrix of summed squared path differences with both axes in names order and zero
+        diagonal. A small distance measures similarity without testing cointegration.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        The panel must contain numeric rows and the labels must be strings.
     ValueError
         The panel is incomplete, nonpositive, nonfinite, too large or has invalid labels.
     RuntimeError
-        The numerical result cannot be represented reliably.
+        Rebasing or summing squared differences loses numerical resolution.
+
+    Sources
+    -------
+    - Gatev, Goetzmann and Rouwenhorst (1999). Pairs Trading: Performance of a Relative Value
+      Arbitrage Rule.
+      https://www.nber.org/papers/w7032
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -594,26 +661,35 @@ def least_predictable_basket(x: MatrixInput, names: Sequence[str]) -> list[float
     Parameters
     ----------
     x : MatrixInput
-        Consecutive, equally spaced formation levels in fixed units per column, oldest first.
-        Supply at least 2k + 2 rows for k legs. The VAR(1) includes an intercept.
+        Consecutive, equally spaced formation levels in fixed units per column, oldest first. For k
+        legs supply at least 2k + 2 finite rows. Both lag and response blocks must have full rank
+        after centering.
     names : Sequence[str]
-        Distinct nonempty security labels in column order, at least two.
+        At least two nonblank security labels in column order, unique after trimming.
 
     Returns
     -------
     list[float]
-        Dense hedge weights in original column units, largest absolute weight normalized to +1.
-        Check stationarity and exposures separately.
+        Dense weights in column order and original units, scaled so the largest absolute loading
+        becomes +1. The VAR(1) includes an intercept and all lagged columns. Check stationarity and
+        exposures separately.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        The panel must contain numeric rows and the labels must be strings.
     ValueError
         The panel is incomplete, nonfinite, too short, too large or rank deficient, the labels are
         invalid or the minimum is tied.
     RuntimeError
-        The numerical result cannot be represented reliably.
+        The projection or conversion back to original hedge units cannot be resolved.
+
+    Sources
+    -------
+    - Cuturi and d’Aspremont (2013). Mean Reversion with a Variance Threshold.
+      https://proceedings.mlr.press/v28/cuturi13.html
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -643,12 +719,19 @@ def basket_spread(data: MatrixInput, weights: SeriesInput) -> list[float]:
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        The panel must contain numeric rows and the weights must be a numeric vector.
     ValueError
         Rows or weights are missing, inconsistent, nonfinite, all weights are zero or the work
         limit is exceeded.
     RuntimeError
-        The numerical result cannot be represented reliably.
+        A weighted sum is outside the representable range.
+
+    Sources
+    -------
+    - Cuturi and d’Aspremont (2013). Mean Reversion with a Variance Threshold.
+      https://proceedings.mlr.press/v28/cuturi13.html
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -664,10 +747,11 @@ def spread_scores(training: SeriesInput, holdout: SeriesInput) -> list[float]:
     Parameters
     ----------
     training : SeriesInput
-        Finite nonconstant spread levels used to estimate the mean and population standard
-        deviation.
+        At least two finite spread levels with positive dispersion. The reference variance divides
+        by the full training count.
     holdout : SeriesInput
-        One or more later levels under the same hedge in matching units, oldest first.
+        One or more later finite levels under the same hedge in matching units, oldest first. These
+        observations never update the reference moments.
 
     Returns
     -------
@@ -677,11 +761,19 @@ def spread_scores(training: SeriesInput, holdout: SeriesInput) -> list[float]:
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        Training and holdout must be numeric vectors.
     ValueError
         Either window is empty, nonfinite or too large, or training dispersion is zero.
     RuntimeError
-        The numerical result cannot be represented reliably.
+        The training scale or a holdout Z-score is unrepresentable.
+
+    Sources
+    -------
+    - Gatev, Goetzmann and Rouwenhorst (1999). Pairs Trading: Performance of a Relative Value
+      Arbitrage Rule.
+      https://www.nber.org/papers/w7032
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -711,14 +803,22 @@ def rolling_spread_scores(y: SeriesInput, window: int) -> list[float]:
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        The levels must be numeric and the window must be an integer.
     ValueError
         The history is nonfinite, window length is invalid, a window is constant or work exceeds
         the limit.
     OverflowError
         The window is outside the unsigned integer range.
     RuntimeError
-        The numerical result cannot be represented reliably.
+        A trailing scale or Z-score is unrepresentable.
+
+    Sources
+    -------
+    - Gatev, Goetzmann and Rouwenhorst (1999). Pairs Trading: Performance of a Relative Value
+      Arbitrage Rule.
+      https://www.nber.org/papers/w7032
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -738,7 +838,8 @@ def band_positions(scores: SeriesInput, entry: float, exit: float) -> list[int]:
         and starts flat.
     entry : float
         Positive finite outer threshold in standard deviations. Cross up to or beyond the positive
-        threshold to short, down to or below its negative to go long.
+        threshold to short, down to or below its negative to go long. While flat only the crossed
+        threshold matters. With entry 2, a jump from -3 to +2 qualifies for a short target.
     exit : float
         Nonnegative finite inner threshold strictly below entry. Close shorts at or below exit and
         longs at or above negative exit. No same-row reversal.
@@ -752,9 +853,17 @@ def band_positions(scores: SeriesInput, entry: float, exit: float) -> list[int]:
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        The scores must be a numeric vector and the thresholds must be real numbers.
     ValueError
         The scores are empty, nonfinite or too large, or the thresholds violate the stated bounds.
+
+    Sources
+    -------
+    - Gatev, Goetzmann and Rouwenhorst (1999). Pairs Trading: Performance of a Relative Value
+      Arbitrage Rule.
+      https://www.nber.org/papers/w7032
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -773,11 +882,14 @@ def constrained_basket(x: MatrixInput, spec: BasketSpec) -> BasketFit:
         Consecutive, equally spaced training levels in time order, one column per leg.
         Supply at least 2k + 2 finite rows for k columns in consistent units per leg.
     spec : BasketSpec
-        Ordered names and distinct signed grid including zero and both signs. Set positive
-        gross_units, absolute max_net_units, max_legs and nonnegative min_std. Each grid unit
-        represents 1 / gross_units. Optional max_std bounds response dispersion from above.
-        Optional exposures bound linear combinations of weights. Optional turnover limits
-        the sum of absolute changes from previous_units, counting both sides.
+        List nonblank names unique after trimming in column order. Set gross_units to the positive
+        sum of absolute holdings. The shared grid must include zero and both signs, with distinct
+        integers of magnitude at most gross_units. Set max_net_units from zero to gross_units and
+        max_legs from two to the column count. Set nonnegative min_std and optional max_std in
+        unannualized spread units. Optional exposures impose inclusive lower and upper bounds on
+        loadings weighted by unit-gross weights. Optional turnover.max_units caps absolute changes
+        from turnover.previous_units summed over both sides. Supply one loading and previous holding
+        per leg when applicable.
 
     Returns
     -------
@@ -796,6 +908,13 @@ def constrained_basket(x: MatrixInput, spec: BasketSpec) -> BasketFit:
         computation exceeds resource limits.
     RuntimeError
         Dispersion or projection arithmetic cannot be resolved.
+
+    Sources
+    -------
+    - Cuturi and d’Aspremont (2013). Mean Reversion with a Variance Threshold.
+      https://proceedings.mlr.press/v28/cuturi13.html
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -826,27 +945,42 @@ def partial_cointegration(
     y : SeriesInput
         Finite dependent levels in consistent units at consecutive equally spaced dates, oldest first.
     x : SeriesInput
-        Explanatory levels aligned to y, with variation in the formation window.
+        One finite explanatory level per observation of y, with variation in the formation window.
     training : int
-        Formation row count from four through the full sample size. Later observations update only the filter.
+        Integer formation row count from four through the full sample size. Later observations
+        update only the filter.
     persistence : SeriesInput
         Nonempty grid of candidate transient AR coefficients strictly between −1 and 1.
     shares : SeriesInput
-        Nonempty transient shock variance fractions in [0,1]. Zero permits a pure random walk and one a fixed permanent level.
+        Nonempty grid of transient fractions of shock variance in [0, 1]. Zero gives a pure random
+        walk with reported persistence zero. One gives a fixed permanent level.
 
     Returns
     -------
     PartialFit
-        Hedge slope, conditional log likelihood, shock scales and sequential permanent and transient components. The first spread initializes the permanent level. Innovations start at row two. Exact ties favor the first candidate.
+        Slope beta in y units per x unit, training log likelihood, shock scales and filtered
+        components of y − beta × x on every row. The first spread initializes the permanent level,
+        with transient level zero. Innovations start at row two. Exact ties favor the first
+        candidate in persistence then share order.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        Levels and both grids must be numeric vectors and training must be an integer.
+    OverflowError
+        The training count is negative or exceeds the platform’s unsigned index range.
     ValueError
-        Invalid inputs, a singular hedge or an unresolved spread variance, or excessive work.
+        Levels are incomplete, nonfinite or misaligned, the prefix or grids are invalid, a hedge is
+        singular, spread variance is unresolved or the search exceeds resource limits.
     RuntimeError
-        Numerical evaluation cannot be resolved.
+        The fitted slope, likelihood, scale or filter updates cannot be represented reliably.
+
+    Sources
+    -------
+    - Clegg and Krauss (2018). Pairs Trading with Partial Cointegration.
+      https://doi.org/10.1080/14697688.2017.1370122
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -863,25 +997,40 @@ def vine_scores(x: MatrixInput, names: Sequence[str], training: int) -> VineFit:
     Parameters
     ----------
     x : MatrixInput
-        Finite observations in chronological rows and fixed units per column, aligned across securities.
+        Aligned chronological rows of finite returns or comparable stationary measures, in fixed
+        units per column. Each training column must vary. The final column is the target.
     names : Sequence[str]
-        Distinct nonempty column names in conditioning order, target last, at least two.
+        At least two nonblank labels unique after trimming, in conditioning order with the target
+        last.
     training : int
-        Number of training rows, greater than the column count. Leave at least one later row.
+        Integer prefix length for estimating empirical margins and dependence. It must exceed the
+        column count and leave at least one later row.
 
     Returns
     -------
     VineFit
-        Tree-ordered partial correlations and conditional probabilities of the last column for held-out rows only. A low probability indicates a relatively low target. Two columns give a bivariate copula.
+        Triangular partial correlations linking each root to all later columns, conditional on
+        earlier roots. Each holdout row receives one conditional CDF value. A low value indicates a
+        low target given its peers. Two columns give a bivariate copula.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        The panel must contain numeric rows, labels must be strings and training must be an integer.
+    OverflowError
+        The training count is negative or exceeds the platform’s unsigned index range.
     ValueError
-        Invalid inputs, constant margins or a singular training edge, or excessive work.
+        The panel, names or split are invalid, a training margin is constant, a conditional edge is
+        singular or the fit exceeds resource limits.
     RuntimeError
-        Numerical evaluation cannot be resolved.
+        A normal score, partial correlation or conditional probability cannot be resolved.
+
+    Sources
+    -------
+    - Aas, Czado, Frigessi and Bakken (2009). Pair-Copula Constructions of Multiple Dependence.
+      https://doi.org/10.1016/j.insmatheco.2007.02.001
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -914,13 +1063,17 @@ def ou_passage(start: float, target: float, mean: float, speed: float, diffusion
     start : float
         Finite initial spread level in the same units as the mean.
     target : float
-        Finite absorbing spread level in the same units as the initial level.
+        Finite absorbing level in spread units, above or below the starting level. Equal endpoints
+        give zero. Otherwise both endpoints must lie within 26 × diffusion / sqrt(speed) of the
+        mean.
     mean : float
         Finite long-run equilibrium in spread units.
     speed : float
-        Positive mean reversion speed per desired time unit.
+        Finite positive mean-reversion rate per chosen time unit. A rate per year gives durations in
+        years.
     diffusion : float
-        Positive diffusion in spread units per square root of time.
+        Finite positive instantaneous volatility in spread units per square root of the same time
+        unit. Use the fitted diffusion coefficient, distinct from the stationary spread deviation.
 
     Returns
     -------
@@ -930,11 +1083,19 @@ def ou_passage(start: float, target: float, mean: float, speed: float, diffusion
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        The levels, speed and diffusion must be real numbers.
     ValueError
-        Invalid inputs, endpoints beyond 26 diffusion units divided by the square root of speed from equilibrium, or excessive work.
+        An input is nonfinite, speed or diffusion is nonpositive or unequal endpoints exceed the
+        integration range.
     RuntimeError
-        Numerical evaluation cannot be resolved.
+        The diffusion scale, passage integral or expected duration is unresolved.
+
+    Sources
+    -------
+    - Bertram (2010). Analytic Solutions for Optimal Statistical Arbitrage Trading.
+      https://doi.org/10.1016/j.physa.2010.01.045
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -952,25 +1113,39 @@ def ou_thresholds(mean: float, speed: float, diffusion: float, cost: float) -> O
     mean : float
         Finite long-run equilibrium in spread units.
     speed : float
-        Positive mean reversion speed per desired time unit.
+        Finite positive mean-reversion rate per chosen time unit. A rate per year gives durations in
+        years.
     diffusion : float
-        Positive diffusion in spread units per square root of time.
+        Finite positive instantaneous volatility in spread units per square root of the same time
+        unit. Use the fitted diffusion coefficient, distinct from the stationary spread deviation.
     cost : float
-        Strictly positive total round-trip cost in spread units per completed cycle.
+        Finite positive total cost for one round trip in spread units, including entry and
+        liquidation.
 
     Returns
     -------
     OuBands
-        Lower entry, upper liquidation, mean cycle time including the flat wait, and net spread units per time unit. Assumes immediate fills and fixed round-trip cost.
+        Absolute entry below the mean and liquidation above it, mean cycle time including the flat
+        wait for reentry and net spread units earned per time unit. Assumes immediate fills and
+        fixed round-trip cost.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        The equilibrium, speed, diffusion and cost must be real numbers.
     ValueError
-        Invalid inputs, a nonpositive cost or an optimum outside the supported integration range, or excessive work.
+        An input is nonfinite, speed, diffusion or cost is nonpositive or the optimal half-width
+        exceeds 26 × diffusion / sqrt(speed).
     RuntimeError
-        Numerical evaluation cannot be resolved.
+        The optimal width, distinct entry and exit levels, cycle time or reward rate cannot be
+        resolved.
+
+    Sources
+    -------
+    - Bertram (2010). Analytic Solutions for Optimal Statistical Arbitrage Trading.
+      https://doi.org/10.1016/j.physa.2010.01.045
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -989,12 +1164,13 @@ def mixed_vine(x: MatrixInput, spec: VineSpec) -> MixedVineFit:
         Aligned finite observations in chronological rows, in fixed units per column.
         Use returns or comparable stationary measures. The last column is the target.
     spec : VineSpec
-        Unique names in conditioning order, at least two. The training prefix must exceed
-        the column count and leave at least one later row. Use selection mode 'per_edge'
-        with triangular rows of lengths k-1 down to one, or 'automatic' with distinct
-        candidates for training-only AIC. Families include independence, gaussian, student_t,
-        frank, clayton and gumbel. Suffix 90 reflects the root, 180 both and 270 the child
-        for Clayton and Gumbel. Supply student_df above two exactly when using student_t.
+        Supply at least two nonblank names unique after trimming in conditioning order, target last.
+        The training prefix must exceed the column count and leave a holdout. Set selection.mode to
+        'per_edge' for triangular families of lengths k−1 down to one or 'automatic' with a nonempty
+        list of distinct families for training-only AIC. Ties favor the first listed. Choose
+        independence, gaussian, student_t, frank, clayton or gumbel. For Clayton and Gumbel suffix
+        90 reflects the root, 180 both and 270 the child. Supply finite student_df above two exactly
+        when requesting student_t.
 
     Returns
     -------
@@ -1007,11 +1183,19 @@ def mixed_vine(x: MatrixInput, spec: VineSpec) -> MixedVineFit:
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        Supply numeric rows and a dictionary with JSON-compatible fields.
     ValueError
-        Invalid settings, constant training margins, malformed panel or excessive work.
+        The panel, names, training split, family layout or Student degrees of freedom are invalid,
+        training margins are constant or the fit exceeds resource limits.
     RuntimeError
         A likelihood or conditional probability cannot be resolved.
+
+    Sources
+    -------
+    - Aas, Czado, Frigessi and Bakken (2009). Pair-Copula Constructions of Multiple Dependence.
+      https://doi.org/10.1016/j.insmatheco.2007.02.001
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -1039,25 +1223,33 @@ def sparse_basket(x: MatrixInput, spec: SparseSpec) -> SparseFit:
         Finite chronological formation observations in fixed units per column.
         For k legs supply at least 2k + 2 aligned rows.
     spec : SparseSpec
-        Distinct names in column order and max_legs between two and the column count.
-        Set search to 'exhaustive' to refit all subsets at every size or 'forward' to
-        add one leg greedily to the best pair. Work limits never change the search method.
+        List nonblank names unique after trimming in column order and set max_legs from two through
+        the column count. Set search to 'exhaustive' to refit all subsets at every size or 'forward'
+        to greedily add one leg at a time to the best pair.
 
     Returns
     -------
     SparseFit
-        Chosen subsets, counts and fitted variance share at each size, unrestricted lower
-        bound and final weights with largest magnitude normalized to +1. Every lagged column
-        predicts. There are no turnover or neutrality constraints.
+        Subsets, counts and fitted variance shares by size, unrestricted lower bound and final
+        weights in column order. Excluded legs receive zero and the largest absolute loading becomes
+        +1. All lagged columns predict the basket. No turnover or neutrality limits apply.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        Supply numeric rows and a dictionary with JSON-compatible fields.
     ValueError
-        Invalid inputs, rank loss or an unidentified winning direction, or excessive work.
+        The panel, labels, support size or search mode are invalid, lag or response blocks lack
+        rank, the winning direction is unidentified or the search exceeds resource limits.
     RuntimeError
-        Numerical evaluation cannot be resolved.
+        The projection, fitted variance share or final hedge weights cannot be resolved.
+
+    Sources
+    -------
+    - d’Aspremont (2007). Identifying Small Mean Reverting Portfolios.
+      https://arxiv.org/abs/0708.3048
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -1088,25 +1280,37 @@ def pair_clusters(x: MatrixInput, names: Sequence[str], cutoff: float) -> Cluste
     Parameters
     ----------
     x : MatrixInput
-        Finite observations in chronological rows and fixed units per column, aligned across securities.
+        At least four aligned formation rows of finite observations, in fixed units per column. Each
+        column must vary.
     names : Sequence[str]
-        Distinct nonempty column names in panel order, at least two.
+        At least two nonblank security labels in column order, unique after trimming.
     cutoff : float
-        Inclusive distance correlation threshold in [0,1]. Supply at least four formation rows.
+        Minimum distance correlation in [0, 1] for a direct link. Equality counts. Zero connects
+        every pair.
 
     Returns
     -------
     ClusterFit
-        Symmetric unsigned dependence matrix and zero-based component labels in column order. Chains may link weakly related endpoints.
+        Symmetric unsigned dependence matrix and zero-based component labels in column order. Chains
+        can connect endpoints whose dependence is below the cutoff.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        Supply numeric rows, string labels and a real threshold.
     ValueError
-        Invalid inputs, constant training columns, or excessive work.
+        The panel or labels are invalid, a column is constant, the cutoff is outside [0, 1] or the
+        distance matrices exceed resource limits.
     RuntimeError
-        Numerical evaluation cannot be resolved.
+        A normalized distance matrix or correlation cannot be resolved.
+
+    Sources
+    -------
+    - Székely, Rizzo and Bakirov (2007). Measuring and Testing Dependence by Correlation of
+      Distances.
+      https://doi.org/10.1214/009053607000000505
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -1139,11 +1343,13 @@ def kernel_residuals(
     Parameters
     ----------
     x : MatrixInput
-        Finite observations in chronological rows and fixed units per column, aligned across securities.
+        Aligned chronological rows of finite observations in fixed units per column. Every predictor
+        must vary during training. The last column is the response.
     names : Sequence[str]
-        Distinct nonempty column names in conditioning order, target last, at least two.
+        At least two nonblank labels unique after trimming, predictors first and response last.
     training : int
-        Number of training rows, at least two. Leave one or more later observations.
+        Number of initial rows used for scaling and fitting, at least two. Leave one or more later
+        rows for evaluation.
     bandwidth : float
         Positive Gaussian length scale after population standardization of predictors on training rows.
     penalty : float
@@ -1152,16 +1358,29 @@ def kernel_residuals(
     Returns
     -------
     list[float]
-        Held-out target minus prediction in target units, one per later row. Contemporaneous predictors must be observed before a residual is available.
+        Held-out target minus prediction in target units, one per later row. Contemporaneous
+        predictors and target must be observed before a residual is available.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible type.
+        Supply numeric rows, string labels, an integer training count and real bandwidth and
+        penalty.
+    OverflowError
+        The training count is negative or exceeds the platform’s unsigned index range.
     ValueError
-        Invalid inputs, constant predictors or nonpositive hyperparameters, or excessive work.
+        The panel, names or split are invalid, a training predictor is constant, bandwidth or
+        penalty is nonfinite or nonpositive, or the kernel fit exceeds resource limits.
     RuntimeError
-        Numerical evaluation cannot be resolved.
+        The penalty is too small to change the kernel diagonal, the linear solve fails or a
+        prediction is unrepresentable.
+
+    Sources
+    -------
+    - Saunders, Gammerman and Vovk (1998). Ridge Regression Learning Algorithm in Dual Variables.
+      https://eprints.soton.ac.uk/258942/1/Dualrr_ICML98.pdf
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------

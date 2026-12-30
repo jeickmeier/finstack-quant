@@ -1,7 +1,7 @@
 {
   "$defs": {
     "CholeskyPolicy": {
-      "description": "Policy for an explicitly requested Cholesky factor.",
+      "description": "Policy for an explicitly requested Cholesky factor.\n\nOnly `Pivoted` can return fewer pivots than rows. Use the returned\npermutation to align a pivoted factor with the original labels.",
       "oneOf": [
         {
           "const": "strict",
@@ -15,7 +15,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Factor A + δI, where δ is a strictly positive diagonal shift in matrix units.",
+          "description": "Factor A + δI. Supply a finite positive δ in matrix units large enough\nto change every diagonal entry and make the matrix positive definite.",
           "properties": {
             "jitter": {
               "format": "double",
@@ -30,7 +30,7 @@
       ]
     },
     "InversePolicy": {
-      "description": "Policy for an explicitly requested inverse.",
+      "description": "Policy for an explicitly requested inverse.\n\nChoose `Pseudo` for a rectangular matrix or to discard directions below\nthe rank threshold. Both `Strict` and `Ridge` require full numerical rank\nof the square matrix actually inverted.",
       "oneOf": [
         {
           "const": "strict",
@@ -44,7 +44,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Invert A + λI, where λ is a strictly positive diagonal shift in matrix units.",
+          "description": "Invert A + λI. Supply a finite positive λ in matrix units large enough\nto change every diagonal entry. The shifted matrix must pass the rank test.",
           "properties": {
             "ridge": {
               "format": "double",
@@ -117,7 +117,7 @@
   ],
   "properties": {
     "cholesky": {
-      "description": "Lower triangular rows in elimination order. Columns beyond the\nCholesky rank are zero under pivoting.",
+      "description": "Lower triangular rows in elimination order. Columns beyond the\nCholesky rank are zero under pivoting. Absent without factorization.",
       "items": {
         "items": {
           "format": "double",
@@ -142,7 +142,7 @@
       "description": "Requested Cholesky policy, if any."
     },
     "cholesky_rank": {
-      "description": "Number of successful pivots, using the factor's own rank criterion.",
+      "description": "Number of successful pivots if a factor was requested. Its pivot\ncriterion can give a different rank from the singular value test.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -151,7 +151,7 @@
       ]
     },
     "cholesky_residual": {
-      "description": "Relative maximum absolute reconstruction error on the factorized matrix.",
+      "description": "Maximum entrywise reconstruction error relative to the largest absolute\ntarget entry, absolute for a zero target. Absent without factorization.",
       "format": "double",
       "type": [
         "number",
@@ -178,7 +178,7 @@
       "type": "number"
     },
     "inverse": {
-      "description": "Requested inverse, one row per original column.",
+      "description": "Inverse in original column by original row order, absent without an inverse policy.",
       "items": {
         "items": {
           "format": "double",
@@ -203,7 +203,7 @@
       "description": "Requested inverse policy, if any."
     },
     "inverse_residual": {
-      "description": "Maximum discrepancy of the two identity products or the four\nMoore–Penrose conditions on the retained matrix.",
+      "description": "Maximum discrepancy of the two identity products or the four\nMoore–Penrose conditions on the retained matrix. Absent without inversion.",
       "format": "double",
       "type": [
         "number",
@@ -216,7 +216,7 @@
       "type": "number"
     },
     "order": {
-      "description": "Zero-based original index at each elimination position.",
+      "description": "Zero-based original index at each elimination position. Identity order\nfor unpivoted factors and absent without factorization.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -239,7 +239,7 @@
       "type": "number"
     },
     "residual": {
-      "description": "Maximum absolute solve error relative to the largest absolute right-hand side.",
+      "description": "Maximum absolute solve error divided by the largest absolute right-hand\nside, or the absolute error if that scale is zero. Absent without a solve.",
       "format": "double",
       "type": [
         "number",

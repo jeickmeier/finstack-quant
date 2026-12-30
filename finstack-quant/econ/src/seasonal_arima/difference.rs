@@ -1,4 +1,7 @@
 //! Select a single differencing operator before any likelihood comparison.
+//!
+//! Automatic selection checks seasonal roots before ordinary roots. Reusing
+//! the decision across orders keeps both the response and date range fixed.
 use super::types::{SarimaDifferencing, SarimaSpec};
 use crate::{
     AdfRegression, KpssRegression, KpssSpec, KpssTest, RootFit, RootMethod, RootSpec, check_finite,

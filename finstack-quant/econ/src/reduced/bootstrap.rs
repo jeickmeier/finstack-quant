@@ -1,5 +1,9 @@
 //! Residual bootstrap-after-bootstrap using a common first-stage bias estimate.
 //! Kilian (1998) stability adjustment, in 0.01 increments toward the raw fit.
+//!
+//! The pilot estimates common coefficient bias. Second-stage refits add parameter
+//! uncertainty, while future residual draws supply innovation risk. The intervals
+//! summarize marginal forecasts at each horizon.
 use crate::{
     SimulationSpec, VarFit, VarSpec, check_finite, check_level, check_work, check_workspace,
     series::var::{ROOT_LIMIT, companion_radius, forecast_path, reduced_form},
@@ -12,6 +16,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Controls for two-stage predictive residual resampling.
+///
+/// Requires a stable starting system and at least two usable results in each stage. A
+/// requested path count is a budget of attempts.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarBootstrapSpec {
@@ -24,6 +31,10 @@ pub struct VarBootstrapSpec {
 }
 
 /// Pointwise forecast intervals with parameter and future innovation uncertainty.
+///
+/// `point` uses corrected coefficients and zero shocks. `mean` averages the accepted
+/// simulated forecasts. Check the accepted counts against the attempted budgets before
+/// interpreting the tails.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarBootstrap {

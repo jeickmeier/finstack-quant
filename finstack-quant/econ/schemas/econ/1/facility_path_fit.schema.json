@@ -10,12 +10,12 @@
         },
         {
           "const": "maturity",
-          "description": "Scheduled payoff of a loan.",
+          "description": "Scheduled loan payoff at the contractual term, applicable only to facilities.",
           "type": "string"
         },
         {
           "const": "prepayment",
-          "description": "Early retirement without refinancing.",
+          "description": "Facility repaid before maturity without a replacement loan.",
           "type": "string"
         },
         {
@@ -155,7 +155,7 @@
       "type": "array"
     },
     "facility": {
-      "description": "Individual loan spell identifier.",
+      "description": "Identifier of the original loan spell, which ends on refinancing.",
       "type": "string"
     },
     "issuer": {
@@ -163,7 +163,7 @@
       "type": "string"
     },
     "scenario": {
-      "description": "Common scenario name.",
+      "description": "Scenario label shared by the borrower and facility projections.",
       "type": "string"
     }
   },

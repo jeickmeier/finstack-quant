@@ -1,4 +1,6 @@
-//! Demographic and continuous-time hand controls.
+//! Life-cycle and continuous-time production examples. Survival probabilities determine
+//! cohort transitions and a generator matrix specifies continuous-time switching.
+
 use crate::{CohortSpec, ContinuousMarket, ContinuousSpec, LifeCycleSpec};
 
 pub(super) fn spec() -> CohortSpec {

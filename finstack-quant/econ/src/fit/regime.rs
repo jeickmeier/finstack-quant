@@ -1,4 +1,8 @@
 //! Two-state hidden Markov model with stationary initialization.
+//!
+//! Filtering conditions on observations through each row. Backward smoothing
+//! uses the entire supplied sequence. Keep the two paths separate when
+//! reporting the post-training states of a switching regression.
 
 use crate::optimize::minimize_checked;
 use finstack_quant_core::{

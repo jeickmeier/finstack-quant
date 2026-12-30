@@ -1,3 +1,7 @@
+//! Kalman filtering and smoothing checks against joint Gaussian conditioning. Missing dates
+//! retain their position and exact measurements can remove uncertainty in a state
+//! direction.
+
 use finstack_quant_econ::{KalmanFit, KalmanSpec, kalman};
 use finstack_quant_test_utils::golden::load_suite_from_str;
 use serde::Deserialize;

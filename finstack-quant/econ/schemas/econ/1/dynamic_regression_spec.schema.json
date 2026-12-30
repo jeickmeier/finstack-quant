@@ -105,7 +105,7 @@
       "type": "array"
     },
     "process_variance": {
-      "description": "Nonnegative coefficient innovation variances per period. Zeros fix the\ncorresponding coefficient through time. Positive values initialize ML if requested. Estimated innovations may settle at zero.",
+      "description": "Nonnegative coefficient innovation variances per period. Zeros fix the\ncorresponding latent coefficient through time, although its filtered\nestimate may still update. Positive values initialize ML if requested.\nEstimated innovation variances may settle at zero.",
       "items": {
         "format": "double",
         "type": "number"

@@ -4,8 +4,21 @@ import { schema } from './econ/schema.js';
 /**
  * Econometric estimation, inference and macroeconomic models.
  *
- * Numeric matrices accept rows or flat row-major buffers. Supply observation
- * arrays in one common order and use the Rust schema's field names in specs.
+ * Supply observations in one common order. A matrix argument may accept rows
+ * or a flat row-major buffer. For a NumericArray use a number array or
+ * Float64Array. Inside a specification use the declared shape and snake_case
+ * field names. Pass a plain object to the estimator. Use explicit nulls for
+ * missing cells where permitted. A fiscal period is an ordinal, distinct
+ * from the day a release becomes available.
+ *
+ * Read fitted fields directly on the returned object. Pass that object to
+ * a prediction or table function such as predict or coefficientTable.
+ * Use econ.schema.get("linear_spec.schema.json") for the field descriptions
+ * and an example of the object accepted by linear.
+ *
+ * Invalid host types can throw TypeError. Engine validation and computation
+ * failures throw an Error named FinstackError with a kind and optional code.
+ * Exceptions from user callbacks propagate unchanged.
  * @example
  * ```typescript
  * import init, { core, econ } from "finstack-quant-wasm";
@@ -107,6 +120,8 @@ export const econ = {
   mixedEffectsTable: wasm.mixedEffectsTable,
   newsTable: wasm.newsTable,
   dynamicFactorTable: wasm.dynamicFactorTable,
+  logitTable: wasm.logitTable,
+  robustTable: wasm.robustTable,
   quantileTable: wasm.quantileTable,
   rollingLinearTable: wasm.rollingLinearTable,
   didTable: wasm.didTable,

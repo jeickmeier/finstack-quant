@@ -1,4 +1,6 @@
-//! Reuse the independently generated R suites for multivariate and filter timings.
+//! VAR, Kalman and sample construction benchmarks. The VAR and filter checks compare
+//! outputs with independent R suites before entering the timed loops.
+
 use criterion::Criterion;
 use finstack_quant_econ::{
     KalmanFit, KalmanSpec, SampleReason, SampleRow, SampleSpec, VarFit, kalman, sample, var,

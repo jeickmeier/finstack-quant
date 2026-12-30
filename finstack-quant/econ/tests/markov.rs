@@ -1,3 +1,5 @@
+//! Regime switching checks follow the observation update and next prior, including centered
+//! autoregressive dynamics.
 //! Hamilton filter controls from complete path enumeration in golden/markov.R.
 
 use finstack_quant_core::{Error, Result};

@@ -9,6 +9,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// A regular univariate history and the penalty and pass count for HP smoothing.
+///
+/// Use one iteration for ordinary HP. For a data-dependent pass count see
+/// [`crate::boosted_hp()`]. Both use later observations to estimate earlier trends.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HpSpec {
@@ -43,18 +46,50 @@ pub struct HpFit {
 ///
 /// Each pass minimizes squared error plus `lambda` times the sum of squared
 /// second differences of the fitted trend. Further passes smooth the previous
-/// cycle and add the fitted component to the trend. All estimates can change
-/// when future observations are added. This is a historical filter.
+/// cycle and add the fitted component to the trend, following
+/// fixed-count boosting. Future observations can change any estimate.
+/// Use [`crate::boosted_hp()`] to select the pass count from the data.
 ///
 /// # Arguments
 ///
-/// * `spec` - Chronological finite levels, optional consecutive dates, nonnegative
-///   penalty per sampling interval and a positive pass count. One pass gives HP.
+/// * `spec` - Supply [`crate::HpSpec`] with at least three finite levels, oldest
+///   first, and optional consecutive integer dates. Choose a finite, nonnegative
+///   second-difference penalty for the sampling frequency. Zero interpolates the
+///   data. Request one pass for ordinary HP or a larger count to smooth successive
+///   residuals.
+///
+/// # Returns
+///
+/// An [`crate::HpFit`] with one trend and cycle value per input date.
+/// Their sum recovers the input level up to rounding. Refit on a historical
+/// prefix when estimating a trend at an earlier decision date.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{HpSpec, hp};
+///
+/// let fit = hp(&HpSpec {
+///     y: vec![10., 12., 11., 13., 14.], periods: None,
+///     lambda: 1600., iterations: 1,
+/// })?;
+/// assert_eq!(fit.periods, [0, 1, 2, 3, 4]);
+/// assert_eq!(fit.trend.len(), 5);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Returns a validation error for invalid inputs or excessive work or storage,
 /// and a computation error for a failed factorization or nonfinite result.
+///
+/// # References
+///
+/// - Hodrick and Prescott (1997),
+///   [Postwar U.S. Business Cycles: An Empirical Investigation](https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation).
+/// - Phillips and Shi (2019, revised 2020),
+///   [Boosting: Why You Can Use the HP Filter](https://arxiv.org/abs/1905.00175).
+///   This entry point uses a fixed iteration count.
 pub fn hp(spec: &HpSpec) -> Result<HpFit> {
     let n = spec.y.len();
     if n < 3 || !spec.lambda.is_finite() || spec.lambda < 0.0 || spec.iterations == 0 {

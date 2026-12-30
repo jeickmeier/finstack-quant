@@ -2,7 +2,7 @@
   "$defs": {
     "FoldRow": {
       "additionalProperties": false,
-      "description": "A decision with predictors frozen at issuance and a subsequently measured outcome.",
+      "description": "A decision with predictors frozen at issuance and a subsequently measured outcome.\n\nUse a common period grid for all entities. A revised value belongs to the release\nperiod of that revision. The caller supplies the vintage for each row.",
       "properties": {
         "available": {
           "description": "First period the supplied vintage could be used, at or after through. Null if pending.",
@@ -109,7 +109,7 @@
     },
     "gap": {
       "default": 0,
-      "description": "Number of embargo periods between training cutoff and validation, default zero.",
+      "description": "Number of grid periods to embargo, default zero. Each training cutoff is `origin\n- 1 - gap`. The final refit uses `as_of` without this embargo.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
@@ -123,7 +123,7 @@
       "type": "array"
     },
     "origins": {
-      "description": "Distinct increasing periods. Each period is scored in its own validation fold.",
+      "description": "Strictly increasing validation periods up to and including `as_of`. An empty list\nskips validation.",
       "items": {
         "format": "int32",
         "type": "integer"
@@ -131,7 +131,7 @@
       "type": "array"
     },
     "rows": {
-      "description": "Unsorted decision rows, one per entity and origin.",
+      "description": "At least one decision row, in any order. Each entity and decision-period pair\nmust be unique. All returned indices refer to this order.",
       "items": {
         "$ref": "#/$defs/FoldRow"
       },
@@ -139,7 +139,7 @@
     },
     "window": {
       "default": null,
-      "description": "Number of calendar periods ending at each training cutoff. Omit to expand.",
+      "description": "Positive number of grid periods ending at each training cutoff. `None` includes\nthe full available history.",
       "format": "uint32",
       "minimum": 0,
       "type": [

@@ -145,7 +145,7 @@
       "type": "array"
     },
     "states": {
-      "description": "State dimension k.",
+      "description": "Number of state coordinates in each conditional mean vector.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

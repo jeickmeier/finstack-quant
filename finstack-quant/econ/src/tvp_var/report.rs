@@ -1,4 +1,7 @@
 //! Frozen-date analysis and forward state simulation conditional on a complete path.
+//!
+//! Stability checks precede prediction. Means and quantiles pool only
+//! eligible paths, even when the caller discards complete draws.
 use super::{
     innovations::Transitions,
     states::{State, numerical},

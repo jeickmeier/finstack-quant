@@ -1,4 +1,6 @@
-//! Orthogonal two-slope examples with replicated predictor rows.
+//! Model search and regularization path examples. Both reuse an orthogonal two-column
+//! design with replicated rows so the candidate predictors remain comparable.
+
 use crate::{
     AdaptivePenalty, FoldRow, FoldsSpec, ModelSearchSpec, PenalizedSpec, PenaltyPathSpec,
     SearchMethod,

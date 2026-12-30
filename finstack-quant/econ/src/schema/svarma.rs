@@ -1,4 +1,6 @@
-//! Structural VARMA controls.
+//! Structural VARMA examples. A scalar filter uses a single moving average coefficient and
+//! unit impact. The fundamentalness test takes innovations directly.
+
 pub(super) fn svarma() -> crate::SvarmaSpec {
     crate::SvarmaSpec {
         y: vec![

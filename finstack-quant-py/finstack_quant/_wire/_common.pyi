@@ -30880,7 +30880,7 @@ class ExprNodeBinOp(TypedDict):
 
     bin_op: BinOp1
 
-class UnaryOpModel(TypedDict):
+class UnaryOp1(TypedDict):
     op: UnaryOp
     """
     Operator
@@ -30895,7 +30895,7 @@ class ExprNodeUnaryOp(TypedDict):
     Unary operation.
     """
 
-    unary_op: UnaryOpModel
+    unary_op: UnaryOp1
 
 class IfThenElse(TypedDict):
     condition: Expr

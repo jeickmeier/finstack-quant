@@ -1,4 +1,6 @@
 //! Rank choice, restricted Gaussian systems and structural common trends.
+//! Start with `vecm_system` for diagnostics and forecasts in levels. Use
+//! `svec` to identify orthogonal shocks and recover historical contributions.
 
 mod estimate;
 mod rank;

@@ -1,4 +1,8 @@
 //! Gaussian BEKK(1,1) with scalar or diagonal feedback and full intercept.
+//!
+//! Each output matrix precedes the innovation that updates it. Initialization
+//! and estimation may still use the entire panel. Future updates replace
+//! unknown innovation outer products by their conditional expectation.
 
 use crate::{
     check_finite, check_names, check_work, check_workspace,
@@ -17,7 +21,8 @@ use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Restriction on both feedback matrices.
+/// Restriction on both the innovation and lagged covariance coefficients.
+/// The intercept can capture cross-series covariance under either choice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BekkModel {
@@ -28,6 +33,10 @@ pub enum BekkModel {
 }
 
 /// Coefficients of the BEKK(1,1) recursion.
+///
+/// A scalar model takes one shock and one lag coefficient. A diagonal model
+/// uses one pair per series in input order. Each pair's sum of squares must
+/// be strictly below one, including when filtering at fixed values.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BekkParameters {
@@ -39,21 +48,30 @@ pub struct BekkParameters {
     pub lag: Vec<f64>,
 }
 
-/// Input panel for BEKK conditional covariance.
+/// Input panel for [`crate::bekk()`] in chronological order.
+///
+/// Supply at least two observations with variation in every column.
+/// Estimation also requires more rows than free parameters, counting
+/// `k(k+1)/2` intercept terms plus two feedback terms for scalar or `2k`
+/// for diagonal feedback, where `k` is the number of series.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BekkSpec {
     /// Two to five distinct nonempty names in column order.
     pub names: Vec<String>,
-    /// Consecutive increasing period labels.
+    /// Consecutive integer ordinals, one per innovation row, leaving room for the forecast horizon.
     pub periods: Vec<i32>,
-    /// One row of zero-mean decimal return innovations per period.
+    /// One row per period with one finite, already mean-adjusted decimal return
+    /// per series in `names` order. Each column must vary over time.
     pub innovations: Vec<Vec<f64>>,
     /// Restriction on the two feedback matrices.
     pub model: BekkModel,
     /// Fixed coefficients for filtering. Omit for Gaussian quasi-maximum likelihood.
     pub parameters: Option<BekkParameters>,
-    /// Positive definite initial covariance. Defaults to uncentered second moments.
+    /// Optional covariance before the first innovation, symmetric positive definite
+    /// in squared decimal return units. Both axes follow `names`. The default
+    /// is the mean outer product of **all** supplied innovation rows, even
+    /// with fixed coefficients. Supply a prior matrix for real-time filtering.
     pub initial: Option<Vec<Vec<f64>>>,
     /// Number of future periods, at least one.
     pub horizon: usize,
@@ -63,21 +81,23 @@ pub struct BekkSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BekkFit {
-    /// Series labels.
+    /// Series labels in the original innovation column order.
     pub names: Vec<String>,
-    /// Dates of observed innovations.
+    /// Observed period ordinals indexing the outer axis of the filtered paths.
     pub periods: Vec<i32>,
-    /// Feedback restriction.
+    /// Scalar or series-specific feedback applied to shocks and lagged covariances.
     pub model: BekkModel,
-    /// Fitted or supplied coefficients.
+    /// Coefficients used for both filtering and forecasting, estimated when omitted.
     pub parameters: BekkParameters,
     /// Maximum of squared shock plus squared lag across assets.
     pub persistence: f64,
-    /// Covariance before the first observation.
+    /// Starting covariance, computed from the whole panel unless explicitly supplied.
     pub initial: Vec<Vec<f64>>,
-    /// Conditional covariance before each observation, squared decimal units per period.
+    /// One matrix per observed period, before that row's update, in squared
+    /// decimal return units. The default initial state and estimated parameters
+    /// both use the full panel, so this history can depend on later innovations.
     pub covariance: Vec<Vec<Vec<f64>>>,
-    /// Implied correlation in observation order.
+    /// Unit-diagonal correlation matrix for each covariance, in the same period and series order.
     pub correlation: Vec<Vec<Vec<f64>>>,
     /// Innovations whitened by solving with each lower Cholesky factor.
     pub standardized: Vec<Vec<f64>>,
@@ -233,16 +253,61 @@ fn estimate(
 
 /// Estimate or filter BEKK(1,1) and predict future conditional covariances.
 ///
+/// For a historical decision, use only innovations known at the forecast origin.
+/// Either refit on successive available prefixes and use their forecasts, or
+/// supply coefficients and an initial covariance known before the first row.
+/// Fixing coefficients alone leaves the default full-panel initialization in place.
+///
 /// # Arguments
 ///
-/// * `spec` - Consecutive period-by-series panel of zero-mean decimal innovations,
-///   restricted feedback model, optional fixed coefficients and initial covariance,
-///   and positive forecast horizon in panel periods.
+/// * `spec` - [`crate::BekkSpec`] with one finite row of zero-mean decimal
+///   return shocks per consecutive period and two to five named columns.
+///   Choose scalar feedback for a common shock and lag pair or diagonal
+///   feedback for one pair per column. Supply `parameters` to filter, or
+///   omit them to fit on all rows. Supply a positive definite `initial`
+///   matrix in column order to override full-panel second moments. Set
+///   `horizon` to the positive number of future periods to predict.
+///
+/// # Returns
+///
+/// A covariance and a correlation matrix for each observation, then one
+/// expected covariance per future period. Forecasts start immediately after
+/// the final innovation. Each matrix has one row and column per series.
 ///
 /// # Errors
 ///
 /// Rejects malformed panels, constant columns, unstable parameters, singular
 /// covariances, excessive work or failure to converge to a stationary estimate.
+///
+/// # Examples
+///
+/// Filter two dated innovations with an explicit prior covariance.
+///
+/// ```
+/// use finstack_quant_econ::{BekkModel, BekkParameters, BekkSpec, bekk};
+///
+/// let fit = bekk(&BekkSpec {
+///     names: vec!["equity".into(), "bonds".into()],
+///     periods: vec![10, 11],
+///     innovations: vec![vec![0.012, 0.004], vec![-0.008, 0.001]],
+///     model: BekkModel::Scalar,
+///     parameters: Some(BekkParameters {
+///         factor: vec![vec![0.003, 0.0], vec![0.001, 0.002]],
+///         shock: vec![0.2],
+///         lag: vec![0.9],
+///     }),
+///     initial: Some(vec![vec![0.0001, 0.0], vec![0.0, 0.000025]]),
+///     horizon: 2,
+/// })?;
+/// assert_eq!(fit.forecast_periods, [12, 13]);
+/// assert_eq!(fit.forecasts.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Engle and Kroner (1995), [Multivariate Simultaneous Generalized ARCH](https://doi.org/10.1017/S0266466600009063).
+///   This implementation restricts both feedback matrices to scalar or diagonal form.
 pub fn bekk(spec: &BekkSpec) -> Result<BekkFit> {
     let k = spec.names.len();
     let n = spec.periods.len();

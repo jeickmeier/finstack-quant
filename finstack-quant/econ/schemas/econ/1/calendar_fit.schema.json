@@ -90,7 +90,7 @@
           "type": "array"
         },
         "lead": {
-          "description": "Periods ahead for leads.",
+          "description": "Distance in period ordinals used for every lead lookup.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -213,7 +213,7 @@
       "description": "One input release left out of a dated sample.",
       "properties": {
         "id": {
-          "description": "Source identifier of the release.",
+          "description": "Stable release identifier copied from the excluded input row.",
           "type": "string"
         },
         "reason": {
@@ -302,7 +302,7 @@
           "type": "integer"
         },
         "period_end": {
-          "description": "Last day covered by this period, in whole days since 1970-01-01.",
+          "description": "Last day covered, in whole days since 1970-01-01. Keep it fixed across\nrevisions and strictly increasing with period within each entity.",
           "format": "int32",
           "type": "integer"
         },
@@ -358,7 +358,7 @@
           "type": "integer"
         },
         "retained": {
-          "description": "Usable observations.",
+          "description": "Selected rows with a usable shifted value in this column.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -520,7 +520,7 @@
       "type": "array"
     },
     "frequency": {
-      "description": "Observations per fiscal year.",
+      "description": "Requested observation frequency per fiscal year, without resampling.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
@@ -540,7 +540,7 @@
       "type": "array"
     },
     "origin": {
-      "description": "Last eligible fiscal period.",
+      "description": "Inclusive origin ordinal supplied by the caller, even if no row closes there.",
       "format": "int32",
       "type": "integer"
     },

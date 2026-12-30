@@ -1,4 +1,6 @@
-//! Portable labelled preparation and inversion contracts.
+//! Labelled preparation and restoration schemas. Dated anchors in the original units allow
+//! transformed paths to be converted back to levels for each variable and entity.
+
 use super::registry::econ_schema;
 use crate::{
     PreparationColumn, PreparationFit, PreparationRow, PreparationSpec, PreparationValues,

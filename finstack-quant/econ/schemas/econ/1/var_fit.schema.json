@@ -51,7 +51,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -64,7 +64,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

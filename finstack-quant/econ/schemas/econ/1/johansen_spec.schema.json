@@ -43,7 +43,7 @@
       "type": "integer"
     },
     "names": {
-      "description": "Two to twelve unique labels, in input column and hedge order.",
+      "description": "Two through twelve nonblank labels, unique after trimming. Their order indexes both the\nseries columns and each fitted hedge vector.",
       "items": {
         "type": "string"
       },

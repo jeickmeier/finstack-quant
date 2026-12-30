@@ -1,3 +1,9 @@
+//! Resolve symbols and lower postfix expressions to differentiable programs.
+//!
+//! Dated variable columns come first, followed by contemporaneous shocks.
+//! Agent payoffs use the same symbol table as explicit equations. Their
+//! marginal conditions must fit the one-lag, current and one-lead window.
+
 use super::{
     declarations::*,
     tape::{Node::*, Tape},

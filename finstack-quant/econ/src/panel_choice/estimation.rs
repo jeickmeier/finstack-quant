@@ -1,3 +1,10 @@
+//! Binary panel likelihoods, grouped by entity while preserving row provenance.
+//!
+//! Pooling uses a common intercept. Quadrature integrates an entity intercept
+//! for random and correlated designs. Conditioning removes that intercept
+//! and drops entities with constant outcomes, leaving no identified level
+//! for population probabilities or marginal effects.
+
 use crate::{
     LogitSpec, check_finite, check_names, check_work, check_workspace, logit, optimize,
     panel::sorted_rows, with_intercept_name,
@@ -20,9 +27,9 @@ use std::f64::consts::{PI, SQRT_2};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelLink {
-    /// Standard logistic latent error.
+    /// Standard logistic latent error, required for conditional fixed effects.
     Logit,
-    /// Unit normal latent error.
+    /// Standard normal latent error for pooled and Gaussian random-intercept fits.
     Probit,
 }
 
@@ -41,6 +48,12 @@ pub enum PanelChoiceModel {
 }
 
 /// Binary panel indexed by entity and period, possibly unbalanced.
+///
+/// Use at most 32 parameters including the intercept where applicable,
+/// any entity means and the random scale. Random and correlated designs
+/// require multiple entities and at least one with both outcomes. Only
+/// these designs accept `quadrature`. Conditional logit needs within-entity
+/// variation and drops entities that always or never succeed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelChoiceSpec {
@@ -48,9 +61,9 @@ pub struct PanelChoiceSpec {
     pub names: Vec<String>,
     /// Finite rows of predictors in label order, one per outcome.
     pub x: Vec<Vec<f64>>,
-    /// Zero or one per observation.
+    /// Binary outcome per row, with one denoting success.
     pub y: Vec<u8>,
-    /// Integer entity identifier per observation.
+    /// Integer key grouping repeated decisions from the same entity.
     pub entities: Vec<i32>,
     /// Integer date identifier, unique within entity.
     pub periods: Vec<i32>,
@@ -76,18 +89,19 @@ pub struct PanelChoiceFit {
     pub sigma: Option<f64>,
     /// Summed log likelihood, conditional on entity totals for fixed effects.
     pub log_likelihood: f64,
-    /// Population success probabilities in input order, unidentified under conditioning.
+    /// Population success probabilities in input order, absent under conditioning.
     pub probabilities: Option<Vec<f64>>,
     /// Mean probability derivative per original predictor unit, in input label order.
-    /// Entity means are held fixed. Unidentified under conditioning.
+    /// Entity means are held fixed. Absent under conditioning.
     pub marginal_effects: Option<Vec<f64>>,
-    /// Delta-method errors including random scale uncertainty, in marginal effect order.
+    /// Delta-method errors in marginal effect order, incorporating random
+    /// scale uncertainty when fitted. Absent under conditioning.
     pub effect_std_errors: Option<Vec<f64>>,
     /// Retained zero-based input indices in ascending order.
     pub rows: Vec<usize>,
     /// Sorted IDs of entities with no within-entity outcome variation excluded by conditioning.
     pub dropped_entities: Vec<i32>,
-    /// Number of likelihood optimization updates.
+    /// Number of likelihood optimization updates before convergence.
     pub iterations: usize,
 }
 
@@ -367,13 +381,46 @@ fn contrast_start(
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned panel rows with unique entity-period keys, predictor labels,
-///   link, treatment of entity effects and optional Gaussian integration order.
+/// * `spec` - Build [`crate::PanelChoiceSpec`] with one zero-or-one outcome and one
+///   finite predictor row for each unique entity-period pair. Keep predictors in
+///   label order without a constant. Unbalanced panels are allowed. Choose pooled
+///   estimation, conditional logit for within-entity contrasts, or a Gaussian random
+///   intercept with optional entity means. Only Gaussian random-intercept
+///   designs use quadrature, defaulting to 20 nodes.
+///
+/// # Returns
+///
+/// Coefficients and model-based errors in fitted label order, retained
+/// input indices and dropped entity identifiers. Conditional logit returns
+/// slopes without an intercept, population probabilities or marginal effects.
+/// For independent categorical outcomes see [`crate::choice()`].
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{panel_choice, PanelChoiceSpec, PanelChoiceModel, PanelLink};
+///
+/// let fit = panel_choice(&PanelChoiceSpec {
+///     names: vec![], x: vec![vec![]; 4], y: vec![0, 1, 1, 1],
+///     entities: vec![1, 1, 2, 2], periods: vec![1, 2, 1, 2],
+///     link: PanelLink::Logit, model: PanelChoiceModel::Pooled, quadrature: None,
+/// })?;
+/// assert_eq!(fit.names, ["intercept"]);
+/// assert!(fit.sigma.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects malformed data, unsupported models, separation, rank deficiency,
 /// unidentified effects and nonconvergent likelihoods.
+///
+/// # References
+///
+/// Mundlak (1978), [On the Pooling of Time Series and Cross Section
+/// Data](https://doi.org/10.2307/1913646) motivates representing dependence
+/// between covariates and entity effects with group means. Here `Correlated`
+/// includes those means in a binary random-intercept likelihood.
 pub fn panel_choice(spec: &PanelChoiceSpec) -> Result<PanelChoiceFit> {
     let conditional = spec.model == PanelChoiceModel::Conditional;
     let correlated = spec.model == PanelChoiceModel::Correlated;

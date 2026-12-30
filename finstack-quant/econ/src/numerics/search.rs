@@ -1,5 +1,9 @@
 //! Projected descent, limited-memory two-loop recursion and feasible simplex.
-//! See Nocedal and Wright (2006), sections 3.1, 7.2 and 16.6.
+//!
+//! Search directly in coefficient units, clipping trial steps at the box
+//! before measuring descent. See Nocedal and Wright (2006),
+//! [Numerical Optimization](https://doi.org/10.1007/978-0-387-40065-5),
+//! sections 3.1, 7.2 and 16.6.
 
 use super::bounded::BoundOptimizer;
 use crate::{ParameterBound, optimize::bfgs_update};
@@ -8,9 +12,14 @@ use nalgebra::{DMatrix, DVector};
 use std::collections::VecDeque;
 
 pub(super) type Vector = DVector<f64>;
+/// Common least-squares objective for all solvers. The design and response
+/// have the same scale factor, so bounds stay in the original coordinates.
 pub(super) struct BoxProblem<'a> {
+    /// One closed interval for each design column.
     pub bounds: &'a [ParameterBound],
+    /// Full-column-rank matrix with any constant already present.
     pub design: &'a DMatrix<f64>,
+    /// One scaled outcome per design row.
     pub response: &'a Vector,
 }
 fn failure(reason: &str) -> Error {
@@ -33,6 +42,8 @@ impl BoxProblem<'_> {
         }
         x
     }
+    /// Remove only components whose negative gradient would leave the box.
+    /// A coefficient at a limit may still need to move into the interior.
     pub(super) fn projected(&self, x: &Vector, g: &Vector) -> Vector {
         Vector::from_fn(x.len(), |i, _| {
             let b = self.bounds[i];
@@ -45,6 +56,8 @@ impl BoxProblem<'_> {
             }
         })
     }
+    /// Backtrack against the displacement after clipping. A trial projected
+    /// back to its starting point cannot satisfy the strict descent test.
     fn step(&self, x: &Vector, cost: f64, g: &Vector, d: &Vector) -> Option<(Vector, f64)> {
         let mut length = 1.;
         for _ in 0..40 {
@@ -62,11 +75,14 @@ impl BoxProblem<'_> {
     }
 }
 
+/// Accepted displacement and gradient difference with positive inner product.
 struct Pair {
     step: Vector,
     change: Vector,
     curvature: f64,
 }
+/// Apply the limited-memory inverse Hessian to the negative projected gradient.
+/// The newest pair sets the scale between the backward and forward passes.
 fn direction(history: &VecDeque<Pair>, projected: &Vector) -> Vector {
     let mut q = projected.clone();
     let mut alpha = vec![0.; history.len()];

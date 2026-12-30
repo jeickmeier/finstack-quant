@@ -1,4 +1,8 @@
 //! Linear conditional quantiles via the sparse dual of the check-loss problem.
+//!
+//! Fit each probability on a common standardized design and verify the resulting
+//! solution in the original units. Independent optimization can produce crossings, which
+//! prediction reports without reordering the fitted curves.
 
 use crate::{
     BootstrapFit, BootstrapSpec, check_names, check_workspace, regression, regression::bootstrap,
@@ -24,6 +28,9 @@ fn clarabel_tolerance(tau: f64) -> f64 {
 }
 
 /// Linear conditional quantiles on a common estimation sample.
+///
+/// The same design is used at each probability. A requested pairs bootstrap preserves
+/// dependence between the estimates by resampling each row or group once per draw.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuantileSpec {
@@ -33,11 +40,16 @@ pub struct QuantileSpec {
     pub intercept: bool,
     /// Strictly increasing probabilities in (0, 1). Supply 0.5 for the median.
     pub quantiles: Vec<f64>,
-    /// Optional paired resampling of rows or entire clusters, shared across quantiles.
+    /// Use [`crate::BootstrapSpec`] to resample rows or whole clusters together across
+    /// probabilities. Omit to skip uncertainty estimation.
     pub bootstrap: Option<BootstrapSpec>,
 }
 
 /// Results ordered by increasing requested probability. Fits are unconstrained across quantiles.
+///
+/// The first matrix axis indexes `quantiles`. The second indexes `names` for
+/// coefficients and training rows for fitted values and residuals. Check `crossings`
+/// before interpreting different fits as ordered distribution points.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuantileFit {
@@ -65,11 +77,16 @@ pub struct QuantileFit {
     pub duality_gaps: Vec<f64>,
     /// Largest normalized constraint violation per quantile, including the residual decomposition.
     pub feasibility: Vec<f64>,
-    /// Optional bootstrap summaries flattened in quantile-major, then coefficient order.
+    /// Absent unless resampling was requested. Summaries list all terms for the first
+    /// probability, then all terms for the next. Draw statuses survive failed inference.
     pub uncertainty: Option<BootstrapFit>,
 }
 
 /// Predicted conditional quantiles without rearrangement.
+///
+/// The outer dimension follows the fitted probabilities. Each inner vector follows the
+/// new rows. An inversion can make two independently fitted curves unsuitable as
+/// interval endpoints.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuantilePrediction {
@@ -973,16 +990,51 @@ fn estimate_coefficients(
 /// one optimal coefficient vector when the minimizing set is nonunique.
 ///
 /// # Arguments
-/// * `x` - Finite row-major training predictors, one column per slope label. Omit
-///   the constant and pass an empty slice for an intercept-only model.
-/// * `y` - Finite responses in row order. The number of observations must exceed
-///   the coefficient count and the design must have full column rank.
-/// * `spec` - Ordered labels, intercept choice, increasing probabilities in (0, 1)
-///   and optional independent-row or cluster pairs bootstrap settings.
+///
+/// * `x` - Finite training matrix flattened by observation, one row per response and one
+///   column per slope in `spec.names` order. Exclude any constant. Pass an empty slice for
+///   an intercept-only model.
+/// * `y` - Finite responses in observation order. Every requested probability uses these
+///   same rows. Supply more observations than coefficients, including any intercept, and a
+///   full-rank design.
+/// * `spec` - Set the column names and intercept in [`crate::QuantileSpec`]. Provide one or
+///   more strictly increasing probabilities in (0, 1), such as 0.5 for the median. Omit
+///   `bootstrap` for point estimates alone or request paired resampling of individual rows
+///   or whole groups.
+///
+/// # Returns
+///
+/// A [`crate::QuantileFit`] containing one solution and verification diagnostics per
+/// probability. If bootstrap inference is requested, failed draws preserve their status
+/// and can suppress intervals without invalidating the original estimates.
 ///
 /// # Errors
+///
 /// Rejects invalid data, rank deficiency, excessive workspaces and invalid bootstrap
 /// settings. Returns a calculation error for a failed or numerically unresolved solve.
+///
+/// # References
+///
+/// * Koenker and Bassett (1978), [Regression Quantiles](https://doi.org/10.2307/1913643).
+///   Defines the check-loss target.
+/// * Portnoy and Koenker (1997), [The Gaussian Hare and the Laplacian Tortoise: Computability
+///   of Squared-Error Versus Absolute-Error Estimators](https://doi.org/10.1214/ss/1030037960).
+///   The slope model uses a primal-dual interior-point solver. Intercept-only fits use order
+///   statistics.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{QuantileSpec, quantile, predict_quantile};
+///
+/// let spec = QuantileSpec {
+///     names: vec![], intercept: true, quantiles: vec![0.5], bootstrap: None,
+/// };
+/// let fit = quantile(&[], &[3., 8., 1., 5., 2.], &spec)?;
+/// let prediction = predict_quantile(&fit, &[], &[])?;
+/// assert_eq!(prediction.predictions, [vec![3.]]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn quantile(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit> {
     check_names(&spec.names, spec.intercept)?;
     check_quantiles(&spec.quantiles)?;
@@ -1004,12 +1056,22 @@ pub fn quantile(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit
 /// Predict conditional quantiles in the fitted order and count adjacent inversions.
 ///
 /// # Arguments
-/// * `fit` - Stored [`quantile`] result, preserving term and probability order.
-/// * `x` - Finite row-major predictors in the training units. For a constant-only
-///   fit an empty slice requests one prediction at each probability.
-/// * `names` - Training predictor labels in exact column order, excluding the constant.
+///
+/// * `fit` - A [`crate::QuantileFit`] from [`crate::quantile()`] with the coefficient
+///   vectors in fitted probability order. Each vector is applied to the same new rows.
+/// * `x` - One or more finite observation-major predictor rows in training units, one column
+///   per slope and no constant. For a constant-only fit an empty slice requests one
+///   prediction at each probability.
+/// * `names` - Column labels of `x` matching the fitted slope labels exactly in spelling and
+///   order. Omit the constant and use an empty list for an intercept-only fit.
+///
+/// # Returns
+///
+/// A [`crate::QuantilePrediction`] with a probability-by-observation matrix in response
+/// units and the total count of adjacent inversions across those observations.
 ///
 /// # Errors
+///
 /// Rejects malformed coefficient axes, incompatible labels, incomplete or nonfinite
 /// rows and predictions outside finite range.
 pub fn predict_quantile(

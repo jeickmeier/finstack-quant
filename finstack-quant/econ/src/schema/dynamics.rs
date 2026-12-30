@@ -1,4 +1,6 @@
-//! One unit of news and two dates without additional innovations.
+//! Dated response example for the shared autoregression. Three successive innovation rows
+//! apply a unit shock on impact and no additional shocks thereafter.
+
 pub(super) fn spec() -> crate::DynamicsSpec {
     crate::DynamicsSpec {
         policy: crate::PolicySpec::new(super::model::spec()),

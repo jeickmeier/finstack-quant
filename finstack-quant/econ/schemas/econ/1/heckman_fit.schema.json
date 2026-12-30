@@ -89,7 +89,7 @@
     },
     "method": {
       "$ref": "#/$defs/HeckmanMethod",
-      "description": "Estimator used."
+      "description": "Fitted estimator determining the covariance and likelihood conventions."
     },
     "mills_coefficient": {
       "description": "Coefficient on the inverse Mills ratio in the selected conditional mean.",
@@ -97,7 +97,7 @@
       "type": "number"
     },
     "names": {
-      "description": "Outcome coefficient labels, intercept first.",
+      "description": "Outcome coefficient labels indexing both covariance axes, with intercept first.",
       "items": {
         "type": "string"
       },
@@ -109,13 +109,13 @@
       "type": "number"
     },
     "selected": {
-      "description": "Number of observed outcomes.",
+      "description": "Rows with an observed outcome entering the selected regression.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "selection_coefficients": {
-      "description": "Selection probit coefficients.",
+      "description": "Probit coefficients in `selection_names` order, on the unit-normal latent scale.",
       "items": {
         "format": "double",
         "type": "number"
@@ -134,7 +134,7 @@
       "type": "array"
     },
     "selection_names": {
-      "description": "Selection coefficient labels, intercept first.",
+      "description": "Probit coefficient labels indexing both selection covariance axes, with intercept first.",
       "items": {
         "type": "string"
       },

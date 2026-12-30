@@ -1,3 +1,9 @@
+//! Equilibrium at constant levels with zero realized innovations.
+//!
+//! Newton and dogleg steps operate in scaled coordinates. Output derivatives
+//! remain in model units. A singular static Jacobian can coexist with a
+//! regular dated system, so rank is checked on the dated matrix polynomial.
+
 use super::{CompiledModel, declarations::*, program::ModelJacobian};
 use crate::{check_finite, check_work};
 use finstack_quant_core::{Error, Result};
@@ -104,14 +110,62 @@ fn dogleg(a: &Matrix, f: &Vector, radius: f64) -> Option<Vector> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Symbol declarations, postfix equations, agent choices, strict
-///   domains, starting levels and numerical method. The default is Newton
-///   with a scaled residual tolerance of 1e−10 and up to 100 steps.
+/// * `spec` - A [`crate::ModelSpec`] with one scalar residual per endogenous
+///   variable after assembling blocks and agent conditions. Supply finite
+///   initial levels strictly inside their declared bounds. The solve evaluates
+///   lags, current variables and leads at the same levels with zero realized
+///   innovations. Newton is the default, with at most 100 steps and a maximum
+///   absolute scaled residual of 1e−10. Choose [`crate::SteadySolver::Analytic`]
+///   to verify the supplied levels without updating them.
+///
+/// # Returns
+///
+/// [`crate::SteadyStateFit`] with one level per unknown, residuals in compiled
+/// equation order and row-major derivatives. For `n` variables and `q` shocks,
+/// each dated block is `n × n` and the innovation block is `n × q`.
 ///
 /// # Errors
 ///
 /// Rejects inconsistent symbols, shapes or timing, infeasible levels,
 /// singular systems, unresolved residuals and excessive memory or work.
+///
+/// # Examples
+///
+/// Declare the process `x(t) = 0.6 x(t−1) + e(t)`. Each subtraction leaves
+/// the running residual on the stack. Validation checks references and closure
+/// before the solver evaluates the zero-innovation equilibrium.
+///
+/// ```
+/// use finstack_quant_econ::{
+///     ModelEquation, ModelOp::*, ModelRole, ModelSpec, ModelVariable, steady_state,
+/// };
+///
+/// let model = ModelSpec::builder()
+///     .variable(ModelVariable { name: "x".into(), ..Default::default() })
+///     .shock("e")
+///     .equation(ModelEquation {
+///         label: "transition".into(),
+///         role: ModelRole::Process,
+///         residual: vec![
+///             Current("x".into()), Lag("x".into()), Constant(0.6), Mul, Sub,
+///             Shock("e".into()), Sub,
+///         ],
+///         ..Default::default()
+///     })
+///     .build()?;
+/// let fit = steady_state(&model)?;
+/// assert_eq!(fit.variables, ["x"]);
+/// assert_eq!(fit.equations, ["transition"]);
+/// assert_eq!(fit.rows[0].role, ModelRole::Process);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// Schmitt-Grohé and Uribe (2004), [Solving dynamic general equilibrium models
+/// using a second-order approximation to the policy function](https://doi.org/10.1016/S0165-1889(03)00043-5).
+/// The deterministic equilibrium here supplies the expansion point. Higher
+/// orders are computed separately by [`crate::perturbation()`].
 pub fn steady_state(spec: &ModelSpec) -> Result<SteadyStateFit> {
     equilibrium(spec, true)
 }

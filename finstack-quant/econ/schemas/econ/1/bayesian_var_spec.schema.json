@@ -1,11 +1,11 @@
 {
   "$defs": {
     "BayesianVarCalibration": {
-      "description": "Empirical calibration for a conjugate Minnesota prior.",
+      "description": "Empirical calibration for a conjugate Minnesota prior.\n\nBoth choices use the training window and supplied scales. Subsequent\ndraws condition on the fitted hyperparameters. They exclude uncertainty\nabout the chosen grid point or mode.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Select the first maximum of conditional evidence over positive tightnesses.",
+          "description": "Supply a nonempty ordered grid of positive tightnesses. The first maximum\nof conditional training evidence determines the fitted tightness.",
           "properties": {
             "grid": {
               "items": {
@@ -47,7 +47,7 @@
       ]
     },
     "BayesianVarPrior": {
-      "description": "Prior for an equation system with k series and m predictors.",
+      "description": "Prior for an equation system with k series and m predictors.\n\nUse a diffuse law only with enough observations to estimate an\nunrestricted system. The two proper priors encode scale and coefficient\ninformation explicitly, or through lag decay in the Minnesota case.",
       "oneOf": [
         {
           "const": "diffuse",
@@ -122,7 +122,7 @@
       ]
     },
     "BayesianVarSampler": {
-      "description": "Parameter simulation method.",
+      "description": "Parameter simulation method.\n\nChoose direct simulation when the prior is conjugate. Gibbs updates\nalso support independent Minnesota coefficients and can produce\nautocorrelated draws. Inspect `diagnostics` on [`crate::BayesianVarFit`].",
       "oneOf": [
         {
           "const": "direct",
@@ -137,7 +137,7 @@
       ]
     },
     "IdentificationMethod": {
-      "description": "Identification strategy for the reduced-form covariance.",
+      "description": "Identification strategy for the reduced-form covariance.\n\nCholesky and LongRun use the supplied ordering. Rotations explore a\nset of admissible factors. Proxy and share criteria identify only one\ndirection, so avoid assigning economic names to their completion columns.\n\n# References\n\n- Blanchard and Quah (1988), [The Dynamic Effects of Aggregate Demand and Supply Disturbances](https://doi.org/10.3386/w2737),\n  for exclusion restrictions on cumulative responses.\n- Uhlig (2005), [What are the effects of monetary policy on output? Results from an agnostic identification procedure](https://doi.org/10.1016/j.jmoneco.2004.05.007),\n  for sign penalties. Here the penalty ranks a finite candidate set.",
       "oneOf": [
         {
           "const": "cholesky",
@@ -228,7 +228,7 @@
               "additionalProperties": false,
               "properties": {
                 "budget": {
-                  "description": "Maximum number of candidate draws. Exhaustion returns a validation error.",
+                  "description": "Proposal cap, at least `draws`. Exhausting it before filling the requested\nnumber of admissible rotations returns a validation error.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -247,13 +247,13 @@
                   "type": "array"
                 },
                 "seed": {
-                  "description": "PCG64 stream-zero seed.",
+                  "description": "PCG64 stream-zero seed for reproducible candidate rotations.",
                   "format": "uint32",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "uhlig": {
-                  "description": "Treat signs as soft Uhlig penalties and rank candidates across the full budget.\nOther constraints remain hard. False enforces strict signs and stops once filled.",
+                  "description": "Treat response signs as soft Uhlig penalties and rank the entire budget.\nTrue requires at least one response sign restriction.\nOther constraints remain hard. False enforces strict signs and stops once filled.",
                   "type": "boolean"
                 }
               },
@@ -280,7 +280,7 @@
               "additionalProperties": false,
               "properties": {
                 "instrument": {
-                  "description": "Finite scalar instrument per innovation date, in the same order.",
+                  "description": "One finite proxy per innovation date for at least three dates. The proxy\nmust vary and have nonzero sample covariance with the target innovation.",
                   "items": {
                     "format": "double",
                     "type": "number"
@@ -293,7 +293,7 @@
                   "type": "number"
                 },
                 "target": {
-                  "description": "Series whose impact normalizes the proxy and also the identified shock column.",
+                  "description": "Zero-based target response for normalization, also the identified shock column.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -320,7 +320,7 @@
               "additionalProperties": false,
               "properties": {
                 "end": {
-                  "description": "Last forecast horizon, no greater than the specification horizon.",
+                  "description": "Last included forecast step, at least `start` and no greater than the model horizon.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -332,13 +332,13 @@
                   "type": "integer"
                 },
                 "target": {
-                  "description": "Series and identified structural column.",
+                  "description": "Zero-based target series index, also the identified structural column.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "zero_impact": {
-                  "description": "Impose a zero impact on the target before maximizing.",
+                  "description": "Impose a zero impact on the target before maximizing. True requires at least two series.",
                   "type": "boolean"
                 }
               },
@@ -375,18 +375,18 @@
                   "type": "number"
                 },
                 "target": {
-                  "description": "Series and identified structural column.",
+                  "description": "Zero-based target series index, also the identified structural column.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "upper": {
-                  "description": "Inclusive upper frequency in radians per observation, at most pi.",
+                  "description": "Inclusive upper frequency in radians per observation, above `lower` and at most π.",
                   "format": "double",
                   "type": "number"
                 },
                 "zero_impact": {
-                  "description": "Impose a zero impact on the target before maximizing.",
+                  "description": "Impose a zero impact on the target before maximizing. True requires at least two series.",
                   "type": "boolean"
                 }
               },
@@ -409,10 +409,10 @@
     },
     "MinnesotaPrior": {
       "additionalProperties": false,
-      "description": "Minnesota shrinkage with fixed training scales and optional dummy observations.",
+      "description": "Minnesota shrinkage with fixed training scales and optional dummy observations.\n\nSet one own-lag mean and innovation scale per series. A mean of one\ncenters a level on persistence and zero centers a growth rate on\nmean reversion. Setting `cross` changes the prior family, requires\nGibbs sampling and rules out empirical calibration.",
       "properties": {
         "co_persistence": {
-          "description": "Optional positive divisor on a joint initial-level observation, including the constant.",
+          "description": "Positive divisor on the joint initial-level dummy, including any constant.\nA smaller value strengthens co-persistence shrinkage. Omit to skip this row.",
           "format": "double",
           "type": [
             "number",
@@ -449,7 +449,7 @@
           "type": "array"
         },
         "sum_of_coefficients": {
-          "description": "Optional positive divisor on k sum-of-coefficients observations. Smaller means tighter.",
+          "description": "Positive divisor on k sum-of-coefficients dummy rows. Smaller values impose\ntighter shrinkage on the lag sums. Omit to exclude this dummy block.",
           "format": "double",
           "type": [
             "number",
@@ -457,7 +457,7 @@
           ]
         },
         "tightness": {
-          "description": "Positive overall lag standard deviation multiplier.",
+          "description": "Positive multiplier on every lag coefficient prior SD. Lower values tighten shrinkage.",
           "format": "double",
           "type": "number"
         }
@@ -471,7 +471,7 @@
       "type": "object"
     },
     "ShockRestriction": {
-      "description": "Conditions on structural paths with zero-based shock, series and horizon indices.",
+      "description": "Conditions on structural paths with zero-based shock, series and horizon indices.\n\nCombine conditions on one rotation. Narrative and contribution conditions\nrequire innovations. Dated contributions include propagation of earlier\ninnovations, even when the date is beyond the requested response horizon.\n\n# References\n\nAntolín-Díaz and Rubio-Ramírez (2018), [Narrative Sign Restrictions for SVARs](https://doi.org/10.1257/aer.20161852),\nmotivate conditioning on historical innovations and their contributions.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -491,13 +491,13 @@
                   "type": "boolean"
                 },
                 "response": {
-                  "description": "Row of the response matrix.",
+                  "description": "Zero-based series row in the response matrix.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -531,13 +531,13 @@
                   "type": "integer"
                 },
                 "response": {
-                  "description": "Row of the response matrix.",
+                  "description": "Zero-based series row in the response matrix.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -564,13 +564,13 @@
               "additionalProperties": false,
               "properties": {
                 "response": {
-                  "description": "Row of the long-run multiplier.",
+                  "description": "Zero-based series row of the stable long-run multiplier.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -596,7 +596,7 @@
               "additionalProperties": false,
               "properties": {
                 "horizon": {
-                  "description": "Lag from the impulse.",
+                  "description": "Response lag in observation periods, zero for impact.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -607,13 +607,13 @@
                   "type": "number"
                 },
                 "response": {
-                  "description": "Response row.",
+                  "description": "Zero-based index of the affected series.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -653,30 +653,30 @@
                   "type": "integer"
                 },
                 "horizon": {
-                  "description": "Common response lag.",
+                  "description": "Common numerator and denominator lag, zero for impact.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "lower": {
-                  "description": "Inclusive lower ratio.",
+                  "description": "Inclusive lower bound on the signed response ratio.",
                   "format": "double",
                   "type": "number"
                 },
                 "response": {
-                  "description": "Numerator response row.",
+                  "description": "Zero-based series row supplying the ratio numerator.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "upper": {
-                  "description": "Inclusive upper ratio.",
+                  "description": "Inclusive upper bound on the signed response ratio.",
                   "format": "double",
                   "type": "number"
                 }
@@ -714,7 +714,7 @@
                   "type": "boolean"
                 },
                 "shock": {
-                  "description": "Structural innovation column.",
+                  "description": "Zero-based structural innovation column at the requested date.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -757,13 +757,13 @@
                   ]
                 },
                 "response": {
-                  "description": "Affected series.",
+                  "description": "Zero-based index of the series receiving the contribution.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -787,7 +787,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -800,7 +800,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -873,11 +873,11 @@
           "type": "null"
         }
       ],
-      "description": "Optional conjugate Minnesota calibration on the training sample."
+      "description": "Estimate conjugate Minnesota shrinkage from training rows. Omit to keep\nhyperparameters fixed. Other prior families require omission."
     },
     "chains": {
       "default": 1,
-      "description": "Independent chains, default one.",
+      "description": "Positive count of independent parameter chains, default one.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -897,7 +897,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional structural restrictions evaluated at each selected draw.\nHistorical dates start at zero for the first fitted observation."
+      "description": "Identify each selected draw. Omit for reduced-form outputs only.\nFor rotation restrictions, request exactly one admissible impact.\nHistorical dates start at zero for the first fitted observation."
     },
     "model": {
       "$ref": "#/$defs/VarSpec",
@@ -905,7 +905,7 @@
     },
     "prior": {
       "$ref": "#/$defs/BayesianVarPrior",
-      "description": "Coefficient and innovation covariance prior."
+      "description": "Joint prior in model series order. A diffuse prior requires identifiable slopes."
     },
     "retain_draws": {
       "default": false,
@@ -929,7 +929,7 @@
     },
     "thin": {
       "default": 1,
-      "description": "Keep every thin-th iteration after burn-in, default one.",
+      "description": "Positive interval between candidates after burn-in, default one.\nThe first candidate follows `burn_in + thin` chain transitions.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

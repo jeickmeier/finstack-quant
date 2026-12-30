@@ -1,4 +1,8 @@
 //! Multiplicative seasonal regression models with ARIMA disturbances.
+//!
+//! Use [`crate::sarima()`] to hold orders fixed or compare candidates with
+//! common differencing. The estimated regression lives in levels while the
+//! stationary recursion operates on differenced regression residuals.
 mod difference;
 mod estimate;
 mod filter;

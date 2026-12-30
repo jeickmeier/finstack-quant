@@ -1,3 +1,7 @@
+//! Recursive forecasts share fixed predictor scenarios and a deterministic
+//! zero-innovation path. A self-exciting trigger follows each simulated
+//! history. Center residuals within the pools supplied by each estimator.
+
 use crate::{
     check_finite, check_level, check_work, check_workspace, regression::bootstrap::default_level,
 };
@@ -11,17 +15,23 @@ use finstack_quant_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Recursive residual bootstrap conditional on estimated autoregression parameters.
+/// Recursive residual bootstrap conditional on the fitted autoregression.
+///
+/// Coefficients, transition rules and supplied predictor and driver paths stay
+/// fixed. Threshold fits draw centered residuals from the active regime.
+/// Smooth fits draw from one centered pool across the estimation sample.
+/// With a self-exciting trigger, simulated outcomes can change later regimes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegimeForecastSpec {
     /// Positive number of future periods to simulate.
     pub horizon: usize,
-    /// Number of simulation paths, at least two.
+    /// Number of stochastic paths for means and quantiles, at least two.
+    /// The zero-innovation path is evaluated separately.
     pub draws: usize,
     /// PCG seed from zero through 2^53 - 1.
     pub seed: u64,
-    /// Central prediction interval probability, default 0.95.
+    /// Central equal-tail coverage in (0, 1) at each future date, default 0.95.
     #[serde(default = "default_level")]
     pub level: f64,
     /// One finite trigger per forecast period, in the same units as the training
@@ -35,6 +45,11 @@ pub struct RegimeForecastSpec {
 }
 
 /// Recursive forecasts in outcome units at horizons one through the requested horizon.
+///
+/// The pointwise bands describe innovation uncertainty conditional on the
+/// chosen model and future inputs. They exclude uncertainty about estimated
+/// parameters and supplied scenarios. The path at zero shocks can differ
+/// from the mean when future transitions depend on simulated outcomes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegimeForecast {

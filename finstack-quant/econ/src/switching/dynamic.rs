@@ -1,4 +1,8 @@
 //! Time-varying exposures as random-walk states with dated measurement rows.
+//!
+//! The state clock advances on every row, including missing outcomes.
+//! Restrict variance identification and estimation to the training prefix,
+//! then refilter and smooth the complete series at those variances.
 
 use crate::{
     KalmanFit, KalmanSpec, check_names, check_workspace,
@@ -13,6 +17,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Random-walk regression with independent state innovations.
+///
+/// For `p` named exposures, each predictor row, the prior mean and process
+/// variance vector have `p` entries. The prior covariance has `p × p` entries.
+/// With variance estimation, observed training responses must outnumber
+/// exposures plus free variances, including the measurement variance.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicRegressionSpec {
@@ -27,7 +36,9 @@ pub struct DynamicRegressionSpec {
     /// Row-major positive semidefinite covariance of the prior coefficients.
     pub initial_covariance: Vec<f64>,
     /// Nonnegative coefficient innovation variances per period. Zeros fix the
-    /// corresponding coefficient through time. Positive values initialize ML if requested. Estimated innovations may settle at zero.
+    /// corresponding latent coefficient through time, although its filtered
+    /// estimate may still update. Positive values initialize ML if requested.
+    /// Estimated innovation variances may settle at zero.
     pub process_variance: Vec<f64>,
     /// Positive measurement variance in squared response units or its ML starting value.
     pub measurement_variance: f64,
@@ -358,14 +369,53 @@ fn certified(z: &[f64], cost: f64, objective: &impl Fn(&[f64]) -> f64) -> bool {
 ///
 /// # Arguments
 ///
-/// * `spec` - Time-ordered response, labelled row-major design and prior moments.
-///   Supply measurement and process variances directly or fit positive components
-///   on a prefix. Future prediction rows have known predictors and null outcomes.
+/// * `spec` - [`crate::DynamicRegressionSpec`] supplies one optional response
+///   and one known, finite predictor row per consecutive period. Flatten
+///   rows in name order and include a constant explicitly if required.
+///   Give a prior coefficient vector and square row-major covariance,
+///   one nonnegative innovation variance per exposure and a positive
+///   measurement variance in squared response units. Set `train_rows`
+///   to estimate variances on a prefix or omit it to keep them fixed.
+///   Use `None` for missing or future responses without dropping rows.
+///
+/// # Returns
+///
+/// One response prediction and variance per input row, including dates
+/// with no measurement. The accompanying Kalman fit contains predicted,
+/// filtered and smoothed coefficient paths. Only smoothing uses later
+/// observations once variance parameters are fixed.
 ///
 /// # Errors
 ///
 /// Rejects inconsistent dimensions, nonfinite measurements, invalid priors or
 /// variances, inadequate estimation support, nonconvergence and excessive work.
+///
+/// # Examples
+///
+/// Keep a predictor row for a date whose response has yet to arrive.
+///
+/// ```
+/// use finstack_quant_econ::{DynamicRegressionSpec, dynamic_regression};
+///
+/// let fit = dynamic_regression(&DynamicRegressionSpec {
+///     y: vec![Some(1.), Some(4.), None],
+///     names: vec!["market".into()],
+///     x: vec![1., 2., 3.],
+///     initial_mean: vec![0.],
+///     initial_covariance: vec![1.],
+///     process_variance: vec![0.5],
+///     measurement_variance: 1.,
+///     train_rows: None,
+/// })?;
+/// assert_eq!(fit.predicted.len(), 3);
+/// assert!(fit.iterations.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Kalman (1960), [A New Approach to Linear Filtering and Prediction Problems](https://doi.org/10.1115/1.3662552).
+///   Here the state transition is the identity and predictor rows vary by date.
 pub fn dynamic_regression(spec: &DynamicRegressionSpec) -> Result<DynamicRegressionFit> {
     let n = spec.y.len();
     let p = spec.names.len();

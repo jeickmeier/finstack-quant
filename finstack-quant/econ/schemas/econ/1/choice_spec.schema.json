@@ -15,7 +15,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Evaluate at one finite row in original predictor units.",
+          "description": "Evaluate at one finite value per predictor in `names` order and original units.",
           "properties": {
             "profile": {
               "items": {
@@ -96,7 +96,7 @@
   "properties": {
     "brant": {
       "default": false,
-      "description": "Request the joint Brant test of proportional slopes for ordered logit only.",
+      "description": "Request the Brant test of proportional slopes for ordered logit with at least one predictor.",
       "type": "boolean"
     },
     "categories": {
@@ -123,7 +123,7 @@
       "type": "array"
     },
     "omit": {
-      "description": "Zero-based alternative to drop for the multinomial Hausman–McFadden IIA test.",
+      "description": "Optional zero-based alternative to drop for the Hausman–McFadden\nIIA diagnostic. Allowed only for multinomial logit. The full model\nretains every alternative.",
       "format": "uint",
       "minimum": 0,
       "type": [

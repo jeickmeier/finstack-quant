@@ -314,17 +314,20 @@ class ExhibitFitPlots(_ObjectPlots):
         Args:
             ax: Existing Matplotlib axes for a single panel. For one panel from a grid use plot.panel.
                 Caller titles and labels are retained. Heatmaps require empty axes and add a colorbar.
-            kind: Use "line", "step" (post), "scatter", grouped "bar" or "heatmap".
+            kind: Use "line" (default), "step" (post), "scatter", grouped "bar" or "heatmap".
                 Bars and heatmaps require aligned x positions in each panel. Heatmaps show each
                 path as a row, mark missing values in gray and require data without intervals.
             columns: Positive maximum panels per row, default two. Only applies to new figures.
-            figsize: Positive width and height in inches for a new figure. Omit for a size based on the grid.
-            theme: Use "paper" for a white page or "dark" for light labels on a navy page.
+            figsize: Positive finite width and height in inches for a new figure.
+                By default allow 5.6 inches per column and 3.8 inches per row plus
+                0.8 inches for labels. Omit this and ``columns`` when supplying axes.
+            theme: Use "paper" (default) for a white page or "dark" for light labels on a navy page.
             interval: Show stored endpoints as "band", "dashed", "band_dashed" or "whisker".
                 Lines and steps default to ribbons. Scatter and bar accept whiskers only.
-                Missing coordinates break lines and intervals. Bands are never recomputed.
+                Leave unset for heatmaps. Missing coordinates break lines and intervals.
+                Bands are never recomputed.
             background: Matplotlib color for the page and axes. Defaults to the selected theme.
-            frame: Use "open" for left and bottom spines or "box" for a complete frame.
+            frame: Use "open" (default) for left and bottom spines or "box" for a complete frame.
 
         Returns:
             Figure or Axes: A new figure for the entire exhibit, or the same supplied axes.
@@ -401,13 +404,15 @@ class ExhibitFitPlots(_ObjectPlots):
             selection: Exact panel label or zero-based index in the selected exhibit.
             ax: Existing Matplotlib axes to receive the chart. Omit for a new single-panel figure.
                 Caller titles and labels are retained. Heatmaps require empty axes and add a colorbar.
-            kind: Draw "line", "step" (post), "scatter", grouped "bar" or "heatmap".
-                Bars and heatmaps require matching x positions. Heatmaps mark missing values in gray and exclude intervals.
+            kind: Draw "line" (default), "step" (post), "scatter", grouped "bar" or "heatmap".
+                Bars and heatmaps require matching x positions. Heatmaps mark missing
+                values in gray and require data without intervals.
             interval: Stored endpoints as "band" (line and step default), "dashed",
-                "band_dashed" or "whisker". Scatter and bar require whiskers.
-            theme: Use "paper" for a light background or "dark" for a navy background.
+                "band_dashed" or "whisker". Scatter and bar use whiskers only.
+                Leave unset for heatmaps.
+            theme: Use "paper" (default) for a light background or "dark" for a navy background.
             background: Optional Matplotlib color overriding the theme background on empty axes.
-            frame: Use "open" for left and bottom spines or "box" for all four.
+            frame: Use "open" (default) for left and bottom spines or "box" for all four.
 
         Returns:
             Axes: The supplied axes or a new one, ready for composition or export.

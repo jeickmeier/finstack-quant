@@ -5,7 +5,7 @@
       "description": "A borrower and its outcome one quarter after the forecast origin.",
       "properties": {
         "available": {
-          "description": "First quarter the outcome was available, required exactly for observed outcomes.",
+          "description": "Release quarter, at least `origin + 1`. Supply it exactly when the\nnext grade or a default was observed. Late releases stay pending.",
           "format": "int32",
           "type": [
             "integer",
@@ -142,7 +142,7 @@
       "type": "integer"
     },
     "grades": {
-      "description": "Performing grade names from best to worst. Reserve \"default\" for the absorbing state.",
+      "description": "Two to 32 distinct performing grades, best to worst. Reserve `default` for the absorbing state.",
       "items": {
         "type": "string"
       },

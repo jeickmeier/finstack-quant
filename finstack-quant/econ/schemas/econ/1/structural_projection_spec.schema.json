@@ -47,7 +47,7 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Bartlett HAC lag in periods used at all horizons.",
+      "description": "Common maximum Bartlett HAC lag in periods. A horizon with no\nmore usable origins than this lag is unavailable.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -81,14 +81,14 @@
       "type": "integer"
     },
     "names": {
-      "description": "Unique series labels in response and shock order.",
+      "description": "One nonblank label per column, unique after trimming. The label\n`intercept` is reserved. With recursive identification, changing\nthe series order can change which shocks drive each response.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "scenario": {
-      "description": "Future shocks at steps one through max_horizon plus one, in shock order.\nDefaults to an all-zero path.",
+      "description": "Future shocks in historical shock units, one row per future step\nfrom 1 through `max_horizon + 1`, in `names` order. Omit to retain\ndirect forecasts. Supplying even an all-zero path requests convolution\nand requires every impulse through the step to be available.",
       "items": {
         "items": {
           "format": "double",
@@ -102,7 +102,7 @@
       ]
     },
     "shocks": {
-      "description": "Structural shocks for each row after lag trimming, one column per series.\nOmit for standardized recursive shocks from the auxiliary VAR.",
+      "description": "Optional finite historical shock matrix in `names` order. The\nfirst row aligns with `data[lags]`. Supplied shocks enter in their\noriginal units. Omit to derive standardized recursive shocks from\nthe auxiliary VAR.",
       "items": {
         "items": {
           "format": "double",

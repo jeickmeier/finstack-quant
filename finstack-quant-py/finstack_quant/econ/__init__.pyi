@@ -2,16 +2,23 @@
 
 Supply design matrices with observations in rows. All arrays are paired by
 position. A dataframe's index does not realign a separate outcome vector.
-Pass specifications as dictionaries using the fields in the schema namespace.
-Estimators such as linear, pca and garch return immutable results. Read fields
-as attributes and use to_arrow(), to_pandas(), to_polars() or to_pyarrow()
-for the default table. Use fit.plot() for a chart, iv_result.fit.plot() for
-the fitted regression or evaluation.summaries[0].plot() for forecast errors.
+Pass specifications as dictionaries with the snake_case keys shown by
+schema.get(). Use schema.index() to find a specification by its type name.
+These two calls return JSON text. Parse it with json.loads() to inspect
+the field descriptions, required keys and examples.
+
+Linear, logit, robust and quantile regressions return immutable results.
+So do estimators such as pca and garch. Read
+fields as attributes and use to_arrow(), to_pandas(), to_polars() or
+to_pyarrow() for the default table. On a linear fit, fit.plot is a bound
+chart helper. Call fit.plot(ax=ax) to draw on an existing Matplotlib Axes
+and return it, or omit ax to create one.
 
 Save typed results with to_json() and restore them with the corresponding
-class, for example LinearFit.from_json(payload). Prediction and diagnostics
-that accept a typed fit raise TypeError on raw dictionaries. Other functions
-that return wire records use the schema's dictionary shape directly.
+class, for example LinearFit.from_json(payload). Pass the fitted object
+to predict(). Other estimators return dictionaries, with JSON arrays
+represented by lists. Use the return type on each function to choose
+attribute or dictionary access.
 
 An active NumPy mask on a vector, matrix or individual matrix row raises
 ValueError. Resolve missing observations explicitly before calling Econ.
@@ -30,6 +37,13 @@ Examples
 >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
 >>> import numpy as np
 >>> np.testing.assert_allclose(fit.coefficients, [2.0, 1.3], atol=1e-10, rtol=0)
+>>> from matplotlib.figure import Figure
+>>> ax = Figure().subplots()
+>>> fit.plot(ax=ax) is ax
+True
+>>> import json
+>>> json.loads(econ.schema.validate("linear_spec.schema.json", json.dumps(spec)))
+[]
 """
 
 from __future__ import annotations
@@ -209,6 +223,9 @@ from finstack_quant.econ._moments import (
 
 from finstack_quant.econ._results import (
     LinearFit as LinearFit,
+    LogitFit as LogitFit,
+    QuantileFit as QuantileFit,
+    RobustFit as RobustFit,
     IvFit as IvFit,
     FeFit as FeFit,
     RollingFit as RollingFit,
@@ -252,7 +269,6 @@ from finstack_quant.econ._estimators import (
     predict_quantile as predict_quantile,
     predict_robust as predict_robust,
     quantile as quantile,
-    quantile_table as quantile_table,
     rd as rd,
     robust as robust,
 )
@@ -521,6 +537,9 @@ __all__ = [
     "signal_study",
     "simulate_ardl",
     "LinearFit",
+    "LogitFit",
+    "QuantileFit",
+    "RobustFit",
     "IvFit",
     "FeFit",
     "RollingFit",
@@ -723,7 +742,6 @@ __all__ = [
     "mixed_effects_table",
     "news_table",
     "dynamic_factor_table",
-    "quantile_table",
     "equilibrium_table",
     "balance_table",
     "dcc_scores_table",

@@ -1,3 +1,5 @@
+//! Time-varying VAR tests check the training law and frozen forecasts under fixed
+//! parameters and recursive loadings.
 //! Independent Gaussian, quadrature and triangular controls in golden/tvp_var.R.
 
 use finstack_quant_core::Result;

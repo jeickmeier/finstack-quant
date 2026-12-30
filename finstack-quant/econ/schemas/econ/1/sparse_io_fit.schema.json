@@ -46,7 +46,7 @@
       "type": "integer"
     },
     "columns": {
-      "description": "Shock indices in request order.",
+      "description": "Zero-based shock indices in request order, or all indices in sector order.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -92,7 +92,7 @@
       "type": "array"
     },
     "sectors": {
-      "description": "Sector axis in input order.",
+      "description": "Original sector labels indexing response vectors and the requested shock columns.",
       "items": {
         "type": "string"
       },

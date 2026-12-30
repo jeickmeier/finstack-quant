@@ -6,6 +6,10 @@
 //! `uv run --no-sync python finstack-quant/econ/tests/golden/investment.py --full`.
 //! The predictors and sample sizes illustrate the calculations. Simulated
 //! defaults, transitions and returns provide no evidence about actual markets.
+//!
+//! Use `-- --check-timing` separately to check the information boundary without
+//! exporting calls. Study summaries go to stderr so stdout can carry JSON.
+//! See `examples/investment/README.md` for replay and comparison commands.
 
 use finstack_quant_econ as econ;
 use serde::Deserialize;

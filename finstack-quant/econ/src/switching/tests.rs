@@ -1,3 +1,7 @@
+//! Regression checks for state timing, switch labels, tied threshold drivers
+//! and missing observations in random-walk regressions. Holdout perturbations
+//! separate fixed training estimates from subsequent filtering updates.
+
 use super::*;
 use crate::schema::series::{
     dynamic_regression_example, fitted_regression_example, regime_example, threshold_example,

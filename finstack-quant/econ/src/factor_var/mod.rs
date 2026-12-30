@@ -1,4 +1,8 @@
 //! Quantile-specific interactive effects and factor-augmented vector systems.
+//!
+//! Use the standalone panel regressions to study a conditional quantile at
+//! each date. For joint propagation, place the estimated factors before the
+//! observable variables in a single recursively identified transition.
 mod common;
 mod factor;
 mod gibbs;

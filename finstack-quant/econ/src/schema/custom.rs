@@ -1,4 +1,6 @@
-//! One slope-free fit with an externally supplied variance.
+//! Intercept-only regression with externally supplied variance. Group identifiers remain
+//! strings so hosts can preserve integer labels beyond exact binary64 precision.
+
 pub(super) fn custom_covariance() -> crate::CustomCovarianceSpec {
     crate::CustomCovarianceSpec {
         names: vec![],

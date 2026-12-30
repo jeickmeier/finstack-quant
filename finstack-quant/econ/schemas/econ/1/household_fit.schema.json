@@ -5,7 +5,7 @@
       "description": "Local directional expansion in multiples of the supplied sequence of news.",
       "properties": {
         "assets_linear": {
-          "description": "First derivative of end-of-period assets.",
+          "description": "First derivative of end-of-period assets by date with respect to path scale.",
           "items": {
             "format": "double",
             "type": "number"
@@ -50,12 +50,12 @@
       "description": "One stationary solution before or after midpoint refinement.",
       "properties": {
         "assets": {
-          "description": "Aggregate asset holdings.",
+          "description": "Average savings in goods under this grid's invariant distribution.",
           "format": "double",
           "type": "number"
         },
         "consumption": {
-          "description": "Aggregate consumption.",
+          "description": "Mean real consumption per person under the invariant distribution.",
           "format": "double",
           "type": "number"
         },
@@ -75,7 +75,7 @@
           "type": "number"
         },
         "nodes": {
-          "description": "Asset nodes per income state.",
+          "description": "Number of nodes on the common asset grid at this refinement.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -108,12 +108,12 @@
       "oneOf": [
         {
           "const": "rate",
-          "description": "Current asset return.",
+          "description": "Net decimal return on assets inherited at the input date.",
           "type": "string"
         },
         {
           "const": "transfer",
-          "description": "Uniform income transfer.",
+          "description": "Transfer in goods to all households at the input date.",
           "type": "string"
         },
         {
@@ -123,17 +123,17 @@
         },
         {
           "const": "finding",
-          "description": "Job finding probability.",
+          "description": "One-period finding probability from unemployed to employed. Requires\nexactly two income states.",
           "type": "string"
         },
         {
           "const": "separation",
-          "description": "Separation probability.",
+          "description": "Probability of losing a job before the next period. Requires exactly two\nincome states.",
           "type": "string"
         },
         {
           "const": "productivity",
-          "description": "Match productivity, including all hiring and wage feedback.",
+          "description": "Match productivity in a search market, including hiring and wage feedback.",
           "type": "string"
         }
       ]
@@ -143,7 +143,7 @@
       "description": "Fake-news response matrices in levels, each row an outcome date, each column an input date.",
       "properties": {
         "assets": {
-          "description": "Aggregate end-of-period saving derivatives.",
+          "description": "End-of-period assets per person per unit input, by response date then input\ndate.",
           "items": {
             "items": {
               "format": "double",
@@ -154,7 +154,7 @@
           "type": "array"
         },
         "consumption": {
-          "description": "Aggregate consumption derivatives.",
+          "description": "Consumption per person per unit input, by response date then input date.",
           "items": {
             "items": {
               "format": "double",
@@ -191,37 +191,37 @@
           "type": "number"
         },
         "filling": {
-          "description": "Probability of filling a vacancy.",
+          "description": "One-period probability that a posted vacancy results in a match.",
           "format": "double",
           "type": "number"
         },
         "finding": {
-          "description": "Probability of finding employment.",
+          "description": "One-period job finding probability conditional on current unemployment.",
           "format": "double",
           "type": "number"
         },
         "hires": {
-          "description": "Hires per person.",
+          "description": "New matches per person entering employment next period.",
           "format": "double",
           "type": "number"
         },
         "separations": {
-          "description": "Separations per person.",
+          "description": "Jobs lost per person before the next period.",
           "format": "double",
           "type": "number"
         },
         "unemployment": {
-          "description": "Unemployed population fraction before hiring.",
+          "description": "Share of the population available for matching before current hires.",
           "format": "double",
           "type": "number"
         },
         "vacancies": {
-          "description": "Posted vacancies per person.",
+          "description": "Number of vacancies posted per member of the entire population.",
           "format": "double",
           "type": "number"
         },
         "value": {
-          "description": "Value of a filled job.",
+          "description": "Employer continuation value of a filled job in goods.",
           "format": "double",
           "type": "number"
         },
@@ -250,7 +250,7 @@
       "description": "Aggregate quantities at one date.",
       "properties": {
         "assets": {
-          "description": "End-of-period assets.",
+          "description": "Average asset position chosen at this date for the next period.",
           "format": "double",
           "type": "number"
         },
@@ -268,7 +268,7 @@
           ]
         },
         "consumption": {
-          "description": "Current consumption.",
+          "description": "Mean real household consumption over the current period.",
           "format": "double",
           "type": "number"
         },
@@ -281,7 +281,7 @@
               "type": "null"
             }
           ],
-          "description": "Search outcomes when enabled."
+          "description": "Current labor market flows and matching probabilities, absent without search."
         },
         "next_rate": {
           "description": "Net return on newly chosen assets, payable one period later even on the last path date.",
@@ -307,7 +307,7 @@
           "type": "array"
         },
         "wage": {
-          "description": "Current wage or endowment multiplier.",
+          "description": "Real pay per unit of efficiency or multiplier applied to endowments.",
           "format": "double",
           "type": "number"
         }
@@ -424,7 +424,7 @@
   ],
   "properties": {
     "assets": {
-      "description": "Aggregate end-of-period assets.",
+      "description": "Average end-of-period household wealth in units of the consumption good.",
       "format": "double",
       "type": "number"
     },
@@ -442,12 +442,12 @@
       ]
     },
     "consumption": {
-      "description": "Aggregate consumption.",
+      "description": "Mean real consumption per person under the invariant distribution.",
       "format": "double",
       "type": "number"
     },
     "consumption_policy": {
-      "description": "Stationary consumption policy.",
+      "description": "Consumption in goods by current income and inherited asset node.",
       "items": {
         "items": {
           "format": "double",
@@ -488,10 +488,10 @@
           "type": "null"
         }
       ],
-      "description": "Optional second-order directional expansion."
+      "description": "Directional coefficients by path date, absent without a requested curvature\nstep."
     },
     "grid": {
-      "description": "Final asset grid.",
+      "description": "Increasing liquid asset nodes after all requested refinement passes.",
       "items": {
         "format": "double",
         "type": "number"
@@ -540,7 +540,7 @@
       "type": "integer"
     },
     "rate": {
-      "description": "Net decimal real return.",
+      "description": "Per-period net real return, at the clearing rate when a market was supplied.",
       "format": "double",
       "type": "number"
     },
@@ -552,7 +552,7 @@
       "type": "array"
     },
     "savings": {
-      "description": "Stationary asset choices.",
+      "description": "End-of-period asset choices by current income and inherited asset node.",
       "items": {
         "items": {
           "format": "double",
@@ -571,7 +571,7 @@
       "type": "array"
     },
     "transition": {
-      "description": "Current-to-next income probabilities at stationarity.",
+      "description": "Stationary transition matrix with current income states in rows and next states\nin columns.",
       "items": {
         "items": {
           "format": "double",

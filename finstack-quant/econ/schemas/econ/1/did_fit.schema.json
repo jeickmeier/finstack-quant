@@ -5,7 +5,7 @@
       "description": "One cohort's change from its baseline minus the never-treated change.",
       "properties": {
         "cohort": {
-          "description": "Calendar period of first exposure.",
+          "description": "First calendar period in which this cohort receives treatment.",
           "format": "int32",
           "type": "integer"
         },
@@ -82,7 +82,7 @@
           ]
         },
         "unavailable": {
-          "description": "Reason uncertainty is withheld. The normalized reference has known zero bounds.",
+          "description": "Reason uncertainty is withheld, absent when available. The reference has known zero bounds.",
           "type": [
             "string",
             "null"
@@ -107,7 +107,7 @@
       "description": "Cohort-size-weighted contrast for a supported event time.",
       "properties": {
         "cohorts": {
-          "description": "Number of contributing adoption cohorts.",
+          "description": "Count of adoption cohorts observed at this signed event time.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

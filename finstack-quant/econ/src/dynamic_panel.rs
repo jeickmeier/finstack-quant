@@ -19,6 +19,10 @@ use serde::{Deserialize, Serialize};
 use std::ops::{Range, SubAssign};
 
 /// One lagged dependent variable and contemporaneous strictly exogenous controls.
+///
+/// Supply levels on a common integer calendar. At least one uninterrupted
+/// history must reach `max_lag`. More issuers must contribute equations than
+/// there are retained instruments, including controls.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicPanelSpec {
@@ -28,33 +32,46 @@ pub struct DynamicPanelSpec {
     pub periods: Vec<i32>,
     /// Finite outcome levels, one per entity and period in consistent units.
     pub y: Vec<f64>,
-    /// Strictly exogenous control names in column order, excluding the lag and intercept.
+    /// Strictly exogenous control labels, unique after trimming and in column
+    /// order. Reserve `lag_y` for the automatic lag. Omit any intercept.
     pub names: Vec<String>,
-    /// Finite control levels, flat by row. Use an empty array for no controls.
+    /// Finite level controls as a flat `y.len() × names.len()` row-major
+    /// design. Use an empty array for no controls.
     pub x: Vec<f64>,
-    /// First instrument lag in periods, at least two. Every equation needs this much history.
+    /// First instrument lag in periods, at least two. Retain an equation only
+    /// after this many consecutive prior observations of its issuer.
     pub min_lag: usize,
-    /// Last instrument lag, inclusive. Collapse pools instrument columns across dates.
+    /// Last instrument lag, at least `min_lag` and strictly below the row count.
     pub max_lag: usize,
-    /// Update the weight with one-step issuer moment products (corrected by default).
+    /// Required weighting choice. In [`crate::dynamic_panel()`], true updates the
+    /// weight from issuer moments and applies the Windmeijer correction. False
+    /// uses one step without correction. In [`crate::system_gmm()`], this flag
+    /// selects weighting alone and `windmeijer` controls correction.
     pub two_step: bool,
 }
 
 /// Arellano–Bond serial dependence test on fitted first-difference residuals.
+///
+/// The pair count survives even when inference fails. A statistic needs
+/// pairs from at least two issuers, residual variation and a resolved
+/// variance after allowing for coefficient estimation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SerialMomentTest {
     /// Number of within-issuer residual pairs separated by the requested number of periods.
     pub pairs: usize,
-    /// Signed normal statistic for zero autocorrelation.
+    /// Signed normal statistic for zero autocorrelation, absent if support or variance fails.
     pub statistic: Option<f64>,
-    /// Asymptotic two-sided normal probability.
+    /// Two-sided normal probability, available exactly when `statistic` is present.
     pub p_value: Option<f64>,
     /// Why the moment could not be tested, if applicable.
     pub unavailable: Option<String>,
 }
 
 /// Dynamic panel GMM estimates and serial-correlation and overidentification diagnostics.
+///
+/// Slope uncertainty, serial tests and Hansen inference have separate support
+/// checks. Inspect their respective reasons before interpreting a missing test.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicPanelFit {
@@ -86,13 +103,14 @@ pub struct DynamicPanelFit {
     pub ar1: SerialMomentTest,
     /// Second-order serial correlation, which can invalidate lagged instruments.
     pub ar2: SerialMomentTest,
-    /// Efficient quadratic form of summed issuer moments for overidentified two-step fits.
+    /// Efficient quadratic form of summed issuer moments. Absent for
+    /// one-step fits or when the retained instruments exactly identify the slopes.
     pub hansen_j: Option<f64>,
-    /// Instrument count minus parameter count.
+    /// Hansen degrees of freedom after reduction, equal to retained instruments minus slopes.
     pub df: usize,
-    /// Upper-tail chi-square probability for Hansen's test.
+    /// Upper-tail chi-square probability, present only when `hansen_j` is available.
     pub p_value: Option<f64>,
-    /// Reason for withholding the overidentification test.
+    /// Reason Hansen inference is absent for one-step or exactly identified estimates.
     pub unavailable: Option<String>,
 }
 
@@ -371,6 +389,11 @@ fn product_bounds(a: &DMatrix<f64>, m: &DMatrix<f64>, m_bound: &DMatrix<f64>) ->
 
 /// Estimate a first-order autoregressive panel by collapsed difference GMM.
 ///
+/// Instrument columns always pool across dates by lag. The required `two_step`
+/// flag selects both efficient weighting and the Windmeijer covariance
+/// correction. Use [`crate::system_gmm()`] for independent controls, including
+/// a difference-only model with date-specific instruments.
+///
 /// Each issuer contributes a single vector of moments. First differences
 /// remove issuer intercepts. Missing dates restart instrument history.
 /// Earlier equations have zero entries for unavailable deeper instruments.
@@ -383,14 +406,53 @@ fn product_bounds(a: &DMatrix<f64>, m: &DMatrix<f64>, m_bound: &DMatrix<f64>) ->
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned issuer and period codes, outcome and strictly exogenous
-///   control levels, inclusive instrument lags and choice of one or two steps.
-///   Supply one row per observed issuer-period in consistent original units.
+/// * `spec` - [`crate::DynamicPanelSpec`] contains one finite level outcome and
+///   a row of strictly exogenous controls per unique issuer–period key. Supply
+///   controls flat in row-major order, or empty names and data when none are
+///   needed. Choose inclusive lags starting at two or later. At least one
+///   contiguous run must reach the last lag, and contributing issuers must
+///   outnumber the pooled lag and control instruments. Set `two_step`
+///   explicitly.
+///
+/// # Returns
+///
+/// Level-equation slopes and issuer-robust covariance, with differenced
+/// residuals in entity–period order. Use `rows` to locate equation dates in
+/// the original levels. Missing standard errors or serial tests retain the
+/// estimates. Hansen inference requires an overidentified two-step fit.
 ///
 /// # Errors
 ///
 /// Rejects duplicate keys, nonfinite inputs, unsupported lag windows, too
 /// many instruments for the issuer count, and singular or unidentified fits.
+///
+/// # References
+///
+/// - Arellano and Bond (1991). [Some Tests of Specification for Panel Data: Monte
+///   Carlo Evidence and an Application to Employment
+///   Equations](https://doi.org/10.2307/2297968). Difference moments and residual
+///   serial tests.
+/// - Windmeijer (2005). [A finite sample correction for the variance of linear
+///   efficient two-step GMM
+///   estimators](https://doi.org/10.1016/j.jeconom.2004.02.005). The correction
+///   applies when `two_step` is true.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{DynamicPanelSpec, dynamic_panel};
+///
+/// let fit = dynamic_panel(&DynamicPanelSpec {
+///     entities: vec![1, 1, 1, 2, 2, 2, 3, 3, 3],
+///     periods: vec![1, 2, 3, 1, 2, 3, 1, 2, 3],
+///     y: vec![1., 2., 4., 3., 5., 6., 2., 3., 1.],
+///     names: vec![], x: vec![], min_lag: 2, max_lag: 2, two_step: false,
+/// })?;
+/// assert_eq!(fit.rows, [2, 5, 8]);
+/// assert_eq!(fit.instruments.len(), 1);
+/// assert!(fit.hansen_j.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn dynamic_panel(spec: &DynamicPanelSpec) -> Result<DynamicPanelFit> {
     Ok(crate::system_gmm::fit(spec, false, true, None, spec.two_step)?.estimate)
 }

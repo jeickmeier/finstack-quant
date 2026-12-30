@@ -13,7 +13,7 @@
               "type": "null"
             }
           ],
-          "description": "Checked national accounts for the two-sector example."
+          "description": "Validated input-output accounts only for [`DatasetKey::Wiot`]."
         },
         "axes": {
           "description": "One row of ordered axis labels per observation.",
@@ -26,11 +26,11 @@
           "type": "array"
         },
         "licence": {
-          "description": "Declared file licence.",
+          "description": "File licence copied from the caller without independent verification.",
           "type": "string"
         },
         "permitted_uses": {
-          "description": "Caller-declared usage rights.",
+          "description": "Caller-declared usage rights for these exact bytes.",
           "type": "string"
         },
         "reference_match": {
@@ -56,7 +56,7 @@
           "type": "boolean"
         },
         "values": {
-          "description": "Row-major numerical observations. Blank cells remain absent.",
+          "description": "One row per observation, one cell per variable in codebook order.\nPermitted blank cells remain absent. No stationarity codes are applied.",
           "items": {
             "items": {
               "format": "double",
@@ -126,7 +126,7 @@
           ]
         },
         "first_subperiod": {
-          "description": "First calendar month or quarter, one for annual data.",
+          "description": "One-based starting month or quarter, one for annual data, absent\nfor cross sections and input-output accounts.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
@@ -155,7 +155,7 @@
         },
         "key": {
           "$ref": "#/$defs/DatasetKey",
-          "description": "Stable dataset name."
+          "description": "Stable key identifying the release family when querying [`crate::dataset()`]."
         },
         "licence": {
           "description": "Terms or unresolved licence status of the source.",
@@ -231,27 +231,27 @@
       "oneOf": [
         {
           "const": "monthly",
-          "description": "Calendar periods YYYY-MM.",
+          "description": "Calendar months formatted as `YYYY-MM`, advancing one month per row.",
           "type": "string"
         },
         {
           "const": "quarterly",
-          "description": "Calendar periods YYYYQn.",
+          "description": "Calendar quarters formatted as `YYYYQn`, with quarters numbered 1–4.",
           "type": "string"
         },
         {
           "const": "annual",
-          "description": "Calendar years YYYY.",
+          "description": "Calendar years formatted as `YYYY`, consecutive within each entity.",
           "type": "string"
         },
         {
           "const": "cross_section",
-          "description": "Unique observation identifiers.",
+          "description": "One unique `id` per observation, without a time axis.",
           "type": "string"
         },
         {
           "const": "input_output",
-          "description": "Suppliers in transactions-column order.",
+          "description": "One row per supplier, ordered to match the transaction columns.",
           "type": "string"
         }
       ]
@@ -261,32 +261,32 @@
       "oneOf": [
         {
           "const": "ddcg",
-          "description": "Democracy and economic growth.",
+          "description": "Annual country panel of democracy indicators and log income per person.",
           "type": "string"
         },
         {
           "const": "denmark",
-          "description": "Money demand in Denmark.",
+          "description": "Quarterly Danish money demand and interest rate series.",
           "type": "string"
         },
         {
           "const": "fred_md",
-          "description": "Monthly US macroeconomic indicators.",
+          "description": "Monthly FRED-MD indicators with a caller-supplied federal series codebook.",
           "type": "string"
         },
         {
           "const": "fred_qd",
-          "description": "Quarterly US macroeconomic indicators.",
+          "description": "Quarterly FRED-QD indicators with a caller-supplied federal series codebook.",
           "type": "string"
         },
         {
           "const": "gnp_hamilton",
-          "description": "Hamilton's real GNP growth sample.",
+          "description": "Hamilton's quarterly US real GNP growth sample in historical vintages.",
           "type": "string"
         },
         {
           "const": "grunfeld",
-          "description": "US corporate investment, ten firms.",
+          "description": "Annual US investment panel with ten firms and three numeric fields.",
           "type": "string"
         },
         {
@@ -301,12 +301,12 @@
         },
         {
           "const": "mroz",
-          "description": "Married women's labour market participation.",
+          "description": "Cross-sectional labour participation and earnings observations for married women.",
           "type": "string"
         },
         {
           "const": "nile",
-          "description": "Nile flows at Aswan.",
+          "description": "Annual Nile flow observations at Aswan, indexed by year.",
           "type": "string"
         },
         {
@@ -316,7 +316,7 @@
         },
         {
           "const": "stackloss",
-          "description": "Industrial process measurements.",
+          "description": "Cross-sectional nitric-acid plant inputs and stack loss.",
           "type": "string"
         },
         {
@@ -328,17 +328,17 @@
     },
     "DatasetVariable": {
       "additionalProperties": false,
-      "description": "Description of one numeric column in normalized file order.",
+      "description": "Description of one numeric column in normalized file order.\n\n# FRED eligibility\n\nThe loader excludes headings beginning with `S&P` and the following\nlabels, compared without regard to ASCII case, regardless of the\nsupplied agency. Check the rights for every remaining series as well.\n\n`HWI`, `HWIX`, `HWIURATIO`, `HWIURATIOX`, `VIXCLSX`, `UMCSENTX`, `OILPRICEX`,\n`AAA`, `BAA`, `AAAFFM`, `BAAFFM`, `AAA10YM`, `BAA10YM`, `MORTGAGE30US`,\n`MORTG10YRX`, `SPCS20RSA`, `SPCS10RSA`, `USEPUINDXM`, `NIKKEI225`, `NASDAQCOM`.",
       "properties": {
         "agency": {
-          "description": "FRED originating agency identifier. Omit for other sources.",
+          "description": "Required for FRED. Use exactly `BEA`, `BLS`, `Census`, `DOL`, `FRB`,\n`Treasury` or `FHFA`. Omit for PWT and all other sources.\nSee [the eligibility exclusions](#fred-eligibility) on this type.",
           "type": [
             "string",
             "null"
           ]
         },
         "label": {
-          "description": "Exact case-sensitive CSV heading.",
+          "description": "Exact case-sensitive CSV heading, distinct from the other headings\nand axis keys. Caller labels are nonempty, at most 128 UTF-8 bytes\nwith no surrounding whitespace, control characters, commas or double quotes.",
           "type": "string"
         },
         "transformation": {
@@ -412,22 +412,22 @@
     },
     "IoMetadata": {
       "additionalProperties": false,
-      "description": "Descriptive information about one national table.",
+      "description": "Provenance and valuation of national or multi-region accounts.\nEvery text field must contain at least one non-whitespace character.",
       "properties": {
         "final_demand_label": {
-          "description": "Name of the final-use aggregate.",
+          "description": "Source label for the total sales to final users.",
           "type": "string"
         },
         "primary_input_label": {
-          "description": "Name of the value-added aggregate.",
+          "description": "Source label for the primary costs outside the intermediate matrix.",
           "type": "string"
         },
         "region": {
-          "description": "Economy or geographical area covered.",
+          "description": "Geographical coverage, matched exactly when comparing periods.",
           "type": "string"
         },
         "source": {
-          "description": "Provider and vintage identifier.",
+          "description": "Source and release of the accounts, retained for provenance.",
           "type": "string"
         },
         "unit": {
@@ -439,7 +439,7 @@
           "type": "string"
         },
         "year": {
-          "description": "Reference calendar year.",
+          "description": "Calendar year of the reported transactions, independent of publication date.",
           "format": "int32",
           "type": "integer"
         }
@@ -457,10 +457,10 @@
     },
     "IoSpec": {
       "additionalProperties": false,
-      "description": "National table, exogenous changes and optional household and extraction scenarios.",
+      "description": "National table, exogenous changes and optional household and extraction scenarios.\nUse one monetary scale and valuation basis throughout. Omit all shocks\nfor a baseline solve. Household closure affects only the closed multipliers.",
       "properties": {
         "cost_shock": {
-          "description": "Change in primary cost per unit output, in decimals relative to unit prices.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
+          "description": "Sector changes in primary cost per unit output, in decimals relative\nto unit prices. Omission leaves primary costs unchanged.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
           "items": {
             "format": "double",
             "type": "number"
@@ -482,7 +482,7 @@
           ]
         },
         "employment": {
-          "description": "Job counts by sector. Required for jobs per unit of final demand.",
+          "description": "Job counts by sector. Omit to skip employment multipliers.",
           "items": {
             "format": "double",
             "type": "number"
@@ -523,7 +523,7 @@
           ]
         },
         "household_consumption": {
-          "description": "Household purchases out of labor income by supplier, included in final demand.\nSupply together with income to request household-closed multipliers.",
+          "description": "Nonnegative household purchases by supplier, capped at that supplier’s\nfinal sales. Positive labor income must cover total purchases, and\nsome final demand must remain outside the household sector.\nSupply with income to request closed multipliers alongside the open results.\nOmission leaves households outside the production system.",
           "items": {
             "format": "double",
             "type": "number"
@@ -534,7 +534,7 @@
           ]
         },
         "income": {
-          "description": "Labor payments by sector in table units. Required for income multipliers.",
+          "description": "Nonnegative labor payments per sector, bounded by its primary inputs.\nOmit to skip income multipliers and household closure.",
           "items": {
             "format": "double",
             "type": "number"
@@ -560,7 +560,7 @@
             "format": "double",
             "type": "number"
           },
-          "description": "Final sale changes keyed by sector, with omitted sectors unchanged.",
+          "description": "Monetary changes keyed by exact sector label. Unlisted sectors retain\ntheir final sales. Do not combine with the dense demand shock.",
           "type": [
             "object",
             "null"
@@ -585,7 +585,7 @@
           "type": "array"
         },
         "tax_shock": {
-          "description": "Additive tax wedge per unit output, in decimals. Omission means zero.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
+          "description": "One additive tax wedge per sector in decimal price units. Omission means zero.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
           "items": {
             "format": "double",
             "type": "number"

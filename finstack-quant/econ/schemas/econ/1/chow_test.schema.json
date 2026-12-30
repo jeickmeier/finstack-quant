@@ -33,7 +33,7 @@
       "type": "integer"
     },
     "p_value": {
-      "description": "Upper-tail probability under coefficient stability.",
+      "description": "Upper-tail probability under equality of all coefficients at the prespecified\nbreak.",
       "format": "double",
       "type": "number"
     },

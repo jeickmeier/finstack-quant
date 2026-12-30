@@ -13,7 +13,7 @@
           "type": "array"
         },
         "output": {
-          "description": "Nonnegative gross output per sector.",
+          "description": "Nonnegative gross outputs shared by both axes in sector order.",
           "items": {
             "format": "double",
             "type": "number"
@@ -37,7 +37,7 @@
       "type": "object"
     },
     "BalanceMethod": {
-      "description": "Biproportional scaling rule.",
+      "description": "Row and column scaling rules that preserve structural zeros in the prior.",
       "oneOf": [
         {
           "const": "ras",
@@ -97,7 +97,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional fixed accounts in sector order, mutually exclusive with direct margins."
+      "description": "Fixed accounts require a square table in one common sector order.\nLeave both target vectors empty when deriving margins this way."
     },
     "column_targets": {
       "default": [],

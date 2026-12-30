@@ -2,7 +2,7 @@
   "$defs": {
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -15,7 +15,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -106,7 +106,7 @@
       ]
     },
     "decay": {
-      "description": "Nonnegative exponent on lag number in prior standard deviation decay.",
+      "description": "Nonnegative exponent on lag number in prior SD decay. Zero gives every lag equal weight.",
       "format": "double",
       "type": "number"
     },
@@ -135,7 +135,7 @@
     },
     "scales": {
       "default": null,
-      "description": "Positive prior innovation standard deviations in series units. Omit to estimate training AR(1) residual RMS with intercept.",
+      "description": "One positive innovation standard deviation per series in input units. Omit to estimate\neach training AR(1) residual RMS with intercept. A degenerate estimate is an error.",
       "items": {
         "format": "double",
         "type": "number"
@@ -152,7 +152,7 @@
       "type": "integer"
     },
     "tightness": {
-      "description": "Positive shrinkage scales. Maximize training log evidence, selecting the first maximizer.",
+      "description": "Nonempty grid of positive prior SD multipliers. Smaller values tighten shrinkage.\nThe first maximizer of training log evidence wins.",
       "items": {
         "format": "double",
         "type": "number"

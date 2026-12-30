@@ -2,7 +2,7 @@
   "$defs": {
     "DrawSummary": {
       "additionalProperties": false,
-      "description": "Coordinatewise summaries pooled over chains using equal draw weights.",
+      "description": "Coordinatewise summaries pooled over chains using equal draw weights.\n\nEach vector follows the coordinate order of its parent result. Missing\nentries mark unavailable diagnostics for individual coordinates. Too few\ndraws for a variance makes the entire variance vector absent.\n\n# References\n\nGelman and Rubin (1992), [Inference from Iterative Simulation Using Multiple Sequences](https://doi.org/10.1214/ss/1177011136),\nmotivate comparing between-chain and within-chain variation. This fit\nreports the classical unsplit scale reduction diagnostic.",
       "properties": {
         "batch_size": {
           "description": "Full batch length, floor square root of retained draws per chain.",
@@ -33,7 +33,7 @@
           "type": "array"
         },
         "mean": {
-          "description": "Arithmetic means over retained draws.",
+          "description": "Arithmetic mean of each coordinate over all pooled retained draws.",
           "items": {
             "format": "double",
             "type": "number"
@@ -74,22 +74,22 @@
     },
     "SamplingChain": {
       "additionalProperties": false,
-      "description": "Reproducible chain metadata, including attempts discarded during burn-in or thinning.",
+      "description": "Reproducible chain metadata, including attempts discarded during burn-in or thinning.\n\nCounts cover the complete chain including burn-in and thinned iterations.\nRejection counts refer to different proposal types and need different\ndenominators. Rejections can leave repeated draws in the sample.",
       "properties": {
         "id": {
-          "description": "Zero-based chain identifier.",
+          "description": "Zero-based chain index in the returned sampling order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "iterations": {
-          "description": "Total transitions including burn-in.",
+          "description": "Total chain transitions including burn-in and skipped iterations.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "local_rejections": {
-          "description": "Rejected single-site volatility moves.",
+          "description": "Count of rejected proposals to change a single date’s log variance.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -110,7 +110,7 @@
           "type": "integer"
         },
         "retained": {
-          "description": "Retained iterations.",
+          "description": "Number of iterations entering summaries after burn-in and thinning.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -142,28 +142,28 @@
     },
     "SamplingSpec": {
       "additionalProperties": false,
-      "description": "Independent chains with a common retention schedule.",
+      "description": "Independent chains with a common retention schedule.\n\nEach chain runs `burn_in + thin * draws` transitions. The first saved\niteration is `burn_in + thin`. Retaining paths does not change which\niterations enter the summaries.",
       "properties": {
         "burn_in": {
-          "description": "Initial transitions discarded per chain.",
+          "description": "Initial transitions discarded per chain, zero to start thinning immediately.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "chains": {
-          "description": "Positive number of independent chains.",
+          "description": "Positive count of independent chains using distinct simulation streams.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "draws": {
-          "description": "Positive retained count per chain.",
+          "description": "Positive retained count per chain after warm-up and thinning.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "retain": {
-          "description": "Also return individual draws in chain-major order.",
+          "description": "Keep individual draws in chain-major order. False computes the same summaries\nwithout storing the returned paths.",
           "type": "boolean"
         },
         "seed": {
@@ -258,7 +258,7 @@
   ],
   "properties": {
     "chains": {
-      "description": "Chain identifiers and transition counts.",
+      "description": "Chain identifiers and transition counts in zero-based chain order.",
       "items": {
         "$ref": "#/$defs/SamplingChain"
       },
@@ -313,10 +313,10 @@
     },
     "sampling": {
       "$ref": "#/$defs/SamplingSpec",
-      "description": "Original sampling and storage settings."
+      "description": "Requested chain schedule, seed and path retention policy."
     },
     "states": {
-      "description": "State coordinates per date.",
+      "description": "Number of state coordinates in each date block, in initial-mean order.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

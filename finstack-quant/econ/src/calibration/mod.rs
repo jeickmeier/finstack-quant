@@ -1,5 +1,10 @@
 //! Forecast comparison on one common sample and rolling predictive calibration.
-//! The verified depth, release and supersession rules belong to forecast evaluation.
+//!
+//! Encompassing tests and model confidence sets consume the same matched
+//! model rows as [`crate::evaluate_forecasts()`]. Recalibration instead
+//! freezes a single current forecast and looks back only at releases
+//! observable before that decision. All three share the fiscal calendar
+//! and rules for reporting depth and superseded forecasts.
 
 mod comparison;
 mod interval;

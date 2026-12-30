@@ -1,4 +1,8 @@
 //! Discount factors, synthetic equity and maturity recursion.
+//!
+//! Real and nominal prices use common quadrature outcomes. The nominal kernel also
+//! discounts for the change in the price level.
+
 use super::{
     contract::{UtilityCurve, UtilityKernel, UtilityMoments, UtilitySpec},
     grid::{Grid, log_mean, positive_exp},

@@ -54,7 +54,7 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "HAC bandwidth below the window length. Positive b sets scale b + 1.",
+      "description": "HAC bandwidth in grid periods, below the window length. Zero uses contemporaneous\nscores only. Positive values set the kernel scale to `bandwidth + 1`.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -80,7 +80,7 @@
       "type": "array"
     },
     "periods": {
-      "description": "Strictly increasing ordinals, or consecutive zero-based dates if omitted.",
+      "description": "One strictly increasing integer ordinal per response. Omit to use consecutive\nzero-based periods. Gaps change HAC lag matching but leave the window size in\nobservations.",
       "items": {
         "format": "int32",
         "type": "integer"

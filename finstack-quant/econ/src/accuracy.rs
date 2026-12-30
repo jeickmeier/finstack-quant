@@ -1,4 +1,9 @@
 //! Dated point scores and nested forecast comparisons on a common information set.
+//!
+//! The earliest scheduled cutoff, even on an excluded row, fixes the available
+//! history for each comparison. For MASE, select the requested release vintage
+//! for each period before the first target. Keep pairs exactly one season
+//! apart, without bridging gaps or revising the scale as new releases arrive.
 use crate::{
     ForecastEvaluation, ForecastEvaluationSpec, ForecastMatch, ForecastScore, ReleasePolicy,
     evaluate_forecasts,
@@ -12,15 +17,25 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Forecast records, seasonal training interval and declared nested alternatives.
+/// Seasonally scaled scores and optional nested comparisons on a fixed archive.
+///
+/// The training scale is frozen per comparison group before evaluating any
+/// target. Nested tests reuse the matched sample and apply Bartlett weights
+/// through verified reporting depth minus one on exact fiscal lags.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AccuracySpec {
-    /// Frozen attempts, vintage policy, release calendar and comparison loss.
+    /// Archive for [`crate::evaluate_forecasts()`]. Include training
+    /// releases in `actuals` as well as the realizations to score. The
+    /// chosen vintage policy applies to both histories.
     pub evaluation: ForecastEvaluationSpec,
-    /// Positive integer distance in fiscal periods for the MASE training differences.
+    /// Positive fiscal distance for MASE. Use 1 for consecutive-period
+    /// differences. Gaps leave pairs out, and a missing or zero scale
+    /// suppresses only the scaled score.
     pub season: u32,
-    /// Ordered pairs of model names, restricted model then enclosing model.
+    /// Distinct ordered pairs of different model names, restricted then enclosing.
+    /// Use exact names from `evaluation.models`. The caller asserts nesting.
+    /// Defaults to an empty list, which skips Clark–West tests.
     #[serde(default)]
     pub nested: Vec<[String; 2]>,
 }
@@ -29,7 +44,7 @@ pub struct AccuracySpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AccuracyMetrics {
-    /// Matched model name.
+    /// Exact identifier of the model scored on this group's common sample.
     pub model: String,
     /// Mean absolute percentage error in percent. Absent if any actual is zero.
     pub mape: Option<f64>,
@@ -51,13 +66,14 @@ pub struct AccuracyMetrics {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ClarkWest {
-    /// Restricted model then enclosing model.
+    /// Ordered model identifiers, restricted first and enclosing second.
     pub models: [String; 2],
     /// Mean adjusted squared-error improvement in squared target units.
     pub improvement: f64,
-    /// HAC statistic. Positive values favor the enclosing model.
+    /// HAC statistic. Positive values favor the enclosing model. Absent
+    /// when reporting depth or the adjusted loss variance precludes inference.
     pub statistic: Option<f64>,
-    /// Upper-tail probability under equal predictive accuracy.
+    /// Upper-tail probability under equal predictive accuracy, absent without a statistic.
     pub p_value: Option<f64>,
     /// Reason for withheld inference, absent for a valid test.
     pub unavailable: Option<String>,
@@ -73,7 +89,7 @@ pub struct AccuracyGroup {
     pub training_pairs: Vec<[String; 2]>,
     /// Mean absolute seasonal difference in target units, absent with no exact pair.
     pub scale: Option<f64>,
-    /// Model-order scores, empty without matches.
+    /// One score record per model in archive order, empty if no common matches.
     pub metrics: Vec<AccuracyMetrics>,
     /// Nested comparisons in caller order, empty without matches.
     pub nested: Vec<ClarkWest>,
@@ -229,13 +245,34 @@ fn clark_west(
 
 /// Score matched forecasts with fixed seasonal scaling and nested tests.
 ///
+/// # References
+///
+/// * Hyndman and Koehler (2006), [Another Look at Measures of Forecast Accuracy](https://doi.org/10.1016/j.ijforecast.2006.03.001), for MASE.
+/// * Clark and West (2006), [Approximately Normal Tests for Equal Predictive Accuracy in Nested Models](https://www.nber.org/papers/t0326).
+///   This implementation uses the upper tail and a fixed vintage rule.
+///
 /// # Arguments
-/// * `spec` - Forecast archive, positive seasonal distance and ordered nested
-///   pairs. The first scheduled cutoff freezes each group's seasonal differences.
-///   U2 uses each model's issue-time base release. Clark–West uses a Bartlett
-///   window through reporting depth minus one on exact origin lags.
+///
+/// * `spec` - An [`crate::AccuracySpec`] using the same dated archive and
+///   model order as [`crate::evaluate_forecasts()`]. Set `season` to a positive
+///   fiscal distance, for example 4 for annual differences on quarterly data.
+///   Include releases preceding the first target and available by the earliest
+///   scheduled cutoff to estimate each group's scale. Supply issue-time base
+///   release IDs for Theil U2. List each nested pair once, restricted model
+///   first, or pass an empty list to skip Clark–West comparisons.
+///
+/// # Returns
+///
+/// The full audit from [`crate::evaluate_forecasts()`] and one score group
+/// per summary in the same order. Without common matches a group still
+/// reports its training pairs and scale. Each Clark–West test uses squared
+/// errors regardless of the paired loss selected in the archive. Unavailable
+/// tests retain the estimated improvement and explain the missing inference.
+///
+/// See [`crate::evaluate_forecasts()`] for a worked example.
 ///
 /// # Errors
+///
 /// Rejects invalid archives, duplicate or unknown nested pairs, zero seasonal
 /// distance, excessive resource use and unrepresentable results.
 pub fn forecast_accuracy(spec: &AccuracySpec) -> Result<AccuracyFit> {

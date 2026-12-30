@@ -1,4 +1,9 @@
 //! Local polynomial regression and Cleveland's robust LOWESS.
+//!
+//! Every requested point gets its own weighted fit. Polynomial bandwidth
+//! selection refits omitted rows, while LOWESS updates observation weights
+//! from residuals before evaluating the final grid.
+
 use super::DensityKernel;
 use super::common::{check_xy, finite, invalid, positive};
 use finstack_quant_core::{
@@ -16,9 +21,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum LocalMethod {
-    /// Weighted regression on centered powers.
+    /// Kernel-weighted powers of distance from each evaluation point.
     Polynomial {
-        /// Degree from zero through three.
+        /// Highest fitted power, from zero for a local mean through three for a cubic.
         degree: usize,
         /// Compact shape on the unit radius, or a standard Gaussian.
         kernel: DensityKernel,
@@ -31,17 +36,22 @@ pub enum LocalMethod {
         /// Neighborhood fraction in (0, 1]. Uses floor(span times n) nearest rows, at least four.
         span: f64,
         /// Number of additional reweighting rounds after the initial fit.
+        /// Zero retains only distance weights.
         iterations: usize,
     },
 }
 
 /// One-dimensional local regression inputs.
+///
+/// For compact polynomial kernels, bandwidth is the support radius in
+/// predictor units. For a Gaussian kernel it is the standard deviation.
+/// LOWESS uses a fraction of the training rows instead of a fixed radius.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LocalSmoothSpec {
-    /// Nonempty finite predictor values.
+    /// One finite predictor per observed response, in the same units as the grid.
     pub x: Vec<f64>,
-    /// Finite responses in predictor order.
+    /// Nonempty finite responses paired row by row with the predictors.
     pub y: Vec<f64>,
     /// Nonempty prediction points in x units, evaluated independently.
     pub grid: Vec<f64>,
@@ -53,9 +63,9 @@ pub struct LocalSmoothSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LocalSmoothFit {
-    /// Unmodified predictor grid.
+    /// Requested evaluation coordinates in the supplied order, including repeats.
     pub grid: Vec<f64>,
-    /// Response-scale estimates in grid order.
+    /// One estimate of the response level at each requested coordinate.
     pub fitted: Vec<f64>,
     /// Count of strictly positive final weights at each grid point.
     pub support: Vec<usize>,
@@ -164,13 +174,47 @@ impl Neighborhood<'_> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned predictor and response rows, prediction grid and smoothing
-///   method. Ties in leave-one-out error select the first candidate.
+/// * `spec` - [`crate::LocalSmoothSpec`] pairs finite predictor and response
+///   observations with a nonempty prediction grid in predictor units.
+///   For degree zero through three choose one positive bandwidth or list
+///   candidates for leave-one-out selection. Tied errors favor the first.
+///   Alternatively choose LOWESS with at least four observations, a span
+///   in (0, 1] and the number of additional robust reweighting rounds.
+///
+/// # Returns
+///
+/// A fitted value and positive-weight support count per grid point.
+/// Polynomial fits report the chosen bandwidth and, for multiple candidates,
+/// the leave-one-out errors. LOWESS chooses a new neighborhood for each
+/// point and leaves the common bandwidth absent.
 ///
 /// # Errors
 ///
 /// Rejects unsupported neighborhoods (including any held-out row), deficient
 /// weighted designs, invalid parameters, nonfinite data and excessive work.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{DensityKernel, LocalMethod, LocalSmoothSpec, local_smooth};
+///
+/// let result = local_smooth(&LocalSmoothSpec {
+///     x: vec![0., 1., 2., 3., 4., 5.],
+///     y: vec![1., 1.7, 3., 2.9, 5.1, 5.8],
+///     grid: vec![1.5, 3.5],
+///     method: LocalMethod::Polynomial {
+///         degree: 1, kernel: DensityKernel::Gaussian, bandwidths: vec![1., 2.],
+///     },
+/// })?;
+/// assert_eq!(result.cv_scores.len(), 2);
+/// assert_eq!(result.fitted.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Cleveland (1979), [Robust Locally Weighted Regression and Smoothing Scatterplots](https://doi.org/10.1080/01621459.1979.10481038).
+///   The LOWESS branch uses local linear fits and bisquare reweighting.
 pub fn local_smooth(spec: &LocalSmoothSpec) -> Result<LocalSmoothFit> {
     check_xy(&spec.x, &spec.y)?;
     if spec.grid.is_empty() {

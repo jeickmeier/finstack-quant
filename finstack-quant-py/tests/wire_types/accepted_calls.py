@@ -10,8 +10,11 @@ from __future__ import annotations
 import contextlib
 import datetime
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, assert_type
 
+import pandas as pd
+
+from finstack_quant import econ
 from finstack_quant.calibration import CdsQuote, calibrate_bermudan_lmm_base_vol
 from finstack_quant.cashflows.builder import (
     CashFlowMeta,
@@ -28,6 +31,7 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.models import asian_option_price
 from finstack_quant.portfolio import Portfolio, Position, attribute_portfolio_pnl
+from finstack_quant.reporting import tables
 from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.statements_analytics import (
     CompanyMetrics,
@@ -72,7 +76,99 @@ from finstack_quant.valuations.instruments import (
 )
 
 if TYPE_CHECKING:
+    from finstack_quant._wire.econ import VarSpec
     from finstack_quant._wire.models import AsianPriceParams
+
+
+def call_econ_with_named_panels() -> None:
+    """Check Python's matrix forms at each nesting level, including an estimated shock source."""
+    model: VarSpec = {"names": ["y"], "lags": 1, "intercept": False, "horizon": 2}
+    panel = pd.DataFrame({"y": [1.0, 1.0, 0.0, 0.0, 1.0]})
+    analysis = econ.var_analysis({"model": model, "x": panel, "diagnostic_lags": 2})
+    shocks = econ.shocks({"spec": model, "source": {"estimated": {"values": panel}}, "method": "cholesky"})
+    bayesian = econ.bvar({
+        "model": model,
+        "x": panel,
+        "scales": [1.0],
+        "own_lag": [0.0],
+        "tightness": [1.0],
+        "decay": 1.0,
+        "seed": 1,
+        "draws": 32,
+    })
+    assert shocks["spec"]["names"] == ["y"]
+    assert tables.forecast_grid(analysis).columns.tolist() == ["y"]
+    assert tables.forecast_grid(bayesian).columns.tolist() == ["y"]
+
+
+def call_econ_with_a_typed_quantile_fit() -> None:
+    """The same native result supports reporting, direct predictions and nested wire inputs."""
+    fit = econ.quantile([], [0, 1, 3, 5, 100], {"names": [], "intercept": True, "quantiles": [0.25, 0.75]})
+    assert_type(fit, econ.QuantileFit)
+    assert fit.to_pandas()["term"].tolist() == ["intercept", "intercept"]
+    assert tables.predictions(fit, pd.DataFrame(index=["base"])).columns.tolist() == [0.25, 0.75]
+    assert econ.report({"model": {"kind": "quantile", "fit": fit, "response": "Days"}}).model == "quantile"
+
+
+def call_econ_sample_and_resampling_indices() -> None:
+    """The dated sample is a record, while a model bank's samples contain integer indices."""
+    sample = econ.sample({
+        "names": ["sales"],
+        "units": ["USD"],
+        "peers": ["A"],
+        "data_cutoff": 30,
+        "as_of": 30,
+        "lag": 1,
+        "lead": 1,
+        "rows": [
+            {
+                "id": "r1",
+                "entity": "A",
+                "period": 1,
+                "period_end": 15,
+                "available": 16,
+                "revision": 1,
+                "values": [10.0],
+            },
+            {
+                "id": "r2",
+                "entity": "A",
+                "period": 2,
+                "period_end": 30,
+                "available": 32,
+                "revision": 1,
+                "values": [12.0],
+            },
+        ],
+    })
+    assert assert_type(sample["exclusions"][0]["id"], str) == "r2"
+
+    spec = json.loads(econ.schema.get("counterfactual_spec.schema.json"))["examples"][0]
+    spec["bank"] = {
+        "rows": [0, 1],
+        "target": [1.0, 1.0],
+        "loading_columns": [0],
+        "covariance": [[1.0, 0.0], [0.0, 1.0]],
+        "ridge": 0.0,
+        "bandwidth": 1,
+        "models": [
+            {
+                "name": "base",
+                "dates": [1, 2],
+                "instruments": ["rate"],
+                "units": ["pp"],
+                "outcomes": ["gap"],
+                "prior": 1.0,
+                "draws": [{"weight": 1.0, "responses": [[1.0], [1.0]]}],
+            }
+        ],
+        "seed": 1,
+        "samples": 1,
+    }
+    bank = econ.counterfactual(spec).get("bank")
+    assert bank is not None
+    # One model with one support point can only select the first of each.
+    assert assert_type(bank["samples"], list[list[int]]) == [[0, 0]]
 
 
 def call_asian_with_explicit_fixing_rows() -> None:

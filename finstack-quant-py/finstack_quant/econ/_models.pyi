@@ -1,4 +1,10 @@
-"""Python declarations for the time-series and economic systems in models.rs."""
+"""Fit time-series models, solve economic systems and trace sector flows.
+
+>>> from finstack_quant import econ
+>>> changes = econ.transform([5, 8, 13], 2)
+>>> econ.inverse_transform(changes, 2, [5])
+[8.0, 13.0]
+"""
 
 from __future__ import annotations
 
@@ -32,13 +38,14 @@ def pca(x: MatrixInput, spec: PcaSpec) -> PcaFit:
     Parameters
     ----------
     x : MatrixInput
-        Finite observations in rows, one column per named variable. Supply only
+        At least two finite rows, one column per named variable. Supply only
         training data. Missing values must be resolved before estimation.
     spec : PcaSpec
         Supply unique ordered names and a standardize flag. All fits subtract the
         training means. Standardization also divides by sample standard deviations
-        using N minus one. Specify either a positive components count or a cumulative
-        explained variance threshold in (0, 1].
+        using N minus one. Specify either components from one through the numerical
+        rank or threshold in (0, 1] for cumulative explained variance. A threshold
+        of one keeps every direction of numerically resolved variation.
 
     Returns
     -------
@@ -52,7 +59,7 @@ def pca(x: MatrixInput, spec: PcaSpec) -> PcaFit:
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The training matrix has nonnumeric cells or spec is not a dictionary.
     ValueError
         Data are masked, names, data or rank selection are invalid, a standardized
         variable has zero variance or the selection splits a tied group of singular values.
@@ -61,6 +68,11 @@ def pca(x: MatrixInput, spec: PcaSpec) -> PcaFit:
 
     Sources
     -------
+    - Jolliffe and Cadima (2016). Principal component analysis: a review and recent developments.
+      https://doi.org/10.1098/rsta.2015.0202
+    - R Core Team. Principal Components Analysis.
+      https://stat.ethz.ch/R-manual/R-devel/library/stats/html/prcomp.html
+
     docs/REFERENCES.md#econ-pca
 
     Examples
@@ -83,9 +95,9 @@ def project_pca(
     Parameters
     ----------
     fit : PcaFit
-        Complete fitted component record returned by pca.
+        Training fit from pca. Projection reuses its two-part center, scales and loadings.
     x : MatrixInput
-        Complete finite rows with one column per variable in the original units.
+        One or more complete finite rows in the original variable order and units.
     names : Sequence[str]
         Variable labels matching the fitted columns in order.
 
@@ -106,6 +118,9 @@ def project_pca(
 
     Sources
     -------
+    - Jolliffe and Cadima (2016). Principal component analysis: a review and recent developments.
+      https://doi.org/10.1098/rsta.2015.0202
+
     docs/REFERENCES.md#econ-pca
 
     Examples
@@ -128,7 +143,7 @@ def reconstruct_pca(fit: PcaFit, scores: MatrixInput) -> list[list[float]]:
     fit : PcaFit
         Component record whose loadings, means and scales define the inverse projection.
     scores : MatrixInput
-        Finite scores in rows with one column per retained component, in the order and
+        One or more finite rows with one score per retained component, in the order and
         orientation of the supplied fit.
 
     Returns
@@ -148,6 +163,9 @@ def reconstruct_pca(fit: PcaFit, scores: MatrixInput) -> list[list[float]]:
 
     Sources
     -------
+    - Jolliffe and Cadima (2016). Principal component analysis: a review and recent developments.
+      https://doi.org/10.1098/rsta.2015.0202
+
     docs/REFERENCES.md#econ-pca
 
     Examples
@@ -170,9 +188,13 @@ def var(
     ----------
     x : MatrixInput
         Finite chronological observations in rows. Align evenly spaced dates first and place
-        columns in the declared shock order.
+        columns in the declared shock order. Named DataFrame columns must match
+        ``spec.names`` in order. The index is positional.
     spec : VarSpec
-        Unique series names, positive lags, intercept flag and positive horizon H in periods.
+        Unique names in recursive Cholesky order, positive lags per equation,
+        intercept flag for separate equation constants and positive forecast horizon H
+        in periods. After trimming the lags, leave at least one residual degree of
+        freedom per series. The series order determines the identified shocks.
 
     Returns
     -------
@@ -183,12 +205,14 @@ def var(
         Impulse responses cover 0 through H in date, response and shock order. Forecast error
         covariances cover steps 1 through H. History separates shock contributions from
         initial and deterministic terms. Granger tests use zero-based cause and response
-        indices. Check stable before interpreting long horizons.
+        indices. Check stable before interpreting long horizons. Use
+        ``finstack_quant.reporting.tables.forecast_grid(fit)`` for labelled forecasts.
+        The default ``fit.to_pandas()`` shows variance shares.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The observation matrix has nonnumeric cells or spec is not a dictionary.
     ValueError
         Labels, dimensions, lag order or horizon are invalid, the sample is insufficient, or
         the design or innovation covariance loses rank.
@@ -197,6 +221,9 @@ def var(
 
     Sources
     -------
+    - Lütkepohl (2005). New Introduction to Multiple Time Series Analysis.
+      https://doi.org/10.1007/978-3-540-27752-1
+
     docs/REFERENCES.md#econ-var
 
     Examples
@@ -218,28 +245,36 @@ def select_lags(
     Parameters
     ----------
     x : MatrixInput
-        Finite, equally spaced observations in chronological rows.
+        Finite, equally spaced observations in chronological rows, one column per name.
+        Named DataFrame columns must match ``spec.names`` in order. The index is positional.
     spec : VarSpec
         Series names, maximum lag order, intercept flag and positive horizon. Orders run
-        from 1 through the supplied lag count. The horizon does not affect selection.
+        from 1 through the supplied lag count. Every order drops the first lags rows
+        from its response sample. The required horizon does not affect the scores.
 
     Returns
     -------
     LagSelection
         Dictionary with common observation count, minimizing orders for Akaike, Hannan-Quinn
-        and Schwarz criteria and one set of scores per candidate order.
+        and Schwarz criteria and scores by increasing lag order. Exact ties favour
+        the smaller order.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The series matrix has nonnumeric cells or spec is not a dictionary.
     ValueError
-        Labels, dimensions or lag bounds are invalid, or a candidate is unidentifiable.
+        The horizon or maximum lag is zero, labels or dimensions disagree, data
+        are masked or nonfinite, or a candidate has insufficient rows, deficient
+        design rank or singular innovations.
     RuntimeError
-        The numerical procedure fails or a result cannot be represented.
+        An innovation factorization or log determinant calculation fails numerically.
 
     Sources
     -------
+    - Pfaff (2008). VAR, SVAR and SVEC Models: Implementation Within R Package vars.
+      https://www.jstatsoft.org/article/view/v027i04
+
     docs/REFERENCES.md#econ-lags
 
     Examples
@@ -264,28 +299,40 @@ def arima(
     y : SeriesInput
         Finite, equally spaced levels in chronological order.
     spec : ArimaSpec
-        AR order p, differencing order d from 0 to 2, MA order q, intercept flag, order
-        selection flag and positive forecast horizon. With select_p true, set q to 0 to
-        compare orders 0 through p by BIC on the same sample.
+        Nonnegative AR and MA orders p and q, differencing order d from 0 to 2
+        and positive forecast horizon in periods. Set intercept to True for a
+        constant in the differenced equation. Condition on the first p differenced
+        rows with earlier shocks set to zero. With select_p=True, set q to zero
+        to select the stationary order with lowest BIC from 0 through p on these
+        same response dates. Leave more than p + q rows plus any constant
+        after differencing and lag conditioning.
 
     Returns
     -------
     ArimaFit
         Result with the chosen order, optional constant followed by AR and positive-sign
-        MA coefficients, innovations, conditional fit diagnostics, forecasts and variances.
+        MA coefficients, innovations starting at zero-based row d + requested p,
+        and fit diagnostics. Forecasts are in levels and their variances in squared
+        level units, conditional on fixed parameters. With selection, bic_by_order
+        also includes unstable candidates.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The level series has nonnumeric entries or spec is not a dictionary.
     ValueError
         Orders or horizon are invalid, data are insufficient or a model fails the stability
         or invertibility checks.
     RuntimeError
-        The numerical procedure fails or a result cannot be represented.
+        Conditional estimation fails to converge or the innovation or forecast path overflows.
 
     Sources
     -------
+    - Hyndman and Athanasopoulos (2021). Forecasting: Principles and Practice.
+      https://otexts.com/fpp3/arima.html
+    - R Core Team. ARIMA Modelling of Time Series.
+      https://stat.ethz.ch/R-manual/R-devel/library/stats/html/arima.html
+
     docs/REFERENCES.md#econ-arima
 
     Examples
@@ -306,13 +353,16 @@ def correlogram(
     Parameters
     ----------
     y : SeriesInput
-        Finite values in chronological order.
+        N finite values. Use consecutive chronological rows unless periods identifies dates.
     spec : CorrelogramSpec
-        Maximum positive lag, fitted degrees of freedom, bandwidth, kernel (bartlett, parzen,
-        tukey_hanning or quadratic_spectral) and demeaning flag. Zero bandwidth
-        retains only lag zero. Positive b sets scale b + 1. Quadratic spectral
-        includes all observed pairs. Supply periods to pair observations by calendar lag
-        and other for bivariate diagnostics.
+        Set max_lag from 1 through N minus one, fit_df from zero through max_lag
+        minus one, and bandwidth independently from zero through N minus one.
+        Choose bartlett, parzen, tukey_hanning or quadratic_spectral for kernel.
+        Zero bandwidth retains only lag zero. Positive b sets scale b + 1, using
+        every pair for quadratic_spectral. Set demean to False for known zero
+        means. Optional periods gives one unique signed 32-bit date per observation.
+        The fit orders rows by date and preserves gaps. Optional other supplies a
+        second finite series in the same input row order.
 
     Returns
     -------
@@ -320,19 +370,24 @@ def correlogram(
         Result with ACF and partial ACF from lag zero, pair counts, Ljung-Box statistics
         and long-run covariance. Cross-correlations pair y at t with other at t minus lag
         for signed lags from negative to positive. Calendar gaps suppress the portmanteau
-        test. Check unavailable for details.
+        test. Check unavailable for details. Lag covariances divide by N, so zero
+        at a lag with no observed pairs supplies no evidence of independence.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The primary series has nonnumeric entries or spec is not a dictionary.
     ValueError
-        Inputs are misaligned or a lag, bandwidth or reference degrees of freedom is invalid.
+        Dates repeat, series are misaligned or lack variation after centering,
+        or a lag, bandwidth or reference degrees of freedom is invalid.
     RuntimeError
-        The numerical procedure fails or a result cannot be represented.
+        The partial correlation recursion, covariance rescaling or Ljung–Box calculation fails.
 
     Sources
     -------
+    - Ljung and Box (1978). On a measure of lack of fit in time series models.
+      https://doi.org/10.1093/biomet/65.2.297
+
     docs/REFERENCES.md#econ-correlogram
 
     Examples
@@ -354,24 +409,29 @@ def kalman(
     Parameters
     ----------
     y : Sequence[float | None]
-        Flat measurements in chronological blocks with one cell per series. Use None for
+        One or more flat chronological blocks with one cell per series. Use None for
         missing observations. Retain entirely missing dates as blocks of None.
     spec : KalmanSpec
-        Initial state moments at the first date, transition and observation matrices, offsets,
-        process and measurement covariances, and nonnegative forecast horizon. Flatten each
-        matrix in row-major order.
+        The initial_mean at the first observation defines k states and observation_offset
+        defines m series. Supply k state offsets, a k by k transition and m by k
+        observation loadings. Initial and process covariances are k by k, measurement
+        covariance is m by m. Use symmetric positive semidefinite covariances in the
+        products of coordinate units. Flatten matrices by row. Set horizon to the
+        number of future periods, or zero to omit forecasts.
 
     Returns
     -------
     KalmanFit
         Result with chronological state means and covariance blocks before and after
         observation, full-sample smoothed moments, observed-data log likelihood and future
-        observation moments. A missing date advances the state without updating it.
+        observation moments including measurement noise. A missing date advances
+        the state without updating it. A partially observed date updates using only
+        the available measurements. Smoothing uses the entire sample.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        A measurement is neither numeric nor None, or spec is not a dictionary.
     ValueError
         Measurements are masked instead of using explicit None entries, present data are
         nonfinite, dimensions disagree, an innovation covariance is singular or the model
@@ -381,6 +441,11 @@ def kalman(
 
     Sources
     -------
+    - Kalman (1960). A New Approach to Linear Filtering and Prediction Problems.
+      https://doi.org/10.1115/1.3662552
+    - Rauch, Tung and Striebel (1965). Maximum likelihood estimates of linear dynamic systems.
+      https://doi.org/10.2514/3.3166
+
     docs/REFERENCES.md#econ-kalman
 
     Examples
@@ -416,10 +481,15 @@ def leontief(
         Supply unique sector labels, nonnegative transactions in supplier rows and purchaser
         columns, and nonnegative final demand in matching monetary units. Omit output and
         value_added to derive both from these flows. Supply demand changes in table units
-        by sector order or label. A fixed output change replaces that sector's demand
-        equation. Cost and tax changes are additive decimal wedges per output unit, so
+        using demand_shock in sector order or named_demand_shock keyed by exact
+        sector label. Use only one form. A fixed_output_change replaces that
+        sector's demand equation and excludes a demand shock for the sector.
+        Cost and tax changes are additive decimal wedges per output unit, so
         0.01 adds one percentage point. Omitted shocks are zero. Inactive sectors require
-        zero flows and shocks.
+        zero flows and shocks. Supply labor payments in income for income multipliers
+        and job counts in employment for employment multipliers. To close the model,
+        add household_consumption by sector, covered by income and leaving some
+        final demand outside households.
 
     Returns
     -------
@@ -436,7 +506,7 @@ def leontief(
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The specification is not a dictionary or contains unserializable values.
     ValueError
         The table does not balance, sectors or scenarios disagree, or the system is singular or
         unproductive.
@@ -445,6 +515,9 @@ def leontief(
 
     Sources
     -------
+    - Miller and Blair (2022). Input–Output Analysis: Foundations and Extensions.
+      https://doi.org/10.1017/9781108676212
+
     docs/REFERENCES.md#econ-io
 
     Examples
@@ -472,9 +545,11 @@ def balance(
     Parameters
     ----------
     spec : BalanceSpec
-        Supply supplier labels, a transaction matrix and either row and column totals
-        or fixed output, final sales and primary inputs in common monetary units.
-        Purchaser labels default to the supplier order. Use ras (default) for
+        Supply supplier labels in sectors and purchaser labels in columns (defaulting
+        to sectors). For a rectangular transactions matrix set row_targets for
+        sales and column_targets for purchases. For a square matrix in common
+        sector order, alternatively supply accounts with output, final_demand
+        and value_added and omit both target vectors. Use one monetary unit. Use ras (default) for
         nonnegative transactions or gras for signed entries. Both preserve structural
         zeros. Relative tolerance must lie in (0, 1) and defaults to 1e-10.
         The positive iteration limit defaults to 1,000 row and column sweeps.
@@ -491,15 +566,23 @@ def balance(
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The specification is not a dictionary or contains unserializable values.
     ValueError
         Margins are incompatible within a connected block of nonzero flows,
         dimensions disagree, support is insufficient or the method rejects the signs.
     RuntimeError
-        The numerical procedure fails or a result cannot be represented.
+        Margin sweeps exhaust the iteration budget or a scaling factor or residual overflows.
 
     Sources
     -------
+    - Robinson, Cattaneo and El-Said (2001). Updating and Estimating a Social Accounting Matrix
+      Using Cross Entropy Methods.
+      https://doi.org/10.1080/09535310120026247
+    - Lenzen, Wood and Gallego (2007). Some Comments on the GRAS Method.
+      https://doi.org/10.1080/09535310701698613
+    - Temurshoev, Miller and Bouwmeester (2013). A Note on the GRAS Method.
+      https://doi.org/10.1080/09535314.2012.746645
+
     docs/REFERENCES.md#econ-balance
 
     Examples
@@ -524,27 +607,39 @@ def decompose(
     Parameters
     ----------
     spec : DecompositionSpec
-        Base and current input-output specifications with aligned sectors, an optional
-        demand breakdown and factor choice. Choose additive for level changes or
-        multiplicative for ratios.
+        Supply balanced base and current tables in the same units with the same sector
+        labels, in either order. Supply metadata for both or neither, with matching
+        region, valuation and account labels and increasing years. Only baseline
+        flows enter attribution. The additive method switches technology and
+        final_demand by default. To separate spending from product mix, replace
+        final_demand in factors with level and mix. For a destination split, include
+        destination and supply breakdown with destination labels and a sector-by-use
+        matrix for each period summing by row to final sales. The multiplicative
+        method requires unsplit demand and positive output throughout both paths.
 
     Returns
     -------
     DecompositionFit
-        Result with base and current output, sector changes and contributions by factor.
-        Inspect residuals to check the reconciliation in sector order.
+        Output levels, change and contributions in base sector order, averaging
+        forward and reverse factor switches. Additive contributions sum in table
+        units. Multiplicative effects multiply to the current-to-base output
+        ratio. The residual records change less the sum or product of technology
+        and final_demand.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The specification is not a dictionary or contains unserializable values.
     ValueError
         Tables are inconsistent, sectors disagree or the selected decomposition is undefined.
     RuntimeError
-        The numerical procedure fails or a result cannot be represented.
+        A requirements solve fails or the switched contributions fail to reconcile.
 
     Sources
     -------
+    - Dietzenbacher and Los (1998). Structural Decomposition Techniques: Sense and Sensitivity.
+      https://doi.org/10.1080/09535319800000023
+
     docs/REFERENCES.md#econ-decompose
 
     Examples
@@ -567,10 +662,12 @@ def equilibrium(
     Parameters
     ----------
     spec : EconomySpec
-        Unique variable and shock names, current and lagged coefficient matrices, constant
-        vector, shock loadings and a chronological innovation path. Use flat row-major arrays.
-        The initial levels default to the steady state. A positive horizon counts impact as the
-        first response period.
+        For n distinct variables and k named shocks, put the invertible n by n
+        current matrix on the left. On the right supply lagged (n by n), constant
+        (n equation units) and loadings (n by k). Flatten matrices by row. Supply
+        innovations in chronological blocks of k or [] to skip simulation. Initial
+        levels default to the steady state. The positive response horizon includes
+        impact and is independent of the innovation path length.
 
     Returns
     -------
@@ -582,7 +679,7 @@ def equilibrium(
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The specification is not a dictionary or contains unserializable values.
     ValueError
         Labels or matrix shapes conflict, the current system is singular or the transition
         radius is at least 1 minus 1e-10.
@@ -591,6 +688,9 @@ def equilibrium(
 
     Sources
     -------
+    - Sargent and Stachurski. Linear State Space Models.
+      https://python.quantecon.org/linear_models.html
+
     docs/REFERENCES.md#econ-equilibrium
 
     Examples
@@ -619,31 +719,40 @@ def bellman(
     Parameters
     ----------
     spec : BellmanSpec
-        State and action labels, rewards and feasibility in state then action order,
-        transition probabilities in state, action, next-state order, discount in [0, 1),
-        method, positive tolerance and iteration limit. Flatten arrays by row and set
-        infeasible probability rows to zero. Choose value_iteration, policy_iteration
-        or anderson. The last accelerates value iteration using up to five recent
-        update differences and accepts extrapolation only if the residual improves.
+        Supply unique state and action labels, finite one-period rewards and a feasible
+        mask in state then action order. Each state needs an available action.
+        Flatten transitions by state, action and next state. Feasible probability
+        rows must sum to one within 1e-12 and remain contractive after discounting.
+        Infeasible rows must be zero. Set the per-period discount in [0, 1),
+        positive residual tolerance in reward units and positive max_iterations.
+        Choose value_iteration, policy_iteration or anderson. The last accelerates value
+        iteration using up to five recent update differences and accepts
+        extrapolation only if the residual improves.
 
     Returns
     -------
     BellmanFit
-        Dictionary of values and zero-based optimal action indices by state, the policy
-        transition matrix, selected method, iteration count and Bellman residual.
+        Dictionary of values and zero-based optimal action indices by state, the
+        row-major policy transition matrix, selected method, iteration count and maximum
+        absolute Bellman residual. Exact ties favour the first feasible maximizing action.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The specification is not a dictionary or contains unserializable values.
     ValueError
         Dimensions disagree, probabilities or control parameters are invalid or a state
         lacks a feasible action.
     RuntimeError
-        The numerical procedure fails or a result cannot be represented.
+        Policy evaluation fails, rewards overflow or iteration stops above tolerance.
 
     Sources
     -------
+    - QuantEcon. Discrete Dynamic Programming.
+      https://quanteconpy.readthedocs.io/en/stable/markov/ddp.html
+    - Walker and Ni (2011). Anderson Acceleration for Fixed-Point Iterations.
+      https://doi.org/10.1137/10078356X
+
     docs/REFERENCES.md#econ-bellman
 
     Examples
@@ -674,10 +783,13 @@ def transform(
     Parameters
     ----------
     values : SeriesInput
-        Finite levels in chronological order. Codes 4 through 7 require positive levels.
+        Finite levels in chronological order, strictly positive for codes 4 through 7.
+        Supply at least one level for codes 1 and 4, two for 2 and 5, or three for 3, 6 and 7.
     code : int
-        Choose 1 for levels, 2 or 3 for first or second differences, 4 for logs, 5 or 6 for
-        first or second log differences and 7 for changes in fractional growth.
+        Choose 1 for levels, 2 or 3 for first or second differences, 4 for natural logs,
+        5 or 6 for first or second log differences and 7 for changes in decimal growth.
+        Code 7 consumes two leading observations and returns
+        (x[t] / x[t-1] - 1) - (x[t-1] / x[t-2] - 1) without multiplying by 100.
 
     Returns
     -------
@@ -688,7 +800,7 @@ def transform(
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The levels are not numeric or code is Boolean or nonintegral.
     ValueError
         The code is unknown, the series is too short, an input is outside the domain of the
         transform or a transformed value is nonfinite.
@@ -697,6 +809,9 @@ def transform(
 
     Sources
     -------
+    - McCracken and Ng (2016). FRED-MD: A Monthly Database for Macroeconomic Research.
+      https://doi.org/10.1080/07350015.2015.1086655
+
     docs/REFERENCES.md#econ-transforms
 
     Examples
@@ -719,11 +834,14 @@ def inverse_transform(
     values : SeriesInput
         Finite transformed observations or forecasts in chronological order.
     code : int
-        Choose 1 for levels, 2 or 3 for first or second differences, 4 for logs, 5 or 6 for
-        first or second log differences and 7 for changes in fractional growth.
+        Choose 1 for levels, 2 or 3 for first or second differences, 4 for natural logs,
+        5 or 6 for first or second log differences and 7 for changes in decimal growth.
+        For code 7 supply (x[t] / x[t-1] - 1) - (x[t-1] / x[t-2] - 1) without
+        multiplying by 100. Two positive anchors establish the preceding growth rate.
     anchors : SeriesInput
         Original levels immediately preceding the path, oldest first. Supply [] for codes 1 and
-        4, one level for 2 and 5, and two levels for 3, 6 and 7.
+        4, one level for 2 and 5, and two levels for 3, 6 and 7. Anchors must be
+        positive for codes 5 through 7.
 
     Returns
     -------
@@ -734,7 +852,7 @@ def inverse_transform(
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        Values or anchors are not numeric or code is Boolean or nonintegral.
     ValueError
         The code is unknown or the supplied path or anchors do not satisfy its domain and
         length requirements, or a reconstructed value is nonfinite.
@@ -743,6 +861,9 @@ def inverse_transform(
 
     Sources
     -------
+    - McCracken and Ng (2016). FRED-MD: A Monthly Database for Macroeconomic Research.
+      https://doi.org/10.1080/07350015.2015.1086655
+
     docs/REFERENCES.md#econ-transforms
 
     Examples
@@ -759,7 +880,8 @@ def equilibrium_table(fit: EquilibriumFit) -> ArrowTable:
     Parameters
     ----------
     fit : EquilibriumFit
-        Result of :func:`equilibrium`.
+        Complete result of :func:`equilibrium`. The simulation must contain one
+        level per variable per simulated period, in chronological row order.
 
     Returns
     -------
@@ -795,7 +917,8 @@ def balance_table(fit: BalanceFit) -> ArrowTable:
     Parameters
     ----------
     fit : BalanceFit
-        Result of :func:`balance`.
+        Complete result of :func:`balance`, with one row of transactions, one
+        sales target and one residual per supplier.
 
     Returns
     -------

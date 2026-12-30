@@ -86,7 +86,7 @@
           "description": "Fitted CCC or DCC losses, computed before updating with this period's return."
         },
         "period": {
-          "description": "Period of the withheld observation.",
+          "description": "Target period ordinal for this one-step holdout comparison.",
           "format": "int32",
           "type": "integer"
         },
@@ -250,7 +250,7 @@
     },
     "GarchSpec": {
       "additionalProperties": false,
-      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.\n\nUse a fixed zero mean for centered innovations or estimate a constant\nlocation with the variance dynamics. The shock distribution sets both\nthe likelihood and the absolute-shock centering term for EGARCH.",
       "properties": {
         "distribution": {
           "$ref": "#/$defs/VolatilityDistribution",
@@ -265,7 +265,7 @@
         "model": {
           "$ref": "#/$defs/GarchModel",
           "default": "garch",
-          "description": "Equation for the conditional variance."
+          "description": "First-order variance recursion, symmetric GARCH by default."
         }
       },
       "type": "object"
@@ -275,7 +275,7 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Standard Gaussian shocks.",
+          "description": "Gaussian shocks with zero mean and unit variance.",
           "type": "string"
         },
         {
@@ -906,11 +906,11 @@
       "type": "array"
     },
     "frequency": {
-      "description": "Frequency label of each return.",
+      "description": "Input frequency label shared by training, forecast and holdout periods.",
       "type": "string"
     },
     "history": {
-      "description": "Dated covariances and correlations before each training return, excluding holdout.",
+      "description": "Covariances and correlations before each training return's update. Fitted\nparameters and the target use the full training prefix. Holdout rows are excluded.",
       "items": {
         "$ref": "#/$defs/DccForecast"
       },

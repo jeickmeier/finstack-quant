@@ -1,4 +1,10 @@
-"""Python declarations for the performance and time-series tests in diagnostics.rs."""
+"""Diagnose persistence in levels and compare performance on paired returns.
+
+>>> from finstack_quant import econ
+>>> fit = econ.mean_reversion([4, 6, 7, 7.5, 7.75])
+>>> fit["half_life"] is not None
+True
+"""
 
 from __future__ import annotations
 
@@ -48,10 +54,19 @@ def adf(y: SeriesInput, spec: AdfSpec) -> AdfTest:
         Observations are masked or nonfinite, the specification is invalid, the
         sample is too short or the regression cannot identify the statistic.
     RuntimeError
-        The regression fails numerically or a result cannot be represented.
+        The lagged-level regression or the MacKinnon probability calculation fails.
 
     Sources
     -------
+    - Dickey and Fuller (1979). Distribution of the Estimators for Autoregressive Time Series
+      with a Unit Root.
+      https://doi.org/10.1080/01621459.1979.10482531
+    - MacKinnon (1994). Approximate Asymptotic Distribution Functions for Unit-Root and
+      Cointegration Tests.
+      https://www.jstor.org/stable/1391481
+    - MacKinnon (2010). Critical Values for Cointegration Tests.
+      https://www.econ.queensu.ca/sites/econ.queensu.ca/files/wpaper/qed_wp_1227.pdf
+
     docs/REFERENCES.md#econ-adf
 
     Examples
@@ -76,7 +91,8 @@ def hurst(y: SeriesInput, max_lag: int) -> HurstFit:
         At least four finite, equally spaced levels in chronological order with no gaps.
     max_lag : int
         Last lag in observation periods, from two through the sample length minus two.
-        All integer lags starting at one enter the fit.
+        All integer lags starting at one enter the fit, each using the full set
+        of overlapping differences available at that lag.
 
     Returns
     -------
@@ -100,6 +116,10 @@ def hurst(y: SeriesInput, max_lag: int) -> HurstFit:
 
     Sources
     -------
+    - Di Sciorio, Molero González and Trinidad-Segovia (2026). Identifying market dynamics
+      through the Hurst exponent.
+      https://doi.org/10.3934/DSFE.2026004
+
     docs/REFERENCES.md#econ-hurst
 
     Examples
@@ -124,7 +144,8 @@ def mean_reversion(y: SeriesInput) -> MeanReversion:
     -------
     MeanReversion
         Number of transitions, fitted intercept, lag coefficient phi, equilibrium in
-        original units and half-life in observation periods. A negative phi alternates
+        original units and half-life in observation periods, with one fewer
+        transition than input levels. A negative phi alternates
         around equilibrium, so the half-life measures decay in magnitude. Zero phi
         gives zero half-life. Both equilibrium and half_life are None when abs(phi)
         is at least one. A finite estimate alone does not establish stationarity.
@@ -136,10 +157,13 @@ def mean_reversion(y: SeriesInput) -> MeanReversion:
     ValueError
         Levels are masked, nonfinite or too few, or the lagged levels are constant.
     RuntimeError
-        The regression fails numerically or a result cannot be represented.
+        The AR fit, implied equilibrium or half-life exceeds finite numerical range.
 
     Sources
     -------
+    - Lee, Park and Zachariadis (2023). Non-linearities in international prices.
+      https://doi.org/10.1111/caje.12672
+
     docs/REFERENCES.md#econ-mean-reversion
 
     Examples
@@ -174,8 +198,8 @@ def metric_test(
         Exceptions propagate unchanged and stop the test at the first failure.
     spec : MetricSpec
         Supply an unsigned 32-bit seed and block_length from one through half the
-        sample size, rounded down. One resamples independent rows. Set replications
-        B to at least two (default 999), confidence level in (0, B/(B+1)] (default
+        sample size, rounded down. A block length of one resamples independent
+        rows. Set replications B to at least two (default 999), confidence level in (0, B/(B+1)] (default
         0.95) and null_value in metric units (default zero).
 
     Returns
@@ -194,7 +218,8 @@ def metric_test(
     ------
     TypeError
         An input has an incompatible type, metric is not callable or its return
-        is asynchronous, Boolean or otherwise not a real scalar.
+        is asynchronous, Boolean, a NumPy array (even zero dimensional),
+        or otherwise not a real scalar.
     ValueError
         Observations are masked, nonfinite, too few or mismatched, the settings
         are invalid, a metric result is nonfinite or the bootstrap lacks variation.
@@ -203,6 +228,9 @@ def metric_test(
 
     Sources
     -------
+    - Politis and Romano (1992). A Circular Block-Resampling Procedure for Stationary Data.
+      https://statistics.stanford.edu/technical-reports/circular-block-resampling-procedure-stationary-data
+
     docs/REFERENCES.md#econ-metric-test
 
     Examples
@@ -257,10 +285,13 @@ def sharpe_test(a: SeriesInput, b: SeriesInput, spec: SharpeSpec) -> SharpeTest:
         Returns are masked, nonfinite, unequal in length or too few, an inference
         setting is invalid, a series is constant or the contrast has zero variance.
     RuntimeError
-        The covariance calculation fails numerically or a result cannot be represented.
+        A ratio, the HAC standard error or an interval endpoint exceeds finite range.
 
     Sources
     -------
+    - Ledoit and Wolf (2008). Robust performance hypothesis testing with the Sharpe ratio.
+      https://doi.org/10.1016/j.jempfin.2008.03.002
+
     docs/REFERENCES.md#econ-sharpe-test
 
     Examples

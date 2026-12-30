@@ -22,7 +22,7 @@
     },
     "HalfLifeSpec": {
       "additionalProperties": false,
-      "description": "Reproducible grid bootstrap settings.",
+      "description": "Draw count, seed and coverage for inversion of signed AR(1) persistence tests.",
       "properties": {
         "level": {
           "default": 0.95,

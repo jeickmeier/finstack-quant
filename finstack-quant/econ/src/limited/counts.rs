@@ -1,4 +1,9 @@
 //! Count models with additive offsets and multiplicative exposure.
+//!
+//! The Poisson and NB2 log means both include the known log exposure and
+//! offset. The Poisson quasi-likelihood also provides the starting fit for
+//! NB2. Keep the dispersion parameter separate from the log-rate slopes.
+
 use super::common::{Design, budget, inverse_information, observed};
 use crate::regression::require_score_overlap;
 use crate::{check_finite, optimize::minimize_checked, with_intercept_name};
@@ -25,10 +30,15 @@ pub enum CountModel {
 }
 
 /// Count regression data and known contributions to the linear predictor.
+///
+/// Supply known exposure on its original positive scale and any additional
+/// offset in log units. Both are added on the log-mean scale with coefficient
+/// one. Passing a logged exposure as well as the original exposure counts
+/// the adjustment twice.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CountSpec {
-    /// Nonnegative integral event counts with at least one positive value.
+    /// Nonnegative integral counts below `2^53` with at least one positive observation.
     pub y: Vec<f64>,
     /// One row per count, excluding the automatic intercept.
     pub x: Vec<Vec<f64>>,
@@ -56,13 +66,14 @@ pub struct DispersionTest {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CountFit {
-    /// Fitted count distribution.
+    /// Fitted family defining the variance and overdispersion test.
     pub model: CountModel,
-    /// Intercept and slope labels.
+    /// Intercept then slope labels indexing both covariance matrices.
     pub names: Vec<String>,
-    /// Log-rate coefficients in name order.
+    /// Log-rate coefficients excluding the known log exposure and fixed offset.
     pub coefficients: Vec<f64>,
-    /// Model-based covariance for the coefficients.
+    /// Model-based covariance of the log-rate coefficients, with `names` on
+    /// both axes. The NB2 dispersion estimate has no row or column here.
     pub covariance: Vec<Vec<f64>>,
     /// Independent-row HC0 sandwich covariance for the coefficients.
     pub robust_covariance: Vec<Vec<f64>>,
@@ -131,12 +142,45 @@ fn nb_log(y: f64, eta: f64, log_alpha: f64) -> Result<f64> {
 /// Estimate a Poisson quasi-likelihood or NB2 count model.
 ///
 /// # Arguments
-/// * `spec` - Nonnegative integral counts and matching rows of finite regressors,
-///   optional known log offsets and positive exposures. The model adds an intercept.
+///
+/// * `spec` - Build [`crate::CountSpec`] with one nonnegative integer count below
+///   `2^53` per finite predictor row in name order. At least one count must be
+///   positive. The model supplies the intercept. Give one positive exposure per row
+///   in original units and any extra offset in log units, or omit them for unit
+///   exposure and zero offset. Select Poisson or NB2 to determine the conditional
+///   variance and dispersion test.
+///
+/// # Returns
+///
+/// Log-rate estimates, model and HC0 covariance matrices, and fitted
+/// counts at each row's supplied offset and exposure. Rate ratios and
+/// average derivatives exclude the intercept. The Poisson dispersion
+/// diagnostic can be absent even when coefficient estimation succeeds.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{count_regression, CountModel, CountSpec};
+///
+/// let fit = count_regression(&CountSpec {
+///     y: vec![0., 1., 2., 5.], x: vec![vec![]; 4], names: vec![],
+///     model: CountModel::Poisson, offset: None, exposure: Some(vec![2.; 4]),
+/// })?;
+/// assert_eq!(fit.fitted.len(), 4);
+/// assert!(fit.alpha.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 /// Rejects fractional, negative or all-zero counts, invalid exposures, incompatible
 /// dimensions, nonfinite estimates and NB2 fits at the Poisson boundary.
+///
+/// # References
+///
+/// Cameron and Trivedi (1990), [Regression-based tests for overdispersion
+/// in the Poisson model](https://doi.org/10.1016/0304-4076(90)90014-K)
+/// motivates the Poisson auxiliary test. The NB2 branch instead uses
+/// the likelihood gain with a boundary reference distribution.
 pub fn count_regression(spec: &CountSpec) -> Result<CountFit> {
     let n = spec.y.len();
     let k = spec.names.len() + 1;

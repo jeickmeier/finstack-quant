@@ -1,4 +1,6 @@
 //! Common rows and deterministic order traversal.
+//! Validate the full order list before choosing differences. Stepwise visits
+//! only untried neighbors of the current winner after its first successful fit.
 use super::{estimate::Problem, filter::prepare, types::*};
 use crate::{
     check_finite, check_level, check_work, check_workspace, map_core_numeric,
@@ -260,18 +262,66 @@ fn select(s: &SarimaSpec) -> Result<SarimaFit> {
 /// Optional automatic differencing applies a joint seasonal HEGY test
 /// followed by sequential KPSS tests before comparing any ARMA scores.
 ///
+/// Supply distinct orders with common differences and at most 32 dynamic
+/// coefficients per order. Seasonal terms require a period of at least two.
+/// Fixed filtering requires a single matching order and excludes automatic
+/// differencing. See [`crate::SarimaSpec`] for the regressor and drift rules.
+///
 /// # Arguments
 ///
-/// * `spec` - Consecutive finite levels, optional observed and future level
-///   regressors, deterministic convention, comparable candidate orders, method,
-///   positive horizon and coverage between zero and one. Supplying fixed
-///   parameters for a single candidate skips estimation.
+/// * `spec` - Use [`crate::SarimaSpec`] for finite, consecutive levels and a
+///   positive horizon. If fitting level regressors, give one finite row for each
+///   sample date and forecast step, with identical column order throughout. Supply
+///   distinct comparable orders, a likelihood method and a coverage fraction in (0,
+///   1). For fixed filtering use one matching order without automatic differencing.
+///
+/// # Returns
+///
+/// The winning [`crate::SarimaFit`] includes a trace for every visited order.
+/// A rejected candidate has a failure reason in place of its score. Unvisited
+/// orders in a stepwise search have no trace entry. Gaussian limits cover
+/// individual future levels conditional on the supplied regressors.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{sarima, SarimaCriterion, SarimaFixed, SarimaMethod,
+///     SarimaOrder, SarimaSearch, SarimaSpec, SarimaTerm};
+///
+/// let spec = SarimaSpec {
+///     y: vec![3., 2., 1., 4.], x: vec![], future_x: vec![],
+///     orders: vec![SarimaOrder {
+///         p: 1, d: 0, q: 0, seasonal_p: 0, seasonal_d: 0, seasonal_q: 0,
+///     }],
+///     period: 1, differencing: None, method: SarimaMethod::Exact,
+///     term: SarimaTerm::None, search: SarimaSearch::Grid,
+///     criterion: SarimaCriterion::Aic, horizon: 2, level: 0.95,
+///     fixed: Some(SarimaFixed {
+///         ar: vec![0.5], ma: vec![], seasonal_ar: vec![], seasonal_ma: vec![],
+///         regression: vec![], constant: 0., variance: 2.,
+///     }),
+/// };
+/// let fit = sarima(&spec)?;
+/// assert_eq!(fit.iterations, 0);
+/// assert_eq!(fit.forecasts, [2., 1.]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid orders or dimensions, excessive work and empty samples.
 /// A search fails when no candidate has admissible roots, a resolved scale
 /// and a defined selection criterion.
+///
+/// # References
+///
+/// - Hyndman and Athanasopoulos (2021),
+///   [Forecasting: Principles and Practice](https://otexts.com/fpp3/arima.html).
+///   Chapter 9 covers differencing, ARIMA equations and forecasts.
+/// - Hyndman and Khandakar (2008),
+///   [Automatic Time Series Forecasting: The forecast Package for R](https://www.jstatsoft.org/article/view/v027i03).
+///   Related stepwise approach. Here the caller supplies candidate orders and
+///   automatic differencing uses HEGY followed by KPSS.
 pub fn sarima(spec: &SarimaSpec) -> Result<SarimaFit> {
     select(spec).map_err(|e| map_core_numeric("SARIMA", e))
 }

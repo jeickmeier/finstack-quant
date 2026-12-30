@@ -27,7 +27,7 @@
   ],
   "properties": {
     "counts": {
-      "description": "Number of observations per bin.",
+      "description": "Number of original observations contributing to each occupied bin.",
       "items": {
         "format": "uint",
         "minimum": 0,

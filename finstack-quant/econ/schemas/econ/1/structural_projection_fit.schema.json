@@ -5,12 +5,12 @@
       "description": "Two-sided interval in outcome units per unit of shock.",
       "properties": {
         "lower": {
-          "description": "Lower bound.",
+          "description": "Lower confidence limit at the requested fractional coverage.",
           "format": "double",
           "type": "number"
         },
         "upper": {
-          "description": "Upper bound.",
+          "description": "Upper confidence limit at the same coverage as the lower limit.",
           "format": "double",
           "type": "number"
         }
@@ -23,7 +23,7 @@
     },
     "ProjectionImpulse": {
       "additionalProperties": false,
-      "description": "A single horizon in a multi-shock projection.",
+      "description": "A single horizon in a multi-shock projection.\n\nEach matrix has one row per response and one column per shock. If\nthe regression fails, `rows` still identifies potential origins and\n`unavailable` explains the empty matrices. Variance share failures are\nrecorded separately by cell and can affect just the corrected share.",
       "properties": {
         "corrected_fevd": {
           "description": "Delete-one bias-corrected variance shares, unconstrained and not normalized across shocks.",
@@ -94,7 +94,7 @@
           "type": "array"
         },
         "rows": {
-          "description": "Original zero-based shock origin rows.",
+          "description": "Original zero-based data rows after lag and horizon trimming, earliest first.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -358,7 +358,7 @@
       "type": "array"
     },
     "scenario_forecasts": {
-      "description": "Direct forecasts plus convolution with the supplied scenario in the same order.",
+      "description": "Direct forecasts unchanged when `scenario` is absent. With a supplied\npath, element h adds the responses at lags 0 through h to shocks\nat path indices h back to 0. It is `None` if the direct forecast or\nany required impulse is missing, even for zero future shocks.",
       "items": {
         "items": {
           "format": "double",

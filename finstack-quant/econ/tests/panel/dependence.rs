@@ -1,3 +1,5 @@
+//! Panel dependence tests distinguish cancellation of signed correlations from their
+//! absolute magnitudes on unbalanced calendars.
 //! Exact-calendar pairing, residual dependence and alignment of saved panel fits.
 
 use finstack_quant_econ::{

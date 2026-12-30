@@ -2,10 +2,10 @@
   "$defs": {
     "ShockDraw": {
       "additionalProperties": false,
-      "description": "Admissible structural rotations of one reduced-form posterior draw.",
+      "description": "Admissible structural rotations of one reduced-form posterior draw.\n\nThe two vectors share a rotation index. Supply a log density in a\ncommon parameterization for each complete path, including the Jacobian\nwhen changing coordinates.",
       "properties": {
         "log_density": {
-          "description": "Comparable joint structural log posterior density at each path.",
+          "description": "One finite joint structural log posterior density per rotation in path order.\nComparable densities determine the modal path and joint envelope.",
           "items": {
             "format": "double",
             "type": "number"
@@ -13,7 +13,7 @@
           "type": "array"
         },
         "responses": {
-          "description": "One complete path per row, always in the same horizon, response and shock order.",
+          "description": "One nonempty finite path per rotation. Use a common width and flatten by\nhorizon, response and shock, with the shock index varying fastest.",
           "items": {
             "items": {
               "format": "double",

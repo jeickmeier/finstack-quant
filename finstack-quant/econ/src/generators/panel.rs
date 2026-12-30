@@ -1,4 +1,7 @@
 //! Treatment, serial correlation and entity-major panel generators.
+//! Panel rows group all dates for one entity together. The date index
+//! selects a shared shock, while the entity index selects the unit effect.
+
 use super::{
     GeneratorDesign, Layout, Simulation,
     cross::{index, logit_choice},

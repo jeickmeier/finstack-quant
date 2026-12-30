@@ -1,28 +1,28 @@
 {
   "$defs": {
     "SvarmaClass": {
-      "description": "Invertibility category in terms of MA inverse-filter companion eigenvalues.",
+      "description": "Invertibility category in terms of MA inverse-filter companion eigenvalues.\n\nA modulus above one requires backward filtering for that direction.\nMixed and nonfundamental solutions can therefore use later observations\nwhen reconstructing a shock at an earlier date.",
       "oneOf": [
         {
           "const": "fundamental",
-          "description": "No explosive directions.",
+          "description": "All inverse directions are stable and can be recovered by forward filtering.",
           "type": "string"
         },
         {
           "const": "mixed",
-          "description": "Stable and explosive directions coexist.",
+          "description": "Stable and explosive directions coexist, requiring a two-sided inverse.",
           "type": "string"
         },
         {
           "const": "non_fundamental",
-          "description": "All directions are explosive.",
+          "description": "Every inverse direction is explosive and uses the terminal boundary.",
           "type": "string"
         }
       ]
     },
     "SvarmaRegime": {
       "additionalProperties": false,
-      "description": "Estimated representation reached from one specific subset of root flips.",
+      "description": "Estimated representation reached from one specific subset of root flips.\n\nThe flipped block list describes the starting factor. Consult `regime`\nand `companion_moduli` for the final fit. Shock rows exclude both trimmed\nboundaries and the initial AR window.",
       "properties": {
         "ar": {
           "description": "AR coefficient matrices with lags in increasing order.",
@@ -61,7 +61,7 @@
           "type": "array"
         },
         "covariance": {
-          "description": "Reduced innovation covariance HHᵀ.",
+          "description": "Square reduced innovation covariance HHᵀ, both axes in input variable order.",
           "items": {
             "items": {
               "format": "double",

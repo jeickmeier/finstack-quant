@@ -2,7 +2,7 @@
   "$defs": {
     "VariancePair": {
       "additionalProperties": false,
-      "description": "Separation of two diagonal variance profiles.",
+      "description": "Separation of two diagonal variance profiles.\n\nThe statistic, degrees of freedom and probability are present together\nonly for hard regimes with strictly positive variances in both profiles.\nThe numerical distinctness flag is available for every method.",
       "properties": {
         "df": {
           "description": "Number of independent log-ratio contrasts under the Wald null.",
@@ -23,13 +23,13 @@
           "type": "boolean"
         },
         "first": {
-          "description": "First zero-based shock index.",
+          "description": "Lower zero-based shock index into the fitted profile rows.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "p_value": {
-          "description": "Asymptotic upper chi-square probability conditional on the estimated directions.",
+          "description": "Conditional upper-tail chi-square probability, absent when the Wald statistic is undefined.",
           "format": "double",
           "type": [
             "number",
@@ -37,7 +37,7 @@
           ]
         },
         "second": {
-          "description": "Second zero-based shock index.",
+          "description": "Higher zero-based shock index into the fitted profile rows.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -191,13 +191,13 @@
       "type": "array"
     },
     "iterations": {
-      "description": "Number of joint Jacobi sweeps.",
+      "description": "Number of Jacobi sweeps over all pairs before joint convergence.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "means": {
-      "description": "Sample means subtracted before whitening.",
+      "description": "One sample mean per innovation column, subtracted before whitening.",
       "items": {
         "format": "double",
         "type": "number"
@@ -218,14 +218,14 @@
       "type": "integer"
     },
     "names": {
-      "description": "Reduced-form series order.",
+      "description": "One reduced-form series label per row of the impact matrix.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "pairs": {
-      "description": "Pairwise numerical and conditional statistical evidence.",
+      "description": "One comparison for each distinct pair of shock columns, in lexicographic order.",
       "items": {
         "$ref": "#/$defs/VariancePair"
       },

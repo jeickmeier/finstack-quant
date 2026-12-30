@@ -1,5 +1,9 @@
 //! Explicit-release mixed-frequency regression. Nonlinear weights use
 //! variable projection over all linear coefficients at each BFGS evaluation.
+//!
+//! Period ordinals identify observations, while publication days govern
+//! eligibility. Use the latest visible vintage at each required lag for the
+//! entire request. Run a separate request for each historical forecast origin.
 
 use crate::{
     check_names, check_work, check_workspace, ensure_finite_computation, map_core_numeric,
@@ -19,6 +23,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One low-frequency outcome and the high-frequency lag zero for that row.
+///
+/// The low-frequency ordinal, high-frequency anchor and publication day need
+/// different interpretations. Only the publication day is compared directly
+/// with the cutoff.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MidasPeriod {
@@ -29,12 +37,16 @@ pub struct MidasPeriod {
     /// Low-frequency outcome level. Omit together with available for a future target.
     #[serde(default)]
     pub y: Option<f64>,
-    /// First publication day for this outcome, in the same calendar as cutoff.
+    /// First publication day in the cutoff calendar. Supply exactly when `y`
+    /// is present. A day after the cutoff makes this a forecast row.
     #[serde(default)]
     pub available: Option<i32>,
 }
 
 /// A high-frequency observation or revision.
+///
+/// A driver may have several releases for the same period on distinct days.
+/// Only the last release on or before the request cutoff enters that lag.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MidasRelease {
@@ -50,7 +62,7 @@ pub struct MidasRelease {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MidasWeight {
-    /// One unconstrained slope per high-frequency observation.
+    /// One unconstrained slope per lag position, common across target rows.
     Unrestricted,
     /// Polynomial in lag divided by last lag, including degree zero.
     Almon,
@@ -63,16 +75,22 @@ pub enum MidasWeight {
 }
 
 /// A complete release archive for one high-frequency driver.
+///
+/// For an anchor a and L lags, supply a visible release for every ordinal from
+/// a − L + 1 through a. The weight restriction applies to this same window for
+/// each target.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MidasDriver {
-    /// Unique nonblank series label.
+    /// Unique nonblank label identifying this driver throughout the fit.
     pub name: String,
     /// Number of consecutive high-frequency levels ending at each anchor.
+    /// Require at least one lag, three for Beta and four for Beta3.
     pub lags: usize,
-    /// Restriction on the lag coefficients.
+    /// Weight family determining lag support and whether nonlinear fitting is needed.
     pub weight: MidasWeight,
-    /// Polynomial degree for either Almon family. Defaults to two. Omit otherwise.
+    /// Degree below the lag count for either Almon family. Exponential Almon
+    /// requires positive degree. Defaults to two. Omit for other families.
     #[serde(default)]
     pub degree: Option<usize>,
     /// Revisions are allowed on distinct publication days for the same period.
@@ -80,6 +98,11 @@ pub struct MidasDriver {
 }
 
 /// Mixed-frequency regression and a contiguous conditional forecast path.
+///
+/// Supply strictly increasing anchors and at least one driver. Outcomes
+/// visible at the cutoff must form a contiguous prefix. Each estimation and
+/// forecast row requires a complete visible driver window, even if the
+/// corresponding target has yet to be published.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MidasSpec {
@@ -87,9 +110,11 @@ pub struct MidasSpec {
     pub periods: Vec<MidasPeriod>,
     /// High-frequency series with individual lag counts and weight families.
     pub drivers: Vec<MidasDriver>,
-    /// Number of consecutive low-frequency outcome lags, zero for static MIDAS.
+    /// Number of consecutive low-frequency outcome lags starting at `lead`.
+    /// Positive orders reserve the first `lead + ar − 1` outcomes as history.
+    /// Zero fits static MIDAS without reserving rows.
     pub ar: usize,
-    /// First included outcome lag for direct projections, at least one.
+    /// First included outcome lag for direct projections, from one through the row count.
     /// Defaults to one. Set each high-frequency anchor explicitly at the intended lead.
     #[serde(default = "one")]
     pub lead: usize,
@@ -121,9 +146,9 @@ impl MidasSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MidasLagFit {
-    /// Driver label from the request.
+    /// Input label associated with these high-frequency lag estimates.
     pub name: String,
-    /// Fitted family.
+    /// Requested restriction defining the order and meaning of `parameters`.
     pub weight: MidasWeight,
     /// Polynomial coefficients by increasing power, beta shape pair with
     /// optional additive shift, or empty for unrestricted weights.
@@ -136,7 +161,8 @@ pub struct MidasLagFit {
     pub coefficients: Vec<f64>,
     /// Classical local-linear standard errors of those lag responses.
     pub std_errors: Vec<f64>,
-    /// Selected publication day by equation or forecast row, then by lag.
+    /// Selected publication days for estimation rows followed by forecast rows,
+    /// with the anchor first and older lags following in each row.
     pub publication_days: Vec<Vec<i32>>,
 }
 
@@ -148,13 +174,13 @@ pub struct MidasFit {
     pub n_obs: usize,
     /// Number of estimated parameters, including all nonlinear shape parameters.
     pub rank: usize,
-    /// Constant in low-frequency outcome units.
+    /// Fitted intercept in the original low-frequency outcome units.
     pub intercept: f64,
     /// Coefficients on past low-frequency outcomes, most recent first.
     pub autoregressive: Vec<f64>,
     /// Fitted high-frequency responses in requested series order.
     pub drivers: Vec<MidasLagFit>,
-    /// Low-frequency estimation period ordinals.
+    /// Low-frequency estimation ordinals in residual order, excluding initial history.
     pub periods: Vec<i32>,
     /// Observed minus fitted levels on the estimation rows.
     pub residuals: Vec<f64>,
@@ -166,9 +192,9 @@ pub struct MidasFit {
     pub forecast_periods: Vec<i32>,
     /// Conditional means in outcome units, recursively using previous forecasts.
     pub forecasts: Vec<f64>,
-    /// First included low-frequency outcome lag.
+    /// First outcome lag in `autoregressive`, echoed even when the vector is empty.
     pub lead: usize,
-    /// Requested pointwise prediction coverage.
+    /// Coverage probability of each individual Gaussian prediction interval.
     pub level: f64,
     /// Prediction standard errors including independent innovations and local parameter uncertainty.
     pub forecast_std_errors: Vec<f64>,
@@ -724,16 +750,66 @@ fn fit(s: &MidasSpec) -> Result<MidasFit> {
 /// Profiles out linear terms by least squares and estimates nonlinear weight shapes
 /// by BFGS. Shape convergence is local. Unrestricted and polynomial weights use OLS.
 /// Beta3 permits signed weights with an additive shift above minus one over lag count.
+/// The cutoff applies to every estimation and forecast row, including revisions
+/// released after the row’s reference period. Refit at each historical cutoff
+/// for a real-time evaluation.
 ///
 /// # Arguments
 ///
-/// * `spec` - Consecutive dated targets, high-frequency anchors and revision histories,
-///   lag counts, weight families, low-frequency autoregressive order and inclusive cutoff.
+/// * `spec` - [`crate::MidasSpec`] pairs each consecutive low-frequency target
+///   with a strictly increasing high-frequency anchor. Give publication dates
+///   and the inclusive cutoff in the same daily calendar. Visible outcomes must
+///   form an initial block. For each driver supply enough releases for every lag
+///   window, including forecast rows. Choose the outcome lag count and starting
+///   lag separately from the driver weight restrictions.
+///
+/// # Returns
+///
+/// One lag profile per driver, estimation periods aligned with residuals and a
+/// forecast for each unpublished or future target. Forecast arrays are empty
+/// when all outcomes are visible. Each driver records the selected publication
+/// days for both parts of the sample.
 ///
 /// # Errors
 ///
 /// Rejects incomplete visible history, duplicate releases, impossible degrees,
 /// deficient designs or local Jacobians, optimization failure and excessive work.
+///
+/// # References
+///
+/// - Ghysels, Sinko and Valkanov (2007). [MIDAS Regressions: Further Results and
+///   New Directions](https://doi.org/10.1080/07474930600972467). The lag
+///   restrictions follow the mixed-frequency regression framework. Release
+///   cutoffs and anchors are explicit inputs here.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{MidasDriver, MidasPeriod, MidasRelease, MidasSpec, MidasWeight, midas};
+///
+/// let periods = [
+///     (1, 2, Some(3.), Some(12)), (2, 4, Some(4.), Some(22)),
+///     (3, 6, Some(2.), Some(32)), (4, 8, Some(6.), Some(42)),
+///     (5, 10, None, None),
+/// ].into_iter().map(|(period, anchor, y, available)| MidasPeriod {
+///     period, anchor, y, available,
+/// }).collect();
+/// let releases = [(2, 10, 1.), (4, 20, 2.), (6, 30, 3.), (8, 40, 5.),
+///                 (10, 50, 4.), (10, 51, 6.)]
+///     .into_iter().map(|(period, available, value)| MidasRelease {
+///         period, available, value,
+///     }).collect();
+/// let fit = midas(&MidasSpec {
+///     periods, ar: 0, lead: 1, level: 0.95, cutoff: 50,
+///     drivers: vec![MidasDriver {
+///         name: "orders".into(), lags: 1, weight: MidasWeight::Unrestricted,
+///         degree: None, releases,
+///     }],
+/// })?;
+/// assert_eq!(fit.forecast_periods, [5]);
+/// assert_eq!(fit.drivers[0].publication_days[4], [50]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn midas(spec: &MidasSpec) -> Result<MidasFit> {
     fit(spec).map_err(|err| map_core_numeric("MIDAS", err))
 }

@@ -97,12 +97,12 @@
       "oneOf": [
         {
           "const": "aea",
-          "description": "American Economic Association author-year bibliography.",
+          "description": "American Economic Association author-year text with source URLs, the default.",
           "type": "string"
         },
         {
           "const": "bibtex",
-          "description": "BibTeX database with one entry per publication.",
+          "description": "BibTeX database with one entry per publication and a numbered `@misc`\nentry for each distinct data credit.",
           "type": "string"
         },
         {
@@ -233,7 +233,7 @@
       "type": "array"
     },
     "critical": {
-      "description": "Applicable statistical calibration descriptions.",
+      "description": "One calibration description for ADF, KPSS, simulation-based unit-root,\nEngle–Granger or Johansen requests. Empty for other methods.",
       "items": {
         "$ref": "#/$defs/CriticalReference"
       },
@@ -255,7 +255,7 @@
     },
     "format": {
       "$ref": "#/$defs/CitationFormat",
-      "description": "Selected output format."
+      "description": "Presentation convention used for [`Self::text`]. Structured entries\nremain unescaped regardless of this selection."
     },
     "keys": {
       "description": "Resolved publication keys in first-use order.",

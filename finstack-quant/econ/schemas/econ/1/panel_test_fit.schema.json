@@ -25,7 +25,7 @@
         },
         {
           "const": "modified_wald",
-          "description": "Common variance across entities, using within residual fourth moments.",
+          "description": "Common variance across entities, using within residual fourth moments.\nEach entity needs at least three observations and dispersion in its\nsquared residuals.",
           "type": "string"
         }
       ]
@@ -107,11 +107,11 @@
     },
     "law": {
       "$ref": "#/$defs/TestLaw",
-      "description": "Reference distribution under the null."
+      "description": "F or chi-square reference under the selected null hypothesis."
     },
     "method": {
       "$ref": "#/$defs/PanelDiagnostic",
-      "description": "Hypothesis evaluated."
+      "description": "Selected restriction and corresponding auxiliary regression."
     },
     "p_value": {
       "description": "Upper-tail probability in the reported reference distribution.",
@@ -131,7 +131,7 @@
       "type": "array"
     },
     "statistic": {
-      "description": "Nonnegative F or chi-square statistic.",
+      "description": "Nonnegative statistic on the scale of `law`, before tail conversion.",
       "format": "double",
       "type": "number"
     }

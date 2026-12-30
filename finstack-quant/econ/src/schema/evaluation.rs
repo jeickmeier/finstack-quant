@@ -1,4 +1,5 @@
-//! Small evaluation, calibration and signal-study fixtures for the schema registry.
+//! Forecast evaluation, recalibration and signal study examples. The forecast sample
+//! includes a first release before the evaluation date and a revision after it.
 
 use crate::{
     CalibrationFeed, CalibrationVintage, EncompassingSpec, EvaluateSignalsSpec,

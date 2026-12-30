@@ -101,7 +101,7 @@
       "description": "Mardia skewness times N / 6, with chi-squared reference."
     },
     "n_obs": {
-      "description": "Number of complete observations.",
+      "description": "Complete observation count shared by every marginal and joint statistic.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

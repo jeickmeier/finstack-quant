@@ -1,4 +1,8 @@
 //! Atomic, same-directory replacement on native filesystems.
+//!
+//! Replay precedes writing the temporary file. The pending handle owns the
+//! file until commit, so a caller may still abandon a validated replacement.
+
 use super::{
     StudyArchiveFit,
     format::{Directory, invalid},
@@ -14,7 +18,7 @@ fn failure(error: impl std::fmt::Display) -> Error {
     Error::Computation(format!("Study file: {error}"))
 }
 
-/// A synchronized temporary file in the destination directory. Dropping it
+/// A synchronized temporary file on non-`wasm32` targets. Dropping it
 /// without committing leaves the destination unchanged.
 #[must_use]
 pub struct PendingStudy {
@@ -23,7 +27,15 @@ pub struct PendingStudy {
 }
 impl PendingStudy {
     /// Atomically replace the destination with the synchronized file.
-    /// Returns an error if the filesystem rejects the rename.
+    /// Consumes the pending file. Available only on non-`wasm32` targets.
+    ///
+    /// # Returns
+    ///
+    /// Unit once the staged bytes have replaced the destination.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Computation` if the filesystem rejects the rename.
     pub fn commit(self) -> Result<()> {
         self.temporary.persist(self.destination).map_err(failure)?;
         Ok(())
@@ -36,8 +48,17 @@ impl StudyArchiveFit {
     ///
     /// # Arguments
     ///
-    /// * `path` - Native destination file in an existing writable directory.
-    ///   The temporary lives in that directory to permit atomic replacement.
+    /// * `path` - Name the destination file in an existing writable directory.
+    ///   A relative path is resolved against the current working directory
+    ///   during staging. The synchronized temporary file lives in that same
+    ///   directory. Any existing destination stays unchanged until
+    ///   [`crate::PendingStudy::commit`] replaces it.
+    ///
+    /// # Returns
+    ///
+    /// A native-only [`PendingStudy`] in the destination directory.
+    /// Call [`PendingStudy::commit`] to publish the file or drop the
+    /// handle to abandon it. Staging requires the bytes from a pack operation.
     ///
     /// # Errors
     ///
@@ -71,8 +92,16 @@ impl StudyArchiveFit {
     ///
     /// # Arguments
     ///
-    /// * `path` - Destination file in an existing directory. An existing
-    ///   file is replaced only after a successful write and synchronization.
+    /// * `path` - Choose a file name in an existing writable directory. Relative
+    ///   paths use the current working directory. An existing file is
+    ///   atomically replaced after replay and synchronization succeed.
+    ///   The file contains the packed FQS1 bytes regardless of extension.
+    ///
+    /// # Returns
+    ///
+    /// Unit after replay, synchronization and atomic replacement succeed.
+    /// Available only on non-`wasm32` targets. Use [`Self::stage`] to defer
+    /// the replacement decision.
     ///
     /// # Errors
     ///

@@ -22,10 +22,10 @@
     },
     "CointData": {
       "additionalProperties": false,
-      "description": "One complete, regular time series of aligned levels.",
+      "description": "A complete panel of integrated levels for one unit on a regular time grid.\nSupply at least one regressor and more than `k + 2` dates for `k` regressors.\nLag, lead and trend terms may require additional rows.",
       "properties": {
         "x": {
-          "description": "Finite integrated regressor rows, excluding deterministic terms.",
+          "description": "One finite row per response level, with integrated regressors in a fixed column order.\nDeterministic terms are added by the estimator.",
           "items": {
             "items": {
               "format": "double",
@@ -189,7 +189,7 @@
     },
     "data": {
       "$ref": "#/$defs/CointData",
-      "description": "Aligned level series in their original units."
+      "description": "Consecutive response and regressor levels in original units. Start at the first common\ndate and exclude deterministic columns."
     },
     "kernel": {
       "$ref": "#/$defs/HacKernel",
@@ -202,7 +202,7 @@
       "type": "integer"
     },
     "leads": {
-      "description": "Number of future regressor differences in DOLS. Zero otherwise.",
+      "description": "Number of future regressor differences in DOLS. Each lead removes one row from the end\nof the estimation sample. Set to zero for other methods.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -213,7 +213,7 @@
     },
     "regression": {
       "$ref": "#/$defs/AdfRegression",
-      "description": "None, a constant, or a constant and one-based linear time."
+      "description": "Deterministic part of the levels equation. Choose no extra columns, an intercept, or an\nintercept plus a trend starting at one on the first supplied date."
     }
   },
   "required": [

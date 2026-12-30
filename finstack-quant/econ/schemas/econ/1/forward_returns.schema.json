@@ -28,7 +28,7 @@
           "type": "integer"
         },
         "unavailable": {
-          "description": "Reason for a missing outcome, optional for caller-prepared panels.",
+          "description": "Reason for a missing outcome. Optional for caller-prepared panels and required to be\nabsent when an outcome is supplied.",
           "type": [
             "string",
             "null"
@@ -221,13 +221,13 @@
       "type": "array"
     },
     "horizon": {
-      "description": "Number of periods held for every observation.",
+      "description": "Common positive number of consecutive periods held after entry. This sets the minimum\nlag coverage required by the direct studies.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "names": {
-      "description": "Labels for predictors, excluding the regression intercept.",
+      "description": "Nonblank predictor labels in row-value order, unique after trimming. Provide at least\none and exclude the reserved name `intercept`.",
       "items": {
         "type": "string"
       },

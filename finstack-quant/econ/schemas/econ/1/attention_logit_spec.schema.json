@@ -12,7 +12,7 @@
           "type": "array"
         },
         "counts": {
-          "description": "Observed nonnegative frequencies by state and choice, conditional on realized states.",
+          "description": "Nonnegative integer counts by state then local choice. At least one\ncount in each environment must be positive. These counts weight the\nlog likelihood independently of the subjective state prior.",
           "items": {
             "items": {
               "format": "uint32",
@@ -32,7 +32,7 @@
           "type": "array"
         },
         "x": {
-          "description": "State-by-choice-by-coefficient characteristics for linear utility.",
+          "description": "Characteristics indexed by state, local choice and shared coefficient,\nwith the final axis in `AttentionLogitSpec.names` order.",
           "items": {
             "items": {
               "items": {

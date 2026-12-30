@@ -1,4 +1,10 @@
-//! Compose promoted forecasting kernels for the Juniper investment study.
+//! Freeze Juniper cash flow forecasts at each investment review.
+//!
+//! The latest visible publication determines both issuer membership and
+//! the usable quarter history. Complete macro rows feed a conditional VAR.
+//! An [ECB bridge equation](https://www.ecb.europa.eu/pub/pdf/scpwps/ecbwp949.pdf)
+//! supplies initial moments when the latest quarter is still unpublished.
+//! Scoring receives actual release records separately from the forecasts.
 
 use super::{BTreeMap, Result, Trace, econ};
 use finstack_quant_core::Error;
@@ -6,6 +12,8 @@ use serde::Deserialize;
 use serde_json::json;
 use std::collections::BTreeSet;
 
+/// Preserve a missing optional fit as an absent estimate. An internal engine
+/// failure must stop the replay even for a model used only as a comparator.
 fn optional_estimate<T>(result: finstack_quant_core::Result<T>) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
@@ -14,6 +22,8 @@ fn optional_estimate<T>(result: finstack_quant_core::Result<T>) -> Result<Option
     }
 }
 
+/// A review of an origin fiscal quarter. Calendar dates and publication
+/// cutoffs use whole days from 1970-01-01. The cutoff day is included.
 #[derive(Clone, Deserialize)]
 pub(super) struct Decision {
     pub id: String,
@@ -26,6 +36,8 @@ pub(super) struct Decision {
     pub slot: String,
 }
 
+/// Issuer classification as published on a particular day. A later inactive
+/// record removes an issuer from the active comparison group.
 #[derive(Clone, Deserialize)]
 pub(super) struct Membership {
     pub entity: String,
@@ -37,11 +49,13 @@ pub(super) struct Membership {
     pub holdout: bool,
 }
 
+/// A macro series label in the order shared by the bridge and VAR.
 #[derive(Clone, Deserialize)]
 pub(super) struct Driver {
     pub name: String,
 }
 
+/// Outcome label and unit with issuer dynamics and panel interactions.
 #[derive(Clone, Deserialize)]
 pub(super) struct Target {
     pub name: String,
@@ -51,6 +65,7 @@ pub(super) struct Target {
     pub interactions: Vec<String>,
 }
 
+/// Dated monthly inputs and minimum history and error counts for the nowcast.
 #[derive(Clone, Deserialize)]
 pub(super) struct Bridge {
     pub monthly: Vec<econ::MonthlyRelease>,
@@ -59,6 +74,8 @@ pub(super) struct Bridge {
     pub min_errors: usize,
 }
 
+/// Complete synthetic input panel, including releases after the review.
+/// Each decision applies its own publication cutoff.
 #[derive(Clone, Deserialize)]
 pub(super) struct StudyArchive {
     pub calendar: Vec<econ::FiscalPeriod>,
@@ -73,6 +90,8 @@ pub(super) struct StudyArchive {
     pub max_lags: usize,
 }
 
+/// One model attempt. The horizon offsets the origin in quarters, while
+/// the forecast's steps count from the filing used as its base.
 #[derive(Clone)]
 pub(super) struct ForecastRow {
     pub issuer: String,
@@ -82,12 +101,35 @@ pub(super) struct ForecastRow {
     pub point: econ::ForecastPoint,
 }
 
+/// Frozen attempts and their target keys, with outcome and base releases
+/// attached for later evaluation against the chosen scoring vintage.
 pub(super) struct ForecastRun {
     pub rows: Vec<ForecastRow>,
     pub schedule: Vec<econ::ForecastSchedule>,
     pub actuals: Vec<econ::ForecastActual>,
 }
 
+/// Estimate each model on visible inputs and retain every requested target.
+///
+/// # Arguments
+///
+/// * `spec` - Calendar, reviews, driver order, model settings and dated releases.
+/// * `issuers` - Entity keys whose forecasts enter the output.
+/// * `horizons` - Nonnegative quarter offsets from each decision origin.
+/// * `include_scenarios` - Include the archive's restrictions alongside the base path.
+/// * `models` - Study keys such as `dynamic`, `seasonal` and `mixed`.
+/// * `trace` - Optional record of production calls, extended during replay.
+/// * `trace_label` - When supplied, label the nowcast and conditional VAR calls.
+///
+/// # Returns
+///
+/// The schedule, model attempts and releases for scoring. Missing estimates
+/// carry a reason in the point record.
+///
+/// # Errors
+///
+/// Propagates invalid calendar and model inputs, missing common macro history,
+/// incomplete bridge moments and failed required fits.
 pub(super) fn run(
     spec: &StudyArchive,
     issuers: &[String],

@@ -1,3 +1,5 @@
+//! Shock separation tests check recovery of mixed innovations in original units and
+//! identification through variance shifts.
 //! Controls, tolerances and independent references in golden/separation.md.
 use finstack_quant_econ::{
     MomentWeighting, SeparationCovariance, SeparationMethod as Method, SeparationSpec,

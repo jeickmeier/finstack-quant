@@ -1,4 +1,5 @@
-//! Examples for the nonlinear and simulated moment wire formats.
+//! Nonlinear and simulated moment examples. The scalar location request names one parameter
+//! and one mean condition, with a separate row for each observed value.
 
 pub(super) fn nonlinear_gmm() -> crate::MomentSpec {
     crate::MomentSpec {

@@ -10,7 +10,7 @@
         },
         {
           "const": "uniform",
-          "description": "Constant weights, including both endpoints.",
+          "description": "Equal weight through both bandwidth endpoints and zero outside.",
           "type": "string"
         },
         {
@@ -64,10 +64,10 @@
     },
     "kernel": {
       "$ref": "#/$defs/CutoffKernel",
-      "description": "Kernel used on both sides."
+      "description": "Weight profile shared by the left and right local CDF fits."
     },
     "score": {
-      "description": "Finite running-variable observations.",
+      "description": "One finite assignment score per observation, with repeated values allowed.",
       "items": {
         "format": "double",
         "type": "number"

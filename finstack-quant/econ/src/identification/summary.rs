@@ -1,4 +1,8 @@
 //! Structural posterior summaries for externally supplied groups of admissible draws.
+//!
+//! Keep the group axis until computing the lower and upper mean bounds.
+//! Pooling first would replace conditional rotation uncertainty with the
+//! range across all reduced forms.
 use super::estimate::invalid;
 use crate::{check_finite, check_level, check_work, check_workspace};
 use finstack_quant_core::{
@@ -9,16 +13,25 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Admissible structural rotations of one reduced-form posterior draw.
+///
+/// The two vectors share a rotation index. Supply a log density in a
+/// common parameterization for each complete path, including the Jacobian
+/// when changing coordinates.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShockDraw {
-    /// One complete path per row, always in the same horizon, response and shock order.
+    /// One nonempty finite path per rotation. Use a common width and flatten by
+    /// horizon, response and shock, with the shock index varying fastest.
     pub responses: Vec<Vec<f64>>,
-    /// Comparable joint structural log posterior density at each path.
+    /// One finite joint structural log posterior density per rotation in path order.
+    /// Comparable densities determine the modal path and joint envelope.
     pub log_density: Vec<f64>,
 }
 
 /// Posterior groups with equal mass per reduced-form draw and equal rotation counts.
+///
+/// Do not duplicate individual rotations to balance groups. Each row
+/// contributes equal posterior mass when ranking paths by density.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShockSummarySpec {
@@ -29,6 +42,10 @@ pub struct ShockSummarySpec {
 }
 
 /// Posterior summaries in the supplied impulse-path coordinate order.
+///
+/// Use the mode or median target to replay a feasible trajectory.
+/// The coordinatewise median and envelope endpoints can combine cells
+/// from different rotations.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShockSummaryFit {
@@ -62,9 +79,45 @@ pub struct ShockSummaryFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Equally weighted posterior groups, each with equally many rotations,
-///   complete response paths and comparable log posterior densities. The joint
-///   envelope retains the ceiling of level times the number of paths.
+/// * `spec` - [`crate::ShockSummarySpec`] supplies equally weighted posterior
+///   groups. For each reduced-form draw include the same positive number
+///   of rotations, with one complete finite response vector per rotation.
+///   Keep horizon, series and shock coordinates in identical order and units
+///   across groups. Match each vector to its finite joint log density under
+///   the same measure. Set `level` strictly between zero and one. The joint
+///   envelope retains the ceiling of this probability times the path count.
+///
+/// # Returns
+///
+/// [`crate::ShockSummaryFit`] contains one entry per input path coordinate
+/// in each summary vector. The index pairs refer back to the supplied
+/// groups and rotations, including when several paths have equal density.
+///
+/// # References
+///
+/// - Fry and Pagan (2011), [Sign Restrictions in Structural Vector Autoregressions: A Critical Review](https://doi.org/10.1257/jel.49.4.938),
+///   for choosing an admissible median target.
+/// - Inoue and Kilian (2013), [Inference on impulse response functions in structural VAR models](https://doi.org/10.1016/j.jeconom.2013.02.009),
+///   for joint density ranking. The envelope here covers the retained finite set.
+///
+/// # Examples
+///
+/// Keep two admissible paths for each of two reduced-form draws.
+///
+/// ```
+/// use finstack_quant_econ::{ShockDraw, ShockSummarySpec, summarize_shocks};
+///
+/// let summary = summarize_shocks(&ShockSummarySpec {
+///     draws: vec![
+///         ShockDraw { responses: vec![vec![1., 2.], vec![2., 1.]], log_density: vec![0., -1.] },
+///         ShockDraw { responses: vec![vec![3., 4.], vec![4., 3.]], log_density: vec![-2., -3.] },
+///     ],
+///     level: 0.5,
+/// })?;
+/// assert_eq!(summary.mode_index, [0, 0]);
+/// assert_eq!(summary.median_target.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///

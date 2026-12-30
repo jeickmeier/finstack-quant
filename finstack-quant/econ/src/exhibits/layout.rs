@@ -1,4 +1,9 @@
 //! Partition by publication keys and infer extents directly from the displayed cells.
+//!
+//! Validate identity and source axes before filtering. Panel ranges include
+//! interval limits and can be shared only across compatible axes. Validation
+//! repeats the range checks when a host reloads serialized panels.
+
 use super::{adapters::coordinates, types::*};
 use crate::{check_finite, check_level, check_names, check_work, check_workspace};
 use finstack_quant_core::{Error, Result};
@@ -275,6 +280,12 @@ fn applies(panel: &ExhibitPanel, note: &ExhibitAnnotation) -> bool {
 impl ExhibitFit {
     /// Verify deserialized display axes, panel domains, unique paths, gaps and interval semantics.
     ///
+    /// # Returns
+    ///
+    /// Unit when panel domains agree with the stored paths and scale
+    /// settings. A successful check leaves the figure unchanged and still
+    /// requires destination-specific escaping of all labels.
+    ///
     /// # Errors
     ///
     /// Returns validation errors for inconsistent publication metadata, changed
@@ -462,10 +473,58 @@ fn select(spec: &ExhibitSpec, rows: Vec<ExhibitSeries>) -> Result<Vec<ExhibitPan
 ///
 /// # Arguments
 ///
-/// * `spec` - A typed model view or full-precision coordinate paths, publication
-///   and unit labels, optional selectors in requested order, shared scale flags
-///   and optional annotation anchors. Missing points and interval pairs remain
-///   absent. All text is plain Unicode for escaping by the destination renderer.
+/// * `spec` - Pair an [`crate::ExhibitData`] view with title, source and axis
+///   labels in [`crate::ExhibitSpec`]. For explicit paths, supply one
+///   [`crate::ExhibitSeries`] per distinct variable, shock and group, with
+///   strictly increasing coordinates and equally long estimates and bound
+///   arrays. Preserve missing points as nulls. Select labels in the desired
+///   order or omit selectors for source order. Panels group by variable
+///   unless overridden. Scale sharing is opt-in. Annotation positions use
+///   the horizontal axis unit. All labels are plain Unicode for escaping
+///   by the destination renderer.
+///
+/// # Returns
+///
+/// A validated [`crate::ExhibitFit`] of ordered panels and their axis
+/// extents. Models keep their original coordinate conventions and coverage.
+/// A requested level must already match every selected band. Shared vertical
+/// scales require identical units across all panels. The host draws the
+/// figure and preserves gaps in estimates and limits.
+///
+/// # Examples
+///
+/// Preserve a missing measurement in an explicit path with confidence limits.
+///
+/// ```
+/// use finstack_quant_econ::{
+///     ExhibitBand, ExhibitData, ExhibitGrouping, ExhibitInterval,
+///     ExhibitSeries, ExhibitSpec, exhibit,
+/// };
+/// # fn main() -> finstack_quant_core::Result<()> {
+/// let path = ExhibitSeries {
+///     variable: "volume".into(), unit: "tonnes".into(), shock: None, group: None,
+///     x: vec![1., 2., 3.], x_labels: None,
+///     y: vec![Some(11.), None, Some(14.)],
+///     band: Some(ExhibitBand {
+///         kind: ExhibitInterval::Confidence, level: Some(0.90),
+///         lower: vec![Some(10.), None, Some(12.)],
+///         upper: vec![Some(12.), None, Some(16.)],
+///     }),
+/// };
+/// let figure = exhibit(&ExhibitSpec {
+///     title: "Reported volume".into(), source: "Illustrative estimates".into(),
+///     x_label: "Period".into(), x_unit: "quarters".into(),
+///     data: ExhibitData::Series(vec![path]), panels: ExhibitGrouping::Variable,
+///     variables: None, groups: None, shocks: None, level: Some(0.90),
+///     shared_x: false, shared_y: false, annotations: vec![],
+/// })?;
+/// let displayed = &figure.panels[0].series[0];
+/// assert!(displayed.y[1].is_none());
+/// assert_eq!(displayed.band.as_ref().and_then(|b| b.level), Some(0.90));
+/// figure.validate()?;
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
 ///

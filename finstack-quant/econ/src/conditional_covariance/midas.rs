@@ -1,4 +1,8 @@
 //! Log-link GARCH-MIDAS on publication-safe driver vintages.
+//!
+//! Process releases in availability order but weight them in reverse reference
+//! period order. A revision can change a later target's lag vector without
+//! rewriting a previously constructed row.
 
 use crate::{
     MidasRelease, check_finite, check_work, check_workspace, ensure_finite_computation,
@@ -16,18 +20,24 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Source of the lagged variance driver. All releases must precede the target date.
+/// Source of the lagged variance driver. Each target uses only earlier releases.
+///
+/// For realized sums, provide one positive close per return plus its starting
+/// close or omit prices to use the original squared returns. The final return
+/// date in each window or completed block acts as its publication day.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum VarianceDriver {
     /// Point-in-time macroeconomic data. New publications replace older vintages.
     Macro {
         /// Slow period ordinals, publication days and finite observations.
+        /// Each pair of period and publication day must be unique.
         releases: Vec<MidasRelease>,
     },
     /// Overlapping realized sums, updated after every return.
     Rolling {
-        /// Number of consecutive returns per realized sum, at least one.
+        /// Number of consecutive returns per realized sum, from one through
+        /// the input length. Each new return advances the window by one row.
         window: usize,
         /// Optional proxy close prices including an initial price. Use squared
         /// log price ratios instead of squared input returns when supplied.
@@ -60,12 +70,17 @@ pub struct GarchMidasParameters {
 }
 
 /// Dated GARCH-MIDAS likelihood or filtering request.
+///
+/// After the initial lag warm-up, supply at least two nonconstant returns
+/// for filtering. Estimation needs at least six retained returns with
+/// variation in absolute size. Every retained lag window must cover
+/// consecutive driver periods, including the forecast window.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GarchMidasSpec {
     /// Strictly increasing integer dates on the same calendar as publication days.
     pub periods: Vec<i32>,
-    /// Zero-mean decimal returns in period order.
+    /// One finite decimal return per trading date, already centered on the assumed zero mean.
     pub returns: Vec<f64>,
     /// Point-in-time driver archive or realized variance sampling rule.
     pub driver: VarianceDriver,
@@ -83,9 +98,9 @@ pub struct GarchMidasSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GarchMidasFit {
-    /// Dates of included returns.
+    /// Retained suffix of trading dates, after the driver warm-up.
     pub periods: Vec<i32>,
-    /// Fitted or supplied parameters.
+    /// Fixed or jointly estimated coefficients used throughout the retained sample.
     pub parameters: GarchMidasParameters,
     /// Sum of short shock and lag weights.
     pub persistence: f64,
@@ -107,15 +122,15 @@ pub struct GarchMidasFit {
     pub log_likelihood: f64,
     /// BFGS iterations at the selected optimum, zero for fixed parameters.
     pub iterations: usize,
-    /// Next trading date.
+    /// First future target date on the input publication calendar.
     pub forecast_period: i32,
     /// Most recent driver levels available before the forecast date.
     pub forecast_lag_values: Vec<f64>,
     /// Publication dates matching each forecast driver.
     pub forecast_publication_days: Vec<i32>,
-    /// One-step slow variance.
+    /// Slow variance for the target date in squared decimal return units.
     pub forecast_long: f64,
-    /// One-step short multiplier.
+    /// Dimensionless multiplier after updating with the final observed return.
     pub forecast_short: f64,
     /// One-step conditional variance in squared decimal units.
     pub forecast_variance: f64,
@@ -414,17 +429,58 @@ fn slow_variance(row: &[f64], w: &[f64], p: GarchMidasParameters) -> Result<f64>
 /// Decompose conditional variance into a slow exponential MIDAS component
 /// and a unit-mean GARCH(1,1) multiplier. Driver releases on a return date
 /// first affect the next date, including revisions to previously observed data.
+/// The lag selection respects availability for each target. For a historical
+/// forecast, also restrict parameter estimation to the available prefix.
 ///
 /// # Arguments
 ///
-/// * `spec` - Integer trading dates, zero-mean decimal returns, slow driver
-///   and two to 120 lags, first short multiplier, later forecast date and
-///   optional fixed coefficients. Omit coefficients for joint Gaussian estimation.
+/// * `spec` - [`crate::GarchMidasSpec`] matching zero-mean decimal returns
+///   to strictly increasing integer trading dates. Choose macro releases,
+///   rolling realized sums or completed blocks as the slow driver. Set
+///   `lags` to 2 through 120 completed driver observations and initialize
+///   the short multiplier with a positive, dimensionless value. Supply
+///   fixed coefficients or omit them for joint Gaussian estimation.
+///   The forecast date must follow the final return on the same calendar.
+///
+/// # Returns
+///
+/// The retained trading dates, their driver values and publication days,
+/// the slow variance and short multiplier paths, and a separate one-step
+/// forecast. Multiply the two components at a given date to obtain its
+/// conditional variance. All variances are per trading observation.
 ///
 /// # Errors
 ///
 /// Returns an error on invalid inputs, missing lag history, excessive work,
 /// numerical failure or lack of a stationary optimum.
+///
+/// # Examples
+///
+/// Inspect the availability dates for two overlapping realized sums.
+///
+/// ```
+/// use finstack_quant_econ::{GarchMidasParameters, GarchMidasSpec, VarianceDriver, garch_midas};
+///
+/// let fit = garch_midas(&GarchMidasSpec {
+///     periods: vec![1, 2, 3, 4, 5],
+///     returns: vec![0.01, -0.005, 0.008, 0.013, -0.007],
+///     driver: VarianceDriver::Rolling { window: 2, closes: None },
+///     lags: 2,
+///     initial_short: 1.0,
+///     forecast_period: 6,
+///     parameters: Some(GarchMidasParameters {
+///         intercept: -9.0, loading: 1.0, shape: 2.0, alpha: 0.1, beta: 0.8,
+///     }),
+/// })?;
+/// assert_eq!(fit.periods, [4, 5]);
+/// assert_eq!(fit.forecast_publication_days, [5, 4]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Engle, Ghysels and Sohn (2013), [Stock Market Volatility and Macroeconomic Fundamentals](https://doi.org/10.1162/REST_a_00300).
+///   Here the slow component uses a log link and strictly earlier releases.
 pub fn garch_midas(spec: &GarchMidasSpec) -> Result<GarchMidasFit> {
     let mut data = Sample::new(spec)?;
     let (parameters, iterations) = match spec.parameters {

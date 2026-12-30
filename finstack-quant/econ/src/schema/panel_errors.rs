@@ -1,3 +1,6 @@
+//! Panel covariance and instrumental variables examples. The shared index preserves the gap
+//! between periods two and four in each of three entities.
+
 use crate::{
     HacKernel, PanelAr, PanelCovariance, PanelErrorsSpec, PanelIndex, PanelIvMethod, PanelIvSpec,
 };

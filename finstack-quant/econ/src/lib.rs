@@ -21,30 +21,97 @@
 //! Econometric estimation for labelled cross sections, panels and time series,
 //! with point-in-time forecasting and evaluation.
 //!
-//! Matrices are observation-major unless an estimator documents a different
-//! pair of axes. Source row indices are zero-based and refer to the original
-//! input. Native Rust, Python and WASM use the same Rust validation and
-//! arithmetic.
+//! # Reading a fit
 //!
-//! Start with [`linear()`] for a cross section, [`fixed_effects()`] for a
-//! panel, or [`ardl()`], [`predict_ardl()`], [`nowcast()`], [`conditional_var()`],
-//! [`combine_forecasts()`] and [`simulate_ardl()`] for vintage forecasting and
-//! scenario simulation. Use [`evaluate_forecasts()`] to score frozen predictions
-//! against released outcomes and [`explain_forecast()`] to reconcile updates or misses.
-//! For ordered systems, compare orders with [`select_lags()`], then fit
-//! [`var_analysis()`] or [`vecm_system()`]. Trace identified shocks with
-//! [`shocks()`] or [`svec()`], compare direct [`structural_projection()`]
-//! forecasts and score matched releases with [`forecast_accuracy()`].
-//! For incomplete monthly panels, compare [`vintage_bridge()`] with
-//! [`factor_nowcast()`] and attribute a release with [`grouped_news()`].
-//! [`linear_states()`] distinguishes a forecast from an estimate conditional
-//! on later releases. [`simulation_smoother()`] draws joint conditional paths.
-//! Test a custom statistic with [`metric_test()`] or evaluate a family of
-//! metrics on aligned observations with [`joint_metric_test()`]. Use
-//! [`reversion_report()`] on a spread in levels or [`spread_study()`] to
-//! estimate hedge weights before the evaluation period. For dated research,
-//! [`forward_returns()`] prepares the sample for [`signal_study()`] and
-//! [`fama_macbeth()`]. [`risk_replay()`] scores one-period risk forecasts.
+//! The public functions and their specification and result types are available
+//! directly at the crate root. Native Rust, Python and WASM share the Rust
+//! validation and arithmetic. Start with the function for the research question,
+//! then follow its input and output types for the data layout and units.
+//!
+//! * Matrices are observation-major unless the estimator specifies other axes.
+//!   Source row indices are zero-based and refer to the original input. Use the
+//!   returned indices to join fitted values after lag trimming or row selection.
+//! * Check support and warnings before interpreting an estimate. A successful
+//!   fit can contain a point estimate without enough support for inference.
+//!   Preserve absent values when exporting a table or drawing intervals.
+//! * A reference period identifies the observation. Its release date determines
+//!   when it enters a vintage. Keep the decision cutoff with every forecast so
+//!   that later revisions cannot enter the original information set.
+//!
+//! # Estimate effects and check identification
+//!
+//! Start with [`linear()`] and [`predict()`] for a cross section or
+//! [`fixed_effects()`] for within-panel variation. [`iv()`] takes excluded
+//! instruments separately from controls. [`gmm()`] needs the complete instrument
+//! matrix including exogenous controls. For weak instruments see
+//! [`anderson_rubin()`]. For changes around adoption or a cutoff, compare
+//! the support requirements of [`did()`] and [`rd()`].
+//!
+//! Inspect numerical rank with [`matrix_diagnostics()`]. Use
+//! [`bounded_regression()`] for linear exposures subject to floors or caps.
+//!
+//! # Forecast from dated information
+//!
+//! 1. Select observations with [`releases_as_of()`]. When transforming a sample
+//!    with [`prepare_sample()`], check [`PreparationFit::usable`] for each cell.
+//!    A repair may use a later release than the row's own publication date.
+//! 2. Estimate the current quarter with [`nowcast()`]. For incomplete monthly
+//!    panels, compare [`vintage_bridge()`] with [`factor_nowcast()`] and
+//!    attribute a release with [`grouped_news()`].
+//! 3. Fit [`ardl()`] and project a driver path with [`predict_ardl()`].
+//!    Use [`conditional_var()`] for a conditioned joint scenario,
+//!    [`simulate_ardl()`] for predictive paths and [`combine_forecasts()`]
+//!    to pool predictions.
+//! 4. Score frozen predictions against released outcomes with
+//!    [`evaluate_forecasts()`]. Use [`explain_forecast()`] to reconcile updates
+//!    or misses and [`forecast_accuracy()`] for matched releases.
+//!
+//! # Study dynamics and policy
+//!
+//! Compare lag orders with [`select_lags()`], then fit [`var_analysis()`] or
+//! [`vecm_system()`]. For alternatives to the recursive shocks in [`var()`],
+//! see [`identify()`]. Trace responses with [`shocks()`] or [`svec()`] and
+//! compare direct [`structural_projection()`] forecasts. [`linear_states()`]
+//! separates forecasts from estimates conditional on later releases.
+//! [`simulation_smoother()`] draws joint conditional paths.
+//!
+//! For a declared economic system, use [`ModelSpec::builder`] to name variables
+//! and enter equations, then [`ModelSpec::build`] to validate the declarations.
+//! [`steady_state()`] solves for equilibrium levels. [`solve_policy()`] studies
+//! local dynamics and [`estimate_model()`] fits parameters to observations.
+//! For sector accounts, [`balance()`] reconciles margins before input-output
+//! analysis with [`leontief()`].
+//!
+//! # Evaluate signals and credit risk
+//!
+//! * [`forward_returns()`] prepares dated outcomes for [`signal_study()`] and
+//!   [`fama_macbeth()`]. Use [`reversion_report()`] for a supplied spread or
+//!   [`spread_study()`] to estimate hedge weights before evaluation.
+//! * Test a statistic with [`metric_test()`] or evaluate a family on aligned
+//!   observations with [`joint_metric_test()`]. [`risk_replay()`] scores
+//!   one-period risk forecasts.
+//! * For rating transitions see [`migration()`]. For time to exit, [`survival()`]
+//!   describes the observed cohort. Fit [`competing_risks()`] and supply future
+//!   covariates to [`predict_survival()`]. [`evaluate_survival()`] scores
+//!   predictions once the horizon has elapsed and follow-up is available.
+//!
+//! # Publish and replay
+//!
+//! [`report()`] produces model summaries. Export coefficients with
+//! [`ReportFit::to_table`] and forecasts with [`ReportFit::to_prediction_table`].
+//! [`exhibit()`] organizes labelled data and stored intervals into panels for
+//! a renderer. [`schema`] lists the JSON contracts and examples.
+//!
+//! Consult the estimator's references for the original method and its notes
+//! for implementation choices such as initialization and finite-sample
+//! corrections. To build a bibliography for a supported [`CitationMethod`],
+//! call [`citations()`]. Supplying a [`CitationSource`] instead lets the
+//! resolver account for options recorded in the fit. Check [`CitationFit::unknown`]
+//! before publishing the result.
+//!
+//! [`study_archive()`] works with portable archive bytes. An empty read selection
+//! inspects the directory. Omitting the selection replays every member.
+//! File staging and JLD2 container operations require a native target.
 
 mod accuracy;
 mod adoption;

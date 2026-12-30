@@ -22,7 +22,7 @@
     },
     "AdfSpec": {
       "additionalProperties": false,
-      "description": "Fixed specification of the augmented Dickey–Fuller regression.",
+      "description": "Fixed specification of the augmented Dickey–Fuller regression.\n\nSelect the deterministic terms and lag order before interpreting the\ncritical values. The test fits exactly this order without lag selection.",
       "properties": {
         "lags": {
           "description": "Number of lagged first differences. Zero gives ordinary Dickey–Fuller.",

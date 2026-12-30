@@ -1,4 +1,8 @@
 //! Wire types and row-level helpers shared by forecast alignment, scoring and cohorts.
+//!
+//! The fiscal grid uses integer ordinals. Publication, issue and decision
+//! days instead count calendar days since 1970-01-01. Every row index
+//! refers to the corresponding input vector before sorting.
 
 use super::cohorts::ForecastCohort;
 use finstack_quant_core::{Error, Result};
@@ -6,7 +10,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Loss used to compare pairs of predictions on their common sample.
+/// Loss used to compare point predictions on the all-model matched sample.
+///
+/// The choice changes paired contrasts. Descriptive MAE and RMSE are
+/// always reported and quantile comparisons always use pinball loss.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ForecastLoss {
@@ -18,6 +25,9 @@ pub enum ForecastLoss {
 }
 
 /// Reference law and adjustment applied to the Diebold–Mariano statistic.
+///
+/// The spacing of matched fiscal origins selects the law. A recorded
+/// adjustment does not imply that the statistic was estimable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ForecastAdjustment {
@@ -28,6 +38,9 @@ pub enum ForecastAdjustment {
 }
 
 /// Version of each outcome to use for scoring.
+///
+/// Selection is restricted to publications through the inclusive cutoff.
+/// Under either policy a successful forecast must precede first publication.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ReleasePolicy {
@@ -39,6 +52,11 @@ pub enum ReleasePolicy {
 }
 
 /// One expected comparison across all requested models, including missing attempts.
+///
+/// Use a common information cutoff for every model. The target period must
+/// be at least the origin period. A forward decision must occur no later
+/// than the origin close. Decisions for a closed target keep its ordinal
+/// as the origin and are grouped separately from pre-close decisions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastSchedule {
@@ -48,13 +66,14 @@ pub struct ForecastSchedule {
     pub issuer: String,
     /// Nonblank series key including reporting basis.
     pub target: String,
-    /// Unit of forecasts, actuals and signed errors for this series.
+    /// Common unit of forecasts, actuals and errors for this issuer and
+    /// target. Keep it fixed across schedules, scenarios and cohorts.
     pub unit: String,
     /// Recurring update label distinguishing successive estimates of a realization.
     pub slot: String,
     /// Scenario name. Conditional paths are scored separately from baseline forecasts.
     pub scenario: String,
-    /// Comparable group for equal-issuer aggregation.
+    /// Nonblank label for comparable issuers in the equal-weight cohort.
     pub cohort: String,
     /// Fiscal decision ordinal. Use the original target ordinal for a post-close decision.
     pub origin: i32,
@@ -64,13 +83,21 @@ pub struct ForecastSchedule {
     pub period: i32,
     /// Last day of the target fiscal period, in whole days since 1970-01-01.
     pub period_end: i32,
-    /// Decision day since 1970-01-01. Must precede the first release for a proposed forecast.
+    /// Day since 1970-01-01, after any earlier scheduled fiscal close
+    /// preceding the origin. A successful forecast requires a decision
+    /// strictly before first publication of the target.
     pub decision: i32,
     /// Inclusive information cutoff in days since 1970-01-01, strictly before the decision.
     pub cutoff: i32,
 }
 
 /// One frozen point prediction or an explicit failed attempt.
+///
+/// Supply exactly one of a finite value and a nonblank failure reason.
+/// Failed attempts cannot carry intervals or predictive quantiles. A
+/// verified depth requires a named base and matching period and steps.
+/// Explicit bounds drive coverage in preference to P10/P90. Marginal
+/// quantile scores still count submitted levels when the quantiles cross.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastPoint {
@@ -84,19 +111,34 @@ pub struct ForecastPoint {
     pub value: Option<f64>,
     /// Nonblank reason for a failed fit. Must be absent when a forecast was supplied.
     pub reason: Option<String>,
-    /// Fiscal steps from the observable reporting base at issue to the target.
-    /// A count alone does not establish eligibility for inference.
+    /// Optional reporting depth in fiscal periods from the base actual
+    /// to the target. The positive count must fit `u32` and subtract from
+    /// the target ordinal to give a valid period strictly before `origin`.
+    /// Without a named base, the implied period's first known release
+    /// (or its scheduled close if no release exists) must be no later
+    /// than issue when known. A count alone leaves depth unverified.
+    /// Omit all three base fields when the reporting depth is unknown.
     pub steps: Option<usize>,
-    /// Fiscal ordinal of that base. Supply together with `base_id` and `steps`.
+    /// Optional fiscal ordinal of the base actual, equal to the scheduled
+    /// target period minus `steps`. Supply exactly when `base_id` is present.
+    /// Both fields require `steps`, even for a current-period prediction.
     pub base_period: Option<i32>,
-    /// ID of the issuer and target release already available at issue.
+    /// Exact [`crate::ForecastActual`] ID for the same issuer, target and
+    /// base period, released by `issued` inclusive. This identifies the
+    /// vintage actually used, independent of the scoring release policy.
+    /// Omit with `base_period` to forgo verified depth and the U2 benchmark.
     pub base_id: Option<String>,
-    /// Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.
+    /// Inclusive finite lower endpoint in target units. Supply with `upper`
+    /// for a successful point forecast only. Omit both for no explicit interval.
     pub lower: Option<f64>,
-    /// Inclusive finite upper interval endpoint, at least as large as the lower endpoint.
+    /// Inclusive finite upper endpoint in target units, required exactly
+    /// when `lower` is present and no smaller than it. If absent, coverage
+    /// uses uncrossed P10 and P90 when both are available. Explicit bounds
+    /// do not substitute for quantiles in central interval scoring.
     pub upper: Option<f64>,
-    /// True if the submitted quantiles crossed, including when the endpoints were
-    /// suppressed. Defaults to false. Raw inverted levels are also counted.
+    /// Set when quantiles crossed and either the submitted levels show
+    /// an inversion or only the median survives suppression. Defaults to
+    /// false. Inverted levels count as crossed regardless of this flag.
     #[serde(default)]
     pub crossed: bool,
     /// Optional predictive 10th percentile in target units.
@@ -126,14 +168,17 @@ impl ForecastPoint {
 }
 
 /// A dated release or revision of one realized target.
+///
+/// Identify each publication separately. An issuer and target may have
+/// multiple releases for one period only on distinct publication days.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastActual {
     /// Stable identifier unique to this actual release.
     pub id: String,
-    /// Entity identifier from the schedule.
+    /// Entity whose fiscal calendar and reporting basis apply to this release.
     pub issuer: String,
-    /// Measure identifier from the schedule.
+    /// Series label matching the scheduled target, including reporting basis.
     pub target: String,
     /// Fiscal period measured by this release.
     pub period: i32,
@@ -143,25 +188,37 @@ pub struct ForecastActual {
     pub value: f64,
 }
 
-/// Moving-block uncertainty for common-date cohort loss differences.
+/// Block resampling settings shared by forecast and projection studies.
+///
+/// Cohort inference samples whole issuer panels by date. Projection bands
+/// use circular date blocks. Each caller imposes additional support rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastBootstrap {
-    /// Seed for deterministic resampling of aligned issuer panels.
+    /// Seed for drawing the same block sequence across the columns of
+    /// a joint sample. Fix this and the data order for reproducible draws.
     pub seed: u32,
     /// Number of replication draws, at least two.
     pub replications: usize,
-    /// Positive number of consecutive fiscal periods in one block.
+    /// Positive number of consecutive dates per draw, measured in fiscal
+    /// periods for forecasts or on the observation grid for projections.
+    /// Forecast contrasts need blocks at least as long as verified depth.
+    /// Projection bands need blocks longer than every requested horizon.
     pub block_length: usize,
 }
 
 /// Inputs for one reproducible as-of comparison over rolling origins.
+///
+/// [`crate::evaluate_forecasts()`] expects at least two models and one
+/// schedule. [`crate::recalibrate()`] uses the same archive with exactly
+/// one model and no bootstrap. Include dated base releases for tests
+/// requiring verified reporting depth.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastEvaluationSpec {
     /// Inclusive scoring day in whole days since 1970-01-01.
     pub as_of: i32,
-    /// Ordered list of at least two unique nonblank names. Every comparison requires all named models.
+    /// Ordered unique nonblank names. Each scored comparison requires all named models.
     /// The key `__proto__` is reserved for JavaScript object transport.
     pub models: Vec<String>,
     /// Loss function for paired comparisons. Defaults to absolute error.
@@ -170,17 +227,30 @@ pub struct ForecastEvaluationSpec {
     /// Actual revision rule, latest available by default.
     #[serde(default)]
     pub policy: ReleasePolicy,
-    /// Optional common-date block bootstrap for cohort comparisons.
+    /// Supply [`crate::ForecastBootstrap`] for paired 95% cohort intervals
+    /// on balanced dates with adequate block support. Omit for descriptive
+    /// cohort results. This does not control the issuer-level Bartlett tests.
     pub bootstrap: Option<ForecastBootstrap>,
-    /// Required schedule. Each row expects every named model at one common cutoff.
+    /// One [`crate::ForecastSchedule`] per expected comparison. Use unique
+    /// IDs and distinct combinations of issuer, target, scenario, slot,
+    /// target period, decision and cutoff. Origin and target period ends
+    /// must agree across all rows on the same issuer's calendar.
     pub schedule: Vec<ForecastSchedule>,
-    /// Frozen attempts, possibly empty. Missing models remain visible as exclusions.
+    /// At most one [`crate::ForecastPoint`] per model and schedule ID,
+    /// in any order. An explicit failure is distinguished from an omitted
+    /// attempt. Both prevent a complete match for that comparison.
     pub forecasts: Vec<ForecastPoint>,
-    /// Dated outcomes and revisions. May be empty before the first publication.
+    /// Dated outcomes and revisions, including any named base releases.
+    /// Use unique release IDs and distinct publication days per issuer,
+    /// target and fiscal period. May be empty without published actuals.
     pub actuals: Vec<ForecastActual>,
 }
 
 /// Diagnostic for a prediction set outside the common evaluation sample.
+///
+/// Missing submissions take priority over explicit failures. Among
+/// complete successful sets only the latest decision and cutoff can
+/// proceed to the target maturity and release checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ForecastExclusion {
@@ -188,7 +258,7 @@ pub enum ForecastExclusion {
     Incomplete,
     /// All models attempted but one or more failed.
     Failed,
-    /// A later complete training vintage covers the same target, origin and horizon.
+    /// A later complete decision or cutoff covers the same target period and comparison group.
     Superseded,
     /// The forecasted period lies after the evaluation cutoff.
     Unmatured,
@@ -210,12 +280,16 @@ impl ForecastExclusion {
 }
 
 /// Source rows for one scheduled comparison. All indices are zero-based.
+///
+/// Per-model vectors follow the input model order. Errors can be present
+/// for successful attempts on an excluded row. Use `exclusion` to select
+/// common support before aggregating errors.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastMatch {
-    /// Input schedule row before sorting.
+    /// Original zero-based schedule index, independent of result ordering.
     pub schedule_row: usize,
-    /// Original scheduled comparison item.
+    /// Copy of the decision and target metadata at this input index.
     pub schedule: ForecastSchedule,
     /// Target ordinal less decision ordinal, zero for current and post-close estimates.
     pub horizon: u32,
@@ -227,17 +301,25 @@ pub struct ForecastMatch {
     pub issued: Vec<Option<i32>>,
     /// Missing or failed attempt reasons by model.
     pub reasons: Vec<Option<String>>,
-    /// Prediction minus realized outcome in target units for each available matched model.
+    /// Submitted point values in model order and target units. Missing or
+    /// failed attempts are null. Successful submissions remain visible
+    /// before publication and on comparisons excluded from scoring.
+    pub predictions: Vec<Option<f64>>,
+    /// Prediction minus selected actual in target units when both exist.
+    /// Check `exclusion` to distinguish scored errors from other attempts.
     pub errors: Vec<Option<f64>>,
-    /// First actual input row, absent before publication.
+    /// First publication's input index, absent until a release is visible.
     pub first_actual_row: Option<usize>,
-    /// Identifier of the first publication known at the scoring cutoff.
+    /// ID of the first visible publication, absent before any release.
     pub first_actual_id: Option<String>,
-    /// Input actual row selected by the release policy.
+    /// Selected release's input index, absent without a visible outcome.
     pub actual_row: Option<usize>,
-    /// Stable identifier of the scored version.
+    /// Selected release ID, absent without a visible outcome.
     pub actual_id: Option<String>,
-    /// Publication day of the selected actual, in whole days since 1970-01-01.
+    /// Target value from `actual_id` in the scheduled units, absent before
+    /// publication. The release policy applies even on incomplete comparisons.
+    pub actual_value: Option<f64>,
+    /// Publication day since 1970-01-01, absent without a visible outcome.
     pub actual_available: Option<i32>,
     /// Reason for exclusion. An absent reason marks a scored comparison.
     pub exclusion: Option<ForecastExclusion>,
@@ -271,25 +353,28 @@ impl ForecastMatch {
 pub struct ForecastCounts {
     /// Expected model attempts on decisions through the scoring day.
     pub planned: usize,
-    /// Supplied forecasts or explicit failures.
+    /// Submitted model rows, including failed fits with a recorded reason.
     pub attempted: usize,
     /// Expected attempts with no corresponding row.
     pub missing: usize,
-    /// Attempted predictions without usable values.
+    /// Submitted failures, including those in otherwise incomplete comparison sets.
     pub failed: usize,
     /// Complete predictions awaiting maturity or first publication.
     pub pending: usize,
-    /// Predictions used in common-sample comparisons.
+    /// Individual predictions used in comparisons, counting each model separately.
     pub matched: usize,
     /// Usable predictions excluded for incomplete, failed or superseded comparison sets.
     pub excluded: usize,
 }
 
 /// Marginal quantile accuracy among forecasts carrying this level.
+///
+/// Counts can differ across levels. A crossing excludes the central
+/// interval but retains each submitted quantile in its marginal score.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastQuantileScore {
-    /// Quantile probability as a fraction.
+    /// Submitted probability level, one of 0.1, 0.5 and 0.9.
     pub level: f64,
     /// Number of scored forecasts at this level.
     pub count: usize,
@@ -304,6 +389,9 @@ pub struct ForecastQuantileScore {
 }
 
 /// Central 80% predictive interval accuracy, excluding crossed intervals.
+///
+/// Only matched forecasts carrying both P10 and P90 contribute. Explicit
+/// bounds alone count toward general coverage but cannot supply this score.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastIntervalScore {
@@ -311,13 +399,16 @@ pub struct ForecastIntervalScore {
     pub count: usize,
     /// Fraction of outcomes between the inclusive bounds.
     pub coverage: f64,
-    /// Mean width in target units.
+    /// Average P90 minus P10 over eligible pairs, in target units.
     pub width: f64,
     /// Mean width plus ten times each distance outside the interval.
     pub score: f64,
 }
 
 /// Point and interval accuracy on a model's matched sample.
+///
+/// `coverage` uses explicit bounds first. The separate `interval` score
+/// always requires a valid central decile pair. Either may be absent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastScore {
@@ -331,7 +422,7 @@ pub struct ForecastScore {
     pub intervals: usize,
     /// Fraction of those intervals containing the actual, absent for zero intervals.
     pub coverage: Option<f64>,
-    /// Marginal P10, P50 and P90 scores on supplied observations.
+    /// Marginal P10, P50 and P90 scores in that order, skipping levels never supplied.
     pub quantiles: Vec<ForecastQuantileScore>,
     /// Predictive 80% interval accuracy, absent without valid quantile pairs.
     pub interval: Option<ForecastIntervalScore>,
@@ -342,6 +433,10 @@ pub struct ForecastScore {
 }
 
 /// Mincer–Zarnowitz calibration on the common sample with Bartlett HAC inference.
+///
+/// The regression needs at least three matched points and varying forecasts.
+/// Coefficients can remain available when inference lacks verified depth,
+/// residual variation or nonsingular covariance.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastCalibration {
@@ -351,13 +446,17 @@ pub struct ForecastCalibration {
     pub slope: Option<f64>,
     /// Joint Wald statistic for zero intercept and unit slope, when estimable.
     pub statistic: Option<f64>,
-    /// Upper-tail probability under a chi-square distribution with two degrees of freedom.
+    /// Upper-tail chi-square probability with two degrees of freedom, absent without the Wald test.
     pub p_value: Option<f64>,
     /// Reason the joint test is undefined, absent on success.
     pub unavailable: Option<String>,
 }
 
 /// Paired accuracy and two-sided Diebold–Mariano test of equal expected losses.
+///
+/// The loss difference and relative improvement use opposite favorable
+/// signs. A negative difference favors the first model, as does a positive
+/// relative improvement. Missing inference leaves the descriptive contrast.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastComparison {
@@ -380,6 +479,10 @@ pub struct ForecastComparison {
 }
 
 /// Accuracy and paired losses for a single series at one horizon.
+///
+/// Fiscal inference needs a positive horizon, pre-close decisions, a
+/// common verified depth across every matched attempt, and more matched
+/// observations than that depth. Individual tests can need further support.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastSummary {
@@ -389,7 +492,7 @@ pub struct ForecastSummary {
     pub issuer: String,
     /// Unit of forecast and actual on this reporting basis.
     pub unit: String,
-    /// Recurring update label.
+    /// Recurring decision slot, kept separate even for the same realization.
     pub slot: String,
     /// Scenario name, separating conditional paths from baseline forecasts.
     pub scenario: String,
@@ -403,7 +506,7 @@ pub struct ForecastSummary {
     pub inference_unavailable: Option<String>,
     /// Verified common reporting depth used for testing, absent when unsupported.
     pub tested_depth: Option<usize>,
-    /// Number of calendar periods ahead.
+    /// Fiscal target ordinal minus origin ordinal, distinct from reporting depth.
     pub horizon: u32,
     /// Origins with all named predictions and an available actual.
     pub matched: usize,
@@ -418,6 +521,10 @@ pub struct ForecastSummary {
 }
 
 /// Dated evaluation with common support and traceable exclusions.
+///
+/// `matched` and `excluded` count scheduled comparisons. The fields of
+/// `counts` instead count model attempts. A matched comparison contributes
+/// one prediction for every requested model.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastEvaluation {
@@ -429,7 +536,7 @@ pub struct ForecastEvaluation {
     pub loss: ForecastLoss,
     /// Actual revision rule applied to every comparison.
     pub policy: ReleasePolicy,
-    /// Seed, replications and fiscal block length requested for cohort intervals.
+    /// Requested cohort resampling settings, absent when no cohort intervals were requested.
     pub bootstrap: Option<ForecastBootstrap>,
     /// Accounting of all expected individual model attempts.
     pub counts: ForecastCounts,
@@ -439,9 +546,10 @@ pub struct ForecastEvaluation {
     pub matched: usize,
     /// Total omitted candidate sets among origins known by the cutoff.
     pub excluded: usize,
-    /// Comparisons in issuer, target, horizon, scenario and slot order.
+    /// Series ordered by issuer, target, horizon, scenario, slot, cohort and post-close flag.
     pub summaries: Vec<ForecastSummary>,
-    /// All known candidate sets including superseded decisions and failed attempts.
+    /// All visible schedules in summary order, then by target period,
+    /// decision day and cutoff, including superseded and failed comparisons.
     pub rows: Vec<ForecastMatch>,
 }
 

@@ -1,4 +1,9 @@
 //! Repairs can consume only eligible levels of the same entity.
+//!
+//! A replacement carries both a release day and a last donor period. A
+//! later-period donor can already be public at the vintage cutoff but would
+//! leak information into an earlier decision made on the recipient row.
+
 use super::{
     prepare::invalid,
     types::{PreparationMissing, PreparationRepair},

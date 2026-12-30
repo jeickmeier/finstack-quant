@@ -1,4 +1,9 @@
 //! Parameters and outputs of the recursive endowment economy.
+//!
+//! [`crate::UtilitySpec`] uses a single model period for preference and process
+//! inputs. Inspect [`crate::UtilityFit`] for both real and nominal prices and their
+//! maturity profiles.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +27,8 @@ pub struct UtilityVolatility {
 /// s × news_volatility × e. Inflation is next log price growth. It loads
 /// on today's x and the same z and e plus an independent innovation.
 /// All growth, volatility and inflation parameters are in per-period decimal
-/// units. Annualization changes reported yields, not the stochastic processes.
+/// units. Annualization changes the yield scale only. [`crate::recursive_utility()`]
+/// evaluates the limiting cases of unit risk aversion and unit elasticity.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UtilitySpec {
@@ -46,11 +52,14 @@ pub struct UtilitySpec {
     pub volatility: Option<UtilityVolatility>,
     /// Mean log price growth per period at x = 0.
     pub inflation: f64,
-    /// Signed loading on the expected growth deviation x.
+    /// Signed change in conditional mean log inflation per unit of the current
+    /// expected log growth deviation.
     pub inflation_loading: f64,
-    /// Signed log inflation response to a unit transitory growth shock z.
+    /// Signed change in log inflation per standard normal transitory growth
+    /// innovation, before scaling the consumption innovation.
     pub inflation_growth: f64,
-    /// Signed log inflation response to a unit growth news shock e.
+    /// Signed change in log inflation per standard normal news innovation shared with
+    /// next period's expected growth.
     pub inflation_news: f64,
     /// Nonnegative standard deviation of independent log inflation shocks.
     pub inflation_volatility: f64,
@@ -58,7 +67,8 @@ pub struct UtilitySpec {
     pub quadrature: usize,
     /// Positive maximum maturity in model periods, including all shorter maturities.
     pub periods: usize,
-    /// Positive number of periods per year for continuously compounded yield quotes.
+    /// Positive number of model periods per year for annual continuously compounded
+    /// yields. For example, use four for quarterly inputs.
     pub annualization: usize,
     /// Exponent on gross consumption growth in the one-period real equity payoff.
     pub leverage: f64,
@@ -86,17 +96,19 @@ pub struct UtilityCurve {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UtilityKernel {
-    /// Standard-normal innovation to expected growth.
+    /// Standard normal draw moving the next period's expected growth state.
     pub news: f64,
     /// Standard-normal log volatility innovation, zero for constant volatility.
     pub volatility: f64,
     /// Standard-normal innovation to realized consumption growth.
     pub growth: f64,
-    /// Independent standard-normal inflation innovation.
+    /// Independent standard normal inflation draw before scaling by inflation
+    /// volatility.
     pub inflation: f64,
     /// Joint physical probability of the four nodes.
     pub weight: f64,
-    /// Real one-period stochastic discount factor.
+    /// Real discount factor for a one-period consumption payoff at this quadrature
+    /// outcome.
     pub real: f64,
     /// Real discount factor divided by gross inflation.
     pub nominal: f64,
@@ -106,7 +118,8 @@ pub struct UtilityKernel {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UtilityMoments {
-    /// Expected real stochastic discount factor.
+    /// Conditional mean of the one-period real discount factor under physical
+    /// probabilities.
     pub sdf_mean: f64,
     /// Population standard deviation of the real stochastic discount factor.
     pub sdf_std: f64,

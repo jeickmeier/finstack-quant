@@ -1,3 +1,6 @@
+//! Examples for smoothed median factors and a factor VAR. Each extracts one factor from
+//! three columns. The VAR keeps observed series in a separate matrix.
+
 use crate::{
     FactorPanelData, FactorQuantileSolver, FactorSmoothingKernel, FactorVarMethod, FactorVarSpec,
     QuantileFactorsSpec,

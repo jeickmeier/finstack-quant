@@ -1,3 +1,7 @@
+//! Spectral, filter and long-run covariance examples. Frequencies are cycles per
+//! observation through the Nyquist limit of one half. The covariance estimate uses the row
+//! count as divisor.
+
 pub(super) fn transfer() -> crate::TransferSpec {
     crate::TransferSpec {
         numerator: vec![1.0],

@@ -5,12 +5,12 @@
       "oneOf": [
         {
           "const": "rate",
-          "description": "Current asset return.",
+          "description": "Net decimal return on assets inherited at the input date.",
           "type": "string"
         },
         {
           "const": "transfer",
-          "description": "Uniform income transfer.",
+          "description": "Transfer in goods to all households at the input date.",
           "type": "string"
         },
         {
@@ -20,17 +20,17 @@
         },
         {
           "const": "finding",
-          "description": "Job finding probability.",
+          "description": "One-period finding probability from unemployed to employed. Requires\nexactly two income states.",
           "type": "string"
         },
         {
           "const": "separation",
-          "description": "Separation probability.",
+          "description": "Probability of losing a job before the next period. Requires exactly two\nincome states.",
           "type": "string"
         },
         {
           "const": "productivity",
-          "description": "Match productivity, including all hiring and wage feedback.",
+          "description": "Match productivity in a search market, including hiring and wage feedback.",
           "type": "string"
         }
       ]
@@ -40,7 +40,7 @@
       "description": "Fake-news response matrices in levels, each row an outcome date, each column an input date.",
       "properties": {
         "assets": {
-          "description": "Aggregate end-of-period saving derivatives.",
+          "description": "End-of-period assets per person per unit input, by response date then input\ndate.",
           "items": {
             "items": {
               "format": "double",
@@ -51,7 +51,7 @@
           "type": "array"
         },
         "consumption": {
-          "description": "Aggregate consumption derivatives.",
+          "description": "Consumption per person per unit input, by response date then input date.",
           "items": {
             "items": {
               "format": "double",
@@ -92,7 +92,7 @@
           "type": "array"
         },
         "observed": {
-          "description": "Availability flags in measurement order, true for observed cells.",
+          "description": "One flag per entry of `y`, true to condition on the measurement and false to\nskip it. Keep the same date-major layout.",
           "items": {
             "type": "boolean"
           },
@@ -111,7 +111,7 @@
           "type": "boolean"
         },
         "y": {
-          "description": "Flat finite measurements in date-major blocks, including placeholders for missing cells.",
+          "description": "Nonempty sequence of complete date blocks in output order, flattened\nchronologically. Supply finite placeholders even for masked measurements.",
           "items": {
             "format": "double",
             "type": "number"

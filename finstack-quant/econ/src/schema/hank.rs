@@ -1,4 +1,7 @@
-//! Rate shock followed by a loan write-down under two monetary rules.
+//! Monetary rule comparison under a rate shock followed by a loan write-down. The
+//! counterfactual changes the inflation response and keeps the remaining rule coefficients
+//! fixed.
+
 use crate::{HankBank, HankRule, HankShock, HankSpec, HouseholdSpec};
 
 pub(super) fn spec() -> HankSpec {

@@ -26,7 +26,7 @@
       "type": "boolean"
     },
     "values": {
-      "description": "Finite observations in chronological order.",
+      "description": "At least two finite observations on a consecutive, equally spaced grid, oldest\nfirst.",
       "items": {
         "format": "double",
         "type": "number"

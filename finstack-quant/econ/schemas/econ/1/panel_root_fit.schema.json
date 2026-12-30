@@ -123,7 +123,7 @@
           "type": "number"
         },
         "seed": {
-          "description": "Original PCG64 seed.",
+          "description": "PCG64 seed used to reproduce this reference sample on stream zero.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -212,7 +212,7 @@
       "oneOf": [
         {
           "const": "independent_levels",
-          "description": "Independent standard Gaussian stationary levels.",
+          "description": "Independent standard Gaussian stationary levels for the Hadri null.",
           "type": "string"
         },
         {
@@ -232,12 +232,12 @@
       "oneOf": [
         {
           "const": "lower",
-          "description": "Small statistics favor the alternative.",
+          "description": "Reject for raw statistics strictly below the empirical cutoff.",
           "type": "string"
         },
         {
           "const": "upper",
-          "description": "Large statistics favor the alternative.",
+          "description": "Reject for raw statistics strictly above the empirical cutoff.",
           "type": "string"
         }
       ]
@@ -337,10 +337,10 @@
     },
     "method": {
       "$ref": "#/$defs/PanelRootMethod",
-      "description": "Statistic family and deterministic transformation."
+      "description": "Statistic family calibrated against the reported null."
     },
     "moon_perron_ta": {
-      "description": "Companion Moon–Perron t-a statistic. Inference applies to t-b.",
+      "description": "Companion t-a statistic for Moon–Perron only. Inference applies to t-b.",
       "format": "double",
       "type": [
         "number",
@@ -354,7 +354,7 @@
       "type": "integer"
     },
     "names": {
-      "description": "Unit labels in input order.",
+      "description": "Input unit labels indexing unit statistics and loading rows when available.",
       "items": {
         "type": "string"
       },

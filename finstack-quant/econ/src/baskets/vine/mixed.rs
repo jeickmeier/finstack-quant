@@ -1,4 +1,8 @@
 //! Sequential maximum pseudo-likelihood for an ordered, simplified C-vine.
+//!
+//! At each root, fitted pair copulas transform the remaining columns into conditional
+//! probabilities for the next tree. Family selection and parameter estimation use only the
+//! formation prefix.
 
 use super::pair::Pair;
 use crate::{check_work, check_workspace, checks::ensure_finite_computation};
@@ -11,29 +15,31 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum VineFamily {
-    /// Independent uniforms, no fitted parameter.
+    /// Independent uniforms. Conditioning leaves the child probability unchanged and adds no
+    /// parameter to the AIC penalty.
     Independence,
-    /// Gaussian copula with fitted correlation.
+    /// Gaussian copula with a fitted correlation between the two normal scores.
     Gaussian,
     /// Student t copula with fitted correlation and caller-specified degrees of freedom.
     StudentT,
-    /// Lower-tail Clayton.
+    /// Clayton dependence concentrated in joint low observations.
     Clayton,
-    /// Clayton with reflected root.
+    /// Clayton rotated 90 degrees, coupling high roots with low children.
     Clayton90,
-    /// Survival Clayton with both margins reflected.
+    /// Clayton rotated 180 degrees, concentrating dependence in the upper tail.
     Clayton180,
-    /// Clayton with reflected child.
+    /// Clayton rotated 270 degrees, coupling low roots with high children.
     Clayton270,
-    /// Upper-tail Gumbel.
+    /// Gumbel dependence concentrated in joint high observations.
     Gumbel,
-    /// Gumbel with reflected root.
+    /// Gumbel rotated 90 degrees, coupling low roots with high children.
     Gumbel90,
-    /// Survival Gumbel with both margins reflected.
+    /// Gumbel rotated 180 degrees, concentrating dependence in the lower tail.
     Gumbel180,
-    /// Gumbel with reflected child.
+    /// Gumbel rotated 270 degrees, coupling high roots with low children.
     Gumbel270,
-    /// Frank with signed dependence parameter.
+    /// Frank copula with a signed parameter for positive or negative association without
+    /// rotating either margin.
     Frank,
 }
 
@@ -58,14 +64,17 @@ pub enum VineSelection {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VineSpec {
-    /// Distinct labels in root order, target last.
+    /// At least two nonblank labels, unique after trimming. List the conditioning roots in
+    /// panel order and the scored target last.
     pub names: Vec<String>,
     /// Formation prefix length, greater than column count and leaving a holdout.
     pub training: usize,
-    /// Edge-specific family assignments or a shared candidate set.
+    /// Use [`crate::VineSelection::PerEdge`] to prescribe the triangular family layout or
+    /// [`crate::VineSelection::Automatic`] to minimize AIC per edge.
     pub selection: VineSelection,
-    /// Common fixed Student t degrees of freedom, greater than two. Required
-    /// exactly when Student t is requested. Omit for other families.
+    /// Common finite Student t degrees of freedom above two, small enough that adding one
+    /// remains distinguishable. Required exactly when a Student t pair is requested.
+    /// Omit for other families.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub student_df: Option<f64>,
 }
@@ -74,7 +83,7 @@ pub struct VineSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VineEdge {
-    /// Selected or caller-specified family.
+    /// Copula used for this conditional root–child pair, including any rotation.
     pub family: VineFamily,
     /// Fitted correlation or Archimedean strength. Absent for independence.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -93,7 +102,7 @@ pub struct VineEdge {
 pub struct MixedVineFit {
     /// Column labels in conditioning order with target last.
     pub names: Vec<String>,
-    /// Number of formation rows.
+    /// Length of the frozen training prefix, also the zero-based index of the first scored row.
     pub training: usize,
     /// Fixed degrees of freedom if Student t was among the requested families.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -262,15 +271,48 @@ fn fit(f: VineFamily, root: &[f64], child: &[f64], df: Option<f64>) -> Result<Vi
 ///
 /// # Arguments
 ///
-/// * `x` - Aligned finite chronological observations flattened by row, in
-///   consistent units per column. Use stationary measures such as returns.
-/// * `spec` - At least two ordered labels, training cutoff, edge assignments
-///   or candidate families and fixed degrees of freedom when using Student t.
+/// * `x` - Aligned finite observations flattened oldest row first in `spec.names` order. Use
+///   returns or other stationary measures with consistent units per column. Every column
+///   needs variation before the training cutoff.
+/// * `spec` - [`crate::VineSpec`] places the target after the conditioning roots. Reserve
+///   more training rows than columns and at least one holdout row. Assign families to
+///   individual edges or supply a common candidate list for AIC selection. Set `student_df`
+///   exactly when a Student t pair is considered.
+///
+/// # Returns
+///
+/// The selected conditional pairs in triangular root order and one target probability per
+/// holdout row. Inspect [`crate::VineEdge::at_bound`] to identify estimates at the search
+/// limits.
 ///
 /// # Errors
 ///
 /// Rejects invalid shapes, constant margins, malformed family requests,
 /// excessive work and unresolved likelihoods or probabilities.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{VineFamily, VineSelection, VineSpec, mixed_vine};
+///
+/// let fit = mixed_vine(&[1., 3., 2., 1., 3., 4., 4., 2., 2.5, 3.5], &VineSpec {
+///     names: vec!["root".into(), "target".into()],
+///     training: 4,
+///     selection: VineSelection::Automatic {
+///         families: vec![VineFamily::Independence, VineFamily::Gaussian],
+///     },
+///     student_df: None,
+/// })?;
+/// assert_eq!(fit.edges[0].len(), 1);
+/// assert_eq!(fit.probabilities.len(), 1);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Aas, Czado, Frigessi and Bakken (2009). [Pair-Copula Constructions of Multiple
+///   Dependence](https://doi.org/10.1016/j.insmatheco.2007.02.001). The simplified C-vine here
+///   fixes root order and permits per-edge family choice.
 pub fn mixed_vine(x: &[f64], spec: &VineSpec) -> Result<MixedVineFit> {
     let (n, k) = super::super::dimensions(x, &spec.names)?;
     spec.validate(n)?;

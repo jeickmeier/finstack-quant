@@ -1,3 +1,6 @@
+//! Binary logit example with an intercept only. Each observation keeps an empty predictor
+//! row and the ordered labels map no to zero and yes to one.
+
 pub(super) fn choice() -> crate::ChoiceSpec {
     crate::ChoiceSpec {
         model: crate::ChoiceModel::BinaryLogit,

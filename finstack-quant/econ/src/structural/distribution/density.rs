@@ -1,4 +1,8 @@
 //! Convex dual of continuous moment matching on a bounded asset interval.
+//!
+//! Standardize powers with the target variance before matching moments.
+//! Each node’s reported mass includes its integration weight. A conditional
+//! density requires a positive-mass income state with feasible variance.
 use super::{
     WealthDensity,
     study::{failed, invalid},

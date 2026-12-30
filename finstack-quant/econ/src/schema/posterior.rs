@@ -1,4 +1,6 @@
-//! Conditional state and volatility examples.
+//! Conditional state simulation and stochastic volatility examples. Separate seeds make
+//! each draw sequence reproducible independently of the other example.
+
 pub(super) fn simulation_smoother() -> crate::SimulationSmootherSpec {
     crate::SimulationSmootherSpec {
         model: crate::LinearStateSpec {

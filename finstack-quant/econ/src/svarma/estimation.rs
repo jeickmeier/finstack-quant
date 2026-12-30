@@ -1,4 +1,8 @@
 //! Instrumental pilot and strong-shock GMM and likelihood estimation.
+//!
+//! The pilot supplies a common starting polynomial for regime enumeration.
+//! Compare objectives within a method and trim choice. The GMM criterion
+//! uses moment means even though an ancillary Student score is also reported.
 use super::{SvarmaMethod, SvarmaRegime, SvarmaSpec, filter::score, model::System};
 use crate::{
     GmmSpec, GmmWeighting, check_work, check_workspace, ensure_finite_computation, gmm, optimize,

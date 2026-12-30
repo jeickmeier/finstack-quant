@@ -1,3 +1,7 @@
+//! Staggered adoption examples for the Bacon decomposition and group-time effects. Two
+//! units first receive treatment in period two and the other two remain untreated,
+//! providing controls at event time zero.
+
 use crate::{AdoptionMethod, AdoptionSpec, BaconSpec, DidSpec};
 
 pub(super) fn bacon() -> BaconSpec {

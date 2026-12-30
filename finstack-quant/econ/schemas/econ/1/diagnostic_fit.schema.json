@@ -5,17 +5,17 @@
       "oneOf": [
         {
           "const": "chi_squared",
-          "description": "Upper-tail chi-squared test.",
+          "description": "Upper-tail chi-squared test with the reported degrees of freedom.",
           "type": "string"
         },
         {
           "const": "f",
-          "description": "Upper-tail F test.",
+          "description": "Upper-tail F test with numerator and denominator degrees of freedom.",
           "type": "string"
         },
         {
           "const": "normal",
-          "description": "Two-sided standard normal test.",
+          "description": "Two-sided standard normal comparison for the signed BDS statistic.",
           "type": "string"
         },
         {
@@ -60,22 +60,22 @@
         },
         {
           "const": "glejser",
-          "description": "Absolute residual LM test.",
+          "description": "LM test regressing absolute residuals on the mean predictors.",
           "type": "string"
         },
         {
           "const": "harvey",
-          "description": "Log squared residual LM test.",
+          "description": "LM test regressing log squared residuals on the mean predictors.",
           "type": "string"
         },
         {
           "const": "arch",
-          "description": "Engle squared residual lag regression.",
+          "description": "Engle LM test for dependence on lagged squared residuals.",
           "type": "string"
         },
         {
           "const": "durbin_watson",
-          "description": "First difference energy divided by residual energy.",
+          "description": "First difference energy divided by residual energy, reported without a p-value.",
           "type": "string"
         },
         {
@@ -118,7 +118,7 @@
   ],
   "properties": {
     "denominator_df": {
-      "description": "Residual degrees of freedom for RESET.",
+      "description": "Residual degrees of freedom for RESET, absent for all other tests.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -137,7 +137,7 @@
     },
     "law": {
       "$ref": "#/$defs/DiagnosticLaw",
-      "description": "Reference law and tail convention."
+      "description": "Reference distribution and tail convention used for `p_value`."
     },
     "n_obs": {
       "description": "Effective rows after dropping any incomplete lag or embedding prefix.",
@@ -154,7 +154,7 @@
       ]
     },
     "statistic": {
-      "description": "Dimensionless test statistic.",
+      "description": "Dimensionless statistic interpreted using `law` and the applicable degrees of freedom.",
       "format": "double",
       "type": "number"
     },

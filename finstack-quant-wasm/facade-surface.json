@@ -2107,6 +2107,7 @@
       "localProjection",
       "localSmooth",
       "logit",
+      "logitTable",
       "longRunCovariance",
       "markovSwitching",
       "matchModel",
@@ -2202,6 +2203,7 @@
       "riskReplay",
       "riskReplayTable",
       "robust",
+      "robustTable",
       "rollingLinear",
       "rollingLinearTable",
       "rollingSpreadScores",
@@ -2415,6 +2417,12 @@
     "kind": "function"
   },
   "econ.dynamicFactorTable": {
+    "kind": "function"
+  },
+  "econ.logitTable": {
+    "kind": "function"
+  },
+  "econ.robustTable": {
     "kind": "function"
   },
   "econ.quantileTable": {

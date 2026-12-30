@@ -41,7 +41,7 @@
           ]
         },
         "real": {
-          "description": "Real part, absent at infinity.",
+          "description": "Real coordinate of the generalized root. All three coordinates are absent for\nan infinite root.",
           "format": "double",
           "type": [
             "number",
@@ -56,7 +56,7 @@
       "oneOf": [
         {
           "const": "unique",
-          "description": "Unique stationary policy.",
+          "description": "The lag and innovation responses are unique and the policy is stationary.",
           "type": "string"
         },
         {
@@ -147,7 +147,7 @@
   ],
   "properties": {
     "anticipation": {
-      "description": "n by n propagation of anticipated future deviations, row-major.",
+      "description": "Row-major n by n effect of anticipated next-period deviations on current\nvariables. Absent without a unique graph.",
       "items": {
         "format": "double",
         "type": "number"
@@ -174,7 +174,7 @@
       "type": "integer"
     },
     "impact": {
-      "description": "Unique n by k impact on the declared innovations, row-major.",
+      "description": "Row-major n by k response to current innovations in shock order. Absent without\na unique graph.",
       "items": {
         "format": "double",
         "type": "number"
@@ -191,7 +191,7 @@
       "type": "integer"
     },
     "levels": {
-      "description": "Steady-state levels in model units.",
+      "description": "Steady-state levels to add back to propagated deviations, in variable order.",
       "items": {
         "format": "double",
         "type": "number"
@@ -200,7 +200,7 @@
     },
     "method": {
       "$ref": "#/$defs/PolicyMethod",
-      "description": "Chosen graph construction."
+      "description": "Requested graph construction, including on diagnostic fits."
     },
     "near_boundary": {
       "description": "Number of roots within the requested sensitivity band.",
@@ -221,7 +221,7 @@
       "type": "integer"
     },
     "residual": {
-      "description": "Maximum normalized transition and innovation equation discrepancy.",
+      "description": "Maximum normalized discrepancy across transition, impact and anticipation\nequations. Absent without a unique graph.",
       "format": "double",
       "type": [
         "number",
@@ -236,7 +236,7 @@
       "type": "array"
     },
     "schur_residual": {
-      "description": "Maximum normalized backward error of the generalized Schur pair.",
+      "description": "Maximum normalized backward error of the generalized Schur pair. Absent for a\nsingular pencil.",
       "format": "double",
       "type": [
         "number",
@@ -257,7 +257,7 @@
       "type": "integer"
     },
     "stable_projector": {
-      "description": "Real orthogonal projector onto admissible right coordinates, row-major.\nAxes are the lifted lags followed by current variables. Unreduced\nsystems append unused lags after the requested states.",
+      "description": "Real orthogonal projector onto admissible right coordinates, row-major. Absent\nfor a singular pencil.\nAxes are the lifted lags followed by current variables. Unreduced\nsystems append unused lags after the requested states.",
       "items": {
         "format": "double",
         "type": "number"
@@ -285,7 +285,7 @@
       "description": "Classification of the generalized eigenvalue and rank conditions."
     },
     "transition": {
-      "description": "Unique n by n transition on deviations, row-major, including zero lag columns.",
+      "description": "Row-major n by n transition on lagged deviations, including unused zero\ncolumns. Absent without a unique graph.",
       "items": {
         "format": "double",
         "type": "number"

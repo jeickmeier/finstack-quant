@@ -1,3 +1,6 @@
+//! Mixed-frequency VAR example pairing monthly x with a quarterly sum of y. Releases carry
+//! both reference months and availability dates. The target is x in the final grid month.
+
 use crate::{
     FactorAggregation, FactorRelease, FactorSeries, MixedTarget, MixedVarParameters, MixedVarSpec,
 };

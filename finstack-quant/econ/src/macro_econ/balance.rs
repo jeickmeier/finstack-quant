@@ -13,7 +13,7 @@ use finstack_quant_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Biproportional scaling rule.
+/// Row and column scaling rules that preserve structural zeros in the prior.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum BalanceMethod {
@@ -28,7 +28,7 @@ pub enum BalanceMethod {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BalanceAccounts {
-    /// Nonnegative gross output per sector.
+    /// Nonnegative gross outputs shared by both axes in sector order.
     pub output: Vec<f64>,
     /// Final uses, subtracted from gross output to set intermediate sales.
     /// Negative entries require GRAS.
@@ -39,6 +39,8 @@ pub struct BalanceAccounts {
 }
 
 /// Prior transaction matrix and either direct margins or fixed national accounts.
+/// The direct margins can describe a rectangular matrix, but their totals
+/// must agree. A row or column of structural zeros requires a zero target.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BalanceSpec {
@@ -54,7 +56,8 @@ pub struct BalanceSpec {
     /// Intermediate purchase totals in column order. Omit when supplying accounts.
     #[serde(default)]
     pub column_targets: Vec<f64>,
-    /// Optional fixed accounts in sector order, mutually exclusive with direct margins.
+    /// Fixed accounts require a square table in one common sector order.
+    /// Leave both target vectors empty when deriving margins this way.
     pub accounts: Option<BalanceAccounts>,
     /// Scaling rule. Defaults to nonnegative RAS.
     #[serde(default)]
@@ -70,11 +73,11 @@ pub struct BalanceSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BalanceFit {
-    /// Supplier labels.
+    /// Supplier labels in row order for both the fitted matrix and cell adjustments.
     pub sectors: Vec<String>,
-    /// Purchaser labels.
+    /// Purchaser labels in column order, defaulting to the supplier axis.
     pub columns: Vec<String>,
-    /// Scaling rule used.
+    /// Scaling rule used for both row and column sweeps.
     pub method: BalanceMethod,
     /// Balanced matrix with unchanged structural zeros.
     pub transactions: Vec<Vec<f64>>,
@@ -103,14 +106,15 @@ pub struct BalanceFit {
     pub iterations: usize,
 }
 
-/// Form of the two-period decomposition.
+/// How to combine polar paths and interpret the units of each sector contribution.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OutputDecomposition {
     /// Mean of forward and reverse contribution paths in output units.
     #[default]
     Additive,
-    /// Geometric means of the two polar ratios for technology and demand.
+    /// Geometric means of the two polar ratios for technology and unsplit
+    /// demand. Every intermediate switch must yield positive sector outputs.
     Multiplicative,
 }
 
@@ -118,11 +122,11 @@ pub enum OutputDecomposition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OutputFactor {
-    /// Total requirements matrix.
+    /// Switch the Leontief inverse while holding current path demand fixed.
     Technology,
-    /// Unsplit vector of final sales.
+    /// Switch the entire final-sales vector, including composition and scale.
     FinalDemand,
-    /// Aggregate volume of final sales.
+    /// Switch total final expenditure while holding expenditure shares fixed.
     Level,
     /// Product shares overall or within each destination.
     Mix,
@@ -134,7 +138,8 @@ pub enum OutputFactor {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DemandBreakdown {
-    /// Common ordered list of distinct final-use categories.
+    /// Distinct final-use labels defining the shared column order of both
+    /// matrices. Each row must reproduce that sector’s reported final sales.
     pub destinations: Vec<String>,
     /// Base-period sector rows by destination, summing to base final demand.
     pub base: Vec<Vec<f64>>,
@@ -143,6 +148,9 @@ pub struct DemandBreakdown {
 }
 
 /// Two independently balanced tables and the requested polar decomposition.
+/// Each table uses its own sector order. Current values are matched by label
+/// before switching. When supplied, metadata must identify increasing years
+/// and agree on region, monetary unit and valuation.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DecompositionSpec {
@@ -150,7 +158,7 @@ pub struct DecompositionSpec {
     pub base: IoSpec,
     /// Later period, with the same sector set, unit, valuation and region.
     pub current: IoSpec,
-    /// Defaults to additive changes.
+    /// Additive by default. Ratios require exactly technology and unsplit demand.
     #[serde(default)]
     pub method: OutputDecomposition,
     /// Switching order. Defaults to technology and final demand. For additive
@@ -164,9 +172,9 @@ pub struct DecompositionSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DecompositionFit {
-    /// Common labels in base-period order.
+    /// Sector order for both years and all effects, taken from the base table.
     pub sectors: Vec<String>,
-    /// Difference or ratio convention.
+    /// Additive effects have neutral value zero and multiplicative effects one.
     pub method: OutputDecomposition,
     /// Forward switching order, reversed for the second path.
     pub factors: Vec<OutputFactor>,
@@ -176,7 +184,7 @@ pub struct DecompositionFit {
     pub current_output: Vec<f64>,
     /// Later output less earlier output, or later divided by earlier for ratios.
     pub change: Vec<f64>,
-    /// Effect of changing total requirements.
+    /// Sector contributions of changing the total requirements matrix alone.
     pub technology: Vec<f64>,
     /// Combined final-demand contribution, including any split effects.
     pub final_demand: Vec<f64>,
@@ -201,10 +209,33 @@ pub struct DecompositionFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Prior flows, labels, target margins or fixed accounts, scaling
-///   rule, relative tolerance and sweep budget. All flows share one unit.
-///   Each margin error is divided by the larger of the absolute target and
-///   the sum of absolute flows on that margin. Empty zero margins are exact.
+/// * `spec` - [`crate::BalanceSpec`] sets a prior matrix of flows in one unit, with
+///   one row per supplier and one column per purchaser. Supply intermediate
+///   sales targets by row and purchase targets by column, or leave both
+///   vectors empty and supply fixed accounts for a square industry table.
+///   Use GRAS for signed entries. The default RAS requires nonnegative
+///   flows and targets. The default sweep limit is 1,000 and the default
+///   relative tolerance is `1e-10`. Each margin error is divided by the
+///   larger of the absolute target and the sum of absolute flows on that
+///   margin. Empty zero margins are exact.
+///
+/// # Returns
+///
+/// A [`BalanceFit`] containing balanced transactions, adjustments and
+/// residuals against both sets of targets. The number of iterations counts
+/// complete sweeps. Only a request with fixed accounts returns a national
+/// table. Signed flows require separate review before a Leontief solve.
+///
+/// # References
+///
+/// * Robinson, Cattaneo and El-Said (2001), [Updating and Estimating a Social
+///   Accounting Matrix Using Cross Entropy Methods](https://doi.org/10.1080/09535310120026247),
+///   for their description of RAS scaling.
+/// * Lenzen, Wood and Gallego (2007), [Some Comments on the GRAS
+///   Method](https://doi.org/10.1080/09535310701698613), for signed prior flows.
+/// * Temurshoev, Miller and Bouwmeester (2013), [A Note on the GRAS
+///   Method](https://doi.org/10.1080/09535314.2012.746645), for rows or columns
+///   containing entries of only one sign.
 ///
 /// # Errors
 ///
@@ -212,6 +243,23 @@ pub struct DecompositionFit {
 /// margins or excessive cumulative work. Nonrepresentable updates and failure
 /// to converge within the supplied budget produce a computation error without
 /// returning a partial fit.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{balance, BalanceSpec};
+///
+/// let fit = balance(&BalanceSpec {
+///     sectors: vec!["A".into(), "B".into()],
+///     transactions: vec![vec![1., 0.], vec![1., 1.]],
+///     row_targets: vec![2., 4.],
+///     column_targets: vec![4., 2.],
+///     ..Default::default()
+/// })?;
+/// assert_eq!(fit.transactions[0][1], 0.0);
+/// assert!(fit.table.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn balance(spec: &BalanceSpec) -> Result<BalanceFit> {
     let columns = spec.columns.as_ref().unwrap_or(&spec.sectors);
     let m = spec.sectors.len();
@@ -532,12 +580,29 @@ impl BalanceFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Two balanced accounts and an optional ordered list of factors.
-///   Both periods must use the same monetary scale and basis. If supplied,
-///   metadata must cover both periods with strictly increasing years.
-///   Scenario shocks in the tables do not enter baseline attribution, though
-///   `demand_shock`, `cost_shock` and `tax_shock` are still validated for
+/// * `spec` - [`crate::DecompositionSpec`] pairs balanced accounts with matching
+///   sector labels, monetary scale and valuation basis. The base table
+///   determines sector order. Supply metadata for both periods or neither,
+///   with strictly increasing years when present. The default additive
+///   decomposition switches technology then demand. To separate destination
+///   shares, supply category matrices for both years and include destination
+///   in the factor order. Ratios require unsplit demand and positive outputs
+///   at every switch. Scenario shocks do not enter attribution, though
+///   `demand_shock`, `cost_shock` and `tax_shock` are still checked for
 ///   length and finiteness when loading each baseline account.
+///
+/// # Returns
+///
+/// A [`DecompositionFit`] ordered by the earlier table. Technology and
+/// demand effects add in output units or multiply as ratios, depending on
+/// the method. Split effects appear only for the chosen additive factors.
+/// The residual measures any discrepancy with reported output changes.
+///
+/// # References
+///
+/// Dietzenbacher and Los (1998), [Structural Decomposition Techniques:
+/// Sense and Sensitivity](https://doi.org/10.1080/09535319800000023), for
+/// order dependence and averaging two opposite polar paths.
 ///
 /// # Errors
 ///

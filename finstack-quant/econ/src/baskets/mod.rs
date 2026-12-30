@@ -1,4 +1,10 @@
 //! Relative-value formation, frozen hedge evaluation and signal timing.
+//!
+//! Screen and fit on a chronological formation sample. Apply fixed weights to later aligned
+//! levels with [`crate::basket_spread()`], then choose frozen or trailing standardization
+//! before [`crate::band_positions()`]. Targets describe a desired direction after each
+//! observation. Execution prices, costs and realized performance require separate
+//! assumptions.
 
 mod formation;
 mod grid;

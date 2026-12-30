@@ -1,4 +1,8 @@
 //! Generalized spectral and external-information diagnostics.
+//!
+//! The spectrum uses the full input history. Auxiliary regressions drop
+//! initial rows to form the factor lags and use the same remaining rows
+//! in their restricted and unrestricted fits.
 use crate::{check_finite, check_work, check_workspace, ensure_finite_computation};
 use finstack_quant_core::{
     Error, Result,
@@ -14,6 +18,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Spectral and lagged-information checks on supplied Wold innovations.
+///
+/// Use prewhitened innovations, preserving their scale for the kernel.
+/// To test additional information, supply factors aligned by date without
+/// lagging them first. Omit factors and set lags to zero for the spectrum alone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FundamentalnessSpec {
@@ -23,11 +31,16 @@ pub struct FundamentalnessSpec {
     pub bandwidth: usize,
     /// Optional external information factors, one row per innovation, factors in columns.
     pub factors: Option<Vec<Vec<f64>>>,
-    /// Positive order of lagged factors in the auxiliary regressions, zero without factors.
+    /// Number L of consecutive factor lags starting at one. With m factors,
+    /// T − L must exceed m × L + 1. Use zero only when factors are absent.
     pub lags: usize,
 }
 
 /// Joint lagged-factor test for a single shock.
+///
+/// The joint null sets all external factor lag coefficients to zero.
+/// The unrestricted regression includes a constant and uses only dates
+/// with a complete factor lag history.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InformationTest {
@@ -42,20 +55,24 @@ pub struct InformationTest {
 }
 
 /// Chen–Choi–Escanciano generalized spectrum and Forni–Gambetti tests.
+///
+/// The spectral probability is a joint diagnostic. External information
+/// probabilities are marginal by innovation. A nonrejection on one test
+/// does not rule out predictability detected by the other.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FundamentalnessFit {
     /// Number of Wold innovation rows before lag alignment.
     pub n_obs: usize,
-    /// Integrated squared generalized spectral distance.
+    /// Integrated squared generalized spectral distance using the requested Bartlett bandwidth.
     pub distance: f64,
     /// Estimated null mean of the spectral distance.
     pub centering: f64,
     /// Estimated null variance of the spectral distance.
     pub variance: f64,
-    /// Centered and standardized spectral statistic.
+    /// Spectral distance standardized using its estimated null mean and variance.
     pub statistic: f64,
-    /// Upper-tail asymptotic standard normal probability.
+    /// Asymptotic standard normal upper-tail probability for the joint spectral test.
     pub p_value: f64,
     /// One factor-predictability test per innovation column, empty if factors were omitted.
     pub information: Vec<InformationTest>,
@@ -160,10 +177,49 @@ impl<'a> Centered<'a> {
 /// fundamentalness. These tests assume adequately prewhitened inputs.
 ///
 /// # Arguments
-/// * `spec` - Complete centered chronological rows, Bartlett bandwidth and
-///   optional external factor histories with their common lag order.
+///
+/// * `spec` - [`crate::FundamentalnessSpec`] supplies T complete chronological
+///   rows of centered Wold innovations in consistent units. Each column
+///   represents one shock. The Gaussian kernel uses the supplied scale.
+///   Choose an integer Bartlett bandwidth strictly between one and T.
+///   For external predictability tests, provide T matching rows of unlagged
+///   factors and a positive common lag count. Leave enough aligned rows for
+///   the intercept and all lagged factor columns plus residual variation.
+///   Omit factors and set `lags` to zero for the spectral test alone.
+///
+/// # Returns
+///
+/// [`crate::FundamentalnessFit`] reports the spectral statistic and its
+/// null calibration over all innovation rows. With factors, `information`
+/// contains one lagged-factor test per innovation column in input order.
+///
+/// # References
+///
+/// - Chen, Choi and Escanciano (2017), [Testing for fundamental vector moving average representations](https://doi.org/10.3982/QE393),
+///   for the generalized spectral test.
+/// - Forni and Gambetti (2014), [Sufficient information in structural VARs](https://doi.org/10.1016/j.jmoneco.2014.04.005),
+///   for predictability checks against additional information. Here the
+///   caller supplies the factors directly.
+///
+/// # Examples
+///
+/// Run the spectral diagnostic without an external information set.
+///
+/// ```
+/// use finstack_quant_econ::{FundamentalnessSpec, fundamentalness};
+///
+/// let fit = fundamentalness(&FundamentalnessSpec {
+///     innovations: vec![vec![1.], vec![-1.], vec![1.], vec![-1.],
+///                       vec![1.], vec![-1.], vec![1.], vec![-1.]],
+///     bandwidth: 2, factors: None, lags: 0,
+/// })?;
+/// assert_eq!(fit.n_obs, 8);
+/// assert!(fit.information.is_empty());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
+///
 /// Rejects missing or unaligned rows, invalid lags, excessive work, singular
 /// auxiliary designs, zero variance and nonfinite results.
 pub fn fundamentalness(spec: &FundamentalnessSpec) -> Result<FundamentalnessFit> {

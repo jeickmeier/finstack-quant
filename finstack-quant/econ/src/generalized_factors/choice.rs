@@ -1,4 +1,8 @@
 //! Rolling pilot selection and complex spectral edge calibration.
+//!
+//! Use pilot observations only for choosing the span and reserve subsequent
+//! endpoints for reporting. The spacing test uses the joint distribution of
+//! the largest gap ratio across the requested alternatives.
 
 use super::{
     DynamicRankSpec, GeneralizedFactorsSpec,

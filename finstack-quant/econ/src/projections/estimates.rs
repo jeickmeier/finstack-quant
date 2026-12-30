@@ -1,4 +1,9 @@
 //! Single-horizon fits and row-level influence functions.
+//!
+//! Fit each response on its own usable origins. Return contributions on
+//! the common observation grid so overlapping samples enter cross-horizon
+//! covariance without imposing a balanced panel.
+
 use super::{
     common::{align, covariance, finite, invalid},
     study::{Frame, ProjectionEstimate, ProjectionMethod, ProjectionStudySpec},

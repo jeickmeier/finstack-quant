@@ -53,7 +53,7 @@ pub struct KalmanSpec {
 pub struct KalmanFit {
     /// In-sample period count, including completely missing dates.
     pub periods: usize,
-    /// State dimension k.
+    /// Number of state coordinates in each conditional mean vector.
     pub states: usize,
     /// Number m of series per date.
     pub series: usize,
@@ -93,17 +93,54 @@ pub struct KalmanFit {
 ///
 /// # Arguments
 ///
-/// * `y` - One or more complete date blocks of m measurements, in observation
-///   units and the order of the rows of Z. Use `None` for a missing cell and
-///   include every intervening period. All present values must be finite.
-/// * `spec` - Finite initial moments, transition, measurement system and
-///   forecast horizon. For a local level set T and Z to one and c and d to zero.
+/// * `y` - One or more complete date blocks of m measurements, flattened by date in
+///   the row order of the observation matrix. Supply finite values in measurement
+///   units. Mark unobserved cells with `None`, retaining a whole missing block for
+///   any skipped date.
+/// * `spec` - Supply [`crate::KalmanSpec`] with k initial state means before the
+///   first update and m measurement offsets. Both counts must be positive. Use
+///   finite row-major system matrices and positive semidefinite covariances in
+///   products of coordinate units. A zero horizon skips future predictions.
+///
+/// # Returns
+///
+/// A [`crate::KalmanFit`] retaining every calendar period. Predicted states
+/// use strictly earlier measurements, filtered states include the current
+/// date and smoothed states use the entire sample. Forecast arrays describe
+/// future measurements including their noise. For time-varying loadings or
+/// correlated disturbances see [`crate::linear_states()`].
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{KalmanSpec, kalman};
+///
+/// let model = KalmanSpec {
+///     initial_mean: vec![0.], initial_covariance: vec![1.],
+///     transition: vec![1.], state_offset: vec![0.], process_covariance: vec![0.25],
+///     observation: vec![1.], observation_offset: vec![0.],
+///     measurement_covariance: vec![1.], horizon: 2,
+/// };
+/// let fit = kalman(&[Some(2.), None, Some(3.)], &model)?;
+/// assert_eq!(fit.periods, 3);
+/// assert_eq!(fit.observed, 2);
+/// assert_eq!(fit.forecast_mean.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Returns a validation error for malformed shapes, invalid covariances,
 /// nonfinite inputs, singular observed innovations or an excessive workspace.
 /// Returns a computation error when intermediate moments cannot be represented.
+///
+/// # References
+///
+/// - Kalman (1960),
+///   [A New Approach to Linear Filtering and Prediction Problems](https://doi.org/10.1115/1.3662552).
+/// - Rauch, Tung and Striebel (1965),
+///   [Maximum likelihood estimates of linear dynamic systems](https://doi.org/10.2514/3.3166).
+///   The backward pass smooths states using the entire sample.
 pub fn kalman(y: &[Option<f64>], spec: &KalmanSpec) -> Result<KalmanFit> {
     Ok(filter(y, spec, None, true)?.states)
 }

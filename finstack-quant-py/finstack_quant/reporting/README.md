@@ -20,11 +20,22 @@ custom titles. You control the layout, display, and export.
 
 An Econ `ExhibitFit` stores a complete panel layout. Its `plot()` returns
 a Matplotlib `Figure` with all selected panels, their shared axes and
-stored uncertainty bands. The [publication example](../../examples/scripts/publication.py)
+stored uncertainty bands. In Jupyter, put `exhibit.plot()` last in a cell or
+use `display(exhibit.plot())` to show the standalone figure beside other output.
+For a pyplot-managed figure, pass your own axes. The [publication example](../../examples/scripts/publication.py)
 shows how to export the figure or offer offline response and shock choices.
 Choose `kind="line"`, `"step"`, `"scatter"` or `"bar"`. For aligned series without
 bands, `kind="heatmap"` uses a color scale in the panel's units. Use
 `exhibit.plot.panel("Output", ax=ax)` to draw just one panel on your own axes.
+
+For [regression scenarios](../../examples/notebooks/08_econometrics/borrower_regression.ipynb),
+`tables.predictions(fit, cases)` keeps the DataFrame index as case labels.
+Logit gives event probabilities, OLS and Huber report point estimates, and
+quantile fits label columns by probability. For multivariate paths, use
+`tables.forecast_grid(fit)` to select a forecast by horizon and series name.
+The [credit example](../../examples/notebooks/08_econometrics/borrower_credit.ipynb)
+uses `credit.survival_path` and `credit.grade_transitions` to put horizon,
+exit cause and grade labels on the fitted probabilities.
 
 An Econ `ReportFit` keeps estimates at their original precision. Call
 `report.plot()` for all coefficients or select terms and equations by name.
@@ -335,11 +346,14 @@ Find the class of the object you hold. `obj.plot()` draws the main chart and
 | `EvaluateSignalsFit` | [Mean premia by holding horizon](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) | — |
 | `ExhibitFit` | [Ordered panels with labelled axes and intervals](../../examples/notebooks/08_econometrics/replication.ipynb) | [`panel`](../../examples/notebooks/08_econometrics/replication.ipynb) |
 | `FeFit` | [Within-panel coefficient intervals](../../examples/notebooks/08_econometrics/instrumental_variables.ipynb) | [`residuals`](../../examples/notebooks/08_econometrics/instrumental_variables.ipynb) |
-| `ForecastEvaluation` | [Forecast errors by scheduled period](../../examples/notebooks/08_econometrics/forecast_selection.ipynb) | — |
+| `ForecastEvaluation` | [Forecast errors by scheduled period](../../examples/notebooks/08_econometrics/forecast_selection.ipynb) | [`paths`](../../examples/notebooks/08_econometrics/forecast_selection.ipynb) |
 | `IvFit` | [Instrumental variable estimates and intervals](../../examples/notebooks/08_econometrics/instrumental_variables.ipynb) | — |
 | `ReportFit` | [Coefficients by equation](../../examples/notebooks/08_econometrics/replication.ipynb) | [`coefficients`](../../examples/notebooks/08_econometrics/replication.ipynb), [`predictions`](../../examples/notebooks/08_econometrics/replication.ipynb), [`fitted`](../../examples/notebooks/08_econometrics/replication.ipynb), [`residuals`](../../examples/notebooks/08_econometrics/replication.ipynb) |
 | `SignalHorizon` | [Dated signal premia](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) | — |
 | `LinearFit` | [Coefficients with confidence intervals](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | [`residuals`](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb), [`influence`](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) |
+| `LogitFit` | [Log-odds coefficients with available standard errors](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | — |
+| `QuantileFit` | [Coefficients across quantiles with optional bootstrap intervals](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | — |
+| `RobustFit` | [Huber coefficients with optional bootstrap intervals](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | — |
 | `RollingFit` | [One coefficient through time with its band](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | — |
 | `CorrelogramFit` | [Autocorrelation by lag](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | — |
 | `DidFit` | [Effect before and after adoption](../../examples/notebooks/08_econometrics/policy_effects.ipynb) | — |

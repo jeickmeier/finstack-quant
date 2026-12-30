@@ -1,4 +1,9 @@
 //! Local polynomial cutoff designs and an independent empirical CDF density screen.
+//!
+//! Assign ties to the right in both designs. The effect estimate uses a
+//! separate polynomial pilot to correct bias. The density screen recomputes
+//! the empirical distribution in every fixed-width jackknife sample.
+
 use super::common::{check_xy, finite, invalid, positive};
 use crate::{RdFit, RdSpec, causal::rd::polynomial_rd};
 use finstack_quant_core::{
@@ -19,7 +24,7 @@ use serde::{Deserialize, Serialize};
 pub enum CutoffKernel {
     /// Linearly declining weights, excluding the bandwidth endpoints.
     Triangular,
-    /// Constant weights, including both endpoints.
+    /// Equal weight through both bandwidth endpoints and zero outside.
     Uniform,
     /// Quadratically declining weights, excluding the bandwidth endpoints.
     Epanechnikov,
@@ -38,14 +43,19 @@ impl CutoffKernel {
 }
 
 /// Local polynomial treatment-effect design.
+///
+/// The main regression estimates a jump at the cutoff. The higher-degree
+/// pilot estimates its leading bias. Both windows need enough distinct
+/// scores on each side to identify their polynomials.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DiscontinuitySpec {
     /// Finite assignment scores in observation order.
     pub score: Vec<f64>,
-    /// Finite outcomes in score order.
+    /// Finite outcomes aligned row by row with the supplied assignment scores.
     pub y: Vec<f64>,
-    /// Optional aligned treatment receipts for a fuzzy design.
+    /// One finite treatment receipt per score for a fuzzy design. The effect
+    /// is measured per unit of treatment. Omit to estimate a sharp outcome jump.
     pub treatment: Option<Vec<f64>>,
     /// Finite assignment threshold. Ties enter the right side.
     pub cutoff: f64,
@@ -65,9 +75,9 @@ pub struct DiscontinuitySpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DiscontinuityFit {
-    /// Main fit degree.
+    /// Polynomial degree for the main estimate, one less than the bias pilot.
     pub degree: usize,
-    /// Kernel used on both sides.
+    /// Weight profile shared by the two sides and both polynomial windows.
     pub kernel: CutoffKernel,
     /// Jump, bias correction, normal intervals, actual widths and effective rows.
     pub fit: RdFit,
@@ -78,10 +88,13 @@ pub struct DiscontinuityFit {
 }
 
 /// Running-variable density diagnostic, independent of any treatment or outcome.
+///
+/// Choose the same score units for the cutoff and bandwidth. Support must
+/// remain sufficient for both local fits after removing any one observation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DensityJumpSpec {
-    /// Finite running-variable observations.
+    /// One finite assignment score per observation, with repeated values allowed.
     pub score: Vec<f64>,
     /// Finite cutoff in score units, including ties on the right.
     pub cutoff: f64,
@@ -89,17 +102,21 @@ pub struct DensityJumpSpec {
     pub bandwidth: f64,
     /// One-sided empirical CDF polynomial degree, one or two.
     pub degree: usize,
-    /// Kernel used on both sides.
+    /// Weight profile shared by the left and right local CDF fits.
     pub kernel: CutoffKernel,
 }
 
 /// One-sided CDF derivatives, without truncating negative estimates.
+///
+/// The jackknife holds the bandwidth fixed. Its uncertainty excludes any
+/// selection of that width. Each deletion must leave full-rank designs on
+/// both sides with positive residual degrees of freedom.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DensityJumpFit {
-    /// Left-hand density per score unit.
+    /// Estimated CDF slope just below the cutoff, per score unit.
     pub left: f64,
-    /// Right-hand density per score unit.
+    /// Estimated CDF slope on the side including the cutoff, per score unit.
     pub right: f64,
     /// Right minus left density per score unit.
     pub jump: f64,
@@ -325,13 +342,53 @@ fn widths(spec: &DiscontinuitySpec) -> Result<(f64, f64)> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned scores and outcomes, optional treatment receipts,
-///   cutoff, kernel, local degree, half-widths and coverage probability.
+/// * `spec` - [`crate::DiscontinuitySpec`] pairs each finite assignment score
+///   with an outcome and, for a fuzzy design, a treatment receipt.
+///   The cutoff uses score units and ties go to the right. Choose local
+///   degree one or two, a common kernel and interval coverage in (0, 1).
+///   Set positive estimation and pilot half-widths in score units or
+///   omit either width for automatic selection.
+///
+/// # Returns
+///
+/// A [`crate::RdFit`] with the right-minus-left outcome jump, effective
+/// support and both conventional and bias-corrected intervals. In a fuzzy
+/// design the estimate divides by the treatment jump. Inspect `weak_treatment`
+/// and the two selection flags before interpreting the estimate.
 ///
 /// # Errors
 ///
 /// Rejects malformed inputs, excessive work, numerically unidentified
 /// treatment jumps or insufficient support for any required polynomial.
+///
+/// # Examples
+///
+/// Estimate a sharp design with fixed main and pilot windows.
+///
+/// ```
+/// use finstack_quant_econ::{CutoffKernel, DiscontinuitySpec, discontinuity};
+///
+/// let estimate = discontinuity(&DiscontinuitySpec {
+///     score: vec![
+///         -4.5, -4., -3.5, -2.9, -2., -1.5, -1., -0.3, 0., 0.2, 0.8,
+///         1.4, 1.9, 2.8, 3.5, 4., 4.5,
+///     ],
+///     y: vec![
+///         -3., -2.2, -1.9, -0.2, -1.2, 0.6, 0.2, 1.4, 4., 4.3, 3.9,
+///         5.8, 5., 7.3, 7., 8.9, 9.,
+///     ],
+///     treatment: None, cutoff: 0., degree: 1, kernel: CutoffKernel::Triangular,
+///     bandwidth: Some(3.5), bias_bandwidth: Some(4.5), level: 0.95,
+/// })?;
+/// assert!(!estimate.automatic_bandwidth);
+/// assert!(estimate.fit.treatment_jump.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Calonico, Cattaneo and Titiunik (2014), [Robust Nonparametric Confidence Intervals for Regression-Discontinuity Designs](https://doi.org/10.3982/ECTA11757).
+///   The correction uses a higher-degree pilot. This implementation uses HC0 inference.
 pub fn discontinuity(spec: &DiscontinuitySpec) -> Result<DiscontinuityFit> {
     validate(&spec.score, spec.cutoff, spec.degree)?;
     crate::check_level(spec.level)?;
@@ -405,13 +462,42 @@ fn slopes(scores: &[f64], spec: &DensityJumpSpec, omit: Option<usize>) -> Result
 ///
 /// # Arguments
 ///
-/// * `spec` - Finite scores, cutoff, kernel, local degree and common fixed
-///   half-width in score units. The CDF includes rows outside the window.
+/// * `spec` - [`crate::DensityJumpSpec`] supplies the full set of finite
+///   assignment scores, the cutoff and a fixed positive half-width
+///   in score units. Choose degree one or two and a common kernel for
+///   both sides. Retain scores outside the window because they enter
+///   the empirical CDF. Observations at the cutoff belong to the right.
+///
+/// # Returns
+///
+/// Left and right density estimates, their right-minus-left difference and
+/// a delete-one standard error, all in inverse score units. Zero jackknife
+/// variation leaves the two-sided probability absent.
 ///
 /// # Errors
 ///
 /// Rejects nonfinite scores, unsupported leave-one-out fits, invalid settings,
 /// excessive work or nonfinite estimates.
+///
+/// # Examples
+///
+/// Check a running variable independently of outcomes and treatment status.
+///
+/// ```
+/// use finstack_quant_econ::{CutoffKernel, DensityJumpSpec, density_jump};
+///
+/// let fit = density_jump(&DensityJumpSpec {
+///     score: vec![-4., -3., -2., -1., 0., 0.5, 2., 3., 4.],
+///     cutoff: 0.0, bandwidth: 5.0, degree: 1, kernel: CutoffKernel::Uniform,
+/// })?;
+/// assert!(fit.std_error.is_finite());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Cattaneo, Jansson and Ma (2020), [Simple Local Polynomial Density Estimators](https://doi.org/10.1080/01621459.2019.1635480).
+///   This screen uses fixed windows and a delete-one jackknife for uncertainty.
 pub fn density_jump(spec: &DensityJumpSpec) -> Result<DensityJumpFit> {
     validate(&spec.score, spec.cutoff, spec.degree)?;
     positive(spec.bandwidth)?;

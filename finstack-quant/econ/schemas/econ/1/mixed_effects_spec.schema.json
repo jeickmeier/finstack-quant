@@ -2,7 +2,7 @@
   "$defs": {
     "MixedObservation": {
       "additionalProperties": false,
-      "description": "One released observation of an issuer in a frozen sector classification.",
+      "description": "One released observation of an issuer in a frozen sector classification.\n\nOnly supply information available at estimation time. The model groups rows\nby issuer without inferring a calendar or selecting revisions.",
       "properties": {
         "issuer": {
           "description": "Stable, nonempty borrower identifier across observations.",
@@ -74,14 +74,14 @@
   "properties": {
     "interactions": {
       "default": [],
-      "description": "Predictors given separate slopes per sector. Omit for common slopes.",
+      "description": "Distinct labels drawn from `names` whose slopes may differ by sector.\nOmitted or empty gives common slopes. Requires two or more sectors when\nnonempty.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "names": {
-      "description": "Distinct predictor labels. Empty fits sector means with issuer offsets.",
+      "description": "Nonblank predictor names in the order of each `x`, unique after\ntrimming and excluding `intercept`. Empty fits sector means with issuer\noffsets.",
       "items": {
         "type": "string"
       },

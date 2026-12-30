@@ -64,13 +64,13 @@
           "type": "number"
         },
         "iterations": {
-          "description": "Accepted damped Newton steps.",
+          "description": "Number of accepted damped Newton steps on this grid.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "nodes": {
-          "description": "Total number of basis functions.",
+          "description": "Total basis size after adding the reported block, including previous blocks.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -192,7 +192,7 @@
       "type": "array"
     },
     "control": {
-      "description": "Policy variable name.",
+      "description": "Label of the scalar control evaluated by the policy interpolant.",
       "type": "string"
     },
     "domain_escapes": {
@@ -207,7 +207,7 @@
       "type": "number"
     },
     "history": {
-      "description": "Per-grid refinement and convergence history.",
+      "description": "Convergence diagnostics for the initial grid followed by one record per\naccepted refinement.",
       "items": {
         "$ref": "#/$defs/Refinement"
       },
@@ -244,7 +244,7 @@
       "type": "array"
     },
     "powers": {
-      "description": "Chebyshev multi-indices in coefficient order.",
+      "description": "One row of Chebyshev degrees per coefficient, one column per state.",
       "items": {
         "items": {
           "format": "uint",
@@ -264,7 +264,7 @@
       "type": "array"
     },
     "probe_values": {
-      "description": "Interpolated values at caller-supplied probes.",
+      "description": "One interpolated value per validation point in the order of the supplied\nprobes.",
       "items": {
         "format": "double",
         "type": "number"
@@ -288,7 +288,7 @@
       "type": "number"
     },
     "shocks": {
-      "description": "Independent innovation labels.",
+      "description": "Independent standard normal innovations in the order used for impulse paths.",
       "items": {
         "type": "string"
       },

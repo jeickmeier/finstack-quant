@@ -1,4 +1,8 @@
 //! Shared regression design helpers and estimators.
+//!
+//! The estimators share an ordered predictor design and a leading constant convention.
+//! Linear fits carry the covariance used by subsequent tests and predictions. Robust and
+//! quantile fits instead share a pairs bootstrap with one sample across terms.
 
 pub(crate) mod bootstrap;
 pub(crate) mod covariance;

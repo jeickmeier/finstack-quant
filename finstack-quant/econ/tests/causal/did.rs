@@ -1,3 +1,4 @@
+//! Two-period treatment contrasts use unit-level uncertainty and exercise singleton groups.
 //! Independent adoption-study fixtures and joint inference checks.
 
 use finstack_quant_core::Error;

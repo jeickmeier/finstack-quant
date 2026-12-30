@@ -5,7 +5,7 @@
       "description": "Training and scoring partitions with issuer holdouts isolated throughout.",
       "properties": {
         "folds": {
-          "description": "Walk-forward partitions in chronological order.",
+          "description": "One partition per requested origin in increasing date order. Empty for a\nrefit-only schedule.",
           "items": {
             "$ref": "#/$defs/TimeFold"
           },
@@ -50,7 +50,7 @@
           "type": "array"
         },
         "fold_mse": {
-          "description": "Mean squared error for each validation date or explicit fold, in squared response units.",
+          "description": "One validation MSE per origin or sorted explicit label, in squared response\nunits. Empty for a path fitted without validation.",
           "items": {
             "format": "double",
             "type": "number"
@@ -148,7 +148,7 @@
     },
     "TimeFold": {
       "additionalProperties": false,
-      "description": "One fold of original zero-based row indices in source order.",
+      "description": "One fold of original zero-based row indices in source order.\n\nHoldouts and rows older than the training window are omitted from these lists. Use\nthe same indices to slice predictors and responses.",
       "properties": {
         "cutoff": {
           "description": "Last allowed training release, equal to origin − 1 − gap.",

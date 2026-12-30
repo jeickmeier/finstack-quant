@@ -16,7 +16,7 @@
   ],
   "properties": {
     "components": {
-      "description": "Positive retained rank. Supply exactly one of `components` and `threshold`.",
+      "description": "Optional fixed number of axes, from one through the numerical rank of\nthe transformed training matrix. Omit to select by `threshold`.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -32,11 +32,11 @@
       "type": "array"
     },
     "standardize": {
-      "description": "After centring, divide by training sample standard deviations (n − 1 divisor).",
+      "description": "After centering, divide by training sample standard deviations (n − 1 divisor).\nThis requires every column to vary. False keeps the original units.",
       "type": "boolean"
     },
     "threshold": {
-      "description": "Smallest cumulative variance fraction to retain, in (0, 1].",
+      "description": "Required cumulative variance fraction in (0, 1] when `components` is\nabsent. One retains the full numerical rank. Omit for fixed rank.",
       "format": "double",
       "type": [
         "number",

@@ -1,3 +1,6 @@
+//! Equilibrium and policy checks on small economies. Simulated paths preserve shock dates
+//! and units, while singular or unstable systems must fail before publication.
+
 use finstack_quant_econ::{
     BellmanMethod, BellmanSpec, EconomySpec, EquilibriumFit, bellman, equilibrium,
 };

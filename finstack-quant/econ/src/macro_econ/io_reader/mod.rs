@@ -1,4 +1,7 @@
 //! Shared byte adapters for regional input-output data.
+//! Decode the selected document once. Inspection keeps signed cells and
+//! margin discrepancies, while the strict reader checks the accounts.
+
 mod archive;
 mod reader;
 mod workbook;

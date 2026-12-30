@@ -1,3 +1,8 @@
+//! Render validated numeric tables as CSV, text, HTML and LaTeX.
+//!
+//! CSV keeps full precision and raw label text. Display tables round only
+//! at formatting time and move common coverage attributes into the caption.
+
 use super::{
     estimates::invalid,
     types::{ReportBand, ReportFit},

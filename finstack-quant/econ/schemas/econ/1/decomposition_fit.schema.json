@@ -1,7 +1,7 @@
 {
   "$defs": {
     "OutputDecomposition": {
-      "description": "Form of the two-period decomposition.",
+      "description": "How to combine polar paths and interpret the units of each sector contribution.",
       "oneOf": [
         {
           "const": "additive",
@@ -10,7 +10,7 @@
         },
         {
           "const": "multiplicative",
-          "description": "Geometric means of the two polar ratios for technology and demand.",
+          "description": "Geometric means of the two polar ratios for technology and unsplit\ndemand. Every intermediate switch must yield positive sector outputs.",
           "type": "string"
         }
       ]
@@ -20,17 +20,17 @@
       "oneOf": [
         {
           "const": "technology",
-          "description": "Total requirements matrix.",
+          "description": "Switch the Leontief inverse while holding current path demand fixed.",
           "type": "string"
         },
         {
           "const": "final_demand",
-          "description": "Unsplit vector of final sales.",
+          "description": "Switch the entire final-sales vector, including composition and scale.",
           "type": "string"
         },
         {
           "const": "level",
-          "description": "Aggregate volume of final sales.",
+          "description": "Switch total final expenditure while holding expenditure shares fixed.",
           "type": "string"
         },
         {
@@ -147,7 +147,7 @@
     },
     "method": {
       "$ref": "#/$defs/OutputDecomposition",
-      "description": "Difference or ratio convention."
+      "description": "Additive effects have neutral value zero and multiplicative effects one."
     },
     "mix": {
       "description": "Product mix effect when split, in table units.",
@@ -169,14 +169,14 @@
       "type": "array"
     },
     "sectors": {
-      "description": "Common labels in base-period order.",
+      "description": "Sector order for both years and all effects, taken from the base table.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "technology": {
-      "description": "Effect of changing total requirements.",
+      "description": "Sector contributions of changing the total requirements matrix alone.",
       "items": {
         "format": "double",
         "type": "number"

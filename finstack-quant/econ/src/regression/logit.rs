@@ -1,4 +1,8 @@
 //! Binary logit by damped Fisher scoring on the original predictor scale.
+//!
+//! The optimization uses signed margins for stable likelihoods in both tails. Without a
+//! slope penalty, convergence also requires an overlap check before returning
+//! information-based standard errors.
 
 use crate::{
     check_names, check_workspace,
@@ -23,6 +27,9 @@ const MAX_ITERATIONS: usize = 100;
 const MIN_STEP_SCALE: f64 = 1.0 / (1_u64 << 40) as f64;
 
 /// Design and penalty for pooled binary logistic regression.
+///
+/// Ridge depends on predictor scale and sample size because the objective sums
+/// observation losses. Choose scaling on training rows and reuse it for prediction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LogitSpec {
@@ -36,7 +43,10 @@ pub struct LogitSpec {
     pub ridge: f64,
 }
 
-/// Binary logit coefficients and training diagnostics, reusable with [`predict_logit`].
+/// Binary logit coefficients and training diagnostics, reusable with [`crate::predict_logit()`].
+///
+/// Slope estimates describe log odds per predictor unit. Use [`crate::predict_logit()`]
+/// to express a new row on the probability scale.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LogitFit {
@@ -306,15 +316,46 @@ fn standard_errors(rows: &[f64], eta: &[f64], k: usize) -> Result<Vec<f64>> {
 /// Select training rows and apply any time or availability cutoff before fitting.
 ///
 /// # Arguments
-/// * `x` - Finite row-major predictors, one row per outcome and one column per label.
-///   Supply an empty slice for a constant-only model.
-/// * `y` - Numeric outcomes coded exactly zero or one. Both classes must be present.
-/// * `spec` - Ordered labels, intercept choice and nonnegative penalty on raw slopes.
-///   Zero requires a full rank design and more observations than coefficients.
+///
+/// * `x` - Finite predictors flattened by observation, one row per outcome and one column
+///   per slope in `spec.names` order. Supply raw predictor units without a constant. An
+///   intercept-only fit takes an empty slice.
+/// * `y` - One numeric class indicator per row, coded exactly 0 or 1. Include both classes.
+///   The fitted probabilities refer to the class coded 1.
+/// * `spec` - Use [`crate::LogitSpec`] to name the slopes and request an unpenalized
+///   intercept. The nonnegative ridge strength applies to the raw slopes under summed loss.
+///   A zero penalty requires full rank, more observations than coefficients and overlap
+///   between the classes.
+///
+/// # Returns
+///
+/// A [`crate::LogitFit`] with the intercept first when requested, probabilities in
+/// observation order and the unpenalized log likelihood. A positive ridge penalty with
+/// slopes suppresses the usual standard errors.
 ///
 /// # Errors
+///
 /// Returns a validation error for invalid data, an unidentified ordinary fit or detected
 /// separation. Reports numerical failures if a finite solution cannot be resolved.
+///
+/// # References
+///
+/// * Friedman, Hastie and Tibshirani (2010), [Regularization Paths for Generalized Linear
+///   Models via Coordinate Descent](https://doi.org/10.18637/jss.v033.i01). For the penalized
+///   logistic objective. This implementation uses a summed loss, unscaled slopes and joint
+///   Fisher scoring.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{LogitSpec, logit, predict_logit};
+///
+/// let spec = LogitSpec { names: vec![], intercept: true, ridge: 0. };
+/// let fit = logit(&[], &[0., 1., 0., 1.], &spec)?;
+/// let probability = predict_logit(&fit, &[], &[])?;
+/// assert_eq!(probability, [0.5]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn logit(x: &[f64], y: &[f64], spec: &LogitSpec) -> Result<LogitFit> {
     check_names(&spec.names, spec.intercept)?;
     let n = y.len();
@@ -424,15 +465,35 @@ pub fn logit(x: &[f64], y: &[f64], spec: &LogitSpec) -> Result<LogitFit> {
 /// Predict the probability of outcome one for new rows from a stored logit fit.
 ///
 /// # Arguments
-/// * `fit` - A complete [`logit`] result, including its original coefficient labels.
-/// * `x` - Finite row-major predictors on the training scale. For a constant-only
-///   model, an empty slice requests one probability.
-/// * `names` - Predictor labels matching the training order exactly, omitting the constant.
+///
+/// * `fit` - A [`crate::LogitFit`] from [`crate::logit()`] retaining its coefficient labels
+///   and intercept choice. The fitted log odds determine the class-1 probabilities for the
+///   new rows.
+/// * `x` - One or more finite rows flattened by observation, with one value per slope on the
+///   original training scale. Omit the constant. For an intercept-only model an empty slice
+///   requests one probability.
+/// * `names` - Predictor labels for `x` in exactly the fitted slope order. Exclude the
+///   intercept and supply an empty list when the model has no slopes.
+///
+/// # Returns
+///
+/// One probability in the closed unit interval for each new observation, in input order.
+/// At extreme linear predictors a probability can round to zero or one.
 ///
 /// # Errors
+///
 /// Rejects inconsistent fits, missing or reordered labels, partial rows, nonfinite
 /// predictors and unrepresentable linear predictors.
 pub fn predict_logit(fit: &LogitFit, x: &[f64], names: &[String]) -> Result<Vec<f64>> {
+    validate_fit(fit)?;
+    predict(x, names, &fit.names, fit.intercept, &fit.coefficients)?
+        .into_iter()
+        .map(probability)
+        .collect()
+}
+
+/// Check the stored training diagnostics and the availability of Fisher errors.
+pub(crate) fn validate_fit(fit: &LogitFit) -> Result<()> {
     let k = fit.coefficients.len();
     let unpenalized = fit.ridge == 0.0 || (fit.intercept && k == 1);
     if !fit.ridge.is_finite()
@@ -454,10 +515,7 @@ pub fn predict_logit(fit: &LogitFit, x: &[f64], names: &[String]) -> Result<Vec<
             "inconsistent logit fit or coefficient dimensions".into(),
         ));
     }
-    predict(x, names, &fit.names, fit.intercept, &fit.coefficients)?
-        .into_iter()
-        .map(probability)
-        .collect()
+    Ok(())
 }
 
 #[cfg(test)]

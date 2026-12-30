@@ -1,4 +1,8 @@
 //! Dependence objectives and exchangeability-based permutation diagnostics.
+//!
+//! The permutation reference breaks contemporaneous alignment between
+//! columns. It requires exchangeable dates and leaves fitted directions
+//! unchanged. Normality screening uses a separate asymptotic reference.
 use super::{
     common::{Matrix, failure, invalid, rotate, standardized, validate},
     diagonal::Rotation,
@@ -12,6 +16,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Structural innovations for independent-component diagnostics.
+///
+/// Use aligned shock realizations after identification. Serially dependent
+/// dates may violate the permutation assumption. The size controls only
+/// the Holm screen for marginal normality.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShockTestsSpec {
@@ -21,13 +29,17 @@ pub struct ShockTestsSpec {
     pub shocks: Vec<f64>,
     /// Number of independent column permutations from 1 to 10000.
     pub permutations: usize,
-    /// PCG64 stream-zero seed.
+    /// PCG64 stream-zero seed for replicating the column permutations.
     pub seed: u32,
     /// Familywise marginal normality test size strictly between zero and one.
     pub level: f64,
 }
 
 /// Permutation reference conditional on the supplied component observations.
+///
+/// Ties count toward the upper tail. The observed assignment is included
+/// once in the probability calculation, so a finite permutation run cannot
+/// report a zero probability.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShockStatistic {
@@ -35,19 +47,23 @@ pub struct ShockStatistic {
     pub statistic: f64,
     /// Permuted draws at least as extreme as the observed statistic.
     pub exceedances: usize,
-    /// Plus-one upper-tail probability including ties.
+    /// Upper-tail probability counting ties and the observed assignment once.
     pub p_value: f64,
 }
 
 /// Pairwise dependence diagnostics on marginally standardized shocks.
+///
+/// The three measures describe one pair without separate permutation
+/// probabilities. Inspect them alongside the joint tests because dependence
+/// can involve three or more components.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShockPair {
-    /// First zero-based column.
+    /// Lower zero-based component index in the supplied shock order.
     pub first: usize,
-    /// Second zero-based column.
+    /// Higher zero-based component index in the supplied shock order.
     pub second: usize,
-    /// Biased squared distance covariance.
+    /// Biased squared distance covariance between the two standardized shocks.
     pub distance_covariance: f64,
     /// Biased Gaussian-kernel Hilbert–Schmidt independence criterion.
     pub hsic: f64,
@@ -56,10 +72,14 @@ pub struct ShockPair {
 }
 
 /// Marginal Gaussianity and joint independence evidence for supplied shocks.
+///
+/// Use `retained` to locate marginal nonrejections. A large joint
+/// dependence p-value alone does not establish the structural assumptions
+/// used to estimate the shocks.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShockTestsFit {
-    /// Number of complete dates.
+    /// Number of complete shock rows used in every test.
     pub n_obs: usize,
     /// Component order used throughout the diagnostics.
     pub names: Vec<String>,
@@ -71,7 +91,7 @@ pub struct ShockTestsFit {
     pub hsic: ShockStatistic,
     /// Empirical CDF discrepancy integrated over the joint empirical measure.
     pub cramer_von_mises: ShockStatistic,
-    /// Pairwise statistics in lexicographic order.
+    /// One descriptive row per unordered pair in lexicographic column order.
     pub pairs: Vec<ShockPair>,
     /// Asymptotic Jarque–Bera tests in shock order.
     pub normality: Vec<NormalityTest>,
@@ -228,9 +248,42 @@ pub(super) fn minimize(
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete exchangeable structural-shock rows, column labels,
-///   permutation count and seed, and Holm familywise normality size.
-///   Identification is held fixed across permutations.
+/// * `spec` - [`crate::ShockTestsSpec`] supplies at least eight exchangeable
+///   dates of structural shocks for two to five nonconstant components.
+///   Flatten by date in `names` order. Margins are standardized internally.
+///   Choose 1 to 10,000 permutations and a reproducible seed. Components
+///   are permuted separately with identification held fixed. Set `level`
+///   strictly between zero and one for the Holm familywise normality screen.
+///   It does not set a rejection rule for the joint dependence tests.
+///
+/// # Returns
+///
+/// [`crate::ShockTestsFit`] contains three joint permutation tests,
+/// one row of descriptive measures per unordered pair and one normality
+/// test per component. The retained indices refer to the input columns.
+///
+/// # References
+///
+/// Pfister, Bühlmann, Schölkopf and Peters (2018), [Kernel-based tests for joint independence](https://doi.org/10.1111/rssb.12235).
+/// The joint dHSIC test uses Gaussian kernels on standardized shocks
+/// and an independently permuted reference distribution.
+///
+/// # Examples
+///
+/// Screen two already identified shock histories.
+///
+/// ```
+/// use finstack_quant_econ::{ShockTestsSpec, shock_tests};
+///
+/// let tests = shock_tests(&ShockTestsSpec {
+///     names: vec!["a".into(), "b".into()],
+///     shocks: vec![-1., -2., -1., 0., -1., 0., -1., 2., 1., -2., 1., 0., 1., 0., 1., 2.],
+///     permutations: 31, seed: 97, level: 0.05,
+/// })?;
+/// assert_eq!(tests.normality.len(), 2);
+/// assert_eq!(tests.permutations, 31);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///

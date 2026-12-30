@@ -2,7 +2,7 @@
   "$defs": {
     "RegimeForecast": {
       "additionalProperties": false,
-      "description": "Recursive forecasts in outcome units at horizons one through the requested horizon.",
+      "description": "Recursive forecasts in outcome units at horizons one through the requested horizon.\n\nThe pointwise bands describe innovation uncertainty conditional on the\nchosen model and future inputs. They exclude uncertainty about estimated\nparameters and supplied scenarios. The path at zero shocks can differ\nfrom the mean when future transitions depend on simulated outcomes.",
       "properties": {
         "lower": {
           "description": "Lower equal-tail empirical quantiles of simulated levels.",
@@ -55,7 +55,7 @@
         },
         {
           "const": "lstr1",
-          "description": "Increasing logistic with one location.",
+          "description": "Increasing logistic with equal weight on both equations at its single location.",
           "type": "string"
         },
         {
@@ -332,13 +332,13 @@
       "description": "Fitted family, resolving any automatic choice."
     },
     "first": {
-      "description": "Zero-based first fitted date.",
+      "description": "Zero-based input row corresponding to the first weight and fitted value.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "fitted": {
-      "description": "Conditional fitted levels, oldest first.",
+      "description": "Weighted equation predictions in outcome units starting at `first`.",
       "items": {
         "format": "double",
         "type": "number"
@@ -354,7 +354,7 @@
           "type": "null"
         }
       ],
-      "description": "Recursive forecast bands when requested."
+      "description": "Recursive conditional forecasts, absent unless requested in the specification."
     },
     "grid_rss": {
       "description": "Profile residual sum of squares at the best initial grid node.",
@@ -390,7 +390,7 @@
       "type": "array"
     },
     "n_obs": {
-      "description": "Number of fitted dates.",
+      "description": "Number of response rows retained after lag and delay conditioning.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -405,7 +405,7 @@
       "description": "Family recommended by the sequential tests, independent of a fixed request."
     },
     "residuals": {
-      "description": "Observed minus fitted levels.",
+      "description": "Observed outcome minus the weighted prediction on each fitted row.",
       "items": {
         "format": "double",
         "type": "number"
@@ -413,7 +413,7 @@
       "type": "array"
     },
     "rss": {
-      "description": "Residual sum of squares.",
+      "description": "Sum of squared residuals on the common sample in squared outcome units.",
       "format": "double",
       "type": "number"
     },
@@ -443,7 +443,7 @@
       ]
     },
     "terms": {
-      "description": "Intercept and newest lag first.",
+      "description": "Coefficient labels in order, intercept then outcome lags from newest to oldest.",
       "items": {
         "type": "string"
       },

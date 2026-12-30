@@ -1,4 +1,8 @@
 //! Cross-sectional dependence in retained fixed-effect residuals.
+//!
+//! Pairwise overlap can vary on an unbalanced panel. Preserve unusable pairs
+//! and separate descriptive summaries from the stricter support checks for the
+//! normal reference distribution.
 
 use crate::{FeFit, LinearDesign, check_workspace, panel};
 use finstack_quant_core::{
@@ -19,10 +23,11 @@ pub struct PanelPair {
     pub right: i32,
     /// Number of retained periods observed for both entities.
     pub overlap: usize,
-    /// Pearson correlation after centring each residual series on the shared dates.
+    /// Pearson correlation centred on shared dates, absent when `reason` is set.
     pub correlation: Option<f64>,
     /// `insufficient_overlap` for fewer than two dates or `constant_residuals` for
     /// zero variation, including residuals indistinguishable from numerical noise.
+    /// Absent when the shared dates support a correlation.
     pub reason: Option<String>,
 }
 
@@ -40,11 +45,11 @@ pub struct PanelDependence {
     pub pairs: Vec<PanelPair>,
     /// Unweighted mean over valid pairs, absent when no correlations are defined.
     pub mean_correlation: Option<f64>,
-    /// Unweighted mean absolute correlation over the same valid pairs.
+    /// Unweighted mean absolute correlation, absent when `valid_pairs` is zero.
     pub mean_absolute_correlation: Option<f64>,
     /// Signed CD statistic, available only for full pair support without date absorption.
     pub cd: Option<f64>,
-    /// Two-sided asymptotic standard normal probability for the null of independence.
+    /// Two-sided normal probability under independence, absent whenever `cd` is absent.
     pub p_value: Option<f64>,
     /// Why inference is absent, one of `too_few_entities`, `time_effects` or `undefined_pairs`.
     pub reason: Option<String>,
@@ -180,8 +185,7 @@ fn pair(
 /// Measure cross-sectional dependence in a fixed-effects regression.
 ///
 /// Each pair uses only exact common dates, with means calculated on that
-/// overlap. Following [Pesaran, section 9](https://docs.iza.org/dp1240.pdf),
-/// CD sums the correlations weighted by the square root of their overlap
+/// overlap. CD sums the correlations weighted by the square root of their overlap
 /// and divides by the square root of the number of pairs. Report descriptive
 /// means alone when a pair is undefined or date effects were absorbed.
 /// With date effects, [estimation-induced dependence](https://arxiv.org/abs/1810.03715)
@@ -189,15 +193,30 @@ fn pair(
 ///
 /// # Arguments
 ///
-/// * `fit` - Result of [`crate::fixed_effects`], including retained entity and period
-///   keys and the residual tolerances in outcome units. Each overlapping series
-///   must exhibit variation beyond its row-level roundoff tolerances.
+/// * `fit` - [`crate::FeFit`] returned by [`crate::fixed_effects()`]. Keep the
+///   residuals, entity codes, period codes and outcome-unit tolerances aligned
+///   with `panel.rows` after singleton pruning. A pair contributes only when
+///   both series vary beyond those tolerances on at least two exact common
+///   dates. Date absorption permits descriptive correlations only.
+///
+/// # Returns
+///
+/// One entry for every unordered retained entity pair, including excluded
+/// pairs with their reasons. Means require at least one valid pair. Only a
+/// complete pair table with at least two entities and no date effects yields
+/// `cd` and `p_value`. Otherwise `reason` explains why inference is absent.
 ///
 /// # Errors
 ///
 /// Rejects inconsistent coefficient tests, duplicate keys, misaligned retained rows
 /// or panel dimensions, nonfinite residuals and pair tables exceeding the workspace limit.
 /// Reports computation errors if a correlation cannot be represented.
+///
+/// # References
+///
+/// - Pesaran (2004). [General Diagnostic Tests for Cross Section Dependence in
+///   Panels](https://docs.iza.org/dp1240.pdf). Section 9 gives the
+///   unbalanced-panel statistic.
 pub fn panel_dependence(fit: &FeFit) -> Result<PanelDependence> {
     let rows = observations(fit)?;
     let groups: Vec<_> = rows.chunk_by(|a, b| a.entity == b.entity).collect();

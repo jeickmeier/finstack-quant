@@ -1,4 +1,8 @@
 //! Public strong VARMA specifications, validation and regime search.
+//!
+//! Classify regimes using the inverse-filter companion, whose eigenvalue
+//! moduli are reciprocal to finite MA zero moduli. The search cap limits
+//! the complete enumeration and does not select a subset of starts.
 use super::{
     estimation,
     filter::{Ordered, companion},
@@ -10,6 +14,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Strong structural vector ARMA estimation method.
+///
+/// Use Filter to score fixed coefficients, TwoStageGmm for moment-based
+/// estimation or the likelihood methods to optimize a marginal density.
+/// All methods evaluate alternatives obtained by flipping MA roots.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SvarmaMethod {
@@ -17,16 +25,23 @@ pub enum SvarmaMethod {
     Filter,
     /// Long autoregression, 2SLS pilot and higher-order independent shock moments.
     TwoStageGmm {
-        /// Positive pilot lag order at least as large as the sum of the AR and MA orders.
+        /// Pilot lag order L at least the sum of the AR and MA orders. With k series
+        /// and MA order q, leave more than k × L rows after the first L + q dates.
         first_stage_lags: usize,
     },
     /// Full independent unit-variance Student likelihood with specified degrees of freedom.
     MaximumLikelihood,
-    /// Independent unit-variance logistic pseudo-likelihood.
+    /// Optimize a logistic pseudo-likelihood with independent unit-variance marginals.
     PseudoLikelihood,
 }
 
 /// Strong structural model y(t) = Σ A(j)y(t−j) + u(t) + Σ B(j)u(t−j), u(t) = H ε(t).
+///
+/// Each lag block and the impact are square in the column order of `y`.
+/// Use the positive MA sign convention. A sample of T rows with p AR lags
+/// retains T − p − 2 × trim rows for scoring. Estimation requires more
+/// retained rows than parameters per equation and at most 32 parameters
+/// in total, counting k² entries per lag block and the impact matrix.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SvarmaSpec {
@@ -44,25 +59,34 @@ pub struct SvarmaSpec {
     pub degrees_of_freedom: f64,
     /// Positive exclusion band below one on the distance of companion moduli from unity.
     pub root_tolerance: f64,
-    /// Positive upper bound on the number of root subsets, counting conjugate pairs once.
+    /// Positive cap on the full enumeration. Each real block or conjugate pair
+    /// doubles the subset count. A smaller cap rejects the request.
     pub max_regimes: usize,
     /// Rows discarded at each endpoint after conditioning on initial AR lags.
     pub trim: usize,
 }
 
 /// Invertibility category in terms of MA inverse-filter companion eigenvalues.
+///
+/// A modulus above one requires backward filtering for that direction.
+/// Mixed and nonfundamental solutions can therefore use later observations
+/// when reconstructing a shock at an earlier date.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SvarmaClass {
-    /// No explosive directions.
+    /// All inverse directions are stable and can be recovered by forward filtering.
     Fundamental,
-    /// Stable and explosive directions coexist.
+    /// Stable and explosive directions coexist, requiring a two-sided inverse.
     Mixed,
-    /// All directions are explosive.
+    /// Every inverse direction is explosive and uses the terminal boundary.
     NonFundamental,
 }
 
 /// Estimated representation reached from one specific subset of root flips.
+///
+/// The flipped block list describes the starting factor. Consult `regime`
+/// and `companion_moduli` for the final fit. Shock rows exclude both trimmed
+/// boundaries and the initial AR window.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SvarmaRegime {
@@ -80,7 +104,7 @@ pub struct SvarmaRegime {
     pub ma: Vec<Vec<Vec<f64>>>,
     /// Structural impact matrix in input units per unit shock.
     pub impact: Vec<Vec<f64>>,
-    /// Reduced innovation covariance HHᵀ.
+    /// Square reduced innovation covariance HHᵀ, both axes in input variable order.
     pub covariance: Vec<Vec<f64>>,
     /// Autocovariances of the AR-filtered process at lags zero through q, current variables in rows.
     pub autocovariances: Vec<Vec<Vec<f64>>>,
@@ -95,6 +119,10 @@ pub struct SvarmaRegime {
 }
 
 /// Full regime search result without imposing Gaussian observational identification.
+///
+/// Use `selected` to index `regimes` and compare the objective gap to
+/// other fits. A score ranking alone cannot establish a unique economic
+/// interpretation of the shocks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SvarmaFit {
@@ -179,10 +207,52 @@ fn checked(spec: &SvarmaSpec) -> Result<(System, DMatrix<f64>)> {
 /// boundaries, so compare multiple starts and endpoint trims.
 ///
 /// # Arguments
-/// * `spec` - Centered time rows, lag matrices, contemporaneous impact,
-///   estimation method, innovation law and explicit search and trimming limits.
+///
+/// * `spec` - [`crate::SvarmaSpec`] contains complete centered observations
+///   with dates in rows and variables in columns. Provide square AR and MA
+///   blocks in increasing lag order, a nonsingular impact matrix in the same
+///   variable order and at least one MA lag. MA terms enter with a plus sign.
+///   The method determines whether coefficients are fixed, used as starting
+///   values or supply orders for the GMM pilot. Set Student degrees of freedom
+///   above two even for ancillary scores. Leave observations after removing
+///   the initial AR lags and trimming both ends. Size `max_regimes` for all
+///   root subsets, keeping conjugate pairs together.
+///
+/// # Returns
+///
+/// [`crate::SvarmaFit`] reports all evaluated starts in binary mask order
+/// and the index of the minimum objective. Each regime includes fitted
+/// parameters and shocks over the same trimmed observations. A regime cap
+/// below the required count fails the search before returning any fits.
+///
+/// # References
+///
+/// Gouriéroux, Monfort and Renne (2020), [Identification and Estimation in Non-Fundamental Structural VARMA Models](https://doi.org/10.1093/restud/rdz028),
+/// motivate distinguishing observationally equivalent second-order systems
+/// using non-Gaussian shocks. The boundary and trimming choices above
+/// define the finite-sample filter here.
+///
+/// # Examples
+///
+/// Compare a scalar MA(1) factor and its reflected alternative at fixed
+/// parameters. Remove one row at each boundary before comparing scores.
+///
+/// ```
+/// use finstack_quant_econ::{SvarmaMethod, SvarmaSpec, svarma};
+///
+/// let fit = svarma(&SvarmaSpec {
+///     y: vec![vec![1.], vec![0.], vec![-1.], vec![0.], vec![1.], vec![0.], vec![-1.], vec![0.]],
+///     ar: vec![], ma: vec![vec![vec![0.5]]], impact: vec![vec![1.]],
+///     method: SvarmaMethod::Filter, degrees_of_freedom: 6.,
+///     root_tolerance: 1e-6, max_regimes: 2, trim: 1,
+/// })?;
+/// assert_eq!(fit.regimes.len(), 2);
+/// assert_eq!(fit.regimes[fit.selected].shocks.len(), 6);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
+///
 /// Rejects malformed inputs, unstable AR dynamics, near-unit roots, degenerate
 /// factors, excessive resources and nonconvergent optimization. No failed
 /// regime is silently discarded.

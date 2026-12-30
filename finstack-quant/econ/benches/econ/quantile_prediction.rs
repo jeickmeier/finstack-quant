@@ -1,4 +1,5 @@
-//! Prediction-only benchmark on a wide holdout and nine fitted deciles.
+//! Prediction timings for nine deciles on 4,096 rows with 64 predictors. Fits with and
+//! without an intercept are built before timing the holdout predictions.
 
 use criterion::Criterion;
 use finstack_quant_econ::{QuantileSpec, predict_quantile, quantile};

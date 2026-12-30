@@ -1,3 +1,9 @@
+//! Resolve per-field display overrides and dispatch to model-specific reports.
+//!
+//! Term reordering moves the corresponding design columns with coefficients.
+//! Coverage adjustments apply within a table and preserve the distinction
+//! between inference for a mean and prediction of future observations.
+
 use super::{
     distribution, forecasts, regressions, render, resampled, series, states, systems, types::*,
 };
@@ -43,23 +49,76 @@ impl ReportSpec {
 ///
 /// # Arguments
 ///
-/// * `spec` - Fitted model and matching original rows, optional prediction
-///   inputs and settings. Coverage is a decimal probability. A call-local
-///   scope overrides individual fields. Defaults are the original coverage
-///   for linear, IV, fixed effects, bootstrap and SARIMA fits, 90% for
-///   other micro models, 80% for Bayesian VAR and 68% otherwise. IV,
-///   fixed effects, count, censored, categorical, ARDL, SARIMA and
-///   state-space models are evaluated from the supplied specifications.
-///   Stored bootstrap intervals support only their original pointwise
-///   probability. IV and fixed-effects reports include structural fitted
-///   values on retained rows. IV first-stage diagnostics are available
-///   with replication enabled.
+/// * `spec` - Build a [`crate::ReportSpec`] around the [`crate::ReportModel`]
+///   variant for the estimator. For a fit paired with data, preserve
+///   the original row and predictor order, outcome units and any weights.
+///   Supply new predictor rows in that same column order. IV, fixed effects,
+///   count, censored, categorical, ARDL, SARIMA and state-space models
+///   are evaluated from the supplied specifications. IV and fixed-effects
+///   reports include structural fitted values on retained rows. Enable
+///   replication for IV first-stage diagnostics. Call-local `scope` fields
+///   override individual [`crate::ReportOptions`] settings. Coverage is a
+///   decimal probability strictly between zero and one. Defaults are the
+///   original coverage for linear, IV, fixed effects, bootstrap and SARIMA
+///   fits, 90% for other micro models, 80% for Bayesian VAR and 68% otherwise.
+///   Stored bootstrap intervals require their original pointwise probability.
+///
+/// # Returns
+///
+/// A [`crate::ReportFit`] containing equation-major coefficients,
+/// step-major predictions, diagnostics and formatted output. Read
+/// `warnings` and both band fields before interpreting missing limits.
+/// The two Core table methods retain the numeric values used by the CSV.
+///
+/// State-space reports count all calendar dates, including gaps. They
+/// require fixed measurement loadings and a positive forecast horizon
+/// for simultaneous coverage. Regime and PCA reports only give point
+/// estimates. A linear state report's fitted signal uses later observations
+/// and is unsuitable as a real-time forecast.
+///
+/// # Examples
+///
+/// Report the fitted equation and a new conditional mean separately.
+///
+/// ```
+/// use finstack_quant_econ::{Covariance, LinearSpec, ReportModel, ReportSpec, linear, report};
+/// # fn main() -> finstack_quant_core::Result<()> {
+/// let x = vec![1., 2., 3., 4., 5.];
+/// let y = vec![3., 5., 4., 8., 9.];
+/// let fit = linear(&x, &y, &LinearSpec {
+///     names: vec!["orders".into()], intercept: true,
+///     covariance: Covariance::Classical, level: 0.95,
+///     weights: None, periods: None, clusters: None, other_clusters: None,
+/// })?;
+/// let result = report(&ReportSpec {
+///     model: ReportModel::Linear {
+///         fit: Box::new(fit), x, y, response: "sales".into(),
+///         weights: None, predict: Some(vec![6.]),
+///     },
+///     options: None, scope: None,
+/// })?;
+/// assert_eq!(result.to_table()?.row_count, 2);
+/// assert_eq!(result.to_prediction_table()?.row_count, 1);
+/// assert_eq!(result.predictions[0].step, 1);
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects inconsistent estimation samples, unsupported operations, malformed
 /// intervals or permutations, insufficient draws, excessive work or storage
-/// and unrepresentable likelihoods, endpoints or exports.
+/// and unrepresentable likelihoods, endpoints or exports. Estimator failures
+/// preserve the Core error variant. The caller can distinguish invalid inputs
+/// from numerical failures even when the report adds model context.
+///
+/// # References
+///
+/// Dunn (1961), [Multiple Comparisons among Means](https://doi.org/10.1080/01621459.1961.10482090),
+/// discusses simultaneous intervals for prespecified contrasts. The report
+/// applies Bonferroni separately to each supported table. For `m` cells
+/// its adjusted marginal level is `1 - (1 - level) / m`. The displayed
+/// p-values remain marginal.
 pub fn report(spec: &ReportSpec) -> Result<ReportFit> {
     let options = spec.resolved();
     let digits = options.digits.unwrap_or(4);

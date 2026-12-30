@@ -1,6 +1,10 @@
 //! Least-squares model choice, influence and path selection.
 //! EBIC uses the model-space penalty of Chen and Chen (2008), with the
 //! optional slopes forming the model space for the additional size penalty.
+//!
+//! Track the evaluated subsets through [`crate::model_search()`]. For continuous
+//! shrinkage and fold-based tuning, use [`crate::penalty_path()`]. Both report the
+//! selected index alongside the candidate history.
 
 use crate::{
     LinearFit, LinearSpec, check_finite, check_names, check_work, check_workspace,
@@ -20,6 +24,9 @@ use serde::{Deserialize, Serialize};
 pub use crate::regularization::{AdaptivePenalty, PenaltyPathFit, PenaltyPathSpec, penalty_path};
 
 /// Search on a common sample. Break tied moves in original column order.
+///
+/// Information-based methods minimize `SearchCriterion`. General-to-specific elimination
+/// uses the optional slopes’ tests under the specified covariance policy.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SearchMethod {
@@ -35,13 +42,26 @@ pub enum SearchMethod {
     BestSubset,
     /// Start at the full model and drop the least significant optional term.
     GeneralToSpecific {
-        /// Stop when all removable terms have two-sided p-values at or below this probability.
+        /// Stop when all removable terms have two-sided p-values at or below this cutoff in (0, 1).
         cutoff: f64,
     },
 }
 
 /// Gaussian information score using n log(RSS/n) plus a penalty for k fitted
 /// coefficients including the intercept. Common likelihood terms are omitted.
+///
+/// Compare lower scores only on the same response and estimation sample. For subset
+/// search the extra EBIC penalty counts choices among optional slopes.
+///
+/// # References
+///
+/// * Akaike (1974), [A New Look at the Statistical Model
+///   Identification](https://doi.org/10.1109/TAC.1974.1100705).
+/// * Schwarz (1978), [Estimating the Dimension of a
+///   Model](https://doi.org/10.1214/aos/1176344136).
+/// * Hannan and Quinn (1979), [The Determination of the Order of an
+///   Autoregression](https://doi.org/10.1111/j.2517-6161.1979.tb01072.x). The penalty is
+///   applied here to the fitted coefficient count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SearchCriterion {
@@ -103,18 +123,24 @@ impl SearchCriterion {
 }
 
 /// A fixed model or subset search over a complete, common estimation sample.
+///
+/// Every candidate uses the same response and observation rows. A forced slope must
+/// survive rank screening and is retained in every evaluated model.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelSearchSpec {
-    /// Observation-major predictors in the order of linear.names.
+    /// One complete finite row per outcome in `linear.names` order. Omit the intercept
+    /// column, which `linear.intercept` controls.
     pub x: Vec<Vec<f64>>,
-    /// Finite outcomes in row order.
+    /// Finite outcome for each row of `x`. All candidate subsets use these same
+    /// responses.
     pub y: Vec<f64>,
     /// Common naming, weighting, intercept, inference and covariance policy.
     pub linear: LinearSpec,
     /// How to traverse subsets of the optional columns.
     pub method: SearchMethod,
-    /// Terms present throughout the search. Defaults to no forced slopes.
+    /// Distinct slope labels from `linear.names` retained in every model. Defaults to
+    /// none. Through-origin searches require at least one forced slope.
     #[serde(default)]
     pub forced: Vec<String>,
     /// Objective for subset comparisons, default BIC. Unused for fixed and significance-based fits.
@@ -126,6 +152,9 @@ pub struct ModelSearchSpec {
 }
 
 /// One evaluated candidate on the common sample.
+///
+/// Use `columns` to recover labels from the original slope list. Multiple steps can be
+/// accepted along a search path. The final index is `ModelSearchFit::selected`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchStep {
@@ -133,21 +162,28 @@ pub struct SearchStep {
     pub step: usize,
     /// Zero-based retained slope indices in input order.
     pub columns: Vec<usize>,
-    /// Gaussian criterion to minimize for information-based searches.
+    /// Gaussian criterion to minimize. Absent for fixed models and general-to-specific
+    /// elimination.
     pub score: Option<f64>,
-    /// Largest optional-term p-value for significance-based elimination, absent if no removable term.
+    /// Largest optional-term two-sided p-value for significance-based elimination.
+    /// Absent for other methods or when no term can be removed.
     pub largest_p: Option<f64>,
     /// Whether the search adopted this model.
     pub accepted: bool,
 }
 
 /// Selected ordinary or weighted linear fit with common-sample influence diagnostics.
+///
+/// `history` includes rejected moves. Use `selected` to locate the final model and
+/// `omitted` for aliases removed before the search. Influence measures refer only to the
+/// final fit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelSearchFit {
     /// Final linear estimates with leverage and Cook's distances.
     pub fit: LinearFit,
-    /// Forced slope labels as supplied.
+    /// Required slope labels in the supplied order, excluding the implicit constant.
+    /// Empty when all slopes were optional.
     pub forced: Vec<String>,
     /// Slope labels omitted during rank screening, in input order.
     pub omitted: Vec<String>,
@@ -161,7 +197,8 @@ pub struct ModelSearchFit {
     pub deleted_residuals: Vec<Option<f64>>,
     /// Externally studentized whitened residuals, null for undefined deletion or scale.
     pub studentized: Vec<Option<f64>>,
-    /// Signed standardized change in fitted response on deletion, in row order.
+    /// Signed standardized change in fitted response on deletion, in input order. Absent
+    /// for rows without a defined deletion or scale.
     pub dffits: Vec<Option<f64>>,
 }
 
@@ -506,14 +543,51 @@ impl ModelSearchFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Common observation-major predictors, aligned outcomes, linear
-///   settings and subset policy. Searches through the origin require at least
-///   one forced slope. Exact fits are supported with the fixed policy.
+/// * `spec` - In [`crate::ModelSearchSpec`], supply one finite predictor row per response,
+///   with columns in `linear.names` order and no constant column. Keep units, weights and
+///   the estimation sample fixed across candidates. Name any slopes to retain throughout.
+///   Searches through the origin require at least one forced slope. Choose the fixed policy
+///   for an exact fit, or select a subset method and its criterion or elimination cutoff.
+///
+/// # Returns
+///
+/// A [`crate::ModelSearchFit`] containing the selected linear fit, evaluated subsets,
+/// alias exclusions and retained-design diagnostics. Variance inflation follows retained
+/// slopes. Deletion metrics follow input rows and may be absent for individual
+/// observations.
 ///
 /// # Errors
 ///
 /// Rejects malformed data, unknown or aliased required terms, undefined
 /// selection statistics, unavailable covariance estimates and excessive work.
+///
+/// # References
+///
+/// * Chen and Chen (2008), [Extended Bayesian Information Criteria for Model Selection with
+///   Large Model Spaces](https://doi.org/10.1093/biomet/asn034). Only the optional slopes enter
+///   the additional model-count penalty.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     Covariance, LinearSpec, ModelSearchSpec, SearchCriterion, SearchMethod, model_search,
+/// };
+///
+/// let linear = LinearSpec {
+///     names: vec!["orders".into()], intercept: true,
+///     covariance: Covariance::Classical, level: 0.95, periods: None,
+///     weights: None, clusters: None, other_clusters: None,
+/// };
+/// let result = model_search(&ModelSearchSpec {
+///     x: vec![vec![-2.], vec![-1.], vec![0.], vec![1.], vec![2.]],
+///     y: vec![0., 0., 2., 3., 5.], linear, method: SearchMethod::BestSubset,
+///     criterion: SearchCriterion::Bic, forced: vec![], omit_aliases: false,
+/// })?;
+/// assert_eq!(result.history.len(), 2);
+/// assert!(result.history[result.selected].accepted);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn model_search(spec: &ModelSearchSpec) -> Result<ModelSearchFit> {
     let n = spec.y.len();
     let p = spec.linear.names.len();

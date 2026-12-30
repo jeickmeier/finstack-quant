@@ -163,7 +163,7 @@
           "description": "OLS residual CUSUM for the full dated sample."
         },
         "n_obs": {
-          "description": "Observations visible by the cutoff.",
+          "description": "Number of consecutive first-release rows available on or before the cutoff, shared by\nthe retrospective fits.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -198,7 +198,7 @@
     },
     "ChowTest": {
       "additionalProperties": false,
-      "description": "Classical equality test for two regression segments.",
+      "description": "Classical equality test for two regression segments.\n\nThe pre-break sample ends immediately before `split`. A small p-value is evidence\nagainst equality at that single split under a common error variance.",
       "properties": {
         "denominator_df": {
           "description": "Residual degrees of freedom across both separate fits.",
@@ -219,7 +219,7 @@
           "type": "integer"
         },
         "p_value": {
-          "description": "Upper-tail probability under coefficient stability.",
+          "description": "Upper-tail probability under equality of all coefficients at the prespecified\nbreak.",
           "format": "double",
           "type": "number"
         },
@@ -247,7 +247,7 @@
     },
     "CusumTest": {
       "additionalProperties": false,
-      "description": "OLS residual CUSUM test of parameter stability.",
+      "description": "OLS residual CUSUM test of parameter stability.\n\nThe test summarizes a full residual path and provides no estimated break date. Use\n[`crate::chow_test()`] for a prespecified date.",
       "properties": {
         "n_obs": {
           "description": "Number of observations in the fitted regression.",
@@ -292,7 +292,7 @@
         },
         "supremum": {
           "$ref": "#/$defs/StabilityTest",
-          "description": "Maximum over dates."
+          "description": "Largest statistic on the trimmed date grid, calibrated against simulated maxima on that\ngrid."
         },
         "values": {
           "description": "Statistic at each candidate in scan_periods order.",
@@ -330,7 +330,7 @@
           "type": "number"
         },
         "statistic": {
-          "description": "Observed dimensionless statistic.",
+          "description": "Observed dimensionless scan summary or recursive path statistic, with larger values\nindicating instability.",
           "format": "double",
           "type": "number"
         }
@@ -717,7 +717,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional fixed-date classical Chow test."
+      "description": "Classical Chow test for the prespecified first period of a new regime, absent when no\nknown date was supplied."
     },
     "confidence_breaks": {
       "description": "Number of changes assumed for the date sets, zero if BIC found none.",
@@ -745,7 +745,7 @@
       "type": "array"
     },
     "factor_loadings": {
-      "description": "Estimated BIC-segment sensitivities to each smoothed factor in model order.",
+      "description": "Sensitivities by BIC-selected segment and then by smoothed factor in\nmodel order. Absent without a factor archive. The regression treats\nthe estimated scores as fixed, excluding first-stage uncertainty.",
       "items": {
         "items": {
           "format": "double",
@@ -846,7 +846,7 @@
       "description": "Restricted Gaussian score statistics for the same change dates."
     },
     "seed": {
-      "description": "PCG seed for reproducibility.",
+      "description": "Seed used to repeat the fixed-design Gaussian simulation at the reported replication\ncount.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
@@ -881,7 +881,7 @@
       "type": "number"
     },
     "warnings": {
-      "description": "Conditional inference and calibration limitations.",
+      "description": "Cautions on the assumed break count, calibration and treatment of any estimated factors\nas fixed regressors.",
       "items": {
         "type": "string"
       },

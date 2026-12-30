@@ -1,3 +1,6 @@
+//! Shared two-series error correction example. The rank-one relation is normalized on y and
+//! the structural request uses Gonzalo–Ng identification.
+
 use crate::{JohansenCase, SvecMethod, SvecSpec, VecmRank, VecmSystemSpec};
 pub(super) fn vecm_system() -> VecmSystemSpec {
     VecmSystemSpec {

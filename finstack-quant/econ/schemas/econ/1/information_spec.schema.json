@@ -5,7 +5,7 @@
       "description": "A finite menu with state-contingent deterministic utility.",
       "properties": {
         "capacity": {
-          "description": "Interior information budget in nats, exclusive of price.",
+          "description": "Interior information budget in nats. Supply only when `price` is absent.",
           "format": "double",
           "type": [
             "number",
@@ -13,21 +13,21 @@
           ]
         },
         "choices": {
-          "description": "Ordered nonempty distinct choice labels.",
+          "description": "Distinct nonempty labels identifying utility columns and optional menu deletion.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "omit": {
-          "description": "Optionally remove this label and solve again at the same price or capacity.",
+          "description": "Optional existing choice label to remove for a second solve under the\nsame price or capacity. At least one choice must remain. Omit to solve\nonly the original menu.",
           "type": [
             "string",
             "null"
           ]
         },
         "price": {
-          "description": "Utility paid per nat of mutual information, positive and exclusive of capacity.",
+          "description": "Positive utility cost per nat of mutual information. Supply exactly\nwhen `capacity` is absent. A capacity constraint implies its own price.",
           "format": "double",
           "type": [
             "number",
@@ -156,7 +156,7 @@
           "type": "number"
         },
         "jacobian": {
-          "description": "Full-information sequence Jacobian by response date then announcement target date.",
+          "description": "Nonempty square full-information Jacobian, with response dates in rows and\nannouncement target dates in columns. All household types share the same date\ngrid.",
           "items": {
             "items": {
               "format": "double",
@@ -167,12 +167,12 @@
           "type": "array"
         },
         "mass": {
-          "description": "Population fraction. Across households the fractions sum to one.",
+          "description": "Positive population probability for this type. The weights across all supplied\ntypes must sum to one.",
           "format": "double",
           "type": "number"
         },
         "variance": {
-          "description": "Prior variance of the scalar news, in squared input units.",
+          "description": "Strictly positive prior variance of the scalar announcement in squared input\nunits.",
           "format": "double",
           "type": "number"
         }
@@ -344,7 +344,7 @@
           ]
         },
         "loss": {
-          "description": "Positive semidefinite quadratic loss on tracking errors.",
+          "description": "Symmetric positive semidefinite tracking loss matrix with both axes in the\nstate order of `prior`.",
           "items": {
             "items": {
               "format": "double",
@@ -359,7 +359,7 @@
           "type": "string"
         },
         "prior": {
-          "description": "Prior covariance for one decision, or innovation covariance under a transition.",
+          "description": "Square positive semidefinite covariance in state order. It describes\npre-signal uncertainty for a single decision or the innovation covariance\nfor a Markov state.",
           "items": {
             "items": {
               "format": "double",
@@ -370,7 +370,7 @@
           "type": "array"
         },
         "target": {
-          "description": "Loadings of a target forecast on the current state, default first coordinate.",
+          "description": "One loading per current state for the forecast used in the\nerror-on-revision slope. Omit to forecast the first state coordinate.",
           "items": {
             "format": "double",
             "type": "number"
@@ -381,7 +381,7 @@
           ]
         },
         "transition": {
-          "description": "Stable state transition. Omit for a single independent decision.",
+          "description": "Stable one-period transition in state order. Omit for a single independent\ndecision.",
           "items": {
             "items": {
               "format": "double",
@@ -408,7 +408,7 @@
       "description": "Anticipated changes in uncertainty or information constraints with stationary continuation.",
       "properties": {
         "discount": {
-          "description": "Intertemporal discount in [0,1).",
+          "description": "Per-period discount on future tracking losses in [0,1).",
           "format": "double",
           "type": "number"
         },
@@ -424,7 +424,7 @@
           "type": "array"
         },
         "loss": {
-          "description": "Current quadratic tracking loss.",
+          "description": "Square tracking loss matrix in the same state order as `initial`, shared\nacross regimes.",
           "items": {
             "items": {
               "format": "double",
@@ -439,7 +439,7 @@
           "type": "string"
         },
         "regimes": {
-          "description": "Chronological regimes. The last one persists beyond the path.",
+          "description": "Nonempty path of regimes in decision order. The final regime determines the\nstationary continuation beyond the supplied dates.",
           "items": {
             "$ref": "#/$defs/InformationRegime"
           },
@@ -502,7 +502,7 @@
           "type": "string"
         },
         "prior": {
-          "description": "Common prior state covariance.",
+          "description": "Prior covariance indexed by the state columns of `exposures` on both axes,\ncommon to all decision blocks.",
           "items": {
             "items": {
               "format": "double",
@@ -540,7 +540,7 @@
           "type": "string"
         },
         "observations": {
-          "description": "Chronological observation rows, with missing cells represented by null.",
+          "description": "Rectangular sample in chronological rows and common measurement order. Use\n`None` for missing cells. At least one observation must be present.",
           "items": {
             "items": {
               "format": "double",
@@ -554,7 +554,7 @@
           "type": "array"
         },
         "systems": {
-          "description": "Candidate systems returned by Gaussian, sticky or dispersed solutions.\nEach must measure the same ordered variables in identical units.",
+          "description": "One or more candidate systems with zero forecast horizon, such as those\nreturned by Gaussian, sticky or dispersed solutions.\nEach must measure the same ordered variables in identical units.",
           "items": {
             "$ref": "#/$defs/KalmanSpec"
           },
@@ -573,13 +573,13 @@
       "description": "Consensus error on revision regression, all entries matched to the same outturn.",
       "properties": {
         "bandwidth": {
-          "description": "Nonnegative Bartlett HAC truncation lag in target periods.",
+          "description": "Bartlett HAC truncation lag in target periods, from zero through one less\nthan the number of matched targets.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "current": {
-          "description": "Consensus forecasts made at the later origin.",
+          "description": "One later-origin consensus forecast per realized target. Its difference\nfrom `previous` is the revision.",
           "items": {
             "format": "double",
             "type": "number"
@@ -591,7 +591,7 @@
           "type": "string"
         },
         "previous": {
-          "description": "Previous consensus forecasts for the same targets.",
+          "description": "Earlier-origin consensus forecasts in the same order, units and target\ndates as `current`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -599,7 +599,7 @@
           "type": "array"
         },
         "realized": {
-          "description": "Realized outcomes in consecutive target-date order.",
+          "description": "Realizations for at least three consecutive target dates in the same units\nas the forecasts.",
           "items": {
             "format": "double",
             "type": "number"
@@ -649,14 +649,14 @@
       "description": "Backward Riccati recursion for a lag, expected lead and cohort nowcasts.",
       "properties": {
         "cohorts": {
-          "description": "Cohort-specific refresh probabilities and equilibrium coefficients.",
+          "description": "One or more cohorts with refresh probabilities and square loadings matching\nthe equation dimension.",
           "items": {
             "$ref": "#/$defs/InformationCohort"
           },
           "type": "array"
         },
         "covariance": {
-          "description": "Same-date structural innovation covariance.",
+          "description": "Square covariance of contemporaneous innovations, with both axes in the\norder of the lag equations.",
           "items": {
             "items": {
               "format": "double",
@@ -667,7 +667,7 @@
           "type": "array"
         },
         "horizon": {
-          "description": "Number of moving-average coefficients including impact.",
+          "description": "Positive count of moving-average coefficient blocks starting with the\ncontemporaneous response.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -699,7 +699,7 @@
           "type": "string"
         },
         "observations": {
-          "description": "Optional complete chronological observations by variable for Whittle inference.",
+          "description": "At least two complete chronological rows in equation order for the Whittle\nlikelihood. Omit to solve only the equilibrium and response moments.",
           "items": {
             "items": {
               "format": "double",
@@ -739,7 +739,7 @@
           "type": "array"
         },
         "covariance": {
-          "description": "Covariance of the fundamental innovations.",
+          "description": "Innovation covariance in the state order of `transition`, before adding\nsignal noise.",
           "items": {
             "items": {
               "format": "double",
@@ -761,7 +761,7 @@
           "type": "array"
         },
         "horizon": {
-          "description": "Number of signal dates retained including today and number of response lags.",
+          "description": "Positive number of retained signal dates including today. This also\nsets the length of the response sequence.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -771,7 +771,7 @@
           "type": "string"
         },
         "observations": {
-          "description": "Optional complete chronological consensus observations for Whittle inference.",
+          "description": "At least two complete chronological rows of consensus observations in state\norder for the Whittle likelihood. Omit to skip likelihood evaluation.",
           "items": {
             "items": {
               "format": "double",
@@ -796,7 +796,7 @@
           "type": "array"
         },
         "transition": {
-          "description": "Stable state transition.",
+          "description": "Stable transition with next-state rows and current-state columns in\nfundamental state order.",
           "items": {
             "items": {
               "format": "double",

@@ -1,3 +1,7 @@
+//! Mixed-frequency reference cases for release selection, joint news and EM.
+//! The same target can be a conditional estimate at one cutoff and an exact
+//! published observation at the next.
+
 use super::*;
 use crate::schema::forecast::{factor_nowcast_example, news_example};
 use finstack_quant_core::Error;

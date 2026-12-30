@@ -1,3 +1,5 @@
+//! Simulation checks track cluster labels, threshold effects and the behavior of invalid
+//! instruments.
 //! Unmodified economic draws compared with independent references in golden/generators.md.
 #[path = "generators_batch.rs"]
 mod batch;

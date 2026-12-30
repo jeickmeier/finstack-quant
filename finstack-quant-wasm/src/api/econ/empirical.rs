@@ -6,9 +6,15 @@ use finstack_quant_econ as econ;
 use wasm_bindgen::prelude::*;
 
 /// Estimate an event-time path for staggered adoption or reversible exposure.
-/// @param spec - Supply panel with integer entities and consecutive periods on a balanced grid and level strictly between zero and one, finite outcomes and boolean treated in input order starting untreated. Give increasing signed horizons omitting -1. Use group_time (optional not_yet and varying_base, both false by default), sun_abraham with never-treated comparisons, dynamic_twfe (other dates pooled into reference), imputation (leads fitted separately on untreated rows), switching for stable switches, or lp_did with projection. Optional rectangular covariates apply except for switching and sun_abraham. For projection give rule absorbing, reversible or one_off, positive stabilization and baseline lengths, first_only and balanced flags, nonnegative outcome_lags and difference_lags and either optional fixed row propensity strictly between zero and one or rectangular entry_covariates for a logit on each retained risk set. Optional unsigned seed requests cluster multiplier bands (draws default 999). Optional sensitivity uses nonnegative relative multiple and smoothness in outcome units on a full grid with a -2 lead and single fixed baseline.
-/// @returns Effects, retained input rows for local contrasts, cluster counts and covariance, equal-horizon pooled post effect, pretrend test, optional bands and conservative sensitivity intervals in outcome units. Missing support or insufficient clusters can withhold inference.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @param spec - Supply panel.entities and panel.periods as integer keys on a balanced grid of at least two consecutive periods. Set panel.level in (0, 1). Align finite outcomes and boolean treated by row. Every unit starts untreated and at least one must enter treatment. Give increasing signed horizons in periods relative to onset, excluding -1. Set method to group_time (not_yet adds units untreated through both endpoints, varying_base uses the preceding period for leads, both default false), sun_abraham with never-treated comparisons, dynamic_twfe (other dates pooled into reference), imputation (leads fitted separately on untreated rows), switching for stable switches, or lp_did with projection. Optional rectangular covariates apply except for switching and sun_abraham. Only lp_did takes projection. Choose rule absorbing, reversible or one_off. Set stabilization to the minimum untreated history and baseline to the number of pre-entry outcomes to average, both positive. Give nonnegative counts of prior levels (outcome_lags) and changes (difference_lags). Set first_only to restrict entry to the first onset and balanced to freeze support across horizons. For control weighting supply either fixed propensity per row in (0, 1) or entry_covariates by row for a logit per risk set. Omit both for equal weights. Optional unsigned 32-bit seed requests cluster multiplier bands (draws default 999, minimum two, panel.level at most draws / (draws + 1)). Optional sensitivity bounds require inference at consecutive leads through -2 and lags from zero with a single fixed baseline. Set relative to a nonnegative multiple of the largest pretrend change and smoothness to the maximum change in trend per period in outcome units.
+/// @returns `events` preserves every requested horizon. Both covariance axes follow `supported`, restricted to horizons with cluster inference. The pooled post effect gives equal weight to every available point estimate at horizon zero or later. Its standard error is absent if any contributor lacks inference or there are no contributors. Results include retained contrast rows, pretrend tests and requested bands and sensitivity intervals.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if panel keys, exposure paths or horizons are invalid, propensity overlap fails, or requested sensitivity bounds lack inference. Also fails if a contrast or its covariance exceeds the finite range.
+/// @see Callaway and Sant’Anna (2021). Difference-in-Differences with Multiple Time Periods. https://doi.org/10.1016/j.jeconom.2020.12.001
+/// @see Sun and Abraham (2021). Estimating dynamic treatment effects in event studies with heterogeneous treatment effects. https://doi.org/10.1016/j.jeconom.2020.09.006
+/// @see Borusyak, Jaravel and Spiess (2024). Revisiting Event-Study Designs: Robust and Efficient Estimation. https://doi.org/10.1093/restud/rdae007
+/// @see de Chaisemartin and D’Haultfœuille (2022). Difference-in-Differences Estimators of Intertemporal Treatment Effects. https://www.nber.org/papers/w29873
+/// @see Dube, Girardi, Jordà and Taylor (2023). A Local Projections Approach to Difference-in-Differences. https://www.nber.org/papers/w31184
 #[wasm_bindgen(js_name = adoption, unchecked_return_type = "generated.econ.AdoptionFit")]
 pub fn adoption(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.AdoptionSpec")] spec: JsValue,
@@ -17,9 +23,11 @@ pub fn adoption(
 }
 
 /// Invert a scalar Anderson–Rubin test on a finite grid or analytically under classical covariance.
-/// @param spec - Supply finite outcome y and treatment vectors and flat row-major controls and instruments matching model labels. Set model.level to fractional coverage between zero and one. Use classical or hc1 for cross sections, or cr0 or cr1 with panel identifiers and no intercept. Supply a strictly increasing finite grid of candidate slopes or omit it for classical analytic inversion.
-/// @returns Accepted components in outcome units per treatment unit, retained row numbers and candidate tests. Missing endpoints denote proven infinite tails. Truncated components stop at a grid boundary. Grid runs describe only the tested points.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @param spec - Supply finite outcome y and treatment vectors and flat row-major controls and instruments matching model labels. Set model.level to fractional coverage between zero and one. Use classical or hc1 for cross sections, or cr0 or cr1 with panel identifiers and no intercept. Supply a nonempty strictly increasing finite grid of candidate slopes in outcome units per treatment unit or omit it for classical analytic inversion.
+/// @returns Accepted components in outcome units per treatment unit, retained row numbers and candidate tests. Missing endpoints denote proven infinite tails. Truncated components stop at a grid boundary. Grid runs describe only the tested points. The accepted mask includes tests with p-values at least 1 minus model.level. Analytic inversion leaves accepted and tests empty.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the grid is empty or unordered, a candidate test is undefined, or analytic inversion lacks a nonsingular classical denominator. Also fails if the reduced-form scales underflow during inversion.
+/// @see Anderson and Rubin (1949). Estimation of the Parameters of a Single Equation in a Complete System of Stochastic Equations. https://www.jstor.org/stable/2236803
 #[wasm_bindgen(js_name = andersonRubinSet, unchecked_return_type = "generated.econ.AndersonRubinSetFit")]
 pub fn anderson_rubin_set(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.AndersonRubinSetSpec")] spec: JsValue,
@@ -28,9 +36,11 @@ pub fn anderson_rubin_set(
 }
 
 /// Solve finite rational inattention with Shannon costs and optional menu deletion.
-/// @param spec - Supply distinct choices, positive state prior summing to one and a state-by-choice values matrix in utility units. Give exactly one positive price in utility per nat or interior capacity in nats. Optional omit names one choice to remove for a second solution under the same constraint.
+/// @param spec - Supply distinct choices, positive state prior summing to one and a state-by-choice values matrix in utility units. Give exactly one positive price in utility per nat or interior capacity in nats. Set omit to an existing choice label to solve a second menu without it under the same constraint. At least one choice must remain.
 /// @returns Baseline policy with state probabilities, marginal shares, active choices, fixed-point diagnostics, price, information in nats and expected utility. Optional changed policy and largest absolute log-odds shift for jointly active alternatives quantify departures from IIA.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the prior, menu or utility dimensions are invalid, the price and capacity conflict, or deletion leaves no choices. Also fails if the policy fails to converge or its probabilities lose normalization.
+/// @see Matějka and McKay (2015). Rational Inattention to Discrete Choices: A New Foundation for the Multinomial Logit Model. https://doi.org/10.1257/aer.20130047
 #[wasm_bindgen(js_name = attention, unchecked_return_type = "generated.econ.AttentionFit")]
 pub fn attention(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.AttentionSpec")] spec: JsValue,
@@ -39,9 +49,11 @@ pub fn attention(
 }
 
 /// Estimate common linear utility slopes for rational inattention across environments.
-/// @param spec - Supply distinct slope names, finite initial coefficients with observed choices active, fixed positive price in utility per nat and nonempty environments. Each environment has ordered choices, a positive normalized state prior, state-by-choice-by-slope x and state-by-choice nonnegative integer counts. Environments solve separate policies at common slopes.
+/// @param spec - Supply 1 to 32 distinct slope names, finite initial coefficients with observed choices active, fixed positive price in utility per nat and nonempty environments. Each environment has ordered choices, a positive normalized state prior, state-by-choice-by-slope x and state-by-choice unsigned 32-bit counts with positive total. Counts weight the likelihood independently of the prior. Environments solve separate policies at common slopes.
 /// @returns Maximum-likelihood coefficients, local observed-information standard errors, log likelihood, iterations and one policy per environment in input order. Price fixes the utility scale.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if an environment has inconsistent axes, no positive counts or an observed choice that is inactive at the starting slopes. Also fails if a policy or likelihood solve fails or the local information cannot be inverted.
+/// @see Matějka and McKay (2015). Rational Inattention to Discrete Choices: A New Foundation for the Multinomial Logit Model. https://doi.org/10.1257/aer.20130047
 #[wasm_bindgen(js_name = attentionLogit, unchecked_return_type = "generated.econ.AttentionLogitFit")]
 pub fn attention_logit(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.AttentionLogitSpec")] spec: JsValue,
@@ -50,9 +62,11 @@ pub fn attention_logit(
 }
 
 /// Estimate consecutive autocovariances and their observation-level influence contributions.
-/// @param spec - Supply at least two finite values ordered from oldest to newest, max_lag from zero to one less than sample size and standardized. Set standardized to true to divide every lag by the nonzero sample variance.
+/// @param spec - Supply at least two finite values on a consecutive equally spaced grid, oldest first, max_lag from zero to one less than sample size and standardized. Set standardized to true to divide every lag by the nonzero lag-zero covariance. Use false for raw autocovariances.
 /// @returns Mean in input units, values from lag zero through max_lag using the full sample divisor, and an observation-by-lag influence matrix. Values and influences are in squared input units for raw estimates or unitless for standardized estimates.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the sample is too short or nonfinite, max_lag is outside the sample, standardization has zero variance, or the influence matrix exceeds the workspace limit. Also fails if a centered lag product or sum overflows.
+/// @see Brockwell and Davis (2016). Introduction to Time Series and Forecasting, 3rd ed. https://doi.org/10.1007/978-3-319-29854-2
 #[wasm_bindgen(js_name = autocovariances, unchecked_return_type = "generated.econ.AutocovarianceFit")]
 pub fn autocovariances(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.AutocovarianceSpec")] spec: JsValue,
@@ -61,9 +75,11 @@ pub fn autocovariances(
 }
 
 /// Decompose the static two-way fixed effect into weighted two-by-two differences.
-/// @param spec - Supply panel with aligned integer entities and consecutive periods on a balanced calendar and level in (0,1), finite outcomes and absorbing boolean treated in row order. Each unit starts untreated and at least two exposure timings including never exposed must occur.
+/// @param spec - Supply panel with aligned integer entities and consecutive periods on a balanced calendar and level in (0,1), finite outcomes and absorbing boolean treated in row order. Each unit starts untreated. Require at least two distinct onset dates, counting never-treated units as a separate group if present. The panel level is validated but no intervals are fitted.
 /// @returns Static effect in outcome units, pair contrasts and shares and signed observation weights for treated rows, including total negative weight.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the panel is unbalanced, exposure reverses or there are fewer than two treatment timings. Also fails if a cohort contrast or weighted effect exceeds the finite range.
+/// @see Goodman-Bacon (2018). Difference-in-Differences with Variation in Treatment Timing. https://www.nber.org/papers/w25018
 #[wasm_bindgen(js_name = bacon, unchecked_return_type = "generated.econ.BaconFit")]
 pub fn bacon(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.BaconSpec")] spec: JsValue,
@@ -72,9 +88,11 @@ pub fn bacon(
 }
 
 /// Bin two series after optional controls and one-way fixed-effect adjustment.
-/// @param spec - Supply finite aligned x and y arrays, bins between one and sample size, optional controls as a finite row matrix without a constant and optional groups as one integer group code per row. Equal x values stay together. Adjusted axes retain the original means.
+/// @param spec - Supply finite aligned x and y arrays, the requested number of equal-count bins (one through the sample size), optional controls as a finite row matrix without a constant and optional groups as one integer group code per row. Equal adjusted x values stay together, so fewer bins may be occupied. Adjusted axes retain the original means.
 /// @returns Mean x and y per occupied bin in increasing adjusted x order, observations per bin and zero-based bin membership in original row order.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the vectors are empty or misaligned, the bin count is out of range, or controls lose rank after removing group means. Also fails if a control adjustment or bin mean exceeds the finite range.
+/// @see Cattaneo, Crump, Farrell and Feng (2024). On Binscatter. https://doi.org/10.1257/aer.20221576
 #[wasm_bindgen(js_name = binscatter, unchecked_return_type = "generated.econ.BinscatterFit")]
 pub fn binscatter(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.BinscatterSpec")] spec: JsValue,
@@ -83,9 +101,11 @@ pub fn binscatter(
 }
 
 /// Fit a censored location-scale model or a truncated normal regression.
-/// @param spec - Supply finite observations y, one row of x per observation and slope names. An intercept is automatic. Set lower or upper or both in outcome units. Values at a limit represent censoring under normal, logistic or extreme_value (minimum type I) errors. Use truncated_normal for a sample drawn strictly inside the limits.
+/// @param spec - Supply finite observations y, one row of x per observation and slope names. An intercept is automatic. Supply empty rows and no names for an intercept alone. Set lower or upper or both in outcome units. Omit a limit for an unbounded tail. With model normal, logistic or extreme_value (minimum type I), values at a limit denote censoring. Use truncated_normal for a sample drawn strictly inside the limits.
 /// @returns Latent coefficients, error scale, observed-information coefficient covariance, log likelihood, fitted means and average McDonald–Moffitt derivatives in slope order. Truncated means condition on inclusion.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the limits are inconsistent, observations lie outside the support, too few are interior, or the design lacks rank. Also fails if likelihood optimization fails or the fitted scale or information matrix is unresolved.
+/// @see Tobin (1958). Estimation of Relationships for Limited Dependent Variables. https://doi.org/10.2307/1907382
 #[wasm_bindgen(js_name = censored, unchecked_return_type = "generated.econ.CensoredFit")]
 pub fn censored(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.CensoredSpec")] spec: JsValue,
@@ -94,9 +114,11 @@ pub fn censored(
 }
 
 /// Fit a pooled binary, ordered or multinomial response and calculate continuous marginal effects.
-/// @param spec - Supply model binary_logit, binary_probit, ordered_logit, ordered_probit or multinomial_logit, predictor names excluding a constant, finite complete rows x, zero-based responses y and distinct categories in code order. All categories must occur. Binary code 1 is the event and multinomial code 0 is the reference. Ordered models fit increasing cuts without a constant. Set effects to average (default), means or an object with profile in original predictor units. Optional binary threshold lies strictly between zero and one and defaults to 0.5. Set brant true for ordered logit slopes or omit to a multinomial category code for a Hausman–McFadden test.
+/// @param spec - Supply model binary_logit, binary_probit, ordered_logit, ordered_probit or multinomial_logit, predictor names excluding a constant, finite complete rows x, zero-based responses y and distinct categories in code order. Each category must occur. Use two categories for binary models and at least three otherwise. Supply more rows than free parameters. Binary code 1 is the event and multinomial code 0 is the reference. Ordered models fit increasing cuts without a constant. Set effects to average (default), means or an object with profile in original predictor units. Optional binary threshold lies strictly between zero and one and defaults to 0.5, with ties classified as positive. Set brant to true to test proportional slopes in ordered logit. For the Hausman–McFadden test set the omit field to the zero-based multinomial category to drop.
 /// @returns Original-unit coefficients and inverse Fisher covariance for independent choices, row probabilities and index scores, classification and confusion counts, slope odds ratios for binary or ordered logit, and category-by-predictor probability derivatives per predictor unit with conditional delta standard errors. Requested diagnostics report unavailable inference for indefinite or singular covariance differences.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if a category is missing, its code is invalid or the requested threshold or diagnostic is incompatible with the model. Also fails if the likelihood fails to converge or the fitted information cannot be resolved numerically.
+/// @see Brant (1990). Assessing Proportionality in the Proportional Odds Model for Ordinal Logistic Regression. https://doi.org/10.2307/2532457
 #[wasm_bindgen(js_name = choice, unchecked_return_type = "generated.econ.ChoiceFit")]
 pub fn choice(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.ChoiceSpec")] spec: JsValue,
@@ -105,9 +127,13 @@ pub fn choice(
 }
 
 /// Test differences in location or scale, or association between paired observations.
-/// @param spec - Supply finite groups as an array of samples. Choose method one_sample_t, paired_t, pooled_t, welch_t, anova, welch_anova, mann_whitney, wilcoxon, kruskal_wallis, van_der_waerden, median, variance_ratio, bartlett, levene, brown_forsythe, siegel_tukey, pearson, spearman or kendall. Pair observations by position for paired_t, two-group wilcoxon and correlations. Use one or two samples for wilcoxon, two for independent comparisons and at least two for omnibus tests. The t tests and wilcoxon accept a null mean or location difference in sample units (default zero). Alternative defaults to two_sided, with less and greater available for non-omnibus tests. Central intervals use level in (0,1), default 0.95. Median ties count below by default, or set median_ties to above or discard.
+/// @param spec - Supply finite groups as an array of samples. Choose method one_sample_t, paired_t, pooled_t, welch_t, anova, welch_anova, mann_whitney, wilcoxon, kruskal_wallis, van_der_waerden, median, variance_ratio, bartlett, levene, brown_forsythe, siegel_tukey, pearson, spearman or kendall. Pair equal-length samples by position for paired_t, two-group wilcoxon and correlations. Use one or two samples for wilcoxon, two for independent comparisons and at least two for omnibus tests. The t tests and wilcoxon accept a null mean or location difference in sample units (first minus second for two groups, default zero). Leave null at zero otherwise. Alternative defaults to two_sided, with less and greater available for non-omnibus tests. Central intervals use level in (0,1), default 0.95. Only the median test accepts median_ties above or discard. The default is below.
 /// @returns Test statistic, reference law, applicable degrees of freedom, p-value and original group sizes. Mean tests and Pearson (n > 3) give central confidence bounds. Rank tests report tied block sizes and discarded zeros. Exact tails apply to untied rank sums and nonzero signed ranks up to 50 observations and untied Kendall up to 30 pairs. Larger or tied samples use normal approximations with a half-unit correction for rank sums and signed ranks. Spearman uses a t approximation.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if group counts or paired lengths are incompatible, options conflict with the test, or the sample gives an undefined statistic. Also fails if the test calculation produces a nonfinite result.
+/// @see Welch (1947). The Generalization of Student's Problem when Several Different Population Variances Are Involved. https://doi.org/10.1093/biomet/34.1-2.28
+/// @see R Core Team. rank tests. https://stat.ethz.ch/R-manual/R-devel/library/stats/html/wilcox.test.html
+/// @see R Core Team. association tests. https://stat.ethz.ch/R-manual/R-devel/library/stats/html/cor.test.html
 #[wasm_bindgen(js_name = compareGroups, unchecked_return_type = "generated.econ.ComparisonFit")]
 pub fn compare_groups(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.ComparisonSpec")] spec: JsValue,
@@ -116,9 +142,11 @@ pub fn compare_groups(
 }
 
 /// Estimate a log-link Poisson quasi-likelihood or NB2 count regression.
-/// @param spec - Supply nonnegative integral counts y, a matching matrix x and slope names. The intercept is automatic. Select poisson or nb2 in model. Optional per-row log offsets (offset) and positive exposures (exposure) default to zero and one respectively. When both are present the offset and natural log exposure add.
+/// @param spec - Supply nonnegative integral counts y below 2^53 with a positive total, a predictor row per count in x and slope names in column order. The intercept is automatic. Select poisson or nb2 in model. Optional per-row log offsets (offset) and positive exposures (exposure) default to zero and one respectively. When both are present the offset and natural log exposure add.
 /// @returns Coefficients, rate ratios and average count derivatives in slope order, fitted counts, robust and model covariance, log likelihood and a one-sided overdispersion test. NB2 reports quadratic variance coefficient alpha.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if counts are fractional, negative, too large or all zero, exposures are nonpositive, or row dimensions disagree. Also fails if the fitted mean is invalid or NB2 dispersion reaches the Poisson boundary.
+/// @see Cameron and Trivedi (1990). Regression-based tests for overdispersion in the Poisson model. https://doi.org/10.1016/0304-4076(90)90014-K
 #[wasm_bindgen(js_name = countRegression, unchecked_return_type = "generated.econ.CountFit")]
 pub fn count_regression(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.CountSpec")] spec: JsValue,
@@ -127,9 +155,11 @@ pub fn count_regression(
 }
 
 /// Estimate a univariate kernel density on a supplied grid.
-/// @param spec - Supply nonempty finite x and grid arrays in common units, kernel gaussian, epanechnikov, triangular or uniform, and bandwidth as {fixed: h} for positive standard deviation h or silverman or sheather_jones for automatic selection on nonconstant data. The latter uses Gaussian direct plug-in pilots.
+/// @param spec - Supply nonempty finite x and grid arrays in common units, kernel gaussian, epanechnikov, triangular or uniform, and bandwidth as {fixed: h} for positive standard deviation h or silverman or sheather_jones for automatic selection on nonconstant data. Sheather–Jones uses Gaussian direct plug-in pilots. For compact kernels h is the kernel standard deviation in x units. The support radius is h times the square root of 5 for Epanechnikov, 6 for triangular or 3 for uniform.
 /// @returns Density per x unit in grid order, actual bandwidth, kernel and observation count.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the grid or sample is empty or nonfinite, the bandwidth is nonpositive, or automatic selection has a constant sample. Also fails if a kernel evaluation or bandwidth calculation exceeds the finite range.
+/// @see Sheather and Jones (1991). A Reliable Data-Based Bandwidth Selection Method for Kernel Density Estimation. https://doi.org/10.1111/j.2517-6161.1991.tb01857.x
 #[wasm_bindgen(js_name = density, unchecked_return_type = "generated.econ.DensityFit")]
 pub fn density(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.DensitySpec")] spec: JsValue,
@@ -138,9 +168,11 @@ pub fn density(
 }
 
 /// Screen for a discontinuity in the running-variable density separately from treatment effects.
-/// @param spec - Supply finite score observations, cutoff, positive bandwidth in score units, polynomial degree one or two and kernel triangular, uniform or epanechnikov. Each side must support every leave-one-out empirical CDF slope. Cutoff ties enter the right side.
+/// @param spec - Supply finite score observations, cutoff, positive fixed half-width bandwidth in score units, polynomial degree one or two and kernel triangular, uniform or epanechnikov. Each side must support every leave-one-out empirical CDF slope. Repeated scores are allowed. Cutoff ties enter the right side.
 /// @returns One-sided densities and right-minus-left difference per score unit with delete-one jackknife standard error and two-sided normal probability when defined.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the degree or bandwidth is invalid or either side lacks enough distinct scores for a leave-one-out slope. Also fails if a density estimate or its jackknife calculation exceeds the finite range.
+/// @see Cattaneo, Jansson and Ma (2020). Simple Local Polynomial Density Estimators. https://doi.org/10.1080/01621459.2019.1635480
 #[wasm_bindgen(js_name = densityJump, unchecked_return_type = "generated.econ.DensityJumpFit")]
 pub fn density_jump(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.DensityJumpSpec")] spec: JsValue,
@@ -149,9 +181,11 @@ pub fn density_jump(
 }
 
 /// Estimate sharp or fuzzy cutoff effects with local linear or quadratic bias correction.
-/// @param spec - Supply finite aligned score, y and optional treatment arrays, a finite cutoff, degree one or two, kernel triangular, uniform or epanechnikov and fractional level in (0, 1). Optional positive bandwidth and bias_bandwidth are half widths in score units. Omitted widths use plug-in squared-error selection on observed support. Ties enter the right side.
+/// @param spec - Supply finite aligned score, y and optional treatment arrays, a finite cutoff, degree one or two, kernel triangular, uniform or epanechnikov and fractional level in (0, 1). Optional positive bandwidth and bias_bandwidth are half widths in score units. Omitted widths use plug-in squared-error selection on observed support. The bias pilot uses degree plus one. Ties enter the right side. Omit treatment for a sharp outcome jump. Supply treatment receipts for a fuzzy effect per treatment unit.
 /// @returns Conventional and robust bias-corrected effects, HC0 standard errors, intervals, effective rows, bandwidths and pilot settings. Fuzzy results linearize the effect ratio.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the arrays disagree in length, a local polynomial lacks support or a fuzzy treatment jump is unidentified. Also fails if the local fit or bias correction exceeds the finite range.
+/// @see Calonico, Cattaneo and Titiunik (2014). Robust Nonparametric Confidence Intervals for Regression-Discontinuity Designs. https://doi.org/10.3982/ECTA11757
 #[wasm_bindgen(js_name = discontinuity, unchecked_return_type = "generated.econ.DiscontinuityFit")]
 pub fn discontinuity(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.DiscontinuitySpec")] spec: JsValue,
@@ -160,9 +194,11 @@ pub fn discontinuity(
 }
 
 /// Calibrate empirical distribution tests against a fixed or re-estimated continuous null by simulation.
-/// @param spec - Supply at least three finite values in sample, test (anderson_darling, kolmogorov_smirnov, cramer_von_mises, watson or lilliefors), distribution, positive simulations and unsigned 32-bit seed. For a specified null supply parameters in sample units as [location, scale] for normal, logistic or gumbel (maxima), [mean] for exponential, [shape, scale] for gamma or weibull, or [df] for chi_squared. Only locations may be nonpositive. Positive-support families require strictly positive observations. Omit parameters for moment fitting on the sample and every replicate. Lilliefors requires fitted normal (sample standard deviation) or exponential.
+/// @param spec - Supply at least three finite values in sample, test (anderson_darling, kolmogorov_smirnov, cramer_von_mises, watson or lilliefors), distribution, positive simulations and unsigned 32-bit seed. For a specified null supply parameters as [location, scale] for normal, logistic or gumbel (maxima), [mean] for exponential, [shape, scale] for gamma or weibull, or [df] for chi_squared. Locations, scales and the exponential mean use sample units. Shape and degrees of freedom are dimensionless. Only locations may be nonpositive. Positive-support families require strictly positive observations. Omit parameters for moment fitting on the sample and every replicate. Lilliefors requires fitted normal (sample standard deviation) or exponential.
 /// @returns Sample size, test, distribution, fitted flag and parameters in input order, dimensionless statistic, plus-one Monte Carlo upper-tail probability, exceedances, simulations and seed. Simulation error depends on replicate count.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the null parameters or sample violate support, the fitted sample is constant, Lilliefors uses an incompatible null, or the simulation exceeds work limits. Also fails if a simulated refit or null probability cannot be computed numerically.
+/// @see Anderson and Darling (1952). Asymptotic Theory of Certain “Goodness of Fit” Criteria Based on Stochastic Processes. https://doi.org/10.1214/aoms/1177729437
 #[wasm_bindgen(js_name = goodnessOfFit, unchecked_return_type = "generated.econ.GoodnessFit")]
 pub fn goodness_of_fit(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.GoodnessSpec")] spec: JsValue,
@@ -171,9 +207,11 @@ pub fn goodness_of_fit(
 }
 
 /// Estimate a normal sample-selection model with correlated outcome and selection errors.
-/// @param spec - Set method to two_step for corrected two-step estimation or joint for full likelihood. Supply y with null for each unobserved outcome, finite outcome regressors x and probit regressors selection on all rows, and slope names names and selection_names. Both equations include an automatic intercept. Include selected and unselected cases and identify the selection correction separately from outcome slopes.
+/// @param spec - Set method to two_step for corrected two-step estimation or joint for full likelihood. Supply y with null for each unobserved outcome, finite outcome regressors x and probit regressors selection on all rows, with column labels names for x and selection_names for selection. Both equations include an automatic intercept. Include a varying selection predictor and both selected and unselected cases and identify the selection correction separately from outcome slopes.
 /// @returns Outcome and probit coefficients with covariance matrices, outcome error scale, error correlation and number of observed outcomes. Two-step outcome covariance includes first-stage uncertainty.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if selection lacks variation, too few outcomes are observed or a design is rank deficient. Also fails if estimation fails or the error scale, correlation or information matrix is numerically unresolved.
+/// @see Heckman (1979). Sample Selection Bias as a Specification Error. https://www.jstor.org/stable/1912352
 #[wasm_bindgen(js_name = heckman, unchecked_return_type = "generated.econ.HeckmanFit")]
 pub fn heckman(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.HeckmanSpec")] spec: JsValue,
@@ -182,9 +220,12 @@ pub fn heckman(
 }
 
 /// Estimate a structural equation with one or more endogenous regressors by k-class instrumental variables.
-/// @param spec - Supply finite outcomes y and flat row-major controls, treatments and excluded instruments with distinct control_names, treatment_names and instrument_names. Set intercept explicitly. Use method fixed with finite kappa (0 for OLS, 1 for 2SLS), liml or fuller with positive alpha. Covariance is classical or hc1 without clusters, or cr0 or cr1 with an integer cluster per row. Include at least one excluded instrument per treatment and positive residual degrees of freedom.
+/// @param spec - Supply finite outcomes y and flat row-major controls, treatments and excluded instruments with distinct control_names, treatment_names and instrument_names. Set intercept explicitly. Use method {fixed: {kappa: k}} with finite k (0 for OLS, 1 for 2SLS), liml or {fuller: {alpha: a}} with positive a. Covariance is classical or hc1 without clusters, or cr0 or cr1 with one integer code per row in clusters. Use empty controls and control_names when there are no exogenous controls. Include at least one excluded instrument per treatment and positive residual degrees of freedom.
 /// @returns Structural coefficients in intercept, control and treatment order, covariance based on structural residuals holding kappa fixed, estimated kappa, ranks, partial strength and joint first-stage tests. Cragg–Donald and Sargan diagnostics require independent homoskedastic errors.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if labels or dimensions disagree, the instruments fail to identify the treatments, or cluster codes conflict with the covariance rule. Also fails if a projection or k-class solve fails numerically.
+/// @see Fuller (1977). Some Properties of a Modification of the Limited Information Estimator. https://doi.org/10.2307/1912683
+/// @see linearmodels. k-class and LIML formulas. https://bashtage.github.io/linearmodels/iv/mathematical-formula.html
 #[wasm_bindgen(js_name = kClass, unchecked_return_type = "generated.econ.KClassFit")]
 pub fn k_class(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.KClassSpec")] spec: JsValue,
@@ -193,9 +234,11 @@ pub fn k_class(
 }
 
 /// Fit local polynomials or robust LOWESS at supplied points.
-/// @param spec - Supply aligned finite x and y arrays and a nonempty grid in x units. Set method to {polynomial: {degree, kernel, bandwidths}} with degree zero through three and positive candidate radii in x units. Use gaussian (standard deviation), triangular, uniform or epanechnikov. Multiple candidates request leave-one-out selection. For robust LOWESS use {lowess: {span, iterations}} with fraction in (0, 1] and a nonnegative count of reweighting passes.
-/// @returns Estimated y values and effective positive-weight counts in grid order, with polynomial bandwidth and optional cross-validation scores.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @param spec - Supply aligned finite x and y arrays and a nonempty grid in x units. Set method to {polynomial: {degree, kernel, bandwidths}} with degree zero through three and positive bandwidths in x units. A bandwidth is a standard deviation for gaussian and a support radius for triangular, uniform or epanechnikov. Multiple candidates request leave-one-out selection. Robust LOWESS needs at least four observations. Use {lowess: {span, iterations}} with fraction in (0, 1] and a nonnegative count of reweighting passes.
+/// @returns Estimated y values and positive-weight counts in grid order. LOWESS has no bandwidth. Cross-validation scores are mean squared errors in candidate order, empty for LOWESS or a single bandwidth.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if a radius or span is invalid or a neighborhood lacks enough independent rows, including during leave-one-out selection. Also fails if a local prediction or validation score exceeds the finite range.
+/// @see Cleveland (1979). Robust Locally Weighted Regression and Smoothing Scatterplots. https://doi.org/10.1080/01621459.1979.10481038
 #[wasm_bindgen(js_name = localSmooth, unchecked_return_type = "generated.econ.LocalSmoothFit")]
 pub fn local_smooth(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.LocalSmoothSpec")] spec: JsValue,
@@ -204,9 +247,11 @@ pub fn local_smooth(
 }
 
 /// Select a named least-squares model and report variance inflation and deletion diagnostics.
-/// @param spec - Supply finite row-major x and aligned y, linear settings including slope names, intercept, covariance and level, and method fixed, forward, backward, bidirectional, best_subset or general_to_specific with a cutoff probability. Forced slope names default to none. Through-origin searches need a forced slope. Set omit_aliases to true for pivoted omission of dependent optional columns (default strict). The Gaussian criterion is bic by default, or aic, hqic or ebic with gamma in [0,1].
+/// @param spec - Supply finite predictor rows x without a constant and aligned y, linear settings including slope names, intercept, covariance and level, and method fixed, forward, backward, bidirectional, best_subset or {general_to_specific: {cutoff: p}} with p in (0, 1). Forced slope names default to none. Through-origin searches need a forced slope. Set omit_aliases to true for pivoted omission of dependent optional columns (default strict). The Gaussian criterion is bic by default, or aic, hqic or {ebic: {gamma: g}} with g in [0, 1]. Fixed and significance-based fits ignore the criterion.
 /// @returns Selected linear fit, evaluated terms and acceptance history, retained forced terms, omitted aliases, slope VIFs, deleted residuals in outcome units and studentized influence measures. Undefined deletion quantities are null. Intervals after selection are unadjusted for search.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if a required term is unknown or aliased, the search exceeds work limits, or the selection statistic is undefined. Also fails if a fit or influence calculation fails numerically.
+/// @see Chen and Chen (2008). Extended Bayesian Information Criteria for Model Selection with Large Model Spaces. https://doi.org/10.1093/biomet/asn034
 #[wasm_bindgen(js_name = modelSearch, unchecked_return_type = "generated.econ.ModelSearchFit")]
 pub fn model_search(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.ModelSearchSpec")] spec: JsValue,
@@ -215,9 +260,11 @@ pub fn model_search(
 }
 
 /// Diagnose univariate or joint normality with moment and characteristic-function tests.
-/// @param spec - Supply rows of finite, aligned observations, with at least eight rows, fewer variables than rows and nonsingular sample correlation. Each inner array contains one observation in variable order.
+/// @param spec - Supply rows of finite, aligned observations, with at least eight rows, fewer variables than rows and nonsingular sample correlation. Each inner array contains one observation in variable order. For a single variable use one-element rows.
 /// @returns Sample size, marginal Jarque-Bera tests in column order and joint Jarque-Bera, Doornik-Hansen, Mardia skewness and kurtosis and Henze-Zirkler tests. Statistics and asymptotic p-values use population divisors and symmetric whitening for joint moment tests.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if rows are too few or ragged, variables are constant or linearly dependent, or pairwise work exceeds the limit. Also fails if whitening or a reference probability cannot be resolved numerically.
+/// @see Mardia (1970). Measures of multivariate skewness and kurtosis with applications. https://doi.org/10.1093/biomet/57.3.519
 #[wasm_bindgen(js_name = normality, unchecked_return_type = "generated.econ.NormalityFit")]
 pub fn normality(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.NormalitySpec")] spec: JsValue,
@@ -226,9 +273,11 @@ pub fn normality(
 }
 
 /// Fit a panel autoregressive distributed lag model in error correction form.
-/// @param spec - Supply distinct driver names and complete finite rows of entity and period integer keys, outcome y and driver vector x in name order. Use at least two entities with full-rank unit fits. Integer period gaps break lag windows. Set order.p >= 1 and order.q >= 0, trend to none, constant or linear and method to mg, pmg or dfe. PMG uses max_iter (default 200) and relative slope tolerance (default 1e-8).
+/// @param spec - Supply distinct driver names and complete finite rows of entity and period integer keys, outcome y and driver vector x in name order. Use at least two entities with full-rank unit fits. Rows may be unbalanced and in any order. Integer period gaps break lag windows. Set order.p >= 1 and order.q >= 0, trend to none, constant or linear and method to mg (equal-weight unit average), pmg (common long-run slopes) or dfe (common slopes and variance). All methods validate the positive PMG update cap max_iter (default 200) and relative slope tolerance in (0, 1) (default 1e-8).
 /// @returns Unit adjustments and short-run terms, long-run outcome per driver unit, covariance, likelihood and convergence diagnostics. Unidentified mean group ratios, nonconverged inference and invalid Hausman comparisons are omitted or null with warnings.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if entity-period keys repeat, lags leave too few rows, unit designs lose rank, innovation variance degenerates or pooled adjustment is unidentified. Also fails if a unit fit or pooled likelihood calculation fails numerically.
+/// @see Pesaran, Shin and Smith (1999). Pooled Mean Group Estimation of Dynamic Heterogeneous Panels. https://doi.org/10.1080/01621459.1999.10474156
 #[wasm_bindgen(js_name = panelArdl, unchecked_return_type = "generated.econ.PanelArdlFit")]
 pub fn panel_ardl(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.PanelArdlSpec")] spec: JsValue,
@@ -237,9 +286,11 @@ pub fn panel_ardl(
 }
 
 /// Fit a binary pooled, Gaussian random-intercept, Mundlak or conditional panel likelihood.
-/// @param spec - Supply names and observation-by-predictor x without an intercept, binary y, aligned integer entities and periods with unique pairs, link logit or probit, and model pooled, random, correlated or conditional. Conditional logit drops constant-outcome entities and omits the intercept. Correlated adds entity means of all predictors. Set quadrature to 5, 7, 10, 15 or 20 nodes for random and correlated models only (default 20).
+/// @param spec - Supply names and observation-by-predictor x without an intercept, numeric y (1 for success, 0 otherwise), aligned integer entities and periods with unique pairs, link logit or probit, and model pooled, random, correlated or conditional. The conditional model requires logit, drops constant-outcome entities and omits the intercept. Correlated adds entity means of all predictors. Random and correlated fits need multiple entities with at least one reporting both outcomes. Use at most 32 parameters including any intercept, entity means and random scale. Set quadrature to 5, 7, 10, 15 or 20 nodes for random and correlated models only (default 20).
 /// @returns Coefficient names, estimates and observed-information standard errors, log likelihood, iterations, retained row indices, excluded entity IDs and optional latent Gaussian scale. Population probabilities follow input order. Mean probability derivatives per predictor unit hold entity means fixed and include delta-method errors. Conditioning omits probabilities and effects.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if keys repeat, the link or quadrature conflicts with the model, or separation or deficient rank prevents identification. Also fails if the panel likelihood fails to converge or the information matrix cannot be resolved numerically.
+/// @see Mundlak (1978). On the Pooling of Time Series and Cross Section Data. https://doi.org/10.2307/1913646
 #[wasm_bindgen(js_name = panelChoice, unchecked_return_type = "generated.econ.PanelChoiceFit")]
 pub fn panel_choice(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.PanelChoiceSpec")] spec: JsValue,
@@ -248,9 +299,12 @@ pub fn panel_choice(
 }
 
 /// Estimate panel coefficients with Driscoll–Kraay or panel-corrected standard errors.
-/// @param spec - Supply finite outcomes y and flat row-major x with one column per name in names. Panel entities and integer periods must identify unique rows. For within fits set intercept false and optionally enable panel time_effects. Pooled fits may include an intercept and a one-step Prais–Winsten correction with ar set to common or individual. Use none for no AR correction. Choose covariance pairwise or casewise with at least two common dates per estimated moment, or driscoll_kraay with an integer bandwidth below the number of dates and a bartlett, parzen, tukey_hanning or quadratic_spectral kernel. Positive b sets scale b + 1. Quadratic spectral uses all dates at positive bandwidth.
+/// @param spec - Supply finite outcomes y and flat row-major x with one column per name in names. Panel entities and integer periods must identify unique rows. Set within to true to absorb entity effects, with intercept false, ar set to none and optional panel.time_effects. Otherwise disable panel.time_effects. Pooled fits may include an intercept and a one-step Prais–Winsten correction with ar set to common or individual. Use none for no AR correction. Choose covariance pairwise or casewise with at least two common dates per estimated moment, or {driscoll_kraay: {bandwidth: b, kernel: k}} with integer b from zero through the retained date count minus one and a bartlett, parzen, tukey_hanning or quadratic_spectral kernel. Positive b sets scale b + 1. Quadratic spectral uses all date pairs at positive bandwidth.
 /// @returns Coefficients in outcome units per predictor unit, sampling covariance and standard errors, transformed residuals, retained source rows, lag or overlap counts and any estimated AR coefficients. Inference is conditional on the AR estimates.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if keys repeat, AR estimates are nonstationary, dates lack overlap, the design loses rank or covariance is indefinite. Also fails if a transformed regression or covariance calculation fails numerically.
+/// @see Driscoll and Kraay (1998). Consistent Covariance Matrix Estimation with Spatially Dependent Panel Data. https://doi.org/10.1162/003465398557825
+/// @see Beck and Katz (1995). What To Do (and Not to Do) with Time-Series Cross-Section Data. https://doi.org/10.2307/2082979
 #[wasm_bindgen(js_name = panelErrors, unchecked_return_type = "generated.econ.PanelErrorsFit")]
 pub fn panel_errors(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.PanelErrorsSpec")] spec: JsValue,
@@ -259,9 +313,11 @@ pub fn panel_errors(
 }
 
 /// Fit first-difference, error-components or Hausman–Taylor panel 2SLS.
-/// @param spec - Supply finite y and flat row-major x and z matrices labelled by names and instruments. Name the endogenous and time-invariant regressors in endogenous and invariant. Use unique entity and integer period keys without time effects. Set method to first_difference with no intercept, invariant columns or variance ratio, error_components with excluded instruments, or hausman_taylor with empty z and instruments. For level models variance_ratio is the nonnegative random-intercept variance divided by idiosyncratic variance, estimated by residual moments when absent.
+/// @param spec - Supply finite y and flat row-major x and z matrices labelled by names and instruments. Give a nonempty subset of names in endogenous. List every time-invariant predictor in invariant. Supply panel.entities and panel.periods as unique integer pairs for at least two entities with panel.time_effects false. Set intercept to add a constant in level models only. Set method to first_difference with no intercept, invariant columns or variance ratio, error_components with excluded instruments, or hausman_taylor with empty z and instruments. For level models variance_ratio is the nonnegative random-intercept variance divided by idiosyncratic variance, estimated by residual moments when absent.
 /// @returns Structural coefficients in named order, entity-clustered CR1 covariance, transformed residuals and original source rows. Returns exact pair support and any estimated variance ratio and quasi-demeaning factors. Each difference is indexed by its later row.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if regressor partitions conflict, the intercept is unsupported, too few consecutive pairs remain or the instruments fail to identify the slopes. Also fails if a transformed instrumental-variable solve fails numerically.
+/// @see Hausman and Taylor (1981). Panel Data and Unobservable Individual Effects. https://doi.org/10.2307/1911406
 #[wasm_bindgen(js_name = panelIv, unchecked_return_type = "generated.econ.PanelIvFit")]
 pub fn panel_iv(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.PanelIvSpec")] spec: JsValue,
@@ -270,9 +326,11 @@ pub fn panel_iv(
 }
 
 /// Test entity effects, slope consistency, serial dependence or unequal unit variances in a static panel.
-/// @param spec - Supply data with distinct slope names, finite row-major x without a constant, aligned y, entity codes and ordinal periods with unique integer pairs. Choose method fixed_f, random_lm, hausman (common within variance), wooldridge_ar (consecutive triples, entity CR1) or modified_wald (mean squared within residuals).
+/// @param spec - Supply data with distinct slope names, finite predictor rows x without a constant, aligned y, entity codes and ordinal periods with unique integer pairs. Choose method fixed_f, random_lm, hausman (common within variance), wooldridge_ar (consecutive triples, entity CR1) or modified_wald (mean squared within residuals).
 /// @returns Test statistic, reference law, degrees of freedom, upper-tail probability and original source rows. Singular comparisons and insufficient samples raise a validation error.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the panel lacks required observations, regressors are unidentified or a covariance contrast is singular. Also fails if the variance or test statistic cannot be resolved numerically.
+/// @see Hausman (1978). Specification Tests in Econometrics. https://doi.org/10.2307/1913827
 #[wasm_bindgen(js_name = panelTest, unchecked_return_type = "generated.econ.PanelTestFit")]
 pub fn panel_test(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.PanelTestSpec")] spec: JsValue,
@@ -281,9 +339,11 @@ pub fn panel_test(
 }
 
 /// Tune a Gaussian elastic-net path with optional adaptive penalties and post-selection OLS.
-/// @param spec - Supply data as a penalized specification with aligned release rows, named observation-major predictors, outcome vector, alpha from zero (ridge) to one (lasso), descending positive lambdas and optional mean imputation. Use ordered validation origins or integer fold_ids per row for exchangeable refit rows. Optional adaptive settings give a positive ridge pilot lambda, exponent gamma and minimum absolute standardized pilot slope floor. Without a criterion minimize equal-fold MSE or give one fixed penalty. Alternatively select by aic, bic, hqic or ebic with gamma in [0,1] using active parameter counts. Set post_ols to true for a classical refit at 95 percent coverage (default false).
+/// @param spec - Supply data as a penalized specification with aligned release rows, named observation-major predictors, outcome vector, alpha from zero (ridge) to one (lasso), descending positive lambdas and optional mean imputation. Use ordered validation origins or integer fold_ids per row for exchangeable refit rows. The latter require at least two distinct refit labels, empty origins and zero gap. Optional adaptive weighting requires positive alpha, ridge pilot lambda, exponent gamma and floor on absolute standardized pilot slopes. Without a criterion minimize equal-fold MSE or give one fixed penalty. An explicit criterion aic, bic, hqic or {ebic: {gamma: g}} with g in [0, 1] uses active parameter counts and overrides validation MSE. Set post_ols to true for a classical refit at 95 percent coverage (default false).
 /// @returns Path, selected model and splits, sorted fold labels, adaptive L1 factors and information scores when requested. Slopes use original predictor units. Post-selection OLS intervals are unadjusted for tuning or selection.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if penalties are unordered, partitions are incompatible or undersized, a validation set is empty, or the requested OLS refit lacks rank. Also fails if a penalized fit fails to converge or a path score exceeds the finite range.
+/// @see Zou (2006). The Adaptive Lasso and Its Oracle Properties. https://doi.org/10.1198/016214506000000735
 #[wasm_bindgen(js_name = penaltyPath, unchecked_return_type = "generated.econ.PenaltyPathFit")]
 pub fn penalty_path(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.PenaltyPathSpec")] spec: JsValue,
@@ -292,9 +352,12 @@ pub fn penalty_path(
 }
 
 /// Fit multiple linear quantiles with analytic or pairs-bootstrap inference.
-/// @param spec - Supply finite y and flat row-major x with one column per unique slope name in names, intercept flag and strictly increasing quantiles in (0,1). Set solver.kind to interior_point (exact order statistics for intercept-only models) or irls with positive max_iterations and relative tolerance in (0,1). Set inference.kind to hall_sheather for iid residual sparsity with the 95% rule, powell with positive Gaussian bandwidth in response units, or pairs with settings containing seed, replications (at least two), level in (0,1) and optional row-aligned cluster IDs.
+/// @param spec - Supply finite y and flat row-major x with one column per unique slope name in names, intercept flag and strictly increasing quantiles in (0,1). Require more rows than fitted terms. Use empty x and names with only an intercept. Set solver.kind to interior_point (exact order statistics for intercept-only models) or irls with positive max_iterations and relative tolerance in (0,1). Set inference.kind to hall_sheather for iid residual sparsity with the 95% rule, powell with positive Gaussian bandwidth in response units, or pairs with settings containing a 32-bit unsigned seed, replications (at least two, default 999), level in (0, 1) (default 0.95) and optional row-aligned cluster IDs in clusters. Whole-cluster resampling requires at least two groups.
 /// @returns Quantile-major coefficients (constant first), fitted responses, residuals, summed check losses, iteration counts, objective gap bounds and solver feasibility diagnostics. Analytic inference includes bandwidths, covariance matrices and coefficient standard errors. Pairs inference reports flattened quantile-major bootstrap summaries, including failed draws.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if probabilities are unordered or outside (0, 1), the design lacks rank, or an inference bandwidth or bootstrap setting is invalid. Also fails if the solver cannot certify the fit or a covariance calculation fails numerically.
+/// @see Hall and Sheather (1988). On the Distribution of a Studentized Quantile. https://doi.org/10.1111/j.2517-6161.1988.tb01735.x
+/// @see Koenker and Bassett (1978). Regression Quantiles. https://doi.org/10.2307/1913643
 #[wasm_bindgen(js_name = quantileInference, unchecked_return_type = "generated.econ.QuantileInferenceFit")]
 pub fn quantile_inference(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.QuantileInferenceSpec")] spec: JsValue,
@@ -303,9 +366,11 @@ pub fn quantile_inference(
 }
 
 /// Test consecutive residuals or fit aligned mean or volatility equations and diagnose their innovations.
-/// @param spec - Supply finite chronological y, test and optional x (row-major regressors excluding an automatic intercept) or volatility (GARCH settings). Omit both for residuals. reset requires x and order (highest fitted power, at least two). likelihood_ratio and score require x and additions (aligned extra columns). white, breusch_pagan, glejser, harvey and breusch_godfrey require x. Supply positive lag order for breusch_godfrey, arch, box_pierce and ljung_box, with optional fit_df (default zero) for the last three. bds needs order (embedding dimension at least two) and positive epsilon in innovation units. durbin_watson and sign_bias take no options. Supply standardized innovations for sign_bias.
+/// @param spec - Supply at least three consecutive finite observations in y, test and optional x (predictor rows excluding the automatic intercept) or volatility (GARCH settings). Omit both for residuals. reset requires x and order (highest fitted power, at least two). likelihood_ratio and score require x and additions (aligned extra columns). white, breusch_pagan, glejser, harvey and breusch_godfrey require x. Supply positive lag order for breusch_godfrey, arch, box_pierce and ljung_box, with optional fit_df (default zero) for the last three. bds needs order (embedding dimension at least two, leaving at least three embedded rows) and positive epsilon in innovation units. Require order below the row count for every test using it. Omit order, additions, epsilon and fit_df outside their listed tests. Never combine x and volatility. Use durbin_watson without a lag order. For sign_bias omit x and supply standardized innovations directly or use volatility.
 /// @returns Test, effective row count, dimensionless statistic, law, applicable degrees of freedom and nominal p-value. Durbin-Watson is descriptive. Fitted degrees reduce portmanteau degrees or the ARCH multiplier.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the test and options conflict, lag or power order is invalid or a required regression lacks variation or rank. Also fails if a fitted innovation or diagnostic statistic exceeds the finite range.
+/// @see Ljung and Box (1978). On a measure of lack of fit in time series models. https://doi.org/10.1093/biomet/65.2.297
 #[wasm_bindgen(js_name = regressionDiagnostic, unchecked_return_type = "generated.econ.DiagnosticFit")]
 pub fn regression_diagnostic(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.DiagnosticSpec")] spec: JsValue,
@@ -314,9 +379,13 @@ pub fn regression_diagnostic(
 }
 
 /// Fit robust regression with empirical score sandwich uncertainty.
-/// @param spec - Supply finite y and flat row-major x with one column per unique slope name in names, intercept flag, positive max_iterations per refinement and relative tolerance in (0,1). Set method.kind to huber (cutoff 1.345), bisquare (4.685), fast_s or mm. For fast_s and mm provide a nonnegative 32-bit seed and positive starts for elemental subsamples, with more than twice as many observations as coefficients. S uses the normalized bisquare at 1.54764 and target 0.5. MM retains that scale while refining at 4.685.
+/// @param spec - Supply finite y and flat row-major x with one column per unique slope name in names, intercept flag, positive max_iterations per refinement and relative tolerance in (0,1). Use empty x and names for an intercept alone. Set method.kind to huber (cutoff 1.345), bisquare (4.685), fast_s or mm. For fast_s and mm provide a nonnegative 32-bit seed and positive starts for elemental subsamples, with more than twice as many observations as coefficients. S uses the normalized bisquare at 1.54764 and target 0.5. MM retains that scale while refining at 4.685.
 /// @returns Coefficients in design order (constant first), scale in response units, fitted responses, residuals, final weights, refinement counts, covariance and standard errors. Sandwich errors assume independent observations with conditionally symmetric errors and a regular score derivative.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the design or iteration settings are invalid, residual scale is zero, or no full-rank Fast-S start has positive scale. Also fails if the scale equation or robust refinement fails to converge.
+/// @see Huber (1964). Robust Estimation of a Location Parameter. https://doi.org/10.1214/aoms/1177703732
+/// @see Salibián-Barrera and Yohai (2006). A Fast Algorithm for S-Regression Estimates. https://doi.org/10.1198/106186006X113629
+/// @see Yohai (1987). High Breakdown-Point and High Efficiency Robust Estimates for Regression. https://doi.org/10.1214/aos/1176350366
 #[wasm_bindgen(js_name = resistant, unchecked_return_type = "generated.econ.ResistantFit")]
 pub fn resistant(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.ResistantSpec")] spec: JsValue,
@@ -325,9 +394,12 @@ pub fn resistant(
 }
 
 /// Estimate multiway cluster or Conley spatial and space-time covariance for least squares.
-/// @param spec - Supply regression with finite design rows x, outcomes y, slope names, intercept flag and optional inverse-variance weights. For clustering, supply groups as one string vector per dimension and optionally adjust each intersection by CR1 (default false). Otherwise supply conley with coordinates in row order, metric euclidean in cutoff units or haversine for latitude and longitude in degrees with cutoff in km, positive cutoff and bartlett (false for uniform inclusive). Optional integer periods and max_lag together add a Bartlett time taper. Set project to true to truncate negative eigenvalues instead of rejecting indefinite estimates.
+/// @param spec - Supply regression with finite design rows x, outcomes y, slope names, intercept flag and optional inverse-variance weights. For clustering, supply regression.groups as one string vector per dimension and set adjust to true for CR1 at each intersection (default false). For spatial covariance use empty groups, leave adjust false and supply conley with coordinates in row order, metric euclidean in cutoff units or haversine for latitude and longitude in degrees with cutoff in km (latitude within ±90 and longitude within ±180), positive cutoff and bartlett (false for uniform inclusive). Optional integer periods and max_lag together add a Bartlett time taper. A max_lag of zero restricts pairs to the same period. Set project (default false) to true to truncate negative eigenvalues instead of rejecting indefinite estimates.
 /// @returns Coefficient labels, estimates, covariance and standard errors in original units, counts by increasing cluster intersection mask and number of clipped eigenvalues.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if cluster and spatial options conflict, groups or coordinates are invalid, the design lacks rank or covariance is indefinite without projection. Also fails if the covariance eigensolver fails or a weighted sum overflows.
+/// @see Cameron, Gelbach and Miller (2011). Robust Inference With Multiway Clustering. https://doi.org/10.1198/jbes.2010.07136
+/// @see Conley (1999). GMM Estimation with Cross Sectional Dependence. https://doi.org/10.1016/S0304-4076(98)00084-0
 #[wasm_bindgen(js_name = sandwich, unchecked_return_type = "generated.econ.SandwichFit")]
 pub fn sandwich(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.SandwichSpec")] spec: JsValue,
@@ -336,9 +408,11 @@ pub fn sandwich(
 }
 
 /// Fit a clamped B-spline with optional linear controls and smoothing penalty.
-/// @param spec - Supply aligned finite x and y arrays, a grid within the x range, degree one through five and strictly increasing interior knots in x units. Use penalty none, {ridge: lambda} or {roughness: lambda} with positive lambda on squared coefficients or squared second differences. Optional controls and grid_controls are matched row matrices with equal widths and no constant.
+/// @param spec - Supply aligned finite x and y arrays, a grid within the x range, degree one through five and strictly increasing interior knots in x units. Use penalty none, {ridge: lambda} or {roughness: lambda} with positive lambda on squared coefficients or squared second differences. Roughness requires at least three basis columns (degree + 1 + knot count). Supply controls and grid_controls together as unpenalized row matrices in observation and prediction order, with equal widths and no constant.
 /// @returns Predictor grid, fitted responses, basis rows and coefficients in increasing basis order followed by control coefficients.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if knots are unordered or outside the interior, grid points require extrapolation, controls conflict, or the penalized design lacks rank. Also fails if the basis or fitted response exceeds the finite range.
+/// @see Eilers and Marx (1996). Flexible smoothing with B-splines and penalties. https://doi.org/10.1214/ss/1038425655
 #[wasm_bindgen(js_name = spline, unchecked_return_type = "generated.econ.SplineFit")]
 pub fn spline(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.SplineSpec")] spec: JsValue,
@@ -347,9 +421,11 @@ pub fn spline(
 }
 
 /// Estimate a static panel regression by transformation or categorical absorption.
-/// @param spec - Supply data with distinct slope names, finite row-major x excluding a constant, aligned y, integer entities and ordinal periods with unique pairs. Choose method between (equal entity weights), first_difference (adjacent dates only), random (Swamy–Arora GLS), mundlak (add means of varying slopes) or absorb (supply effects as one or more categorical code vectors, each aligned with y, including every desired effect). Omit effects otherwise. Set level strictly between zero and one. Optional covariance defaults to classical and allows entity or two-way entity-period CR0 or CR1 except two-way for between.
+/// @param spec - Supply data with distinct slope names, finite predictor rows x excluding a constant, aligned y, integer entities and ordinal periods with unique pairs. Choose method between (equal entity weights), first_difference (adjacent dates only), random (Swamy–Arora GLS), mundlak (add means of varying slopes) or absorb (supply effects as one or more categorical code vectors, each aligned with y, including every desired effect). Omit effects otherwise. Set level strictly between zero and one. Optional covariance defaults to classical and allows cr0 or cr1 for entity clustering. Use cr0_two_way or cr1_two_way for entity-period clustering except with between.
 /// @returns Linear fit with transformed residuals, original source rows per estimate row and applicable variance components or absorption diagnostics. First differences and absorbed regressions omit a constant.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if keys repeat, the transformation leaves too few independent rows, or effects or covariance conflict with the method. Also fails if the absorption projection or transformed solve fails numerically.
+/// @see Swamy and Arora (1972). The Exact Finite Sample Properties of the Estimators of Coefficients in the Error Components Regression Models. https://ideas.repec.org/a/ecm/emetrp/v40y1972i2p261-75.html
 #[wasm_bindgen(js_name = staticPanel, unchecked_return_type = "generated.econ.StaticPanelFit")]
 pub fn static_panel(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.StaticPanelSpec")] spec: JsValue,
@@ -358,9 +434,11 @@ pub fn static_panel(
 }
 
 /// Estimate first-order dynamic panels by difference or system GMM.
-/// @param spec - Supply panel with aligned integer entities and periods, finite outcome levels y, control names and row-major levels x, inclusive min_lag and max_lag from two onward and two_step for efficient weighting. Gaps restart history. Set system for additional level equations, collapse to pool dates by lag, components to a positive number of leading normalized lag instruments or null to keep all, and windmeijer for corrected two-step uncertainty only. Retain more issuers than instruments. Controls must be strictly exogenous and level instruments orthogonal to issuer effects.
+/// @param spec - Supply panel with aligned integer entities and periods, finite outcome levels y, control names and flat row-major levels x excluding a constant (empty for no controls), inclusive min_lag and max_lag from two through the row count minus one and two_step for efficient weighting. Gaps restart history. Set system for additional level equations, collapse to pool dates by lag, components to a positive number of leading normalized lag instruments or omit it to keep all, and windmeijer for corrected two-step uncertainty only. Retain more issuers than instruments. Controls must be strictly exogenous and level instruments orthogonal to issuer effects.
 /// @returns The estimate contains common slopes in original units, issuer-robust covariance, differenced residuals, serial tests and a Hansen test for overidentified two-step fits. Also returns level residuals, instrument metadata and any projection loadings.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if the lag window is invalid, too few issuers contribute, a component boundary is unresolved, or correction is requested without two-step weighting. Also fails if the moment solve or two-step weighting fails numerically.
+/// @see Blundell and Bond (1998). Initial conditions and moment restrictions in dynamic panel data models. https://doi.org/10.1016/S0304-4076(98)00009-8
 #[wasm_bindgen(js_name = systemGmm, unchecked_return_type = "generated.econ.SystemGmmFit")]
 pub fn system_gmm(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.SystemGmmSpec")] spec: JsValue,
@@ -369,9 +447,12 @@ pub fn system_gmm(
 }
 
 /// Fit seemingly unrelated regressions or projected-design three-stage least squares on common rows.
-/// @param spec - Supply unique rows and at least two named equations with aligned y, observation-major x and column names. Include any constant explicitly. Choose method sur (default), iterated_sur or three_stage. For SUR, optional restrictions give independent weights over stacked coefficients and a target. For three_stage, supply instruments as one shared matrix or one per equation with all exogenous columns. Distinct projections require cross-equation exogeneity and orthogonality to the other first-stage errors. Iterated SUR stops at a relative coefficient tolerance of 1e-8 or fails after max_iterations (default 100).
+/// @param spec - Supply unique row labels in rows and at least two named equations, no more than the row count, with aligned y, observation-major x and column names. Include any constant explicitly. Choose method sur (default), iterated_sur or three_stage. For SUR, optional restrictions give independent weights over stacked coefficients and a target. For three_stage, omit restrictions and supply instruments as an array containing one shared matrix or one per equation with all exogenous columns. Each matrix needs at least as many columns as the corresponding equation and at most as many as there are rows. Distinct projections require cross-equation exogeneity and orthogonality to the other first-stage errors. Iterated SUR stops at relative coefficient tolerance in (0, 1) (default 1e-8) or fails after max_iterations (positive, default 100).
 /// @returns Equation-major coefficients in supplied units, model covariance, standard errors, structural fitted values and residuals, McElroy R squared and convergence details. Error covariances divide by the row count. Gaussian log likelihood is available for SUR only.
-/// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+/// @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+/// @throws Error - Throws for malformed fields or if equations or instruments are misaligned, restrictions are dependent, identification fails or residual covariance is singular. Also fails if the restriction solve fails numerically or iterated SUR exhausts its update budget.
+/// @see Zellner (1962). An Efficient Method of Estimating Seemingly Unrelated Regressions and Tests for Aggregation Bias. https://doi.org/10.1080/01621459.1962.10480664
+/// @see Zellner and Theil (1962). Three-Stage Least Squares: Simultaneous Estimation of Simultaneous Equations. https://doi.org/10.2307/1911287
 #[wasm_bindgen(js_name = systems, unchecked_return_type = "generated.econ.SystemFit")]
 pub fn systems(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.SystemSpec")] spec: JsValue,

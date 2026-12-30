@@ -22,12 +22,15 @@ from finstack_quant.econ import GarchFit as _host_GarchFit
 from finstack_quant.econ import IvFit as _host_IvFit
 from finstack_quant.econ import KalmanFit as _host_KalmanFit
 from finstack_quant.econ import LinearFit as _host_LinearFit
+from finstack_quant.econ import LogitFit as _host_LogitFit
 from finstack_quant.econ import PcaFit as _host_PcaFit
 from finstack_quant.econ import PredictiveDistribution as _host_PredictiveDistribution
+from finstack_quant.econ import QuantileFit as _host_QuantileFit
 from finstack_quant.econ import RegimeFit as _host_RegimeFit
 from finstack_quant.econ import ReportFit as _host_ReportFit
 from finstack_quant.econ import ResidualDependence as _host_ResidualDependence
 from finstack_quant.econ import RiskReplay as _host_RiskReplay
+from finstack_quant.econ import RobustFit as _host_RobustFit
 from finstack_quant.econ import RollingFit as _host_RollingFit
 from finstack_quant.econ import SignalHorizon as _host_SignalHorizon
 from finstack_quant.econ import SignalStudy as _host_SignalStudy
@@ -57,7 +60,7 @@ class AccuracyMetrics(TypedDict):
     """
     model: str
     """
-    Matched model name.
+    Exact identifier of the model scored on this group's common sample.
     """
     proportions: NotRequired[list[float] | None]
     """
@@ -171,15 +174,16 @@ class AdoptionCell(TypedDict):
     """
     horizon: int
     """
-    Signed target offset.
+    Target period minus `origin` in calendar steps.
     """
     origin: int
     """
-    Calendar period of the transition.
+    Calendar period of the focal onset or exit.
     """
     propensity: NotRequired[list[float] | None]
     """
-    Fixed or fitted entry probabilities in switch-row then control-row order.
+    Entry probabilities in switch-row then control-row order, absent
+    without a fixed or fitted propensity adjustment for this cell.
     """
     switch_rows: list[int]
     """
@@ -193,6 +197,12 @@ class AdoptionCell(TypedDict):
 AdoptionMethod: TypeAlias = Literal["group_time", "sun_abraham", "dynamic_twfe", "imputation", "switching", "lp_did"]
 """
 Construction of the treatment contrast.
+
+Use `GroupTime` for explicit cohort comparisons and `SunAbraham` for
+interactions relative to never-treated units. `DynamicTwfe` fits one
+coefficient per event time across cohorts. `Imputation` instead learns
+the untreated outcome model on unexposed rows. Only `Switching` and
+`LpDid` can accommodate reversals, subject to the projection rule.
 """
 
 class AggregateLawFitDensity(TypedDict):
@@ -206,7 +216,7 @@ class AggregateLawFitDensity(TypedDict):
     """
     iterations: int
     """
-    Accepted Newton steps.
+    Accepted Newton updates before the standardized residual reached tolerance.
     """
     log_normalizer: float
     """
@@ -215,7 +225,7 @@ class AggregateLawFitDensity(TypedDict):
     method: Literal["density"]
     nodes: list[float]
     """
-    Ordered asset quadrature nodes.
+    Asset levels in increasing order, eight nodes per integration panel.
     """
     probabilities: list[float]
     """
@@ -227,7 +237,7 @@ class AggregateLawFitDensity(TypedDict):
     """
     residual: float
     """
-    Largest absolute standardized moment error.
+    Largest absolute standardized moment error across all fitted orders.
     """
 
 class AggregateLawFitDenHaan(TypedDict):
@@ -264,12 +274,15 @@ class AggregateLawSpecDensity(TypedDict):
 
     bounds: list[float]
     """
-    Finite lower and upper asset limits.
+    Finite lower and upper asset levels in increasing order, strictly bracketing the mean.
     """
     method: Literal["density"]
     moments: list[float]
     """
-    Mean followed by centered moments of orders two through six at most.
+    Two to six entries in asset units raised to the corresponding power.
+    Supply an interior mean followed by central moments from order two
+    onward. Variance must lie strictly between zero and
+    `(upper − mean) × (mean − lower)`.
     """
     segments: int
     """
@@ -283,11 +296,12 @@ class AggregateLawSpecDenHaan(TypedDict):
 
     coefficients: list[float]
     """
-    Intercept, log capital slope and log productivity slope.
+    Coefficients `[a, b, c]` of `log K(t+1) = a + b log K(t) + c z(t)`,
+    where `z` denotes a log productivity deviation.
     """
     initial: float
     """
-    Starting aggregate capital, strictly positive.
+    Positive aggregate capital at date zero, used only to initialize the recursion.
     """
     method: Literal["den_haan"]
     productivity: list[float]
@@ -296,7 +310,7 @@ class AggregateLawSpecDenHaan(TypedDict):
     """
     reference: list[float]
     """
-    Positive realized levels following each productivity observation.
+    Nonempty positive realized levels, one per productivity value, used only for scoring.
     """
 
 Aggregation: TypeAlias = Literal["sum", "last", "average"]
@@ -338,7 +352,8 @@ class AnnouncementEffect(TypedDict):
 
     abnormal: list[float]
     """
-    Daily decimal return less fitted market-model return in event-window order.
+    Daily decimal return less fitted market-model return, earliest event session first.
+    Empty if any required session is missing.
     """
     car: NotRequired[float | None]
     """
@@ -354,7 +369,8 @@ class AnnouncementEffect(TypedDict):
     """
     issuer: str
     """
-    Issuer supplied with the announcement.
+    Identifier shared with the source return series and used as the issuer cluster for
+    inference.
     """
     overlaps: bool
     """
@@ -366,7 +382,8 @@ class AnnouncementEffect(TypedDict):
     """
     unavailable: NotRequired[str | None]
     """
-    Reason the event was excluded from the mean.
+    Reason a cumulative return could not be computed, absent for complete windows. An
+    overlap alone does not exclude an announcement.
     """
 
 class ArSpectrumSpec(TypedDict):
@@ -376,7 +393,7 @@ class ArSpectrumSpec(TypedDict):
 
     frequency: list[float]
     """
-    Strictly increasing frequencies from zero to 0.5 cycles per observation.
+    Nonempty, strictly increasing frequencies from zero to 0.5 cycles per observation.
     """
     intercept: bool
     """
@@ -537,7 +554,8 @@ class ArdlReferenceSimulation(TypedDict):
     kind: Literal["simulation"]
     periods: NotRequired[int | None]
     """
-    Effective regression rows per draw, defaulting to the estimation sample size.
+    Effective regression rows per draw, strictly above the selected equation
+    rank. Defaults to the estimation sample size.
     """
     seed: int
     """
@@ -547,6 +565,10 @@ class ArdlReferenceSimulation(TypedDict):
 ArdlReference: TypeAlias = ArdlReferenceAsymptotic | ArdlReferenceCritical | ArdlReferenceSimulation
 """
 Source of the I(0) and I(1) critical points.
+
+Count both branches of an asymmetric driver separately. Only `Simulation`
+supplies tail probabilities. The other choices classify the observed
+statistic using the supplied or tabulated cutoffs alone.
 """
 
 class ArdlScore(TypedDict):
@@ -560,7 +582,7 @@ class ArdlScore(TypedDict):
     """
     order: ArdlOrder
     """
-    Outcome and driver lag counts.
+    Candidate outcome lag count and largest included driver lag.
     """
     spectral_radius: float
     """
@@ -574,6 +596,10 @@ class ArdlScore(TypedDict):
 class ArdlSpec(TypedDict):
     """
     A common set of drivers and a predeclared grid of lag orders.
+
+    [`crate::ardl()`] requires the lags of the largest candidate orders
+    even when fitting a shorter equation. A missing quarter can therefore
+    exclude several target dates from every score.
     """
 
     names: list[str]
@@ -590,7 +616,8 @@ class ArdlSpec(TypedDict):
     """
     start: NotRequired[int | None]
     """
-    Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.
+    Earliest fiscal quarter for outcomes and their lagged inputs, inclusive.
+    Omit to allow the entire supplied history.
     """
 
 class ArfimaFixed(TypedDict):
@@ -631,7 +658,8 @@ class ArfimaSpec(TypedDict):
     """
     fixed: NotRequired[ArfimaFixed | None]
     """
-    Optional parameter point, requiring an explicit d.
+    Omit to estimate parameters. A fixed point requires an explicit `d`,
+    exactly `p` AR slopes, `q` MA slopes and positive innovation variance.
     """
     horizon: int
     """
@@ -643,11 +671,11 @@ class ArfimaSpec(TypedDict):
     """
     method: ArfimaMethod
     """
-    Initialization and likelihood convention.
+    History convention selecting the scored rows and how the cutoff is applied.
     """
     p: int
     """
-    Number of autoregressive coefficients.
+    Number of ordinary AR lags, zero to omit autoregression.
     """
     periods: NotRequired[list[int] | None]
     """
@@ -655,7 +683,7 @@ class ArfimaSpec(TypedDict):
     """
     q: int
     """
-    Number of moving-average coefficients.
+    Number of MA lags using positive innovation signs, zero to omit.
     """
     truncation: int
     """
@@ -665,7 +693,7 @@ class ArfimaSpec(TypedDict):
     """
     y: list[float]
     """
-    Finite observations in chronological order.
+    Finite levels on a regular chronological grid, in consistent units.
     """
 
 class ArimaSpec(TypedDict):
@@ -712,7 +740,9 @@ class AttentionEnvironment(TypedDict):
     """
     counts: list[list[int]]
     """
-    Observed nonnegative frequencies by state and choice, conditional on realized states.
+    Nonnegative integer counts by state then local choice. At least one
+    count in each environment must be positive. These counts weight the
+    log likelihood independently of the subjective state prior.
     """
     prior: list[float]
     """
@@ -720,7 +750,8 @@ class AttentionEnvironment(TypedDict):
     """
     x: list[list[list[float]]]
     """
-    State-by-choice-by-coefficient characteristics for linear utility.
+    Characteristics indexed by state, local choice and shared coefficient,
+    with the final axis in `AttentionLogitSpec.names` order.
     """
 
 class AttentionLogitSpec(TypedDict):
@@ -798,19 +829,22 @@ class AttentionSpec(TypedDict):
 
     capacity: NotRequired[float | None]
     """
-    Interior information budget in nats, exclusive of price.
+    Interior information budget in nats. Supply only when `price` is absent.
     """
     choices: list[str]
     """
-    Ordered nonempty distinct choice labels.
+    Distinct nonempty labels identifying utility columns and optional menu deletion.
     """
     omit: NotRequired[str | None]
     """
-    Optionally remove this label and solve again at the same price or capacity.
+    Optional existing choice label to remove for a second solve under the
+    same price or capacity. At least one choice must remain. Omit to solve
+    only the original menu.
     """
     price: NotRequired[float | None]
     """
-    Utility paid per nat of mutual information, positive and exclusive of capacity.
+    Positive utility cost per nat of mutual information. Supply exactly
+    when `capacity` is absent. A capacity constraint implies its own price.
     """
     prior: list[float]
     """
@@ -836,7 +870,8 @@ class AutocovarianceFit(TypedDict):
     """
     values: list[float]
     """
-    Raw or variance-standardized values at lags zero through the maximum.
+    One estimate per lag starting at zero, in squared observation units or
+    dimensionless when standardized.
     """
 
 class AutocovarianceSpec(TypedDict):
@@ -854,7 +889,8 @@ class AutocovarianceSpec(TypedDict):
     """
     values: list[float]
     """
-    Finite observations in chronological order.
+    At least two finite observations on a consecutive, equally spaced grid, oldest
+    first.
     """
 
 class BaconPair(TypedDict):
@@ -876,7 +912,7 @@ class BaconPair(TypedDict):
     """
     share: float
     """
-    Normalized nonnegative comparison share.
+    Nonnegative weight in the static coefficient, normalized across comparison pairs.
     """
     treated: int
     """
@@ -890,7 +926,7 @@ class BaconWeight(TypedDict):
 
     row: int
     """
-    Zero-based original input row.
+    Zero-based exposed observation index before sorting by unit and period.
     """
     weight: float
     """
@@ -909,7 +945,7 @@ class BalanceAccounts(TypedDict):
     """
     output: list[float]
     """
-    Nonnegative gross output per sector.
+    Nonnegative gross outputs shared by both axes in sector order.
     """
     value_added: list[float]
     """
@@ -919,7 +955,7 @@ class BalanceAccounts(TypedDict):
 
 BalanceMethod: TypeAlias = Literal["ras", "gras"]
 """
-Biproportional scaling rule.
+Row and column scaling rules that preserve structural zeros in the prior.
 """
 
 class BalanceSpec(TypedDict):
@@ -929,7 +965,8 @@ class BalanceSpec(TypedDict):
 
     accounts: NotRequired[BalanceAccounts | None]
     """
-    Optional fixed accounts in sector order, mutually exclusive with direct margins.
+    Fixed accounts require a square table in one common sector order.
+    Leave both target vectors empty when deriving margins this way.
     """
     column_targets: NotRequired[list[float]]
     """
@@ -965,7 +1002,7 @@ class BalanceSpec(TypedDict):
     Prior flows with supplier rows and purchaser columns. All zeros are structural.
     """
 
-Sample: TypeAlias = int
+Sample1: TypeAlias = int
 
 class BankWeight(TypedDict):
     """
@@ -990,7 +1027,7 @@ class BankWeight(TypedDict):
     """
     probability: float
     """
-    Posterior probability across economies.
+    Normalized probability of this economy after integrating its parameter support.
     """
 
 class BasketExposure(TypedDict):
@@ -1000,15 +1037,17 @@ class BasketExposure(TypedDict):
 
     loadings: list[float]
     """
-    Finite exposure per unit weight in security order, such as market betas.
+    One finite loading per security in panel order, such as market beta. The exposure is the
+    signed weighted sum after gross normalization.
     """
     lower: float
     """
-    Lowest permitted weighted exposure in the loadings' units.
+    Finite inclusive floor on the weighted exposure, in the loadings’ units.
     """
     upper: float
     """
-    Highest permitted weighted exposure in the same units.
+    Finite inclusive ceiling in the same units, at least `lower`. Equal limits impose an
+    exact exposure target.
     """
 
 class BasketFit(TypedDict):
@@ -1026,7 +1065,8 @@ class BasketFit(TypedDict):
     """
     legs: int
     """
-    Number of nonzero legs selected.
+    Number of nonzero signed holdings. Zero-weight columns remain in the output to preserve
+    panel alignment.
     """
     lower_bound: float
     """
@@ -1099,7 +1139,7 @@ class BaxterKingFit(TypedDict):
     """
     periods: list[int]
     """
-    Interior dates with complete windows.
+    Interior dates with complete symmetric windows, starting after the first `order` rows.
     """
     trend: list[float]
     """
@@ -1138,7 +1178,8 @@ class BaxterKingSpec(TypedDict):
 
 class BayesianVarCalibrationGrid(TypedDict):
     """
-    Select the first maximum of conditional evidence over positive tightnesses.
+    Supply a nonempty ordered grid of positive tightnesses. The first maximum
+    of conditional training evidence determines the fitted tightness.
     """
 
     grid: list[float]
@@ -1161,11 +1202,19 @@ class BayesianVarCalibrationMode(TypedDict):
 BayesianVarCalibration: TypeAlias = BayesianVarCalibrationGrid | BayesianVarCalibrationMode
 """
 Empirical calibration for a conjugate Minnesota prior.
+
+Both choices use the training window and supplied scales. Subsequent
+draws condition on the fitted hyperparameters. They exclude uncertainty
+about the chosen grid point or mode.
 """
 
 class BayesianVarMoments(TypedDict):
     """
     Exact conjugate posterior moments before stability selection.
+
+    For k series and m predictors, coefficients occupy k × m cells and
+    the conditional term factor occupies m × m. Forecasts use a plug-in
+    recursion and omit future shock and parameter variation.
     """
 
     coefficients: list[float]
@@ -1174,11 +1223,11 @@ class BayesianVarMoments(TypedDict):
     """
     covariance: list[float]
     """
-    Row-major posterior mean innovation covariance.
+    Row-major k × k posterior mean innovation covariance in paired series units.
     """
     df: int
     """
-    Posterior inverse-Wishart degrees of freedom.
+    Degrees of freedom used by the posterior inverse-Wishart covariance law.
     """
     forecasts: list[float]
     """
@@ -1222,11 +1271,19 @@ class BayesianVarPriorNormalInverseWishart(TypedDict):
 BayesianVarSampler: TypeAlias = Literal["direct", "gibbs"]
 """
 Parameter simulation method.
+
+Choose direct simulation when the prior is conjugate. Gibbs updates
+also support independent Minnesota coefficients and can produce
+autocorrelated draws. Inspect `diagnostics` on [`crate::BayesianVarFit`].
 """
 
 class BayesianVarSummary(TypedDict):
     """
     Empirical, coordinatewise posterior summaries in original units.
+
+    Each vector has exactly the coordinate order of the quantity being
+    summarized. The percentile endpoints give a pointwise central 80%
+    interval. Coordinates can come from different retained draws.
     """
 
     mean: list[float]
@@ -1239,11 +1296,11 @@ class BayesianVarSummary(TypedDict):
     """
     p50: list[float]
     """
-    Median with linear interpolation.
+    Coordinatewise median, interpolating between adjacent ordered draws.
     """
     p90: list[float]
     """
-    Ninetieth percentile with linear interpolation.
+    Coordinatewise ninetieth percentile, interpolating between adjacent ordered draws.
     """
     sd: list[float]
     """
@@ -1252,12 +1309,17 @@ class BayesianVarSummary(TypedDict):
 
 BekkModel: TypeAlias = Literal["scalar", "diagonal"]
 """
-Restriction on both feedback matrices.
+Restriction on both the innovation and lagged covariance coefficients.
+The intercept can capture cross-series covariance under either choice.
 """
 
 class BekkParameters(TypedDict):
     """
     Coefficients of the BEKK(1,1) recursion.
+
+    A scalar model takes one shock and one lag coefficient. A diagonal model
+    uses one pair per series in input order. Each pair's sum of squares must
+    be strictly below one, including when filtering at fixed values.
     """
 
     factor: list[list[float]]
@@ -1284,11 +1346,15 @@ class BekkSpec(TypedDict):
     """
     initial: NotRequired[list[list[float]] | None]
     """
-    Positive definite initial covariance. Defaults to uncentered second moments.
+    Optional covariance before the first innovation, symmetric positive definite
+    in squared decimal return units. Both axes follow `names`. The default
+    is the mean outer product of **all** supplied innovation rows, even
+    with fixed coefficients. Supply a prior matrix for real-time filtering.
     """
     innovations: list[list[float]]
     """
-    One row of zero-mean decimal return innovations per period.
+    One row per period with one finite, already mean-adjusted decimal return
+    per series in `names` order. Each column must vary over time.
     """
     model: BekkModel
     """
@@ -1304,7 +1370,7 @@ class BekkSpec(TypedDict):
     """
     periods: list[int]
     """
-    Consecutive increasing period labels.
+    Consecutive integer ordinals, one per innovation row, leaving room for the forecast horizon.
     """
 
 BellmanMethod: TypeAlias = Literal["value_iteration", "policy_iteration", "anderson"]
@@ -1319,7 +1385,8 @@ class BellmanSpec(TypedDict):
 
     actions: list[str]
     """
-    Nonempty, unique labels for the k actions in tie-breaking order.
+    Nonempty, unique labels for the k actions. Earlier indices win ties
+    in the greedy policy.
     """
     discount: float
     """
@@ -1363,7 +1430,7 @@ class BinscatterFit(TypedDict):
 
     counts: list[int]
     """
-    Number of observations per bin.
+    Number of original observations contributing to each occupied bin.
     """
     membership: list[int]
     """
@@ -1397,7 +1464,7 @@ class BinscatterSpec(TypedDict):
     """
     x: list[float]
     """
-    Finite horizontal coordinates.
+    One finite horizontal coordinate per response, in a common scale.
     """
     y: list[float]
     """
@@ -1406,7 +1473,11 @@ class BinscatterSpec(TypedDict):
 
 class BootstrapFit(TypedDict):
     """
-    Bootstrap inference for every coefficient, flattened in quantile then coefficient order.
+    Bootstrap uncertainty for one complete set of regression coefficients.
+
+    Huber vectors follow the single coefficient order in `RobustFit.names`.
+    Quantile vectors list every coefficient for the first probability, then
+    every coefficient for the next, in the order of `QuantileFit.quantiles`.
 
     Uncertainty is absent if fewer than two draws succeed or more than 5% fail.
     Intervals are pointwise. They do not provide simultaneous coverage across terms.
@@ -1422,11 +1493,11 @@ class BootstrapFit(TypedDict):
     """
     level: float
     """
-    Requested central coverage probability.
+    Central coverage fraction for each supported coefficient interval.
     """
     lower: NotRequired[list[float] | None]
     """
-    Lower interpolated percentiles in coefficient units.
+    Interpolated lower percentile for each term, absent with the standard errors.
     """
     replications: int
     """
@@ -1438,7 +1509,8 @@ class BootstrapFit(TypedDict):
     """
     std_errors: NotRequired[list[float] | None]
     """
-    Sample deviations of successful estimates, in coefficient units.
+    Sample standard deviations over successful draws in coefficient units. Absent
+    when too few draws succeed or the failure rate exceeds 5%.
     """
     successful: list[bool]
     """
@@ -1447,7 +1519,7 @@ class BootstrapFit(TypedDict):
     """
     upper: NotRequired[list[float] | None]
     """
-    Upper interpolated percentiles in coefficient units.
+    Interpolated upper percentile for each term, absent with the standard errors.
     """
     warnings: list[str]
     """
@@ -1457,11 +1529,22 @@ class BootstrapFit(TypedDict):
 class BootstrapSpec(TypedDict):
     """
     Pointwise percentile intervals from resampling observations or independent groups.
+
+    Each draw resamples responses together with their predictors. All requested terms and
+    quantiles share that draw. For clustered sampling the number of sampled groups stays
+    fixed while the number of rows can change.
+
+    # References
+
+    * Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust
+      Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). Cluster
+      pairs draws resample whole groups. The failed-draw threshold is an Econ convention.
     """
 
     clusters: NotRequired[list[int] | None]
     """
-    One group code per input row. Draw whole groups with replacement, or omit for independent rows.
+    Optional group code per input row. Supply at least two distinct groups for
+    whole-group resampling with replacement. Omit to resample individual rows.
     """
     level: NotRequired[float]
     """
@@ -1479,6 +1562,10 @@ class BootstrapSpec(TypedDict):
 BoundOptimizer: TypeAlias = Literal["lbfgs", "bfgs", "active_set", "simplex", "scalar"]
 """
 Solver for the closed coefficient box.
+
+All methods must pass the same projected-gradient check. Choose `Scalar`
+for one coefficient with two finite endpoints or `ActiveSet` to refit the
+free coefficients as constraints become active.
 """
 
 class BoundedRegressionFit(TypedDict):
@@ -1500,7 +1587,7 @@ class BoundedRegressionFit(TypedDict):
     """
     fitted: list[float]
     """
-    Response predictions in row order.
+    One fitted value per design row in the original response units.
     """
     gradient: list[float]
     """
@@ -1525,11 +1612,11 @@ class BoundedRegressionFit(TypedDict):
     """
     names: list[str]
     """
-    Coefficient axis in original order.
+    Coefficient labels in input order, shared by the gradients and multipliers.
     """
     objective: float
     """
-    Half the sum of squared residuals.
+    Half the sum of squared residuals, in squared response units.
     """
     projected_gradient: list[float]
     """
@@ -1537,7 +1624,7 @@ class BoundedRegressionFit(TypedDict):
     """
     residuals: list[float]
     """
-    Observed responses less predictions.
+    Observed response minus fitted value for each row, in response units.
     """
     unconstrained: list[float]
     """
@@ -1629,7 +1716,8 @@ class BreaksSpec(TypedDict):
     """
     as_of: int
     """
-    Last publication day admissible at this decision, inclusive.
+    Inclusive scoring day in days since 1970-01-01. Only rows with `available` on or before
+    this day enter the visible sample.
     """
     available: list[int]
     """
@@ -1637,7 +1725,8 @@ class BreaksSpec(TypedDict):
     """
     max_breaks: int
     """
-    Highest positive break count compared by BIC. All segments must fit.
+    Largest break count compared by BIC, at least one. The visible sample must contain at
+    least `max_breaks + 1` segments of length `min_segment`.
     """
     min_segment: int
     """
@@ -1653,7 +1742,8 @@ class BreaksSpec(TypedDict):
     """
     replications: int
     """
-    Number of Gaussian bootstrap paths for the single-look supremum F test.
+    Number of Gaussian bootstrap paths for the single-look supremum F test, at least two.
+    The sequential alarm uses a separate analytic bound.
     """
     seed: int
     """
@@ -1665,7 +1755,8 @@ class BreaksSpec(TypedDict):
     """
     y: list[float]
     """
-    Outcomes observed at first publication in one consistent unit.
+    One finite outcome per observation period in a common unit. Use values observed at first
+    publication so later revisions cannot change historical monitoring.
     """
 
 class BridgeEquation(TypedDict):
@@ -1679,7 +1770,7 @@ class BridgeEquation(TypedDict):
     """
     indicator: str
     """
-    Monthly series supplying the predictor.
+    Monthly series whose visible positions define the matched predictor.
     """
     lag: NotRequired[int | None]
     """
@@ -1691,7 +1782,7 @@ class BridgeEquation(TypedDict):
     """
     reason: NotRequired[str | None]
     """
-    Explanation of an unavailable estimate.
+    Explanation of an unavailable estimate, absent for an eligible bridge equation.
     """
     signal: NotRequired[float | None]
     """
@@ -1738,7 +1829,8 @@ class BridgeRule(TypedDict):
     """
     weights: NotRequired[list[float] | None]
     """
-    Three positive relative monthly weights for an average, equal when absent.
+    Three positive finite relative weights in month order, renormalized
+    over visible months. Omit for equal weights or any rule except `Average`.
     """
 
 class BridgeUpdate(TypedDict):
@@ -1807,11 +1899,13 @@ class BubbleSpec(TypedDict):
     """
     duration: NotRequired[int]
     """
-    Minimum consecutive significant endpoints for a dated episode, default one.
+    Minimum run of rejecting endpoints to report, default one. Choose from one through
+    `y.len() - min_window - lags`.
     """
     first: NotRequired[int]
     """
-    Integer date of the first level. Each observation advances one period.
+    Initial integer date, default zero. Each subsequent level advances one period and the
+    final date must fit in `i32`.
     """
     lags: NotRequired[int]
     """
@@ -1819,11 +1913,13 @@ class BubbleSpec(TypedDict):
     """
     level: NotRequired[float]
     """
-    Upper quantile in (0, B/(B+1)], default 0.95.
+    Upper critical probability, positive and at most `B / (B + 1)` for `B` replications. The
+    default 0.95 corresponds to a 5% upper-tail test.
     """
     min_window: int
     """
-    Minimum usable regression rows after differencing and lagging, greater than lags + 2.
+    Minimum usable regression rows after differencing and lagging. Must exceed `lags + 2`
+    and leave at least one endpoint in the sample.
     """
     replications: int
     """
@@ -1849,7 +1945,7 @@ class BurgSpectrumSpec(TypedDict):
     """
     frequency: list[float]
     """
-    Increasing cycles per observation between zero and 0.5 inclusive.
+    Nonempty, strictly increasing grid from zero through 0.5 cycles per observation.
     """
     order: int
     """
@@ -1867,6 +1963,10 @@ class BurgSpectrumSpec(TypedDict):
 class BvarDraw(TypedDict):
     """
     One independent posterior parameter draw and a trajectory conditional on it.
+
+    All paths have H rows and k columns, with H and k taken from
+    the model in [`crate::BvarFit`]. Pair forecasts and innovations from the same
+    draw to retain their dependence on the simulated coefficients.
     """
 
     coefficients: list[float]
@@ -1893,6 +1993,9 @@ class BvarDraw(TypedDict):
 class CalibrationFeed(TypedDict):
     """
     One indicator's month availability and target lag at forecast issue.
+
+    Use the same name only for the same series and aggregation. Even a lag-only
+    feed must match by name, visible months and lag across calibration rows.
     """
 
     lag: int
@@ -1910,7 +2013,10 @@ class CalibrationFeed(TypedDict):
 
 class CalibrationVintage(TypedDict):
     """
-    Information available to a frozen forecast.
+    Release evidence for a single scheduled forecast.
+
+    Provide one record per scheduled comparison, including unsuccessful attempts.
+    Feed order is immaterial. Within each record names must be unique and nonblank.
     """
 
     feeds: list[CalibrationFeed]
@@ -1919,7 +2025,8 @@ class CalibrationVintage(TypedDict):
     """
     schedule_id: str
     """
-    Exact scheduled comparison to which this evidence belongs.
+    Exact ID from the archive schedule. Include a record even for
+    an omitted or failed forecast so vintage coverage can be checked.
     """
 
 class CategoricalAbsorption(TypedDict):
@@ -1967,7 +2074,7 @@ class CensoredEffect(TypedDict):
     """
     name: str
     """
-    Regressor name.
+    Slope label in the original predictor design, excluding the intercept.
     """
     observed: float
     """
@@ -1994,7 +2101,7 @@ class CensoredSpec(TypedDict):
     """
     model: CensoredModel
     """
-    Distribution and observation rule.
+    Error distribution and rule for interpreting outcomes at the supplied limits.
     """
     names: list[str]
     """
@@ -2032,7 +2139,7 @@ class ChoiceDiagnostic(TypedDict):
     """
     test: str
     """
-    Either brant or hausman_mcfadden.
+    Restriction tested, `brant` for proportionality or `hausman_mcfadden` for substitution.
     """
     unavailable: NotRequired[str | None]
     """
@@ -2041,7 +2148,7 @@ class ChoiceDiagnostic(TypedDict):
 
 class ChoiceEffectsProfile(TypedDict):
     """
-    Evaluate at one finite row in original predictor units.
+    Evaluate at one finite value per predictor in `names` order and original units.
     """
 
     profile: list[float]
@@ -2069,7 +2176,7 @@ class ChoiceSpec(TypedDict):
 
     brant: NotRequired[bool]
     """
-    Request the joint Brant test of proportional slopes for ordered logit only.
+    Request the Brant test of proportional slopes for ordered logit with at least one predictor.
     """
     categories: list[str]
     """
@@ -2089,7 +2196,9 @@ class ChoiceSpec(TypedDict):
     """
     omit: NotRequired[int | None]
     """
-    Zero-based alternative to drop for the multinomial Hausman–McFadden IIA test.
+    Optional zero-based alternative to drop for the Hausman–McFadden
+    IIA diagnostic. Allowed only for multinomial logit. The full model
+    retains every alternative.
     """
     threshold: NotRequired[float | None]
     """
@@ -2106,7 +2215,8 @@ class ChoiceSpec(TypedDict):
 
 class CholeskyPolicyJitter(TypedDict):
     """
-    Factor A + δI, where δ is a strictly positive diagonal shift in matrix units.
+    Factor A + δI. Supply a finite positive δ in matrix units large enough
+    to change every diagonal entry and make the matrix positive definite.
     """
 
     jitter: float
@@ -2114,6 +2224,9 @@ class CholeskyPolicyJitter(TypedDict):
 CholeskyPolicy: TypeAlias = Literal["strict"] | Literal["pivoted"] | CholeskyPolicyJitter
 """
 Policy for an explicitly requested Cholesky factor.
+
+Only `Pivoted` can return fewer pivots than rows. Use the returned
+permutation to align a pivoted factor with the original labels.
 """
 
 class ChowTest(TypedDict):
@@ -2135,7 +2248,8 @@ class ChowTest(TypedDict):
     """
     p_value: float
     """
-    Upper-tail probability under coefficient stability.
+    Upper-tail probability under equality of all coefficients at the prespecified
+    break.
     """
     split: int
     """
@@ -2227,7 +2341,7 @@ Estimator families with independently curated publication records.
 
 class CitationSourceAdf(TypedDict):
     """
-    Fixed-lag unit-root test.
+    Dickey–Fuller test with its actual lag order and deterministic regression.
     """
 
     adf: AdfTest
@@ -2243,15 +2357,16 @@ class ClarkWest(TypedDict):
     """
     models: list[str]
     """
-    Restricted model then enclosing model.
+    Ordered model identifiers, restricted first and enclosing second.
     """
     p_value: NotRequired[float | None]
     """
-    Upper-tail probability under equal predictive accuracy.
+    Upper-tail probability under equal predictive accuracy, absent without a statistic.
     """
     statistic: NotRequired[float | None]
     """
-    HAC statistic. Positive values favor the enclosing model.
+    HAC statistic. Positive values favor the enclosing model. Absent
+    when reporting depth or the adjusted loss variance precludes inference.
     """
     unavailable: NotRequired[str | None]
     """
@@ -2295,7 +2410,7 @@ class CohortDate(TypedDict):
     """
     consumption: list[float]
     """
-    Consumption at each age.
+    Consumption in real goods from entry through the final age.
     """
     contributions: float
     """
@@ -2311,7 +2426,7 @@ class CohortDate(TypedDict):
     """
     pension: float
     """
-    Pension per retiree.
+    Benefit in goods per retired household at this date.
     """
     resource_error: float
     """
@@ -2323,15 +2438,16 @@ class CohortDate(TypedDict):
     """
     saving: list[float]
     """
-    End-of-period assets before mortality redistribution.
+    End-of-period assets by age from entry through the final age, before mortality
+    redistribution.
     """
     tax: float
     """
-    Payroll tax fraction.
+    Fraction of labor earnings paid into the pension system this date.
     """
     wage: float
     """
-    Wage per efficiency unit.
+    Gross real wage per efficiency unit before payroll deductions.
     """
 
 class CohortFitLifeCycle(TypedDict):
@@ -2372,7 +2488,8 @@ class CointBootstrap(TypedDict):
 
     block_length: int
     """
-    Number of consecutive differences per draw block, shorter than the differenced sample.
+    Positive number of consecutive innovations per circular block, less than the number of
+    level differences. Blocks wrap around the end of the sample.
     """
     replications: int
     """
@@ -2380,7 +2497,7 @@ class CointBootstrap(TypedDict):
     """
     seed: int
     """
-    PCG64 stream-zero seed.
+    Seed used with PCG64 stream zero to reproduce circular block starting indices.
     """
 
 class CointBreak(TypedDict):
@@ -2399,12 +2516,15 @@ class CointBreak(TypedDict):
 
 class CointData(TypedDict):
     """
-    One complete, regular time series of aligned levels.
+    A complete panel of integrated levels for one unit on a regular time grid.
+    Supply at least one regressor and more than `k + 2` dates for `k` regressors.
+    Lag, lead and trend terms may require additional rows.
     """
 
     x: list[list[float]]
     """
-    Finite integrated regressor rows, excluding deterministic terms.
+    One finite row per response level, with integrated regressors in a fixed column order.
+    Deterministic terms are added by the estimator.
     """
     y: list[float]
     """
@@ -2414,7 +2534,8 @@ class CointData(TypedDict):
 class Park(TypedDict):
     degree: int
     """
-    Highest time power after augmentation, at most four.
+    Highest time power after augmentation, at most four. Use at least
+    one with a constant or two with a constant and trend.
     """
 
 class CointDiagnosticPark(TypedDict):
@@ -2453,7 +2574,8 @@ class CointegratingFit(TypedDict):
     """
     dynamics: list[float]
     """
-    DOLS difference coefficients from furthest lag to furthest lead, in regressor order.
+    DOLS difference coefficients from furthest lag through current change to furthest lead,
+    in regressor order within each block. Empty for FMOLS and CCR.
     """
     long_run: list[list[float]]
     """
@@ -2465,7 +2587,8 @@ class CointegratingFit(TypedDict):
     """
     n_obs: int
     """
-    Number of response rows retained.
+    Number of original response levels used in the final fit, after trimming for differences
+    and any DOLS lags or leads.
     """
     one_sided: list[list[float]]
     """
@@ -2495,11 +2618,14 @@ class CollocationImpulse(TypedDict):
 
     initial: list[float]
     """
-    Initial state within the approximation domain.
+    One starting level per declared state within its approximation bounds, shared
+    across all path pairs.
     """
     paths: list[list[list[float]]]
     """
-    Common innovations by path, transition date and shock, with equal horizons.
+    One or more paths of standardized innovations, each with the same positive date
+    count and one entry per declared shock per date. Both branches reuse these
+    draws.
     """
     shock: list[float]
     """
@@ -2636,6 +2762,9 @@ Null hypothesis, sampling design and test statistic.
 class ComparisonSample(TypedDict):
     """
     Matched fiscal sample for one issuer, target, horizon, scenario and update slot.
+
+    Cohort and post-close status also separate groups. Join both index fields
+    to the original schedule. Even an empty sample retains its group identity.
     """
 
     excluded: int
@@ -2652,7 +2781,9 @@ class ComparisonSample(TypedDict):
     """
     tested_depth: NotRequired[int | None]
     """
-    Verified common reporting span in fiscal periods, absent without support.
+    Common steps from verified base to target. Absent for post-close or
+    current-period estimates, mixed or unknown depths, or a matched count
+    no greater than that depth.
     """
 
 ComponentMatrix: TypeAlias = Literal[
@@ -2697,6 +2828,9 @@ class ComponentTarget(TypedDict):
 class ContinuousDate(TypedDict):
     """
     Policy at the beginning of an interval and population entering that interval.
+
+    Node vectors follow the ordering in [`crate::ContinuousFit`]. Use `mass` for
+    population averages and `density` for comparison across cells of different widths.
     """
 
     boundary_flux: float
@@ -2717,11 +2851,11 @@ class ContinuousDate(TypedDict):
     """
     consumption: list[float]
     """
-    Consumption flow by node.
+    Optimal consumption per unit time at each joint wealth and income node.
     """
     consumption_mean: float
     """
-    Mean consumption flow.
+    Population-weighted consumption per person per unit time.
     """
     density: list[float]
     """
@@ -2741,11 +2875,11 @@ class ContinuousDate(TypedDict):
     """
     income_mass: list[float]
     """
-    Marginal probabilities by income state.
+    Marginal cell mass summed over both asset dimensions in generator order.
     """
     iterations: int
     """
-    Number of policy evaluations.
+    Policy evaluations used to solve the value equation at this date.
     """
     kfe_error: float
     """
@@ -2769,7 +2903,7 @@ class ContinuousDate(TypedDict):
     """
     wage: float
     """
-    Wage per labor efficiency unit.
+    Real wage flow per unit of labor efficiency at the start of the interval.
     """
 
 class ContinuousFit(TypedDict):
@@ -2779,7 +2913,7 @@ class ContinuousFit(TypedDict):
 
     assets: list[float]
     """
-    Liquid holdings in ascending order.
+    Liquid grid in ascending order, the fastest-varying state coordinate.
     """
     illiquid_assets: list[float]
     """
@@ -2787,7 +2921,7 @@ class ContinuousFit(TypedDict):
     """
     income: list[float]
     """
-    Labor efficiencies in generator order.
+    Labor efficiency labels in the row order of the income generator.
     """
     iterations: int
     """
@@ -2799,7 +2933,7 @@ class ContinuousFit(TypedDict):
     """
     stationary: ContinuousDate
     """
-    Invariant allocation at baseline productivity.
+    Stationary policy and invariant cell masses before the first announced change.
     """
     terminal_error: float
     """
@@ -2826,7 +2960,7 @@ class ContinuousMarketFixed(TypedDict):
     """
     wage: float
     """
-    Positive wage per efficiency unit.
+    Positive flow of real wages per labor efficiency unit per unit time.
     """
 
 class ContinuousMarketProduction(TypedDict):
@@ -2840,16 +2974,16 @@ class ContinuousMarketProduction(TypedDict):
     """
     capital_share: float
     """
-    Capital exponent in (0, 1).
+    Elasticity of flow output to capital, strictly between zero and one.
     """
     depreciation: float
     """
-    Nonnegative capital depreciation intensity.
+    Nonnegative proportional capital loss rate per unit of generator time.
     """
     kind: Literal["production"]
     productivity: float
     """
-    Positive flow productivity.
+    Positive flow output per unit time at unit capital and labor inputs.
     """
 
 ContinuousMarket: TypeAlias = ContinuousMarketFixed | ContinuousMarketProduction
@@ -2961,12 +3095,15 @@ class CountSpec(TypedDict):
     """
     y: list[float]
     """
-    Nonnegative integral event counts with at least one positive value.
+    Nonnegative integral counts below `2^53` with at least one positive observation.
     """
 
 class CovarianceInput(TypedDict):
     """
     Information passed by reference to a fit-local covariance estimator.
+
+    The score rows already incorporate the inverse normal matrix. A covariance routine
+    expecting raw regressors times residuals needs a different input.
     """
 
     groups: list[list[str]]
@@ -2991,7 +3128,8 @@ class CovarianceInput(TypedDict):
     """
     score_bounds: list[list[float]]
     """
-    Absolute numerical resolution bounds on the matching score entries.
+    Absolute numerical resolution bounds in the same observation-by-coefficient
+    layout and units as `scores`.
     """
     scores: list[list[float]]
     """
@@ -3007,6 +3145,9 @@ class CovarianceInput(TypedDict):
 class CovarianceOutput(TypedDict):
     """
     Sampling covariance returned by a custom estimator.
+
+    Return one square matrix indexed by `names`. The estimator supplies all corrections
+    and scaling before the matrix is validated.
     """
 
     matrix: list[list[float]]
@@ -3074,7 +3215,7 @@ class CrossOutcomeCluster(TypedDict):
     kind: Literal["cluster"]
     rho: float
     """
-    Error intraclass correlation between zero and one.
+    Within-cluster error correlation in [0, 1], including both endpoints.
     """
     size: int
     """
@@ -3088,11 +3229,12 @@ class CrossOutcomeIv(TypedDict):
 
     direct: list[float]
     """
-    Direct outcome effects of those instruments. Nonzero entries violate exclusion.
+    One direct outcome effect per instrument, in first-stage order.
+    Nonzero effects violate the exclusion restriction.
     """
     first_stage: list[float]
     """
-    First-stage coefficients on independent standard Gaussian instruments.
+    One or more first-stage slopes on independent standard normal instruments.
     """
     kind: Literal["iv"]
     rho: float
@@ -3121,7 +3263,8 @@ class CrossOutcomeOrdered(TypedDict):
 
     cutpoints: list[float]
     """
-    Strictly increasing finite thresholds in latent outcome units.
+    One or more strictly increasing finite thresholds in latent units.
+    The number of outcome categories is one greater than the threshold count.
     """
     kind: Literal["ordered"]
 
@@ -3132,7 +3275,8 @@ class CrossOutcomeMultinomial(TypedDict):
 
     additional: list[list[float]]
     """
-    Coefficient rows for alternatives two onward in intercept-first order.
+    One or more rows for alternatives two onward. Each row must match
+    `beta` in length and list the intercept before the slopes.
     """
     kind: Literal["multinomial"]
 
@@ -3151,17 +3295,17 @@ class CrossOutcomeNegativeBinomial(TypedDict):
     kind: Literal["negative_binomial"]
     size: float
     """
-    Gamma mixing shape, at least one half.
+    Gamma mixing shape in the inclusive range 0.5 through `4.5e15`.
     """
 
 class CrossOutcomeTobit(TypedDict):
     """
-    Lower-censored Gaussian outcome.
+    Gaussian latent outcome reported at or above a fixed floor.
     """
 
     floor: float
     """
-    Censoring threshold in outcome units.
+    Finite reported value for all latent outcomes at or below the threshold.
     """
     kind: Literal["tobit"]
 
@@ -3172,7 +3316,7 @@ class CrossOutcomeTruncated(TypedDict):
 
     floor: float
     """
-    Minimum observed level.
+    Finite inclusive lower bound in outcome units. A smaller draw leaves the outcome null.
     """
     kind: Literal["truncated"]
 
@@ -3188,7 +3332,8 @@ class CrossOutcomeHeckman(TypedDict):
     """
     selection: list[float]
     """
-    Coefficients for intercept, shared regressors and the additional exclusion.
+    Selection equation intercept, slopes in `beta` order and one extra
+    slope for the excluded regressor. Supply one more entry than in `beta`.
     """
 
 class CrossOutcomeQuantile(TypedDict):
@@ -3236,6 +3381,8 @@ CrossOutcome: TypeAlias = (
 )
 """
 Microeconomic observation rule. The first coefficient is always the intercept.
+Censoring retains an outcome at the limit. Truncation and selection
+keep the row and mark the unobserved outcome as missing.
 """
 
 class CustomCovarianceFit(TypedDict):
@@ -3271,7 +3418,8 @@ class CustomCovarianceSpec(TypedDict):
 
     groups: NotRequired[list[list[str]]]
     """
-    Optional grouping dimensions, each containing one nonblank string ID per observation.
+    Group labels by dimension then observation. Each dimension requires one nonblank
+    label per row. An empty outer vector requests no grouping information.
     """
     intercept: bool
     """
@@ -3283,20 +3431,27 @@ class CustomCovarianceSpec(TypedDict):
     """
     weights: NotRequired[list[float] | None]
     """
-    Positive finite analytic inverse-variance weights. Omit for unit weights.
+    Positive finite inverse-variance weights, one per response. Omit for unit
+    weights. The callback receives influence scores with these weights already
+    applied.
     """
     x: list[list[float]]
     """
-    One finite row per observation, excluding the constant.
+    One finite predictor row per outcome, with one column per label in `names` order.
+    For an intercept alone, supply one empty row per outcome.
     """
     y: list[float]
     """
-    Finite outcomes in row order.
+    One finite outcome per row of `x`, aligned with weights and all grouping
+    dimensions.
     """
 
 class CusumTest(TypedDict):
     """
     OLS residual CUSUM test of parameter stability.
+
+    The test summarizes a full residual path and provides no estimated break date. Use
+    [`crate::chow_test()`] for a prespecified date.
     """
 
     n_obs: int
@@ -3345,15 +3500,29 @@ Case-sensitive identifier of an economic example.
 class DatasetVariable(TypedDict):
     """
     Description of one numeric column in normalized file order.
+
+    # FRED eligibility
+
+    The loader excludes headings beginning with `S&P` and the following
+    labels, compared without regard to ASCII case, regardless of the
+    supplied agency. Check the rights for every remaining series as well.
+
+    `HWI`, `HWIX`, `HWIURATIO`, `HWIURATIOX`, `VIXCLSX`, `UMCSENTX`, `OILPRICEX`,
+    `AAA`, `BAA`, `AAAFFM`, `BAAFFM`, `AAA10YM`, `BAA10YM`, `MORTGAGE30US`,
+    `MORTG10YRX`, `SPCS20RSA`, `SPCS10RSA`, `USEPUINDXM`, `NIKKEI225`, `NASDAQCOM`.
     """
 
     agency: NotRequired[str | None]
     """
-    FRED originating agency identifier. Omit for other sources.
+    Required for FRED. Use exactly `BEA`, `BLS`, `Census`, `DOL`, `FRB`,
+    `Treasury` or `FHFA`. Omit for PWT and all other sources.
+    See [the eligibility exclusions](#fred-eligibility) on this type.
     """
     label: str
     """
-    Exact case-sensitive CSV heading.
+    Exact case-sensitive CSV heading, distinct from the other headings
+    and axis keys. Caller labels are nonempty, at most 128 UTF-8 bytes
+    with no surrounding whitespace, control characters, commas or double quotes.
     """
     transformation: str
     """
@@ -3368,6 +3537,10 @@ class DatasetVariable(TypedDict):
 class DccEvaluationSpec(TypedDict):
     """
     Compare fixed-parameter, updating one-step forecasts on later returns.
+
+    Reserve a positive trailing sample. Its length determines the training
+    cutoff independently of the forecast horizon. Each holdout observation
+    updates the states only after the corresponding forecast is scored.
     """
 
     decay: float
@@ -3439,7 +3612,7 @@ class DccScores(TypedDict):
     """
     period: int
     """
-    Period of the withheld observation.
+    Target period ordinal for this one-step holdout comparison.
     """
     shrinkage: DccLoss
     """
@@ -3453,7 +3626,8 @@ class DefaultEvent(TypedDict):
 
     consumption: float
     """
-    Consumption including any repayment-endowment shock.
+    Mean consumption in goods including any repayment-endowment shock at this
+    relative date.
     """
     debt_to_output: float
     """
@@ -3465,7 +3639,7 @@ class DefaultEvent(TypedDict):
     """
     output: float
     """
-    Realized output after default losses.
+    Average output in goods after any losses at this relative date.
     """
     spread: NotRequired[float | None]
     """
@@ -3524,11 +3698,13 @@ class DefaultSimulation(TypedDict):
     """
     before: int
     """
-    Number of complete pre-default periods required per event.
+    Retained periods required before each new default. Together with the default
+    date and `after`, the window must fit inside `periods`.
     """
     burn_in: int
     """
-    Number of initial periods discarded.
+    Initial simulated periods discarded before computing moments or identifying
+    events.
     """
     initial_debt: int
     """
@@ -3536,11 +3712,12 @@ class DefaultSimulation(TypedDict):
     """
     initial_income: int
     """
-    Zero-based starting income state.
+    Zero-based row of the income transition matrix at the start of burn-in.
     """
     periods: int
     """
-    Positive retained length after initialization.
+    Positive sample length after burn-in, large enough to contain a complete event
+    window.
     """
     seed: int
     """
@@ -3575,7 +3752,8 @@ class DefaultSpec(TypedDict):
     """
     income: list[float]
     """
-    Strictly increasing positive real income levels.
+    Nonempty, strictly increasing positive real income levels in the order used by
+    default output and both axes of the transition matrix.
     """
     lender_risk: float
     """
@@ -3612,7 +3790,8 @@ class DefaultSpec(TypedDict):
     """
     simulation: NotRequired[DefaultSimulation | None]
     """
-    Optional reproducible simulation and default event study.
+    Optional seeded study of the converged debt policy. Omit to solve the value,
+    price and policy equations alone.
     """
     tolerance: float
     """
@@ -3620,7 +3799,8 @@ class DefaultSpec(TypedDict):
     """
     transition: list[list[float]]
     """
-    Income probabilities by current row and next column, each row summing to one.
+    Square income transition probabilities by current row and next column. Each row
+    must sum to one within 1e-12.
     """
 
 class DefaultStudy(TypedDict):
@@ -3654,7 +3834,8 @@ class DefaultStudy(TypedDict):
     """
     periods: int
     """
-    Retained dates after burn-in.
+    Number of retained periods used as the denominator of the unconditional default
+    rate.
     """
     profile: list[DefaultEvent]
     """
@@ -3664,11 +3845,16 @@ class DefaultStudy(TypedDict):
 class DeflatedSharpeSpec(TypedDict):
     """
     Search history used to estimate the Sharpe threshold under the zero-skill null.
+
+    Use [`crate::trial_std_dev()`] on all candidate returns to estimate dispersion.
+    Estimate the effective number of independent trials separately when strategies are
+    related.
     """
 
     effective_trials: int
     """
-    Positive number of independent trials, accounting for similarity across strategies.
+    Positive count of independent trials after allowing for strategy similarity. A
+    single trial sets the selection threshold to zero.
     """
     trial_std_dev: float
     """
@@ -3690,7 +3876,8 @@ class DemandBreakdown(TypedDict):
     """
     destinations: list[str]
     """
-    Common ordered list of distinct final-use categories.
+    Distinct final-use labels defining the shared column order of both
+    matrices. Each row must reproduce that sector’s reported final sales.
     """
 
 class DensityBandwidthFixed(TypedDict):
@@ -3703,6 +3890,10 @@ class DensityBandwidthFixed(TypedDict):
 DensityBandwidth: TypeAlias = DensityBandwidthFixed | Literal["silverman"] | Literal["sheather_jones"]
 """
 Bandwidth rule for kernel densities.
+
+Automatic methods start from the smaller of sample standard deviation
+and interquartile range divided by 1.34, falling back to the standard
+deviation if the interquartile range vanishes.
 """
 
 class DensityJumpFit(TypedDict):
@@ -3716,7 +3907,7 @@ class DensityJumpFit(TypedDict):
     """
     left: float
     """
-    Left-hand density per score unit.
+    Estimated CDF slope just below the cutoff, per score unit.
     """
     p_value: NotRequired[float | None]
     """
@@ -3724,7 +3915,7 @@ class DensityJumpFit(TypedDict):
     """
     right: float
     """
-    Right-hand density per score unit.
+    Estimated CDF slope on the side including the cutoff, per score unit.
     """
     std_error: float
     """
@@ -3750,16 +3941,20 @@ class DensityJumpSpec(TypedDict):
     """
     kernel: CutoffKernel
     """
-    Kernel used on both sides.
+    Weight profile shared by the left and right local CDF fits.
     """
     score: list[float]
     """
-    Finite running-variable observations.
+    One finite assignment score per observation, with repeated values allowed.
     """
 
 DensityKernel: TypeAlias = Literal["gaussian", "epanechnikov", "triangular", "uniform"]
 """
-Shape of a nonnegative kernel.
+Shape of a nonnegative kernel for density or local regression.
+
+For density estimation, the compact support radii are √5, √6 and √3
+times the bandwidth for Epanechnikov, triangular and uniform shapes.
+For local regression, compact kernels use the bandwidth itself as radius.
 """
 
 class DensitySpec(TypedDict):
@@ -3828,7 +4023,7 @@ class DidEstimate(TypedDict):
     """
     unavailable: NotRequired[str | None]
     """
-    Reason uncertainty is withheld. The normalized reference has known zero bounds.
+    Reason uncertainty is withheld, absent when available. The reference has known zero bounds.
     """
     upper: NotRequired[float | None]
     """
@@ -3842,7 +4037,7 @@ class DidEvent(TypedDict):
 
     cohorts: int
     """
-    Number of contributing adoption cohorts.
+    Count of adoption cohorts observed at this signed event time.
     """
     effect: DidEstimate
     """
@@ -3860,6 +4055,12 @@ class DidEvent(TypedDict):
 class DidSpec(TypedDict):
     """
     Observation keys and interval coverage for an unadjusted adoption study.
+
+    Both key vectors must have the same length as the observation vectors.
+    Use the same calendar scale across entities. For [`crate::did()`], gaps
+    preserve calendar distance and each cohort needs the date immediately
+    before onset. [`crate::adoption()`] and [`crate::bacon()`] require a
+    consecutive calendar.
     """
 
     entities: list[int]
@@ -3910,11 +4111,12 @@ class DiscontinuitySpec(TypedDict):
     """
     treatment: NotRequired[list[float] | None]
     """
-    Optional aligned treatment receipts for a fuzzy design.
+    One finite treatment receipt per score for a fuzzy design. The effect
+    is measured per unit of treatment. Omit to estimate a sharp outcome jump.
     """
     y: list[float]
     """
-    Finite outcomes in score order.
+    Finite outcomes aligned row by row with the supplied assignment scores.
     """
 
 class DispersionTest(TypedDict):
@@ -3939,6 +4141,10 @@ Distance metric for spatial covariance.
 class DistributedOrder(TypedDict):
     """
     A candidate autoregressive order and potentially distinct distributed lags.
+
+    Every candidate uses the same start date, after the longest outcome or
+    driver lag requested anywhere in the grid. Order distances count
+    observation periods.
     """
 
     p: int
@@ -3947,7 +4153,8 @@ class DistributedOrder(TypedDict):
     """
     q: list[int]
     """
-    Last included lag of each driver, zero for current levels only.
+    One last included lag per original driver in `names` order, zero for
+    the current level alone. Both signed branches inherit this lag.
     """
 
 DistributionFamily: TypeAlias = Literal["normal", "student_t"]
@@ -3958,6 +4165,10 @@ Continuous location-scale families estimated by maximum likelihood.
 class DistributionSpec(TypedDict):
     """
     Distribution to fit and reproducibility settings for goodness-of-fit tests.
+
+    The sample length times `replications` may not exceed 100,000,000 for
+    Normal or 5,000,000 for Student t. Each replication refits the chosen
+    family before evaluating both goodness-of-fit statistics.
     """
 
     family: DistributionFamily
@@ -3976,6 +4187,16 @@ class DistributionSpec(TypedDict):
 class DrawSummary(TypedDict):
     """
     Coordinatewise summaries pooled over chains using equal draw weights.
+
+    Each vector follows the coordinate order of its parent result. Missing
+    entries mark unavailable diagnostics for individual coordinates. Too few
+    draws for a variance makes the entire variance vector absent.
+
+    # References
+
+    Gelman and Rubin (1992), [Inference from Iterative Simulation Using Multiple Sequences](https://doi.org/10.1214/ss/1177011136),
+    motivate comparing between-chain and within-chain variation. This fit
+    reports the classical unsplit scale reduction diagnostic.
     """
 
     batch_size: int
@@ -3994,7 +4215,7 @@ class DrawSummary(TypedDict):
     """
     mean: list[float]
     """
-    Arithmetic means over retained draws.
+    Arithmetic mean of each coordinate over all pooled retained draws.
     """
     r_hat: list[float | None]
     """
@@ -4013,7 +4234,8 @@ class DsgeVarPoint(TypedDict):
 
     mass: float
     """
-    Positive prior mass, normalized across all points.
+    Finite, strictly positive prior mass for this joint calibration and strength.
+    Masses are normalized over all supplied points.
     """
     parameters: NotRequired[dict[str, float]]
     """
@@ -4021,7 +4243,9 @@ class DsgeVarPoint(TypedDict):
     """
     strength: NotRequired[float | None]
     """
-    Positive weight λ per usable date. Omit for exact DSGE population VAR restrictions.
+    Positive shrinkage strength λ multiplied by the sample size after initial lags
+    to set prior sample weight. Omit to impose the structural population projection
+    exactly.
     """
 
 class DsgeVarPosterior(TypedDict):
@@ -4063,7 +4287,8 @@ class DsgeVarPosterior(TypedDict):
     """
     probability: float
     """
-    Normalized posterior mass.
+    Posterior probability of this point after normalizing over the entire joint
+    prior.
     """
     responses: list[float]
     """
@@ -4144,15 +4369,17 @@ class DynamicPanelSpec(TypedDict):
     """
     max_lag: int
     """
-    Last instrument lag, inclusive. Collapse pools instrument columns across dates.
+    Last instrument lag, at least `min_lag` and strictly below the row count.
     """
     min_lag: int
     """
-    First instrument lag in periods, at least two. Every equation needs this much history.
+    First instrument lag in periods, at least two. Retain an equation only
+    after this many consecutive prior observations of its issuer.
     """
     names: list[str]
     """
-    Strictly exogenous control names in column order, excluding the lag and intercept.
+    Strictly exogenous control labels, unique after trimming and in column
+    order. Reserve `lag_y` for the automatic lag. Omit any intercept.
     """
     periods: list[int]
     """
@@ -4160,11 +4387,15 @@ class DynamicPanelSpec(TypedDict):
     """
     two_step: bool
     """
-    Update the weight with one-step issuer moment products (corrected by default).
+    Required weighting choice. In [`crate::dynamic_panel()`], true updates the
+    weight from issuer moments and applies the Windmeijer correction. False
+    uses one step without correction. In [`crate::system_gmm()`], this flag
+    selects weighting alone and `windmeijer` controls correction.
     """
     x: list[float]
     """
-    Finite control levels, flat by row. Use an empty array for no controls.
+    Finite level controls as a flat `y.len() × names.len()` row-major
+    design. Use an empty array for no controls.
     """
     y: list[float]
     """
@@ -4182,7 +4413,8 @@ class DynamicRankSpec(TypedDict):
     """
     critical_value: NotRequired[float | None]
     """
-    Positive maximum-ratio cutoff from the complex edge law for this alternative width and size.
+    Optional positive maximum-ratio cutoff for the chosen alternative width.
+    Supply exactly one of `critical_value` and `size`.
     """
     max_rank: int
     """
@@ -4194,7 +4426,8 @@ class DynamicRankSpec(TypedDict):
     """
     size: NotRequired[float | None]
     """
-    Upper-tail size 0.10, 0.05 or 0.01 for one to eight alternative ranks. Supply either this or a cutoff.
+    Optional upper-tail probability 0.10, 0.05 or 0.01. The tabulated
+    cutoffs support one through eight alternative ranks.
     """
 
 class DynamicRegressionSpec(TypedDict):
@@ -4221,7 +4454,9 @@ class DynamicRegressionSpec(TypedDict):
     process_variance: list[float]
     """
     Nonnegative coefficient innovation variances per period. Zeros fix the
-    corresponding coefficient through time. Positive values initialize ML if requested. Estimated innovations may settle at zero.
+    corresponding latent coefficient through time, although its filtered
+    estimate may still update. Positive values initialize ML if requested.
+    Estimated innovation variances may settle at zero.
     """
     train_rows: NotRequired[int | None]
     """
@@ -4248,7 +4483,8 @@ class DynamicsFit(TypedDict):
     """
     dates: list[int]
     """
-    Chronological observation labels.
+    One period label per simulated row. Forecast dates follow the last observation
+    and are excluded here.
     """
     forecast: list[list[float]]
     """
@@ -4340,6 +4576,9 @@ class EconomySpec(TypedDict):
 class EncompassingTest(TypedDict):
     """
     Incremental value of one challenger after allowing constant bias in the baseline.
+
+    A zero slope means the challenger contributes no linear adjustment to
+    this baseline. Reversing the order changes both the regressor and response.
     """
 
     adjusted_p_value: NotRequired[float | None]
@@ -4352,7 +4591,8 @@ class EncompassingTest(TypedDict):
     """
     challenger: str
     """
-    Model supplying the challenger-minus-baseline regressor.
+    Competing model whose point forecast minus the baseline prediction
+    supplies the regressor in target units.
     """
     intercept: NotRequired[float | None]
     """
@@ -4360,7 +4600,8 @@ class EncompassingTest(TypedDict):
     """
     p_value: NotRequired[float | None]
     """
-    Two-sided Student t test of a zero weight with N minus two degrees of freedom.
+    Two-sided Student t probability for a zero weight with N minus two
+    degrees of freedom. Absent without a supported standard error.
     """
     slope: NotRequired[float | None]
     """
@@ -4382,12 +4623,14 @@ class EngleGrangerSpec(TypedDict):
 
     lags: int
     """
-    Fixed number of lagged residual changes in the second step.
+    Number of lagged residual changes to include after differencing. Each lag removes one
+    more observation from the second step. Use zero for the unaugmented test.
     """
     regression: AdfRegression
     """
     First-step constant or constant and linear trend. Both are excluded
-    from the second step. The no-intercept case has no tabulated cutoffs here.
+    from the second step. The no-intercept specification is rejected because no critical
+    values are supplied for it.
     """
 
 class EngleGrangerTest(TypedDict):
@@ -4413,7 +4656,8 @@ class EngleGrangerTest(TypedDict):
     """
     intercept: float
     """
-    Fitted intercept in dependent-series units.
+    First-stage levels intercept in dependent-series units, evaluated at time zero when a
+    trend is included.
     """
     lags: int
     """
@@ -4464,7 +4708,7 @@ class EquilibriumFit(TypedDict):
     """
     periods: int
     """
-    Number T of simulated periods.
+    Number of simulation dates in the returned path, independent of the response horizon.
     """
     responses: list[float]
     """
@@ -4511,7 +4755,8 @@ class EvaluateMigrationFit(TypedDict):
     """
     brier_se: NotRequired[float | None]
     """
-    Issuer-clustered CR1 standard error of mean Brier loss.
+    Issuer-clustered CR1 standard error of mean Brier loss. Absent with
+    fewer than two scored issuers or unresolved between-issuer variation.
     """
     downgrade_auc: NotRequired[float | None]
     """
@@ -4551,7 +4796,7 @@ class EvaluateMigrationFit(TypedDict):
     """
     uncertainty_unavailable: NotRequired[str | None]
     """
-    Reason for missing clustered uncertainty.
+    Reason for withholding `brier_se`, absent when clustered uncertainty is available.
     """
 
 class EvaluateSurvivalFit(TypedDict):
@@ -4561,19 +4806,22 @@ class EvaluateSurvivalFit(TypedDict):
 
     auc: NotRequired[float | None]
     """
-    Weighted concordance of cases versus all known controls, half credit for ties.
+    Weighted concordance, with half credit for ties. Requires supported
+    follow-up, target exits and controls. Otherwise absent.
     """
     auc_se: NotRequired[float | None]
     """
-    Delete-issuer jackknife standard error of concordance.
+    Delete-issuer jackknife standard error of concordance, absent if any
+    deletion loses a class or jackknife variation is zero.
     """
     brier: NotRequired[float | None]
     """
-    Mean squared error adjusted for right censoring.
+    Mean squared probability error adjusted for censoring, absent when `observed` is absent.
     """
     brier_se: NotRequired[float | None]
     """
-    Delete-issuer jackknife standard error of the Brier score.
+    Delete-issuer jackknife standard error of the Brier score. Can remain
+    available without both outcome classes, unlike `auc_se`.
     """
     censored: int
     """
@@ -4585,7 +4833,7 @@ class EvaluateSurvivalFit(TypedDict):
     """
     expected: NotRequired[float | None]
     """
-    Mean forecast probability across the mature sample.
+    Mean forecast probability across mature records, absent when `count` is zero.
     """
     issuers: int
     """
@@ -4593,7 +4841,7 @@ class EvaluateSurvivalFit(TypedDict):
     """
     observed: NotRequired[float | None]
     """
-    Estimated cumulative incidence of the target.
+    Target cumulative incidence, absent without mature records or follow-up support.
     """
     observed_se: NotRequired[float | None]
     """
@@ -4617,7 +4865,8 @@ class EventAsset(TypedDict):
 
     announcements: list[int]
     """
-    Distinct session IDs, one per announcement. Map after-close news to the next session.
+    Distinct IDs from the common trading calendar, one per announcement in the desired
+    output order. Map after-close news to the next trading session.
     """
     issuer: str
     """
@@ -4625,12 +4874,16 @@ class EventAsset(TypedDict):
     """
     returns: list[float | None]
     """
-    Simple decimal total returns on the market calendar. Null means unobserved.
+    One simple decimal total return per market session. Use finite values of at least −1 or
+    `None` for an unobserved return. Missing values invalidate affected estimation or event
+    windows.
     """
 
 class EventDecision(TypedDict):
     """
     One decision's allocation and scoring status, indexed to the source row.
+    All selection flags are false for future decisions. Pending and censored
+    decisions retain the flags assigned before the outcome was examined.
     """
 
     exclusion: NotRequired[str | None]
@@ -4644,19 +4897,19 @@ class EventDecision(TypedDict):
     """
     model: bool
     """
-    Selected by the probability ranking.
+    Ranked within the daily limit by probability, breaking ties by entity.
     """
     overridden: bool
     """
-    Selected after applying documented overrides.
+    Flagged after any override and within the independently filled review limit.
     """
     policy: bool
     """
-    Selected by the original policy flags.
+    Originally flagged and within capacity in lexical entity order.
     """
     row: int
     """
-    Zero-based input row.
+    Zero-based index into the original observations before queue ranking.
     """
 
 class EventObservation(TypedDict):
@@ -4667,7 +4920,9 @@ class EventObservation(TypedDict):
 
     censored: NotRequired[bool]
     """
-    True if observation ended before the event window was resolved.
+    Set to true when observation ended before the window was resolved.
+    Censored trials cannot carry an event date or enter the scores.
+    Defaults to false.
     """
     decision: DateWire
     """
@@ -4684,7 +4939,8 @@ class EventObservation(TypedDict):
     """
     grade: NotRequired[str | None]
     """
-    Optional incumbent risk grade known at the decision.
+    Optional nonblank incumbent grade known at decision time. An
+    ungraded trial remains eligible for overall, segment and vintage scores.
     """
     maturity: DateWire
     """
@@ -4692,11 +4948,14 @@ class EventObservation(TypedDict):
     """
     outcome_available: NotRequired[DateWire | None]
     """
-    Outcome release date. Defaults to maturity. A late release delays evaluation.
+    Earliest date the label was available, defaulting to maturity. Must
+    be on or after the event, or on or after maturity for a negative label.
+    Even an early event is held out until the whole window matures.
     """
     override_flag: NotRequired[bool | None]
     """
-    Optional replacement policy signal, evaluated in a separate queue.
+    Optional replacement for `policy_flag` in the override queue only.
+    Omit to carry forward the original policy flag in that queue.
     """
     override_reason: NotRequired[str | None]
     """
@@ -4712,7 +4971,8 @@ class EventObservation(TypedDict):
     """
     segment: str
     """
-    Segment membership known at the decision.
+    Nonblank segment known at the decision. Review capacity is shared
+    across segments, so each segment's results use the overall ranking.
     """
     trained_through: NotRequired[DateWire | None]
     """
@@ -4720,7 +4980,7 @@ class EventObservation(TypedDict):
     """
     vintage: str
     """
-    Vintage identifier known at the decision.
+    Nonblank vintage label known at decision time, used to group scores.
     """
 
 class EventStudyFit(TypedDict):
@@ -4742,11 +5002,13 @@ class EventStudyFit(TypedDict):
     """
     mean_car: NotRequired[float | None]
     """
-    Equal-event mean cumulative abnormal return, in decimal units.
+    Arithmetic mean in decimal units over all matched announcements, absent if none have
+    complete windows.
     """
     p_value: NotRequired[float | None]
     """
-    Two-sided test probability for zero mean cumulative abnormal return.
+    Two-sided p-value for a zero mean cumulative abnormal return, absent when clustered
+    inference is unsupported.
     """
     std_error: NotRequired[float | None]
     """
@@ -4776,7 +5038,8 @@ class EventStudySpec(TypedDict):
     """
     assets: list[EventAsset]
     """
-    Issuer panels using the same trading calendar, currency and distribution treatment.
+    Issuer panels sharing the market calendar, currency and distribution treatment. Use
+    distinct issuer labels and at least one announcement across the panels.
     """
     before: int
     """
@@ -4828,7 +5091,7 @@ class DrawDiagnostics(TypedDict):
     """
     names: list[str]
     """
-    Unique labels in summary order.
+    One unique label per draw coordinate, in the stored summary order.
     """
 
 class ExhibitDataDrawDiagnostics(TypedDict):
@@ -4970,7 +5233,7 @@ class ExtractionLoss(TypedDict):
     """
     total_loss: float
     """
-    Sum of displaced gross output.
+    Total gross output displaced across sectors, in table units.
     """
 
 ExtractionMode: TypeAlias = Literal["complete", "backward", "forward", "partial"]
@@ -4981,6 +5244,10 @@ Which links to attenuate when measuring hypothetical extraction losses.
 FactorAggregation: TypeAlias = Literal["monthly", "stock", "sum", "average", "growth"]
 """
 How a series measures the monthly common factors, newest month first.
+
+Every rule except `Monthly` is eligible only in reference months `3q + 2`
+for fiscal quarter ordinal q. The release can arrive on a later date.
+Use the same rule for all vintages of a series.
 """
 
 class FactorBlockTest(TypedDict):
@@ -4998,12 +5265,15 @@ class FactorBlockTest(TypedDict):
     """
     seed: int
     """
-    Deterministic PCG stream seed.
+    PCG seed for the shared circular block starts at both probabilities.
     """
 
 class FactorDesign(TypedDict):
     """
     A vector autoregression drives location factors and optionally conditional scales.
+    Draw factor shocks first, then one idiosyncratic innovation per series.
+    The monthly latent paths remain available even when the last columns
+    are observed only as quarterly sums.
     """
 
     degrees: NotRequired[float | None]
@@ -5018,27 +5288,30 @@ class FactorDesign(TypedDict):
     """
     lagged: NotRequired[list[list[float]] | None]
     """
-    Optional loading rows on previous factors for distributed common shocks.
+    Optional matrix matching `loadings` for the previous factors. Omit for no lagged term.
     """
     loadings: list[list[float]]
     """
-    Series by factor location loadings.
+    One row per reported series with a coefficient on each current factor.
     """
     log_scale: NotRequired[list[list[float]] | None]
     """
-    Optional rows loading factors into the log conditional innovation scale.
+    Optional matrix matching `loadings`. The exponential of each row’s index
+    multiplies `std`. Omit for constant innovation scale.
     """
     persistence: float
     """
-    Stationary persistence of series-specific errors, initialized at zero.
+    Common AR(1) coefficient strictly between −1 and 1 for series errors initialized at zero.
     """
     quantile: NotRequired[float | None]
     """
-    Optional conditional quantile probability for population targets.
+    Probability strictly between zero and one. Omit to skip the monthly conditional quantile target.
     """
     quarterly: NotRequired[int]
     """
-    Number of final columns reporting quarterly sums with weights 1,2,3,2,1.
+    Number of trailing series reporting weighted sums with weights 1,2,3,2,1.
+    The first possible observation is simulated month six, then every third month,
+    counting burn-in. Zero (default) keeps all series monthly.
     """
     std: float
     """
@@ -5061,6 +5334,7 @@ class FactorGrowthFit(TypedDict):
     expected_shortfall: NotRequired[float | None]
     """
     Average quantile from zero through alpha with constant lower extrapolation.
+    Absent when raw quantiles cross and rearrangement is disabled.
     """
     fitted: list[list[float]]
     """
@@ -5068,7 +5342,7 @@ class FactorGrowthFit(TypedDict):
     """
     forecast: list[float]
     """
-    Possibly rearranged out-of-sample forecast.
+    Forecast in probability order, sorted by value if rearrangement was requested.
     """
     growth_at_risk: NotRequired[float | None]
     """
@@ -5090,7 +5364,8 @@ class FactorGrowthSpec(TypedDict):
     """
     horizon: int
     """
-    Positive forecast lead in periods. The regressions pair f(t) with target(t+h).
+    Positive lead h in sample periods. Pair factors at t with the target at
+    t + h, leaving more than `rank + 1` aligned dates after shifting.
     """
     rearrange: bool
     """
@@ -5120,11 +5395,11 @@ class FactorMeasurement(TypedDict):
     """
     intercept: list[float]
     """
-    Panel intercepts.
+    One additive intercept in original units per panel series.
     """
     iterations: int
     """
-    Iterations of measurement estimation.
+    Number of measurement sweeps, one for Gaussian measurement paths.
     """
     loadings: list[list[float]]
     """
@@ -5179,7 +5454,7 @@ class FactorPanelData(TypedDict):
 
     names: list[str]
     """
-    Distinct, nonempty panel identifiers.
+    Distinct nonblank series identifiers in measurement column order.
     """
     rank: int
     """
@@ -5258,7 +5533,7 @@ class FactorResampling(TypedDict):
     """
     seed: int
     """
-    Seed for PCG64 stream zero.
+    PCG64 seed for reproducing the sequence of sampled block starts.
     """
 
 class FactorSeries(TypedDict):
@@ -5315,7 +5590,7 @@ class FactorSystemFit(TypedDict):
     """
     idiosyncratic_ar: list[float | None]
     """
-    Optional AR(1) coefficients by measured series.
+    AR(1) coefficients by series, absent for series without a latent error state.
     """
     idiosyncratic_variance: list[float | None]
     """
@@ -5347,7 +5622,7 @@ class FactorSystemFit(TypedDict):
     """
     means: list[float]
     """
-    Original training means by series.
+    Training means in original units, one per observed series.
     """
     method: FactorMethod
     """
@@ -5355,7 +5630,7 @@ class FactorSystemFit(TypedDict):
     """
     names: list[str]
     """
-    Ordered observation labels.
+    Observation labels in the input series order shared by the measurement arrays.
     """
     noise: list[float]
     """
@@ -5376,7 +5651,7 @@ class FactorSystemFit(TypedDict):
     """
     scales: list[float]
     """
-    Original training sample standard deviations.
+    Training sample standard deviations in the same order and units as `means`.
     """
     smoothed: list[list[float]]
     """
@@ -5388,7 +5663,7 @@ class FactorSystemFit(TypedDict):
     """
     spectral_radius: float
     """
-    Maximum absolute factor companion root.
+    Largest absolute factor companion root, evaluated at the fitted transition.
     """
     stable: bool
     """
@@ -5410,7 +5685,7 @@ class FactorSystemFit(TypedDict):
 class Gibbs(TypedDict):
     burn: int
     """
-    Initial discarded sweeps.
+    Number of initial Gibbs sweeps discarded before retaining consecutive draws.
     """
     draws: int
     """
@@ -5418,7 +5693,7 @@ class Gibbs(TypedDict):
     """
     seed: int
     """
-    PCG stream seed.
+    PCG seed for reproducing the posterior sampling stream.
     """
     tightness: float
     """
@@ -5435,7 +5710,7 @@ class FactorVarMethodGibbs(TypedDict):
 class Quantile1(TypedDict):
     iterations: int
     """
-    Maximum alternating sweeps per probability.
+    Positive limit on alternating sweeps for each quantile regression.
     """
     quantiles: list[float]
     """
@@ -5456,7 +5731,7 @@ class FactorVarMethodQuantile(TypedDict):
 class Variational(TypedDict):
     iterations: int
     """
-    Maximum mean-field sweeps per probability.
+    Positive limit on mean-field updates for each probability.
     """
     quantiles: list[float]
     """
@@ -5526,11 +5801,11 @@ class FactorVarSpec(TypedDict):
     """
     lags: int
     """
-    Positive transition lag count.
+    Positive count of equally spaced lags included for every transition variable.
     """
     method: FactorVarMethod
     """
-    Estimator and options.
+    Measurement estimator, including its prior or probability grid where applicable.
     """
     observed: list[list[float]]
     """
@@ -5564,21 +5839,23 @@ class FamaMacBethDate(TypedDict):
     """
     period: int
     """
-    Historical decision period.
+    Decision period used as the HAC time index, before the entry delay.
     """
     unavailable: NotRequired[str | None]
     """
-    Reason this date was excluded from cross-date inference.
+    Reason a cross section could not be estimated, such as rank deficiency or too few
+    complete observations. Absent on successful dates.
     """
 
 class FamaMacBethSpec(TypedDict):
     """
-    Cross-sectional regression inference settings.
+    Lag cutoff and confidence level for the time series of cross-sectional coefficients.
     """
 
     bandwidth: int
     """
-    Maximum lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.
+    Maximum Bartlett lag for direct regression inference in decision periods. Use at least
+    the holding horizon minus one, even when some cross sections fail.
     """
     level: NotRequired[float]
     """
@@ -5587,7 +5864,7 @@ class FamaMacBethSpec(TypedDict):
 
 class FinalUse(TypedDict):
     """
-    A final-use column, distinct from intermediate purchases.
+    A final-use column keyed by destination and category. Categories can recur across regions.
     """
 
     category: str
@@ -5616,6 +5893,9 @@ class FiscalPeriod(TypedDict):
 class FoldRow(TypedDict):
     """
     A decision with predictors frozen at issuance and a subsequently measured outcome.
+
+    Use a common period grid for all entities. A revised value belongs to the release
+    period of that revision. The caller supplies the vintage for each row.
     """
 
     available: NotRequired[int | None]
@@ -5646,7 +5926,8 @@ class FoldsSpec(TypedDict):
     """
     gap: NotRequired[int]
     """
-    Number of embargo periods between training cutoff and validation, default zero.
+    Number of grid periods to embargo, default zero. Each training cutoff is `origin
+    - 1 - gap`. The final refit uses `as_of` without this embargo.
     """
     holdouts: NotRequired[list[str]]
     """
@@ -5654,15 +5935,18 @@ class FoldsSpec(TypedDict):
     """
     origins: list[int]
     """
-    Distinct increasing periods. Each period is scored in its own validation fold.
+    Strictly increasing validation periods up to and including `as_of`. An empty list
+    skips validation.
     """
     rows: list[FoldRow]
     """
-    Unsorted decision rows, one per entity and origin.
+    At least one decision row, in any order. Each entity and decision-period pair
+    must be unique. All returned indices refer to this order.
     """
     window: NotRequired[int | None]
     """
-    Number of calendar periods ending at each training cutoff. Omit to expand.
+    Positive number of grid periods ending at each training cutoff. `None` includes
+    the full available history.
     """
 
 FootprintFactor: TypeAlias = Literal["intensity", "technology", "final_demand", "level", "mix", "destination"]
@@ -5673,6 +5957,9 @@ Switchable determinants of embodied production flows.
 class ForecastActual(TypedDict):
     """
     A dated release or revision of one realized target.
+
+    Identify each publication separately. An issuer and target may have
+    multiple releases for one period only on distinct publication days.
     """
 
     available: int
@@ -5685,7 +5972,7 @@ class ForecastActual(TypedDict):
     """
     issuer: str
     """
-    Entity identifier from the schedule.
+    Entity whose fiscal calendar and reporting basis apply to this release.
     """
     period: int
     """
@@ -5693,7 +5980,7 @@ class ForecastActual(TypedDict):
     """
     target: str
     """
-    Measure identifier from the schedule.
+    Series label matching the scheduled target, including reporting basis.
     """
     value: float
     """
@@ -5703,6 +5990,9 @@ class ForecastActual(TypedDict):
 ForecastAdjustment: TypeAlias = Literal["hln", "asymptotic"]
 """
 Reference law and adjustment applied to the Diebold–Mariano statistic.
+
+The spacing of matched fiscal origins selects the law. A recorded
+adjustment does not imply that the statistic was estimable.
 """
 
 class ForecastAudit(TypedDict):
@@ -5733,7 +6023,11 @@ class ForecastAudit(TypedDict):
 
 class ForecastBlockComparison(TypedDict):
     """
-    Equal-issuer mean losses and a paired 95% moving-block percentile interval.
+    Equal-issuer mean losses and an optional paired 95% moving-block percentile interval.
+
+    Negative differences favor the first model. Missing bounds can mean
+    either that no bootstrap was requested or that support was inadequate.
+    Only the latter sets `unavailable`.
     """
 
     count: int
@@ -5787,12 +6081,18 @@ class ForecastBlockComparison(TypedDict):
 
 class ForecastBootstrap(TypedDict):
     """
-    Moving-block uncertainty for common-date cohort loss differences.
+    Block resampling settings shared by forecast and projection studies.
+
+    Cohort inference samples whole issuer panels by date. Projection bands
+    use circular date blocks. Each caller imposes additional support rules.
     """
 
     block_length: int
     """
-    Positive number of consecutive fiscal periods in one block.
+    Positive number of consecutive dates per draw, measured in fiscal
+    periods for forecasts or on the observation grid for projections.
+    Forecast contrasts need blocks at least as long as verified depth.
+    Projection bands need blocks longer than every requested horizon.
     """
     replications: int
     """
@@ -5800,12 +6100,17 @@ class ForecastBootstrap(TypedDict):
     """
     seed: int
     """
-    Seed for deterministic resampling of aligned issuer panels.
+    Seed for drawing the same block sequence across the columns of
+    a joint sample. Fix this and the data order for reproducible draws.
     """
 
 class ForecastCalibration(TypedDict):
     """
     Mincer–Zarnowitz calibration on the common sample with Bartlett HAC inference.
+
+    The regression needs at least three matched points and varying forecasts.
+    Coefficients can remain available when inference lacks verified depth,
+    residual variation or nonsingular covariance.
     """
 
     intercept: NotRequired[float | None]
@@ -5814,7 +6119,7 @@ class ForecastCalibration(TypedDict):
     """
     p_value: NotRequired[float | None]
     """
-    Upper-tail probability under a chi-square distribution with two degrees of freedom.
+    Upper-tail chi-square probability with two degrees of freedom, absent without the Wald test.
     """
     slope: NotRequired[float | None]
     """
@@ -5832,6 +6137,10 @@ class ForecastCalibration(TypedDict):
 class ForecastComparison(TypedDict):
     """
     Paired accuracy and two-sided Diebold–Mariano test of equal expected losses.
+
+    The loss difference and relative improvement use opposite favorable
+    signs. A negative difference favors the first model, as does a positive
+    relative improvement. Missing inference leaves the descriptive contrast.
     """
 
     adjustment: ForecastAdjustment
@@ -5942,7 +6251,7 @@ class ForecastCounts(TypedDict):
 
     attempted: int
     """
-    Supplied forecasts or explicit failures.
+    Submitted model rows, including failed fits with a recorded reason.
     """
     excluded: int
     """
@@ -5950,11 +6259,11 @@ class ForecastCounts(TypedDict):
     """
     failed: int
     """
-    Attempted predictions without usable values.
+    Submitted failures, including those in otherwise incomplete comparison sets.
     """
     matched: int
     """
-    Predictions used in common-sample comparisons.
+    Individual predictions used in comparisons, counting each model separately.
     """
     missing: int
     """
@@ -5984,7 +6293,7 @@ class ForecastErrorBreakdown(TypedDict):
     """
     first_error: float
     """
-    Original forecast minus first publication.
+    Original weighted forecast less the first published outcome in target units.
     """
     latest_day: NotRequired[int | None]
     """
@@ -6010,11 +6319,18 @@ class ForecastErrorBreakdown(TypedDict):
 ForecastExclusion: TypeAlias = Literal["incomplete", "failed", "superseded", "unmatured", "actual_unavailable"]
 """
 Diagnostic for a prediction set outside the common evaluation sample.
+
+Missing submissions take priority over explicit failures. Among
+complete successful sets only the latest decision and cutoff can
+proceed to the target maturity and release checks.
 """
 
 class ForecastIntervalScore(TypedDict):
     """
     Central 80% predictive interval accuracy, excluding crossed intervals.
+
+    Only matched forecasts carrying both P10 and P90 contribute. Explicit
+    bounds alone count toward general coverage but cannot supply this score.
     """
 
     count: int
@@ -6031,17 +6347,18 @@ class ForecastIntervalScore(TypedDict):
     """
     width: float
     """
-    Mean width in target units.
+    Average P90 minus P10 over eligible pairs, in target units.
     """
 
 class Normal(TypedDict):
     covariance: list[list[float]]
     """
-    Symmetric positive definite covariance in products of those units, by row.
+    Finite symmetric positive definite square matrix in products of
+    coordinate units. Both axes follow the order of `mean`.
     """
     mean: list[float]
     """
-    Conditional mean of each series in input order.
+    One finite conditional mean per series, in input order and original units.
     """
 
 class ForecastLawNormal(TypedDict):
@@ -6054,7 +6371,7 @@ class ForecastLawNormal(TypedDict):
 class UnitUniform(TypedDict):
     dimension: int
     """
-    Number of independent uniform coordinates.
+    Number of independent unit-uniform coordinates, from 1 through 19.
     """
 
 class ForecastLawUnitUniform(TypedDict):
@@ -6066,26 +6383,34 @@ class ForecastLawUnitUniform(TypedDict):
 
 ForecastLaw: TypeAlias = ForecastLawNormal | ForecastLawUnitUniform
 """
-Conditional distribution of the forecast coordinates.
+Conditional distribution in 1 to 19 dimensions. The node budget
+further limits which dimensions are feasible at each order.
 """
 
 ForecastLoss: TypeAlias = Literal["absolute", "squared"]
 """
-Loss used to compare pairs of predictions on their common sample.
+Loss used to compare point predictions on the all-model matched sample.
+
+The choice changes paired contrasts. Descriptive MAE and RMSE are
+always reported and quantile comparisons always use pinball loss.
 """
 
 class ForecastMoment(TypedDict):
     """
-    One raw moment, optionally multiplied by exp(tilt · x).
+    Product of coordinate powers, optionally multiplied by exp(tilt · x).
+    The tilt is inside the expectation and has no normalizing denominator.
+    With all powers zero the tilted term gives the moment-generating function.
     """
 
     powers: list[int]
     """
-    Nonnegative integer exponent per coordinate, each at most 24.
+    One integer exponent from 0 through 24 per coordinate. Use zero
+    for any coordinate excluded from the polynomial part of the moment.
     """
     tilt: NotRequired[list[float] | None]
     """
-    Optional exponential loadings in inverse coordinate units. Omit for raw moments.
+    One finite exponential loading per coordinate in inverse coordinate
+    units, in the same order as `powers`. Omit for a raw moment.
     """
 
 class ForecastOutcome(TypedDict):
@@ -6107,26 +6432,39 @@ class ForecastOutcome(TypedDict):
     """
     latest_day: NotRequired[int | None]
     """
-    Revision day since 1970-01-01, strictly later than first_day.
+    Revision day since 1970-01-01, strictly later than `first_day`.
+    Absent when only the first print is supplied.
     """
 
 class ForecastPoint(TypedDict):
     """
     One frozen point prediction or an explicit failed attempt.
+
+    Supply exactly one of a finite value and a nonblank failure reason.
+    Failed attempts cannot carry intervals or predictive quantiles. A
+    verified depth requires a named base and matching period and steps.
+    Explicit bounds drive coverage in preference to P10/P90. Marginal
+    quantile scores still count submitted levels when the quantiles cross.
     """
 
     base_id: NotRequired[str | None]
     """
-    ID of the issuer and target release already available at issue.
+    Exact [`crate::ForecastActual`] ID for the same issuer, target and
+    base period, released by `issued` inclusive. This identifies the
+    vintage actually used, independent of the scoring release policy.
+    Omit with `base_period` to forgo verified depth and the U2 benchmark.
     """
     base_period: NotRequired[int | None]
     """
-    Fiscal ordinal of that base. Supply together with `base_id` and `steps`.
+    Optional fiscal ordinal of the base actual, equal to the scheduled
+    target period minus `steps`. Supply exactly when `base_id` is present.
+    Both fields require `steps`, even for a current-period prediction.
     """
     crossed: NotRequired[bool]
     """
-    True if the submitted quantiles crossed, including when the endpoints were
-    suppressed. Defaults to false. Raw inverted levels are also counted.
+    Set when quantiles crossed and either the submitted levels show
+    an inversion or only the median survives suppression. Defaults to
+    false. Inverted levels count as crossed regardless of this flag.
     """
     issued: int
     """
@@ -6134,7 +6472,8 @@ class ForecastPoint(TypedDict):
     """
     lower: NotRequired[float | None]
     """
-    Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.
+    Inclusive finite lower endpoint in target units. Supply with `upper`
+    for a successful point forecast only. Omit both for no explicit interval.
     """
     model: str
     """
@@ -6162,12 +6501,20 @@ class ForecastPoint(TypedDict):
     """
     steps: NotRequired[int | None]
     """
-    Fiscal steps from the observable reporting base at issue to the target.
-    A count alone does not establish eligibility for inference.
+    Optional reporting depth in fiscal periods from the base actual
+    to the target. The positive count must fit `u32` and subtract from
+    the target ordinal to give a valid period strictly before `origin`.
+    Without a named base, the implied period's first known release
+    (or its scheduled close if no release exists) must be no later
+    than issue when known. A count alone leaves depth unverified.
+    Omit all three base fields when the reporting depth is unknown.
     """
     upper: NotRequired[float | None]
     """
-    Inclusive finite upper interval endpoint, at least as large as the lower endpoint.
+    Inclusive finite upper endpoint in target units, required exactly
+    when `lower` is present and no smaller than it. If absent, coverage
+    uses uncrossed P10 and P90 when both are available. Explicit bounds
+    do not substitute for quantiles in central interval scoring.
     """
     value: NotRequired[float | None]
     """
@@ -6177,6 +6524,9 @@ class ForecastPoint(TypedDict):
 class ForecastQuantileScore(TypedDict):
     """
     Marginal quantile accuracy among forecasts carrying this level.
+
+    Counts can differ across levels. A crossing excludes the central
+    interval but retains each submitted quantile in its marginal score.
     """
 
     below: int
@@ -6193,7 +6543,7 @@ class ForecastQuantileScore(TypedDict):
     """
     level: float
     """
-    Quantile probability as a fraction.
+    Submitted probability level, one of 0.1, 0.5 and 0.9.
     """
     pinball: float
     """
@@ -6207,11 +6557,16 @@ class ForecastQuantileScore(TypedDict):
 class ForecastSchedule(TypedDict):
     """
     One expected comparison across all requested models, including missing attempts.
+
+    Use a common information cutoff for every model. The target period must
+    be at least the origin period. A forward decision must occur no later
+    than the origin close. Decisions for a closed target keep its ordinal
+    as the origin and are grouped separately from pre-close decisions.
     """
 
     cohort: str
     """
-    Comparable group for equal-issuer aggregation.
+    Nonblank label for comparable issuers in the equal-weight cohort.
     """
     cutoff: int
     """
@@ -6219,7 +6574,9 @@ class ForecastSchedule(TypedDict):
     """
     decision: int
     """
-    Decision day since 1970-01-01. Must precede the first release for a proposed forecast.
+    Day since 1970-01-01, after any earlier scheduled fiscal close
+    preceding the origin. A successful forecast requires a decision
+    strictly before first publication of the target.
     """
     id: str
     """
@@ -6259,12 +6616,16 @@ class ForecastSchedule(TypedDict):
     """
     unit: str
     """
-    Unit of forecasts, actuals and signed errors for this series.
+    Common unit of forecasts, actuals and errors for this issuer and
+    target. Keep it fixed across schedules, scenarios and cohorts.
     """
 
 class ForecastScore(TypedDict):
     """
     Point and interval accuracy on a model's matched sample.
+
+    `coverage` uses explicit bounds first. The separate `interval` score
+    always requires a valid central decile pair. Either may be absent.
     """
 
     bias: float
@@ -6297,7 +6658,7 @@ class ForecastScore(TypedDict):
     """
     quantiles: list[ForecastQuantileScore]
     """
-    Marginal P10, P50 and P90 scores on supplied observations.
+    Marginal P10, P50 and P90 scores in that order, skipping levels never supplied.
     """
     rmse: float
     """
@@ -6335,11 +6696,11 @@ class ForecastUpdateBreakdown(TypedDict):
     """
     refit: float
     """
-    Old-weight effect of refitting.
+    Effect of refitting after guidance changes, weighted by original shares.
     """
     revisions: float
     """
-    Old-weight effect of historical revisions.
+    Effect of revised historical inputs at the original coefficients and weights.
     """
     reweight: float
     """
@@ -6369,7 +6730,8 @@ class ForwardRow(TypedDict):
     """
     unavailable: NotRequired[str | None]
     """
-    Reason for a missing outcome, optional for caller-prepared panels.
+    Reason for a missing outcome. Optional for caller-prepared panels and required to be
+    absent when an outcome is supplied.
     """
     values: list[float | None]
     """
@@ -6439,7 +6801,8 @@ class FundamentalnessSpec(TypedDict):
     """
     lags: int
     """
-    Positive order of lagged factors in the auxiliary regressions, zero without factors.
+    Number L of consecutive factor lags starting at one. With m factors,
+    T − L must exceed m × L + 1. Use zero only when factors are absent.
     """
 
 class GarchMidasParameters(TypedDict):
@@ -6512,6 +6875,8 @@ class Parameters(TypedDict):
 class GeneratorDesignCross(TypedDict):
     """
     Independent cross section or grouped observations with no burn-in.
+    Draw the predictors first, then the error or choice driver. Cluster,
+    IV, multinomial and selection designs require additional coordinates.
     """
 
     family: Literal["cross"]
@@ -6520,7 +6885,7 @@ class GeneratorDesignCross(TypedDict):
 class Parameters1(TypedDict):
     assignment: list[float]
     """
-    Intercept and predictor slopes determining log odds of treatment.
+    Intercept and at least one predictor slope determining treatment log odds.
     """
     effect: float
     """
@@ -6528,12 +6893,13 @@ class Parameters1(TypedDict):
     """
     outcome: list[float]
     """
-    Intercept and slopes for the untreated conditional mean.
+    Untreated-mean coefficients matching `assignment` in length and order.
     """
 
 class GeneratorDesignPropensity(TypedDict):
     """
-    Logit selection on observables and a constant additive treatment effect.
+    Logit selection on observables with a constant treatment effect.
+    Fixed rows contain predictors, a treatment driver and an outcome error.
     """
 
     family: Literal["propensity"]
@@ -6542,7 +6908,8 @@ class GeneratorDesignPropensity(TypedDict):
 class Parameters2(TypedDict):
     rho: float
     """
-    Stationary autoregressive slope with unit innovation variance.
+    AR(1) coefficient strictly between −1 and 1. Each row supplies one
+    unit-variance innovation and the presample error is zero.
     """
 
 class GeneratorDesignHac(TypedDict):
@@ -6556,11 +6923,11 @@ class GeneratorDesignHac(TypedDict):
 class Parameters3(TypedDict):
     beta: list[float]
     """
-    Intercept and contemporary regressor slope.
+    Outcome intercept followed by the slope on the current regressor.
     """
     common_std: float
     """
-    Standard deviation of a common date shock.
+    Nonnegative common date shock scale in outcome units. Zero disables the shock.
     """
     mundlak: float
     """
@@ -6568,7 +6935,7 @@ class Parameters3(TypedDict):
     """
     periods: int
     """
-    Observations per entity, dividing the retained row count.
+    Positive number of dates per entity, dividing the retained row count.
     """
     persistence: float
     """
@@ -6576,12 +6943,15 @@ class Parameters3(TypedDict):
     """
     serial: float
     """
-    AR coefficient on idiosyncratic disturbances initialized at zero.
+    Idiosyncratic AR(1) coefficient strictly between −1 and 1. Errors start at zero.
     """
 
 class GeneratorDesignPanel(TypedDict):
     """
     Balanced entity-major dynamic panel with correlated random effects.
+    Each row supplies the regressor, unit, date and disturbance draws.
+    The first row per entity sets its unit effect. The first entity supplies
+    all common date shocks.
     """
 
     family: Literal["panel"]
@@ -6590,11 +6960,13 @@ class GeneratorDesignPanel(TypedDict):
 class Parameters4(TypedDict):
     cohorts: list[int]
     """
-    One-based adoption date per entity, zero for never treated.
+    One adoption date per entity from 1 through the common panel length,
+    or zero for never treated. The entity count must divide the row count.
     """
     effects: list[list[float]]
     """
-    Effects by entity then nonnegative event time, empty for never treated.
+    One path per entity from adoption through the last date inclusive,
+    in outcome units. Supply an empty path for each never-treated entity.
     """
     pretrend: float
     """
@@ -6602,12 +6974,13 @@ class Parameters4(TypedDict):
     """
     slope: float
     """
-    Slope on independent observed controls.
+    Common outcome slope on the contemporaneous observed control.
     """
 
 class GeneratorDesignStaggered(TypedDict):
     """
-    Balanced staggered adoption with explicit cohorts and event-time effects.
+    Balanced staggered adoption in entity-major order. Fixed rows carry
+    control, unit, date and disturbance draws in the same order as `Panel`.
     """
 
     family: Literal["staggered"]
@@ -6632,11 +7005,12 @@ class Parameters5(TypedDict):
     """
     impact: list[list[float]]
     """
-    Lower-triangular correlation factor with unit row norms.
+    Square lower-triangular correlation factor for at least two series.
+    Each row needs a positive diagonal and squared norm within `1e-12` of one.
     """
     omega: list[float]
     """
-    Positive variance intercept by series.
+    One positive variance intercept per row of the correlation factor.
     """
 
 class GeneratorDesignMultivariateGarch(TypedDict):
@@ -6654,7 +7028,7 @@ class Parameters7(TypedDict):
     """
     effects: list[float]
     """
-    Mean effect by horizon, starting at impact.
+    Nonempty mean response path starting at impact. Each row uses one draw per horizon.
     """
     std: float
     """
@@ -6672,6 +7046,9 @@ class GeneratorDesignPolicyEffects(TypedDict):
 class GeneratorFit(TypedDict):
     """
     Observable sample and the primitive coordinates and economic targets behind it.
+    Row zero of `values` corresponds to row `burn_in` of `innovations`.
+    The same offset applies to time paths in `truth`, but population parameters
+    and response horizons have their own axes.
     """
 
     burn_in: int
@@ -6706,12 +7083,14 @@ class GeneratorFit(TypedDict):
 
 class GeneratorOutcome(TypedDict):
     """
-    One attempted simulation. Exactly one of sample and error is present.
+    One attempted simulation. Exactly one of `sample` and `error` is present.
+    Reuse `replicate` with the master seed to examine the same path individually.
     """
 
     error: NotRequired[str | None]
     """
-    Numerical failure for this path, without replacement or reseeding.
+    Message from a path-specific computation failure, absent on success.
+    The failed stream is neither replaced nor reseeded.
     """
     replicate: int
     """
@@ -6729,7 +7108,8 @@ class GeneratorSourceFixed(TypedDict):
 
     innovations: list[list[float]]
     """
-    Rectangular finite matrix in the selected design's draw order.
+    Exactly `burn_in + observations` finite rows in the selected design’s draw order.
+    The required number of columns counts primitive drivers, including auxiliary draws.
     """
     kind: Literal["fixed"]
 
@@ -6745,12 +7125,16 @@ class GeneratorSourceSeeded(TypedDict):
     """
     seed: str
     """
-    Unsigned 64-bit seed in decimal digits, preserving every bit across hosts.
+    Canonical decimal string for a `u64`, preserving every bit across hosts.
+    Examples include `"0"`, `"42"` and `"18446744073709551615"`.
+    A leading plus, padding or whitespace (`"+42"`, `"042"`, `" 42"`) is invalid.
     """
 
 GeneratorSource: TypeAlias = GeneratorSourceFixed | GeneratorSourceSeeded
 """
 Reproducible primitive randomness, independent of the economic model's shock transformation.
+Pass a previous [`GeneratorFit::innovations`] matrix to `Fixed` for exact
+input replay. Only `Seeded` can supply a batch of consecutive streams.
 """
 
 GmmWeighting: TypeAlias = Literal["identity", "two_stage", "two_step"]
@@ -6826,7 +7210,8 @@ class HalfLifeInterval(TypedDict):
     """
     n_obs: int
     """
-    Number of observed one-step transitions.
+    Count of consecutive level pairs used to estimate persistence, one fewer than the input
+    level count.
     """
     phi: float
     """
@@ -6886,7 +7271,7 @@ class HamiltonFit(TypedDict):
     """
     cycle: list[float]
     """
-    Observed minus predicted levels.
+    Observed minus predicted levels in observation units, aligned to the target dates.
     """
     horizon: int
     """
@@ -6924,7 +7309,7 @@ class HamiltonSpec(TypedDict):
     """
     y: list[float]
     """
-    Finite chronological level observations.
+    Finite levels on a complete time grid, oldest first.
     """
 
 class HankBank(TypedDict):
@@ -6956,6 +7341,10 @@ class HankBank(TypedDict):
 class HankPeriod(TypedDict):
     """
     Equilibrium levels and flows at one date. All rates are net decimal rates.
+
+    The current default applies to inherited principal. New deposit and loan quotes
+    apply between this date and the next. Compare the shadow and nominal rates to see
+    the effect of the policy floor.
     """
 
     budget_error: float
@@ -6976,7 +7365,7 @@ class HankPeriod(TypedDict):
     """
     date: int
     """
-    Date index starting at zero.
+    Zero-based position in the announced sequence of shock rows.
     """
     deposits: float
     """
@@ -7016,7 +7405,8 @@ class HankPeriod(TypedDict):
     """
     loans: float
     """
-    End-of-period loans funding productive capital.
+    Real loan balance per person after new financing, also the end-of-date capital
+    stock.
     """
     lower_mass: float
     """
@@ -7032,7 +7422,7 @@ class HankPeriod(TypedDict):
     """
     output: float
     """
-    Current real output per person.
+    Real production per person at this date, in consumption goods.
     """
     profits: float
     """
@@ -7100,7 +7490,8 @@ class HankShock(TypedDict):
     """
     finding: NotRequired[float]
     """
-    Addition to the probability of moving from state zero to one, for two states only.
+    Additive change to the transition probability from state zero to one. Use zero
+    unless there are exactly two income states.
     """
     monetary: NotRequired[float]
     """
@@ -7112,7 +7503,8 @@ class HankShock(TypedDict):
     """
     separation: NotRequired[float]
     """
-    Addition to the probability of moving from state one to zero, for two states only.
+    Additive change to the transition probability from state one to zero. Use zero
+    unless there are exactly two income states.
     """
 
 HeckmanMethod: TypeAlias = Literal["two_step", "joint"]
@@ -7127,11 +7519,11 @@ class HeckmanSpec(TypedDict):
 
     method: HeckmanMethod
     """
-    Correction or likelihood estimator.
+    Choose two-step covariance correction or joint likelihood estimation.
     """
     names: list[str]
     """
-    Outcome slope labels.
+    Labels indexing the outcome design columns, excluding the implicit intercept.
     """
     selection: list[list[float]]
     """
@@ -7139,7 +7531,7 @@ class HeckmanSpec(TypedDict):
     """
     selection_names: list[str]
     """
-    Selection slope labels.
+    Labels indexing the probit design columns, excluding the implicit intercept.
     """
     x: list[list[float]]
     """
@@ -7159,7 +7551,7 @@ class HouseholdExpansion(TypedDict):
 
     assets_linear: list[float]
     """
-    First derivative of end-of-period assets.
+    First derivative of end-of-period assets by date with respect to path scale.
     """
     assets_quadratic: list[float]
     """
@@ -7176,7 +7568,9 @@ class HouseholdExpansion(TypedDict):
 
 class HouseholdFirm(TypedDict):
     """
-    Competitive constant returns technology with unit aggregate labour.
+    Competitive constant returns technology with unit aggregate labour. The stationary
+    mean efficiency must equal one. The lower rate plus depreciation must be positive.
+    This option excludes search.
     """
 
     depreciation: float
@@ -7185,11 +7579,11 @@ class HouseholdFirm(TypedDict):
     """
     productivity: float
     """
-    Positive total factor productivity.
+    Positive output multiplier at unit capital and effective labour.
     """
     share: float
     """
-    Capital exponent in (0,1).
+    Output elasticity with respect to capital, strictly between zero and one.
     """
 
 class HouseholdGrid(TypedDict):
@@ -7199,11 +7593,11 @@ class HouseholdGrid(TypedDict):
 
     assets: float
     """
-    Aggregate asset holdings.
+    Average savings in goods under this grid's invariant distribution.
     """
     consumption: float
     """
-    Aggregate consumption.
+    Mean real consumption per person under the invariant distribution.
     """
     euler_error: float
     """
@@ -7219,7 +7613,7 @@ class HouseholdGrid(TypedDict):
     """
     nodes: int
     """
-    Asset nodes per income state.
+    Number of nodes on the common asset grid at this refinement.
     """
     resource_error: float
     """
@@ -7242,11 +7636,12 @@ class HouseholdJacobian(TypedDict):
 
     assets: list[list[float]]
     """
-    Aggregate end-of-period saving derivatives.
+    End-of-period assets per person per unit input, by response date then input
+    date.
     """
     consumption: list[list[float]]
     """
-    Aggregate consumption derivatives.
+    Consumption per person per unit input, by response date then input date.
     """
     input: HouseholdInput
     """
@@ -7268,31 +7663,31 @@ class HouseholdJobs(TypedDict):
     """
     filling: float
     """
-    Probability of filling a vacancy.
+    One-period probability that a posted vacancy results in a match.
     """
     finding: float
     """
-    Probability of finding employment.
+    One-period job finding probability conditional on current unemployment.
     """
     hires: float
     """
-    Hires per person.
+    New matches per person entering employment next period.
     """
     separations: float
     """
-    Separations per person.
+    Jobs lost per person before the next period.
     """
     unemployment: float
     """
-    Unemployed population fraction before hiring.
+    Share of the population available for matching before current hires.
     """
     vacancies: float
     """
-    Posted vacancies per person.
+    Number of vacancies posted per member of the entire population.
     """
     value: float
     """
-    Value of a filled job.
+    Employer continuation value of a filled job in goods.
     """
     wage: float
     """
@@ -7310,7 +7705,8 @@ class HouseholdMarket(TypedDict):
     """
     firm: NotRequired[HouseholdFirm | None]
     """
-    Cobb–Douglas production with one unit of inelastic effective labour.
+    Cobb–Douglas production with one unit of inelastic effective labour. Without a
+    firm, bonds alone absorb household saving.
     """
     lower_rate: float
     """
@@ -7318,13 +7714,14 @@ class HouseholdMarket(TypedDict):
     """
     upper_rate: float
     """
-    Upper bound on the net real return.
+    Upper net decimal return, strictly above the lower bound. The bracket must
+    contain a market-clearing rate.
     """
 
 class CobbDouglas(TypedDict):
     efficiency: float
     """
-    Matching efficiency, strictly positive.
+    Positive multiplier on the Cobb–Douglas flow of new matches.
     """
     elasticity: float
     """
@@ -7341,7 +7738,8 @@ class HouseholdMatchingCobbDouglas(TypedDict):
 class Drw(TypedDict):
     curvature: float
     """
-    Positive shape exponent.
+    Positive curvature parameter controlling how quickly matching rates
+    approach their bounds.
     """
 
 class HouseholdMatchingDrw(TypedDict):
@@ -7363,7 +7761,7 @@ class HouseholdOption(TypedDict):
 
     consumption: float
     """
-    Current spending in goods.
+    Consumption in goods after saving and any stock adjustment cost.
     """
     probability: float
     """
@@ -7371,7 +7769,7 @@ class HouseholdOption(TypedDict):
     """
     saving: float
     """
-    Next-period liquid assets in goods.
+    Optimal liquid saving in goods conditional on this discrete action.
     """
     stock: int
     """
@@ -7389,7 +7787,7 @@ class HouseholdPeriod(TypedDict):
 
     assets: float
     """
-    End-of-period assets.
+    Average asset position chosen at this date for the next period.
     """
     capital: float
     """
@@ -7401,11 +7799,11 @@ class HouseholdPeriod(TypedDict):
     """
     consumption: float
     """
-    Current consumption.
+    Mean real household consumption over the current period.
     """
     jobs: NotRequired[HouseholdJobs | None]
     """
-    Search outcomes when enabled.
+    Current labor market flows and matching probabilities, absent without search.
     """
     next_rate: float
     """
@@ -7425,12 +7823,14 @@ class HouseholdPeriod(TypedDict):
     """
     wage: float
     """
-    Current wage or endowment multiplier.
+    Real pay per unit of efficiency or multiplier applied to endowments.
     """
 
 class HouseholdSearch(TypedDict):
     """
-    Search market calibrated to the supplied baseline transition probabilities.
+    Search market calibrated to the two baseline transition probabilities. Match
+    productivity must exceed unemployment income. Search determines pay and job flows,
+    so omit direct wage, finding and separation shocks.
     """
 
     bargaining: float
@@ -7457,11 +7857,13 @@ class HouseholdShock(TypedDict):
 
     finding: NotRequired[float]
     """
-    Increment to unemployed-to-employed transition probability.
+    Additive probability change from unemployment to employment for the next
+    period. Requires two states with neither a firm nor search.
     """
     productivity: NotRequired[float]
     """
-    Match productivity increment, passed through wages and hiring.
+    Match productivity increment passed through wages and hiring. Use only
+    with a search market.
     """
     rate: NotRequired[float]
     """
@@ -7469,33 +7871,41 @@ class HouseholdShock(TypedDict):
     """
     separation: NotRequired[float]
     """
-    Increment to employed-to-unemployed transition probability.
+    Additive probability change from employment to unemployment for the next
+    period. Requires two states with neither a firm nor search.
     """
     transfer: NotRequired[float]
     """
-    Common nonasset transfer in goods.
+    Additive transfer in goods to each household regardless of income or wealth.
     """
     wage: NotRequired[float]
     """
-    Pay increment per efficiency unit, or increment to employed earnings in search.
+    Increment to the multiplier on endowments or efficiency units. Leave zero
+    under search, where the model determines wages.
     """
 
 class HouseholdSpec(TypedDict):
     """
     One liquid asset and a finite Markov income process. Quantities are real levels per person.
+
+    [`crate::household()`] starts with a stationary solve. Set `inputs` and a positive
+    `horizon` for date-by-date partial derivatives. A sequence of `shocks` instead
+    specifies an anticipated path in the original units of each input.
     """
 
     beta: float
     """
-    Discount factor in (0,1).
+    One-period utility discount factor strictly between zero and one.
     """
     curvature_step: NotRequired[float | None]
     """
-    If present, use this positive amplitude for a second-order expansion along the shock path.
+    Amplitude of at least 1e-6 for a second-order expansion along a nonempty shock
+    path. Omit to skip the directional expansion.
     """
     grid: list[float]
     """
-    Strictly increasing asset nodes. The endpoints are hard borrowing and saving limits.
+    At least two strictly increasing asset levels in goods. The first node fixes
+    the borrowing limit and the last the saving ceiling.
     """
     horizon: NotRequired[int]
     """
@@ -7508,23 +7918,29 @@ class HouseholdSpec(TypedDict):
     """
     initial: NotRequired[list[list[float]] | None]
     """
-    Unit mass by state and grid point, selecting an invariant mixture if needed.
+    Initial probabilities by income row and original asset node column, summing to
+    one across the entire grid. Supply to select a mixture when several invariant
+    classes exist.
     """
     inputs: NotRequired[list[HouseholdInput]]
     """
-    Unique requested partial-equilibrium inputs, in return order.
+    Distinct partial-equilibrium inputs in return order. Use a nonempty list
+    exactly when `horizon` is positive.
     """
     market: NotRequired[HouseholdMarket | None]
     """
-    Endogenous returns clearing saving against bonds and optionally productive capital.
+    Endogenous returns clearing saving against bonds and optionally productive
+    capital. Omit to hold the baseline rate fixed.
     """
     rate: float
     """
-    Net real return on inherited assets as a decimal, or initial trial within the market bracket.
+    Net decimal real return on inherited assets, strictly above −1. With market
+    clearing this is the trial rate and must lie in the supplied closed bracket.
     """
     refinements: NotRequired[int]
     """
-    Number of adaptive midpoint insertion passes, default zero.
+    Number of adaptive midpoint insertion passes, from zero through twelve. Omit to
+    retain the input grid.
     """
     risk_aversion: float
     """
@@ -7532,7 +7948,8 @@ class HouseholdSpec(TypedDict):
     """
     search: NotRequired[HouseholdSearch | None]
     """
-    Endogenous job transitions and wages for a two-state process.
+    Endogenous job transitions and wages for two states. Omit for an exogenous
+    income process.
     """
     shocks: NotRequired[list[HouseholdShock]]
     """
@@ -7540,11 +7957,13 @@ class HouseholdSpec(TypedDict):
     """
     step: NotRequired[float | None]
     """
-    Central difference step for derivatives in level units, default 0.00001.
+    Central difference step in input level units, at least 1e-9. Defaults to 1e-5.
     """
     transition: list[list[float]]
     """
-    Current-by-next state probabilities. Search uses unemployed then employed.
+    Square probability matrix with current states in rows and next states in
+    columns. Rows sum to one. Search uses unemployed then employed and requires
+    both off-diagonal probabilities strictly between zero and one.
     """
 
 HpFit = TypedDict(
@@ -7646,7 +8065,8 @@ class IdentificationMethodSystem(TypedDict):
 class Proxy(TypedDict):
     instrument: list[float]
     """
-    Finite scalar instrument per innovation date, in the same order.
+    One finite proxy per innovation date for at least three dates. The proxy
+    must vary and have nonzero sample covariance with the target innovation.
     """
     level: float
     """
@@ -7654,7 +8074,7 @@ class Proxy(TypedDict):
     """
     target: int
     """
-    Series whose impact normalizes the proxy and also the identified shock column.
+    Zero-based target response for normalization, also the identified shock column.
     """
 
 class IdentificationMethodProxy(TypedDict):
@@ -7667,7 +8087,7 @@ class IdentificationMethodProxy(TypedDict):
 class HorizonShare(TypedDict):
     end: int
     """
-    Last forecast horizon, no greater than the specification horizon.
+    Last included forecast step, at least `start` and no greater than the model horizon.
     """
     start: int
     """
@@ -7675,11 +8095,11 @@ class HorizonShare(TypedDict):
     """
     target: int
     """
-    Series and identified structural column.
+    Zero-based target series index, also the identified structural column.
     """
     zero_impact: bool
     """
-    Impose a zero impact on the target before maximizing.
+    Impose a zero impact on the target before maximizing. True requires at least two series.
     """
 
 class IdentificationMethodHorizonShare(TypedDict):
@@ -7700,15 +8120,15 @@ class FrequencyShare(TypedDict):
     """
     target: int
     """
-    Series and identified structural column.
+    Zero-based target series index, also the identified structural column.
     """
     upper: float
     """
-    Inclusive upper frequency in radians per observation, at most pi.
+    Inclusive upper frequency in radians per observation, above `lower` and at most π.
     """
     zero_impact: bool
     """
-    Impose a zero impact on the target before maximizing.
+    Impose a zero impact on the target before maximizing. True requires at least two series.
     """
 
 class IdentificationMethodFrequencyShare(TypedDict):
@@ -7748,11 +8168,11 @@ class IncidenceCurve(TypedDict):
 
     exact: float
     """
-    Solved log real GDP change.
+    Log real GDP change from solving the scaled counterfactual equilibrium.
     """
     linear: float
     """
-    First-order log real GDP change.
+    Linear approximation to the log real GDP change at this scale.
     """
     quadratic: float
     """
@@ -7798,7 +8218,8 @@ class InformationCohort(TypedDict):
 
 class InformationFitStrategic(TypedDict):
     """
-    Coupled independent signal experiments.
+    Coupled decisions under independent signals, with information use and responses
+    by block.
     """
 
     bits: list[float | None]
@@ -7861,15 +8282,19 @@ class InformationHousehold(TypedDict):
     """
     jacobian: list[list[float]]
     """
-    Full-information sequence Jacobian by response date then announcement target date.
+    Nonempty square full-information Jacobian, with response dates in rows and
+    announcement target dates in columns. All household types share the same date
+    grid.
     """
     mass: float
     """
-    Population fraction. Across households the fractions sum to one.
+    Positive population probability for this type. The weights across all supplied
+    types must sum to one.
     """
     variance: float
     """
-    Prior variance of the scalar news, in squared input units.
+    Strictly positive prior variance of the scalar announcement in squared input
+    units.
     """
 
 class InformationRegime(TypedDict):
@@ -7902,20 +8327,25 @@ class InformationSpecGaussian(TypedDict):
     """
     loss: list[list[float]]
     """
-    Positive semidefinite quadratic loss on tracking errors.
+    Symmetric positive semidefinite tracking loss matrix with both axes in the
+    state order of `prior`.
     """
     method: Literal["gaussian"]
     prior: list[list[float]]
     """
-    Prior covariance for one decision, or innovation covariance under a transition.
+    Square positive semidefinite covariance in state order. It describes
+    pre-signal uncertainty for a single decision or the innovation covariance
+    for a Markov state.
     """
     target: NotRequired[list[float] | None]
     """
-    Loadings of a target forecast on the current state, default first coordinate.
+    One loading per current state for the forecast used in the
+    error-on-revision slope. Omit to forecast the first state coordinate.
     """
     transition: NotRequired[list[list[float]] | None]
     """
-    Stable state transition. Omit for a single independent decision.
+    Stable one-period transition in state order. Omit for a single independent
+    decision.
     """
 
 class InformationSpecDynamic(TypedDict):
@@ -7925,7 +8355,7 @@ class InformationSpecDynamic(TypedDict):
 
     discount: float
     """
-    Intertemporal discount in [0,1).
+    Per-period discount on future tracking losses in [0,1).
     """
     initial: list[list[float]]
     """
@@ -7933,12 +8363,14 @@ class InformationSpecDynamic(TypedDict):
     """
     loss: list[list[float]]
     """
-    Current quadratic tracking loss.
+    Square tracking loss matrix in the same state order as `initial`, shared
+    across regimes.
     """
     method: Literal["dynamic"]
     regimes: list[InformationRegime]
     """
-    Chronological regimes. The last one persists beyond the path.
+    Nonempty path of regimes in decision order. The final regime determines the
+    stationary continuation beyond the supplied dates.
     """
     transition: list[list[float]]
     """
@@ -7965,7 +8397,8 @@ class InformationSpecStrategic(TypedDict):
     method: Literal["strategic"]
     prior: list[list[float]]
     """
-    Common prior state covariance.
+    Prior covariance indexed by the state columns of `exposures` on both axes,
+    common to all decision blocks.
     """
     weights: list[float]
     """
@@ -7979,20 +8412,24 @@ class InformationSpecRevisions(TypedDict):
 
     bandwidth: int
     """
-    Nonnegative Bartlett HAC truncation lag in target periods.
+    Bartlett HAC truncation lag in target periods, from zero through one less
+    than the number of matched targets.
     """
     current: list[float]
     """
-    Consensus forecasts made at the later origin.
+    One later-origin consensus forecast per realized target. Its difference
+    from `previous` is the revision.
     """
     method: Literal["revisions"]
     previous: list[float]
     """
-    Previous consensus forecasts for the same targets.
+    Earlier-origin consensus forecasts in the same order, units and target
+    dates as `current`.
     """
     realized: list[float]
     """
-    Realized outcomes in consecutive target-date order.
+    Realizations for at least three consecutive target dates in the same units
+    as the forecasts.
     """
 
 class InformationSpecHousehold(TypedDict):
@@ -8017,15 +8454,18 @@ class InformationSpecSticky(TypedDict):
 
     cohorts: list[InformationCohort]
     """
-    Cohort-specific refresh probabilities and equilibrium coefficients.
+    One or more cohorts with refresh probabilities and square loadings matching
+    the equation dimension.
     """
     covariance: list[list[float]]
     """
-    Same-date structural innovation covariance.
+    Square covariance of contemporaneous innovations, with both axes in the
+    order of the lag equations.
     """
     horizon: int
     """
-    Number of moving-average coefficients including impact.
+    Positive count of moving-average coefficient blocks starting with the
+    contemporaneous response.
     """
     lag: list[list[float]]
     """
@@ -8038,7 +8478,8 @@ class InformationSpecSticky(TypedDict):
     method: Literal["sticky"]
     observations: NotRequired[list[list[float]] | None]
     """
-    Optional complete chronological observations by variable for Whittle inference.
+    At least two complete chronological rows in equation order for the Whittle
+    likelihood. Omit to solve only the equilibrium and response moments.
     """
 
 class InformationSpecDispersed(TypedDict):
@@ -8052,7 +8493,8 @@ class InformationSpecDispersed(TypedDict):
     """
     covariance: list[list[float]]
     """
-    Covariance of the fundamental innovations.
+    Innovation covariance in the state order of `transition`, before adding
+    signal noise.
     """
     feedback: list[list[float]]
     """
@@ -8060,12 +8502,14 @@ class InformationSpecDispersed(TypedDict):
     """
     horizon: int
     """
-    Number of signal dates retained including today and number of response lags.
+    Positive number of retained signal dates including today. This also
+    sets the length of the response sequence.
     """
     method: Literal["dispersed"]
     observations: NotRequired[list[list[float]] | None]
     """
-    Optional complete chronological consensus observations for Whittle inference.
+    At least two complete chronological rows of consensus observations in state
+    order for the Whittle likelihood. Omit to skip likelihood evaluation.
     """
     private: list[list[float]]
     """
@@ -8073,12 +8517,17 @@ class InformationSpecDispersed(TypedDict):
     """
     transition: list[list[float]]
     """
-    Stable state transition.
+    Stable transition with next-state rows and current-state columns in
+    fundamental state order.
     """
 
 class InformationTest(TypedDict):
     """
     Joint lagged-factor test for a single shock.
+
+    The joint null sets all external factor lag coefficients to zero.
+    The unrestricted regression includes a constant and uses only dates
+    with a complete factor lag history.
     """
 
     denominator_df: int
@@ -8105,7 +8554,8 @@ class InitialMoments(TypedDict):
 
     covariance: list[float]
     """
-    Row-major joint covariance matrix in squared driver units, matching `mean.len()` per side.
+    Joint covariance flattened by row, in products of the two driver units.
+    Both axes follow `mean` and have length `mean.len()`.
     """
     mean: list[float]
     """
@@ -8123,12 +8573,13 @@ class InnovationScale(TypedDict):
     """
     shock: str
     """
-    Exact model shock label.
+    Exact innovation name from the structural declaration, independent of list order.
     """
 
 class InversePolicyRidge(TypedDict):
     """
-    Invert A + λI, where λ is a strictly positive diagonal shift in matrix units.
+    Invert A + λI. Supply a finite positive λ in matrix units large enough
+    to change every diagonal entry. The shifted matrix must pass the rank test.
     """
 
     ridge: float
@@ -8136,11 +8587,17 @@ class InversePolicyRidge(TypedDict):
 InversePolicy: TypeAlias = Literal["strict"] | Literal["pseudo"] | InversePolicyRidge
 """
 Policy for an explicitly requested inverse.
+
+Choose `Pseudo` for a rectangular matrix or to discard directions below
+the rank threshold. Both `Strict` and `Ridge` require full numerical rank
+of the square matrix actually inverted.
 """
 
 class IoFile(TypedDict):
     """
     An externally acquired, unmodified file with independent digest pin.
+    Name, source and licence must be nonempty and contain neither control
+    characters nor surrounding whitespace.
     """
 
     bytes: list[int]
@@ -8153,11 +8610,11 @@ class IoFile(TypedDict):
     """
     name: str
     """
-    Single filename without directory components.
+    Filename within one provider, edition and year. Directory components are invalid.
     """
     sha256: str
     """
-    Expected 64-character lowercase hexadecimal SHA-256.
+    Expected SHA-256 of the original bytes, including any archive, in 64 lowercase hex digits.
     """
     source: str
     """
@@ -8172,7 +8629,8 @@ The selected document format after optional archive extraction.
 class OecdIcio(TypedDict):
     merge_subdivisions: bool
     """
-    Combine Chinese and Mexican subdivisions across all three axes.
+    Combine Chinese and Mexican subdivisions on both production axes
+    and the final-use axis. Inspection requires this flag to be false.
     """
     release: int
     """
@@ -8193,24 +8651,25 @@ Interpretation of decoded workbook or delimited rows.
 
 class IoMetadata(TypedDict):
     """
-    Descriptive information about one national table.
+    Provenance and valuation of national or multi-region accounts.
+    Every text field must contain at least one non-whitespace character.
     """
 
     final_demand_label: str
     """
-    Name of the final-use aggregate.
+    Source label for the total sales to final users.
     """
     primary_input_label: str
     """
-    Name of the value-added aggregate.
+    Source label for the primary costs outside the intermediate matrix.
     """
     region: str
     """
-    Economy or geographical area covered.
+    Geographical coverage, matched exactly when comparing periods.
     """
     source: str
     """
-    Provider and vintage identifier.
+    Source and release of the accounts, retained for provenance.
     """
     unit: str
     """
@@ -8222,7 +8681,7 @@ class IoMetadata(TypedDict):
     """
     year: int
     """
-    Reference calendar year.
+    Calendar year of the reported transactions, independent of publication date.
     """
 
 class IoMultipliers(TypedDict):
@@ -8245,7 +8704,8 @@ class IoMultipliers(TypedDict):
 
 IoProvider: TypeAlias = Literal["oecd_icio", "wiod", "exiobase_pxp", "exiobase_ixi", "gloria"]
 """
-Publisher and product system for input-output acquisition.
+Source and table system for catalogue lookup and file tracking.
+Only OECD ICIO and WIOD 2013 have provider-specific reader layouts.
 """
 
 class IoRelease(TypedDict):
@@ -8255,7 +8715,7 @@ class IoRelease(TypedDict):
 
     first_year: int
     """
-    Earliest covered year, inclusive.
+    First available transaction year, independent of the publication year.
     """
     last_year: int
     """
@@ -8263,11 +8723,11 @@ class IoRelease(TypedDict):
     """
     provider: IoProvider
     """
-    Source database and table system.
+    Source and table system identifying the namespace of the release code.
     """
     release: str
     """
-    Exact edition identifier.
+    Edition code to pass unchanged to the catalogue release filter.
     """
     url: str
     """
@@ -8303,12 +8763,12 @@ class IoSector(TypedDict):
     """
     region: str
     """
-    Producing economy or subnational area.
+    Producing region. The pair of region and industry must be unique.
     """
 
 class IoSheetName(TypedDict):
     """
-    Exact case-sensitive sheet name.
+    Match this name exactly, including case, in the selected workbook.
     """
 
     kind: Literal["name"]
@@ -8334,11 +8794,11 @@ class IssuerEffect(TypedDict):
 
     count: int
     """
-    Number of retained issuer observations.
+    Number of training observations contributing to the issuer mean residual.
     """
     issuer: str
     """
-    Training issuer identifier.
+    Training identifier used to retrieve this offset at prediction time.
     """
     offset: float
     """
@@ -8356,6 +8816,8 @@ class IssuerEffect(TypedDict):
 JohansenCase: TypeAlias = Literal["none", "restricted_constant", "constant", "restricted_trend", "trend"]
 """
 Position of deterministic terms in a Gaussian error-correction system.
+The choice sets the critical values and the row count of the relation
+basis. Cases II and IV append one deterministic row after the series.
 """
 
 class JohansenRank(TypedDict):
@@ -8369,15 +8831,18 @@ class JohansenRank(TypedDict):
     """
     max_eigen_critical_10pct: float
     """
-    Maximum eigenvalue 10% critical value.
+    Upper-tail 10% cutoff for the largest remaining eigenvalue test against one additional
+    relation.
     """
     max_eigen_critical_1pct: float
     """
-    Maximum eigenvalue 1% critical value.
+    Upper-tail 1% cutoff for the largest remaining eigenvalue test against one additional
+    relation.
     """
     max_eigen_critical_5pct: float
     """
-    Maximum eigenvalue 5% critical value.
+    Upper-tail 5% cutoff for the largest remaining eigenvalue test against one additional
+    relation.
     """
     rank: int
     """
@@ -8389,15 +8854,15 @@ class JohansenRank(TypedDict):
     """
     trace_critical_10pct: float
     """
-    Trace 10% critical value.
+    Upper-tail 10% cutoff for testing rank at most `rank` with the trace statistic.
     """
     trace_critical_1pct: float
     """
-    Trace 1% critical value.
+    Upper-tail 1% cutoff for testing rank at most `rank` with the trace statistic.
     """
     trace_critical_5pct: float
     """
-    Trace 5% critical value.
+    Upper-tail 5% cutoff for testing rank at most `rank` with the trace statistic.
     """
 
 class JohansenSpec(TypedDict):
@@ -8411,7 +8876,8 @@ class JohansenSpec(TypedDict):
     """
     names: list[str]
     """
-    Two to twelve unique labels, in input column and hedge order.
+    Two through twelve nonblank labels, unique after trimming. Their order indexes both the
+    series columns and each fitted hedge vector.
     """
     regression: AdfRegression
     """
@@ -8477,7 +8943,7 @@ class JointMetric(TypedDict):
     """
     null_value: float
     """
-    Hypothesized value in metric units.
+    Hypothesized value in output units, zero when the null map is empty.
     """
     p_value: float
     """
@@ -8512,7 +8978,7 @@ class Fixed1(TypedDict):
 
 class KClassMethodFixed(TypedDict):
     """
-    Supply the weight directly.
+    Choose kappa directly instead of estimating a generalized root.
     """
 
     fixed: Fixed1
@@ -8592,7 +9058,7 @@ class KalmanFitDict(TypedDict):
     """
     states: int
     """
-    State dimension k.
+    Number of state coordinates in each conditional mean vector.
     """
 
 class KalmanSpec(TypedDict):
@@ -8658,7 +9124,8 @@ class KpssSpec(TypedDict):
 
     bandwidth: int
     """
-    Largest included Bartlett lag, between zero and N − 1.
+    Largest included Bartlett lag, from zero through one less than the level count. Zero
+    uses the residual variance alone.
     """
     regression: KpssRegression
     """
@@ -8672,23 +9139,23 @@ class KpssTest(TypedDict):
 
     bandwidth: int
     """
-    Largest included Bartlett lag.
+    Largest residual lag included in the Bartlett long-run variance, in observation periods.
     """
     critical_10pct: float
     """
-    Critical value at 10% significance.
+    Right-tail 10% cutoff for the selected deterministic specification.
     """
     critical_1pct: float
     """
-    Critical value at 1% significance.
+    Right-tail 1% cutoff for the selected deterministic specification.
     """
     critical_2_5pct: float
     """
-    Critical value at 2.5% significance.
+    Right-tail 2.5% cutoff for the selected deterministic specification.
     """
     critical_5pct: float
     """
-    Critical value at 5% significance.
+    Right-tail 5% cutoff for the selected deterministic specification.
     """
     n_obs: int
     """
@@ -8740,7 +9207,7 @@ class LagSelection(TypedDict):
 
     aic: int
     """
-    Order with minimum Akaike criterion.
+    Number of lags minimizing the Akaike criterion on the common sample.
     """
     bic: int
     """
@@ -8782,7 +9249,9 @@ class LifeCycleSpec(TypedDict):
     """
     efficiency: list[float]
     """
-    Positive labor efficiencies before retirement. Length is the first retired age index.
+    Positive labor efficiencies for consecutive working ages starting at entry. The
+    length is the first retired age index. Include at least one working and one
+    retired age.
     """
     initial_tax: float
     """
@@ -8802,11 +9271,14 @@ class LifeCycleSpec(TypedDict):
     """
     survival: list[float]
     """
-    Conditional survival to next age, positive through the penultimate age and zero at death.
+    One conditional probability per age, starting at entry. Use at least two ages,
+    probabilities in (0, 1] before the final age and zero at death.
     """
     taxes: list[float]
     """
-    Announced tax fractions in [0, 1), starting now. The last persists permanently.
+    Nonempty payroll tax path in [0, 1), announced at date zero. The last rate
+    persists permanently. Include enough dates for inherited age profiles to
+    approach the terminal allocation.
     """
     terminal_tolerance: float
     """
@@ -8821,6 +9293,10 @@ class LifeCycleSpec(TypedDict):
 LinearDesign: TypeAlias = Literal["with_intercept", "through_origin", "absorbed", "instrumented"]
 """
 Design used to estimate a vector of coefficients.
+
+Only the ordinary with-intercept and through-origin variants support
+[`crate::predict()`]. Within and instrumented fits require their own design
+information to recover outcomes.
 """
 
 Linkage: TypeAlias = Literal["key", "backward", "forward", "independent", "inactive"]
@@ -8854,7 +9330,7 @@ class Polynomial(TypedDict):
     """
     degree: int
     """
-    Degree from zero through three.
+    Highest fitted power, from zero for a local mean through three for a cubic.
     """
     kernel: DensityKernel
     """
@@ -8863,7 +9339,7 @@ class Polynomial(TypedDict):
 
 class LocalMethodPolynomial(TypedDict):
     """
-    Weighted regression on centered powers.
+    Kernel-weighted powers of distance from each evaluation point.
     """
 
     polynomial: Polynomial
@@ -8872,6 +9348,7 @@ class Lowess(TypedDict):
     iterations: int
     """
     Number of additional reweighting rounds after the initial fit.
+    Zero retains only distance weights.
     """
     span: float
     """
@@ -8905,11 +9382,11 @@ class LocalSmoothFit(TypedDict):
     """
     fitted: list[float]
     """
-    Response-scale estimates in grid order.
+    One estimate of the response level at each requested coordinate.
     """
     grid: list[float]
     """
-    Unmodified predictor grid.
+    Requested evaluation coordinates in the supplied order, including repeats.
     """
     support: list[int]
     """
@@ -8931,16 +9408,19 @@ class LocalSmoothSpec(TypedDict):
     """
     x: list[float]
     """
-    Nonempty finite predictor values.
+    One finite predictor per observed response, in the same units as the grid.
     """
     y: list[float]
     """
-    Finite responses in predictor order.
+    Nonempty finite responses paired row by row with the predictors.
     """
 
-class LogitFit(TypedDict):
+class LogitFitDict(TypedDict):
     """
-    Binary logit coefficients and training diagnostics, reusable with [`predict_logit`].
+    Binary logit coefficients and training diagnostics, reusable with [`crate::predict_logit()`].
+
+    Slope estimates describe log odds per predictor unit. Use [`crate::predict_logit()`]
+    to express a new row on the probability scale.
     """
 
     coefficients: list[float]
@@ -9011,7 +9491,7 @@ class LongRunFit(TypedDict):
 
     bandwidth: int
     """
-    Requested bandwidth in periods.
+    Requested bandwidth in observation periods, zero for contemporaneous score products only.
     """
     coefficients: NotRequired[list[list[float]] | None]
     """
@@ -9085,7 +9565,9 @@ class LongRunSpec(TypedDict):
     """
     prewhiten: bool
     """
-    Fit a no-intercept VAR(1) and recolor its residual covariance. Requires consecutive rows.
+    Fit a stable VAR(1) without an intercept and recolor its residual covariance.
+    This requires consecutive rows and consumes the first observation. False
+    applies the lag window directly to the optionally centered scores.
     """
     scores: list[float]
     """
@@ -9103,7 +9585,8 @@ class MatchFit(TypedDict):
     """
     fitted: list[float]
     """
-    Fitted targets in request order.
+    Model-implied moments or responses in the units and order of the supplied
+    targets.
     """
     iterations: int
     """
@@ -9115,7 +9598,7 @@ class MatchFit(TypedDict):
     """
     parameters: list[str]
     """
-    Parameter names in requested order.
+    Requested names indexing estimates and columns of the sensitivity matrix.
     """
     rank: int
     """
@@ -9123,7 +9606,7 @@ class MatchFit(TypedDict):
     """
     residuals: list[float]
     """
-    Fitted minus empirical moments.
+    One signed discrepancy per target, fitted minus empirical, before weighting.
     """
     sensitivity: list[list[float]]
     """
@@ -9158,7 +9641,8 @@ class MatchTargetImpulse(TypedDict):
     """
     variable: str
     """
-    Responding endogenous variable.
+    Declared variable whose level deviation is measured at the requested
+    horizon.
     """
 
 class MatchTargetAutocovariance(TypedDict):
@@ -9173,7 +9657,7 @@ class MatchTargetAutocovariance(TypedDict):
     """
     other: str
     """
-    Label of the lagged series.
+    Declared model variable measured the specified number of periods earlier.
     """
     value: float
     """
@@ -9181,7 +9665,7 @@ class MatchTargetAutocovariance(TypedDict):
     """
     variable: str
     """
-    Current series label.
+    Declared model variable measured at the current date.
     """
 
 class MatchTargetSimulatedMoment(TypedDict):
@@ -9200,7 +9684,7 @@ class MatchTargetSimulatedMoment(TypedDict):
     """
     variable: str
     """
-    Model series label.
+    Model variable whose simulated deviations enter the raw moment.
     """
 
 class MatchTargetSimulatedCovariance(TypedDict):
@@ -9215,7 +9699,7 @@ class MatchTargetSimulatedCovariance(TypedDict):
     """
     other: str
     """
-    Lagged model series.
+    Model variable on the earlier side of each overlapping pair.
     """
     value: float
     """
@@ -9223,7 +9707,7 @@ class MatchTargetSimulatedCovariance(TypedDict):
     """
     variable: str
     """
-    Current model series.
+    Model variable on the current side of each overlapping pair.
     """
 
 MatchTarget: TypeAlias = (
@@ -9241,7 +9725,7 @@ class MatrixDiagnosticsFit(TypedDict):
     cholesky: NotRequired[list[list[float]] | None]
     """
     Lower triangular rows in elimination order. Columns beyond the
-    Cholesky rank are zero under pivoting.
+    Cholesky rank are zero under pivoting. Absent without factorization.
     """
     cholesky_policy: NotRequired[CholeskyPolicy | None]
     """
@@ -9249,11 +9733,13 @@ class MatrixDiagnosticsFit(TypedDict):
     """
     cholesky_rank: NotRequired[int | None]
     """
-    Number of successful pivots, using the factor's own rank criterion.
+    Number of successful pivots if a factor was requested. Its pivot
+    criterion can give a different rank from the singular value test.
     """
     cholesky_residual: NotRequired[float | None]
     """
-    Relative maximum absolute reconstruction error on the factorized matrix.
+    Maximum entrywise reconstruction error relative to the largest absolute
+    target entry, absolute for a zero target. Absent without factorization.
     """
     columns: int
     """
@@ -9269,7 +9755,7 @@ class MatrixDiagnosticsFit(TypedDict):
     """
     inverse: NotRequired[list[list[float]] | None]
     """
-    Requested inverse, one row per original column.
+    Inverse in original column by original row order, absent without an inverse policy.
     """
     inverse_policy: NotRequired[InversePolicy | None]
     """
@@ -9278,7 +9764,7 @@ class MatrixDiagnosticsFit(TypedDict):
     inverse_residual: NotRequired[float | None]
     """
     Maximum discrepancy of the two identity products or the four
-    Moore–Penrose conditions on the retained matrix.
+    Moore–Penrose conditions on the retained matrix. Absent without inversion.
     """
     jitter: float
     """
@@ -9286,7 +9772,8 @@ class MatrixDiagnosticsFit(TypedDict):
     """
     order: NotRequired[list[int] | None]
     """
-    Zero-based original index at each elimination position.
+    Zero-based original index at each elimination position. Identity order
+    for unpivoted factors and absent without factorization.
     """
     rank: int
     """
@@ -9298,7 +9785,8 @@ class MatrixDiagnosticsFit(TypedDict):
     """
     residual: NotRequired[float | None]
     """
-    Maximum absolute solve error relative to the largest absolute right-hand side.
+    Maximum absolute solve error divided by the largest absolute right-hand
+    side, or the absolute error if that scale is zero. Absent without a solve.
     """
     ridge: float
     """
@@ -9333,25 +9821,32 @@ class MatrixDiagnosticsSpec(TypedDict):
 
     cholesky: NotRequired[CholeskyPolicy | None]
     """
-    Optional factorization of a symmetric square matrix.
+    Factorization policy for a symmetric square matrix. Select pivoting
+    for positive semidefinite inputs. Omit to skip the factor and its
+    reconstruction check.
     """
     inverse: NotRequired[InversePolicy | None]
     """
-    Optional inverse, restricted to square matrices except for the pseudoinverse.
+    Inversion policy. Select the pseudoinverse for a rectangular input.
+    Omit to skip both the inverse and its product checks.
     """
     matrix: list[list[float]]
     """
-    Nonempty finite rectangular rows, in original units.
+    Matrix A in original units, with one inner vector per row. Supply
+    at least one row and column, equal row lengths and finite entries.
     """
     relative_cutoff: NotRequired[float | None]
     """
-    Relative singular value cutoff in (0,1). The default and minimum
-    effective value is binary64 epsilon times the larger dimension.
+    Fraction of the largest singular value used to determine rank. Only
+    singular values strictly above this threshold count. Supply a fraction
+    in (0, 1). The default and minimum effective fraction is binary64
+    epsilon times the larger dimension.
     """
     rhs: NotRequired[list[float] | None]
     """
-    Right-hand side for a strict square solve of A x = b, one value per row.
-    No shift or rank truncation is allowed for this identifying equation.
+    Right-hand side b of A x = b, one finite value per row. Omit to skip
+    the solve. A must be square and full rank at the selected cutoff.
+    Neither an inverse shift nor rank truncation applies to this equation.
     """
 
 class MeanReversion(TypedDict):
@@ -9398,7 +9893,7 @@ class MemoryTestFit(TypedDict):
 
     bandwidth: int
     """
-    Last included Fourier bin.
+    Index of the highest included positive Fourier frequency.
     """
     boundary: bool
     """
@@ -9410,11 +9905,11 @@ class MemoryTestFit(TypedDict):
     """
     method: MemoryMethod
     """
-    Estimation convention.
+    Estimator used to obtain the order and asymptotic standard error.
     """
     n_obs: int
     """
-    Number of input rows.
+    Length of the regular series determining the Fourier grid.
     """
     null: float
     """
@@ -9456,7 +9951,7 @@ class MemoryTestSpec(TypedDict):
     """
     method: MemoryMethod
     """
-    Regression or local spectral likelihood.
+    Choice of log-periodogram regression or restricted local Whittle fit.
     """
     null: float
     """
@@ -9524,7 +10019,7 @@ class MetricTest(TypedDict):
     """
     level: float
     """
-    Requested pointwise confidence level.
+    Two-sided coverage fraction used to select the absolute-error quantile.
     """
     lower: float
     """
@@ -9544,7 +10039,7 @@ class MetricTest(TypedDict):
     """
     replications: int
     """
-    Number of bootstrap samples evaluated.
+    Number of complete bootstrap paths contributing to inference.
     """
     seed: int
     """
@@ -9562,6 +10057,10 @@ class MetricTest(TypedDict):
 class MidasPeriod(TypedDict):
     """
     One low-frequency outcome and the high-frequency lag zero for that row.
+
+    The low-frequency ordinal, high-frequency anchor and publication day need
+    different interpretations. Only the publication day is compared directly
+    with the cutoff.
     """
 
     anchor: int
@@ -9570,7 +10069,8 @@ class MidasPeriod(TypedDict):
     """
     available: NotRequired[int | None]
     """
-    First publication day for this outcome, in the same calendar as cutoff.
+    First publication day in the cutoff calendar. Supply exactly when `y`
+    is present. A day after the cutoff makes this a forecast row.
     """
     period: int
     """
@@ -9584,6 +10084,9 @@ class MidasPeriod(TypedDict):
 class MidasRelease(TypedDict):
     """
     A high-frequency observation or revision.
+
+    A driver may have several releases for the same period on distinct days.
+    Only the last release on or before the request cutoff enters that lag.
     """
 
     available: int
@@ -9631,7 +10134,7 @@ class MigrationFit(TypedDict):
     """
     iterations: int
     """
-    Accepted quasi-Newton updates.
+    Number of accepted quasi-Newton updates before the fit converged.
     """
     log_likelihood: float
     """
@@ -9643,7 +10146,7 @@ class MigrationFit(TypedDict):
     """
     ridge: float
     """
-    Applied penalty on standardized slopes.
+    Ridge multiplier applied to half the squared standardized slope norm on summed loss.
     """
     training_rows: list[int]
     """
@@ -9661,7 +10164,7 @@ class MigrationOutcome(TypedDict):
 
     available: NotRequired[int | None]
     """
-    Quarter the mature endpoint was available, required for observed states.
+    Release quarter at or after `origin + horizon`. Present exactly when `end` is observed.
     """
     end: NotRequired[int | None]
     """
@@ -9681,7 +10184,7 @@ class MigrationOutcome(TypedDict):
     """
     start: int
     """
-    Zero-based starting grade, excluding default.
+    Index of the performing grade at the decision date, zero for the best grade.
     """
 
 class MigrationRow(TypedDict):
@@ -9691,7 +10194,8 @@ class MigrationRow(TypedDict):
 
     available: NotRequired[int | None]
     """
-    First quarter the outcome was available, required exactly for observed outcomes.
+    Release quarter, at least `origin + 1`. Supply it exactly when the
+    next grade or a default was observed. Late releases stay pending.
     """
     end: NotRequired[int | None]
     """
@@ -9725,7 +10229,7 @@ class MigrationSpec(TypedDict):
     """
     grades: list[str]
     """
-    Performing grade names from best to worst. Reserve "default" for the absorbing state.
+    Two to 32 distinct performing grades, best to worst. Reserve `default` for the absorbing state.
     """
     names: list[str]
     """
@@ -9747,7 +10251,8 @@ class MinimumBound(TypedDict):
 
     lower: NotRequired[float | None]
     """
-    Inclusive lower limit in variable units. Omit for no floor.
+    Inclusive floor in decision units. Omit for a ceiling alone. Supply at least
+    one finite endpoint per interval.
     """
     upper: NotRequired[float | None]
     """
@@ -9793,7 +10298,7 @@ class MinimumFit(TypedDict):
     """
     levels: list[float]
     """
-    Candidate optimum in variable units.
+    Locally optimal decision levels in the order of `variables`.
     """
     lower_multipliers: list[float]
     """
@@ -9805,7 +10310,8 @@ class MinimumFit(TypedDict):
     """
     objective: float
     """
-    Objective evaluated at returned levels.
+    Value of the original objective at the reported levels, excluding multiplier
+    terms.
     """
     stationarity: list[float]
     """
@@ -9813,25 +10319,32 @@ class MinimumFit(TypedDict):
     """
     upper_multipliers: list[float]
     """
-    Upper-bound multipliers in variable order.
+    One ceiling multiplier per decision in variable order, zero for decisions
+    without an upper limit.
     """
     values: list[float]
     """
-    Original nonlinear expressions at the solution.
+    Values of the original nonlinear expressions in the order of `constraints`.
     """
     variables: list[str]
     """
-    Decision names in input order.
+    Decision names indexing levels and both variable multiplier vectors.
     """
 
 class MinnesotaPrior(TypedDict):
     """
     Minnesota shrinkage with fixed training scales and optional dummy observations.
+
+    Set one own-lag mean and innovation scale per series. A mean of one
+    centers a level on persistence and zero centers a growth rate on
+    mean reversion. Setting `cross` changes the prior family, requires
+    Gibbs sampling and rules out empirical calibration.
     """
 
     co_persistence: NotRequired[float | None]
     """
-    Optional positive divisor on a joint initial-level observation, including the constant.
+    Positive divisor on the joint initial-level dummy, including any constant.
+    A smaller value strengthens co-persistence shrinkage. Omit to skip this row.
     """
     cross: NotRequired[float | None]
     """
@@ -9852,11 +10365,12 @@ class MinnesotaPrior(TypedDict):
     """
     sum_of_coefficients: NotRequired[float | None]
     """
-    Optional positive divisor on k sum-of-coefficients observations. Smaller means tighter.
+    Positive divisor on k sum-of-coefficients dummy rows. Smaller values impose
+    tighter shrinkage on the lag sums. Omit to exclude this dummy block.
     """
     tightness: float
     """
-    Positive overall lag standard deviation multiplier.
+    Positive multiplier on every lag coefficient prior SD. Lower values tighten shrinkage.
     """
 
 class MixedAlternative(TypedDict):
@@ -9888,6 +10402,9 @@ class MixedAlternative(TypedDict):
 class MixedObservation(TypedDict):
     """
     One released observation of an issuer in a frozen sector classification.
+
+    Only supply information available at estimation time. The model groups rows
+    by issuer without inferring a calendar or selecting revisions.
     """
 
     issuer: str
@@ -9918,7 +10435,7 @@ class MixedTarget(TypedDict):
     """
     name: str
     """
-    Exact declared series name.
+    Exact series label whose measurement rule determines target eligibility.
     """
 
 class MixedVarDraw(TypedDict):
@@ -9951,7 +10468,9 @@ class Fixed2(TypedDict):
     """
     covariance: list[float]
     """
-    Positive definite monthly innovation covariance, row-major.
+    Positive definite monthly innovation covariance, one row and column
+    per series. Flatten by row in declared series order, using products
+    of monthly innovation units.
     """
 
 class MixedVarParametersFixed(TypedDict):
@@ -9997,12 +10516,15 @@ class MixedVarSpec(TypedDict):
     """
     horizon: int
     """
-    Positive number of additional months to forecast.
+    Positive number of additional months to forecast. Leave room in the
+    month ordinal for the final response at `last_month + horizon + 1`.
     """
     initial: list[float]
     """
     Complete monthly values from the first month, date then series. Provide
-    at least p initial rows. Rows after p also enter the parameter likelihood.
+    at least p initial rows within the grid. Rows after p also enter the
+    parameter likelihood. Every fixed window must agree with any exact
+    release selected for it.
     """
     intercept: bool
     """
@@ -10038,7 +10560,8 @@ class MixedVarSpec(TypedDict):
     """
     target: NotRequired[MixedTarget | None]
     """
-    Optionally summarize the predictive distribution for a mapped cell.
+    Optional target in the historical or forecast grid. Omit to skip the
+    single-cell predictive summary while keeping the full paths of means.
     """
 
 class ModelGrid(TypedDict):
@@ -10048,15 +10571,15 @@ class ModelGrid(TypedDict):
 
     name: str
     """
-    Unique grid symbol.
+    Name shared by the point operator and its enclosing integration operator.
     """
     points: list[float]
     """
-    Finite, strictly increasing support.
+    Nonempty, strictly increasing finite support in the units of the integrand’s input.
     """
     weights: list[float]
     """
-    Positive probabilities summing to one, in point order.
+    One positive probability per point in support order, summing to one within `1e-12`.
     """
 
 class ModelInformation(TypedDict):
@@ -10067,7 +10590,7 @@ class ModelInformation(TypedDict):
 
     hidden: list[str]
     """
-    Innovation symbols integrated out in each conditional expectation.
+    Nonempty, distinct declared shock names, fixing the column order of `outcomes`.
     """
     name: str
     """
@@ -10075,11 +10598,11 @@ class ModelInformation(TypedDict):
     """
     outcomes: list[list[float]]
     """
-    Joint shock realizations, one row per outcome in hidden symbol order.
+    Nonempty rows of finite joint innovations in the equation units of the hidden shocks.
     """
     weights: list[float]
     """
-    Positive conditional probabilities summing to one.
+    One positive conditional probability per outcome row, summing to one within `1e-12`.
     """
 
 class Hmc(TypedDict):
@@ -10090,7 +10613,7 @@ class Hmc(TypedDict):
 
 class ModelKernelHmc(TypedDict):
     """
-    Metropolis-corrected Hamiltonian dynamics.
+    Simulate a fixed number of leapfrog steps with a Metropolis correction.
     """
 
     hmc: Hmc
@@ -10103,7 +10626,7 @@ class Nuts(TypedDict):
 
 class ModelKernelNuts(TypedDict):
     """
-    Slice-based no-U-turn sampler.
+    Grow a slice-based trajectory until a U-turn, divergence or depth limit.
     """
 
     nuts: Nuts
@@ -10111,32 +10634,39 @@ class ModelKernelNuts(TypedDict):
 ModelKernel: TypeAlias = Literal["random_walk"] | ModelKernelHmc | ModelKernelNuts
 """
 Transition kernel on unconstrained coordinates with identity mass matrix.
+
+# References
+
+Hoffman and Gelman (2014), [The No-U-Turn Sampler: Adaptively Setting
+Path Lengths in Hamiltonian Monte Carlo](https://www.jmlr.org/papers/v15/hoffman14a.html).
+The slice variant chooses a trajectory length with the supplied fixed
+step size and tree depth cap.
 """
 
 class ModelOpConstant(TypedDict):
     """
-    Finite real constant.
+    Push a finite literal in the units required by the surrounding formula.
     """
 
     constant: float
 
 class ModelOpParameter(TypedDict):
     """
-    Value of a declared parameter.
+    Push a fixed coefficient by its declared parameter name.
     """
 
     parameter: str
 
 class ModelOpLag(TypedDict):
     """
-    Endogenous variable at t−1.
+    Read the named endogenous level one model period before the equation date.
     """
 
     lag: str
 
 class ModelOpCurrent(TypedDict):
     """
-    Endogenous variable at t.
+    Read the named endogenous level at the equation date.
     """
 
     current: str
@@ -10150,7 +10680,7 @@ class ModelOpLead(TypedDict):
 
 class ModelOpShock(TypedDict):
     """
-    Innovation at t.
+    Read the named contemporaneous innovation, zero at deterministic equilibrium.
     """
 
     shock: str
@@ -10206,6 +10736,11 @@ ModelOp: TypeAlias = (
 """
 Postfix scalar operations. Binary operators consume the left operand
 followed by the right. A complete formula leaves exactly one value.
+
+For example, `[Current("x".into()), Constant(2.), Sub]` represents
+`x(t) − 2`. Use [`ModelOp::Integrate`] to bind a grid point and
+[`ModelOp::Expect`] to average over hidden innovations. See
+[`crate::steady_state()`] for an equation with a dated variable.
 """
 
 class ModelParameter(TypedDict):
@@ -10219,7 +10754,7 @@ class ModelParameter(TypedDict):
     """
     name: str
     """
-    Unique parameter symbol.
+    Parameter name in the shared symbol table, used verbatim in expressions.
     """
     upper: NotRequired[float | None]
     """
@@ -10233,11 +10768,28 @@ class ModelParameter(TypedDict):
 class ModelPosterior(TypedDict):
     """
     Monte Carlo diagnostics at retained parameter values.
+
+    Bridge and Geweke estimates both require at least 20 retained draws
+    across chains and a positive move rate in every chain. Each estimator
+    then applies its own feasibility checks. A missing estimate leaves
+    the other diagnostics available. Suppressing storage of raw draws
+    still allows evidence calculations on the retained sample.
+
+    # References
+
+    - Meng and Wong (1996), [Simulating Ratios of Normalizing Constants via a
+      Simple Identity: A Theoretical Exploration](https://www3.stat.sinica.edu.tw/statistica/j6n4/j6n43/j6n43.htm).
+      The bridge here pairs equal numbers of prior and posterior draws.
+    - Geweke (1999), [Using simulation methods for Bayesian econometric models:
+      inference, development, and communication](https://doi.org/10.1080/07474939908800428).
+      The reciprocal estimator uses separate fitting and evaluation draws.
     """
 
     bridge: NotRequired[float | None]
     """
     Bridge log marginal density with the normalized prior as reference.
+    Requires at least one feasible prior proposal and convergence of
+    the bridge iteration within 128 steps.
     """
     divergences: list[int]
     """
@@ -10245,12 +10797,17 @@ class ModelPosterior(TypedDict):
     """
     draws: NotRequired[list[list[float]] | None]
     """
-    Retained natural values in chain-major order if requested.
+    Natural parameter vectors in chain-major order with columns in free
+    parameter order. Omitted when sample retention is disabled.
     """
     geweke: NotRequired[float | None]
     """
     Geweke log marginal density with a truncated Gaussian reference in
-    unconstrained coordinates. Absent if the reference is unresolved.
+    unconstrained coordinates. Withheld if any prior draw is infeasible
+    or the held-out reciprocal estimate cannot be resolved. With `d` free
+    coefficients, the first half must include at least `10 × (d + 1)` draws
+    with positive definite covariance. At least five held-out draws must
+    fall inside the fitted Gaussian’s central 50% ellipsoid.
     """
     move_rate: list[float]
     """
@@ -10266,12 +10823,15 @@ class ModelPosterior(TypedDict):
     """
     prior_overlap: float
     """
-    Prior importance effective sample size divided by draw count.
+    Prior importance ESS divided by proposal count, zero without feasible
+    draws. Infeasible proposals contribute zero likelihood mass and
+    remain in the denominator. [`crate::ParticleFit`] uses discrete overlap.
     """
     prior_predictive: NotRequired[float | None]
     """
     Conditional predictive probability that the replicated whitened innovation sum of
-    squares exceeds the observed one, conditional on feasible prior draws.
+    squares exceeds the observed one. Averages feasible prior draws only,
+    and is absent if none are feasible.
     """
     summary: DrawSummary
     """
@@ -10279,7 +10839,10 @@ class ModelPosterior(TypedDict):
     """
     warnings: list[str]
     """
-    Flags low overlap, chain failures and untrustworthy evidence.
+    Flags prior overlap below 0.05 or feasibility below 90%, a chain
+    with no moves, divergence, R-hat above 1.1 or missing ESS or ESS below 50.
+    Evidence warnings include missing bridge or Geweke estimates and
+    absolute differences above one log unit from the bridge.
     """
 
 ModelRole: TypeAlias = Literal["identity", "process", "market_clearing", "calibration", "agent_law", "optimality"]
@@ -10302,7 +10865,7 @@ class ModelRow(TypedDict):
     """
     role: ModelRole
     """
-    Economic purpose of the equation.
+    Role declared by the caller or assigned while compiling agent conditions.
     """
     source: str
     """
@@ -10312,6 +10875,12 @@ class ModelRow(TypedDict):
 class ModelTempering(TypedDict):
     """
     Adaptive likelihood tempering from the continuous structural prior.
+
+    Two or more prior particles must yield usable likelihoods. Remaining
+    infeasible mass reduces the evidence estimate. Every positive power,
+    including one, ends in systematic resampling and a random-walk proposal
+    for each particle. The discrete-prior [`crate::tempered_smc()`] retains
+    weighted particles at the endpoint instead.
     """
 
     ess_fraction: float
@@ -10332,7 +10901,7 @@ class ModelTempering(TypedDict):
     """
     seed: int
     """
-    Reproducible PCG64 stream seed.
+    Seed for the PCG64 stream used for prior draws, resampling and proposals.
     """
     step_size: float
     """
@@ -10346,7 +10915,8 @@ class ModelVariable(TypedDict):
 
     initial: float
     """
-    Starting level or supplied analytic steady state.
+    Finite starting level strictly inside any bounds. With
+    [`crate::SteadySolver::Analytic`] this is the proposed equilibrium.
     """
     lower: NotRequired[float | None]
     """
@@ -10358,7 +10928,7 @@ class ModelVariable(TypedDict):
     """
     scale: NotRequired[float]
     """
-    Positive size of one normalized Newton step, default one.
+    Positive level change per normalized step for both numerical solvers, default one.
     """
     upper: NotRequired[float | None]
     """
@@ -10368,6 +10938,13 @@ class ModelVariable(TypedDict):
 class MomentTest(TypedDict):
     """
     Efficient overidentification test and Andrews–Lu model and moment selection criteria.
+
+    # References
+
+    * Andrews and Lu (2001), [Consistent Model and Moment Selection Procedures for GMM
+      Estimation with Application to Dynamic Panel Data
+      Models](https://doi.org/10.1016/S0304-4076(00)00077-4). The reported criteria use the
+      number of excess moment conditions and a coefficient of 2.01 for HQIC.
     """
 
     df: int
@@ -10398,6 +10975,10 @@ class MomentTest(TypedDict):
 MomentWeighting: TypeAlias = Literal["identity", "supplied", "optimal", "two_step", "iterated", "cue"]
 """
 Weight applied to the mean discrepancy vector.
+
+The identity and supplied choices fix the weight independently of the sample. The
+remaining choices estimate the inverse long-run covariance and can support the
+overidentification test.
 """
 
 class MonthlyRelease(TypedDict):
@@ -10437,7 +11018,9 @@ class NardlSpec(TypedDict):
 
     dynamics: ArdlSpec
     """
-    Driver names, BIC candidate orders and optional seasonal effects.
+    [`crate::ArdlSpec`] for the original driver names, candidate orders and optional
+    quarterly effects. Each driver is split internally into cumulative positive and negative
+    changes.
     """
     horizon: int
     """
@@ -10449,11 +11032,15 @@ class NardlSpec(TypedDict):
     """
     x: list[list[float]]
     """
-    Complete raw driver levels in period-major order, one column per dynamics name.
+    One finite row per quarter, with raw driver levels in `dynamics.names` order. Keep
+    driver history complete even for missing outcomes so cumulative changes are well
+    defined.
     """
     y: list[float | None]
     """
-    Released outcomes in one unit per quarter. A missing value excludes affected lags.
+    One finite outcome in consistent units per quarter, or `None` before release. Missing
+    responses exclude affected lag rows without compressing the time grid. At least one
+    outcome must be available.
     """
 
 class NetworkAdjustment(TypedDict):
@@ -10471,7 +11058,7 @@ class NetworkAdjustment(TypedDict):
     """
     supplier: str
     """
-    Sector selling the input.
+    Supplier label identifying the row of the removed negative flow.
     """
 
 class Categories(TypedDict):
@@ -10481,7 +11068,7 @@ class Categories(TypedDict):
     """
     shares: list[float]
     """
-    Nonnegative fractions in factor order summing to one.
+    Nonnegative payment shares in factor order, summing to one within `1e-12`.
     """
 
 class NetworkFactorsCategories(TypedDict):
@@ -10494,11 +11081,13 @@ class NetworkFactorsCategories(TypedDict):
 class Payments(TypedDict):
     names: list[str]
     """
-    Unique labels in column order.
+    Unique factor labels in payment-column order, also used for endowment shocks.
     """
     values: list[list[float]]
     """
-    One row per industry, one payment per factor, excluding profits.
+    One row per industry, one nonnegative payment per factor, excluding
+    profits. Payments plus intermediate purchases must match production
+    cost within a relative tolerance of `1e-11`.
     """
 
 class NetworkFactorsPayments(TypedDict):
@@ -10555,7 +11144,7 @@ class NewsGroup(TypedDict):
     """
     name: str
     """
-    Supplied group label.
+    Group label shared by all included series, matched exactly.
     """
     news: float
     """
@@ -10597,6 +11186,11 @@ class NormalityTest(TypedDict):
 class NowcastFactors(TypedDict):
     """
     Factor estimation settings for the quarterly replay's own release archive.
+
+    Within each vintage and training window, each series needs at least
+    `factors + 2` visible cells, counting only the latest release per cell.
+    Every quarterly driver also needs `min_history` observations strictly
+    before the final quarter. See [`crate::nowcast()`] for failure handling.
     """
 
     factors: int
@@ -10605,7 +11199,7 @@ class NowcastFactors(TypedDict):
     """
     max_iterations: int
     """
-    Maximum EM iterations per vintage, including historical refits.
+    Positive EM iteration budget for each vintage, including historical refits.
     """
     series: list[FactorSeries]
     """
@@ -10637,7 +11231,8 @@ class ObservationTerm(TypedDict):
 
     shift: int
     """
-    Lag if negative, current at zero, conditional forecast horizon if positive.
+    Shift in model periods. Negative selects a lag, zero the current level
+    and positive a conditional forecast, without reading future data.
     """
     variable: str
     """
@@ -10689,7 +11284,8 @@ class OuFit(TypedDict):
     """
     n_obs: int
     """
-    Number of one-step transitions.
+    Count of observed transitions used in the conditional likelihood, one less than the
+    level count.
     """
     phi: float
     """
@@ -10710,7 +11306,7 @@ class OuFit(TypedDict):
 
 OutputDecomposition: TypeAlias = Literal["additive", "multiplicative"]
 """
-Form of the two-period decomposition.
+How to combine polar paths and interpret the units of each sector contribution.
 """
 
 OutputFactor: TypeAlias = Literal["technology", "final_demand", "level", "mix", "destination"]
@@ -10742,11 +11338,11 @@ class PairwiseBridge(TypedDict):
     """
     exclusion: NotRequired[str | None]
     """
-    Reason an equation was excluded from the median.
+    Reason an equation was excluded from the median, absent for an eligible estimate.
     """
     indicator: str
     """
-    Predictor name.
+    Monthly indicator label in the supplied series order.
     """
     interpolated: list[int]
     """
@@ -10768,6 +11364,10 @@ class PairwiseBridge(TypedDict):
 PanelAr: TypeAlias = Literal["none", "common", "individual"]
 """
 Optional single feasible Prais–Winsten transformation of a pooled equation.
+
+Each estimated AR coefficient requires nonzero variation in lagged
+residuals on adjacent dates and must have absolute value below one. A
+calendar gap restarts the stationary scaling.
 """
 
 class PanelArdlHausman(TypedDict):
@@ -10777,7 +11377,7 @@ class PanelArdlHausman(TypedDict):
 
     df: int
     """
-    Number of driver coefficients compared.
+    Chi-square degrees of freedom, one per long-run driver slope.
     """
     mean_group: list[float]
     """
@@ -10794,12 +11394,19 @@ class PanelArdlHausman(TypedDict):
 
 PanelArdlMethod: TypeAlias = Literal["mg", "pmg", "dfe"]
 """
-Restrictions imposed across entities.
+Restrictions determining which relationships are shared across entities.
+
+Use MG for unrestricted heterogeneity, PMG for a common equilibrium
+with distinct transitions, or DFE for common dynamics as well. Unit
+intercepts remain separate whenever included.
 """
 
 class PanelArdlRow(TypedDict):
     """
     A level observation, before any lags or differences.
+
+    Supply one row per observed entity–period pair. Omit missing dates so that
+    windows spanning a gap can be excluded.
     """
 
     entity: int
@@ -10816,7 +11423,7 @@ class PanelArdlRow(TypedDict):
     """
     y: float
     """
-    Outcome in level units.
+    Finite outcome level before differencing, in common units across entities.
     """
 
 PanelArdlTrend: TypeAlias = Literal["none", "constant", "linear"]
@@ -10835,7 +11442,7 @@ class PanelArdlUnit(TypedDict):
     """
     entity: int
     """
-    Entity identifier.
+    Original entity code for these retained equation dates.
     """
     intercept: NotRequired[float | None]
     """
@@ -10877,11 +11484,11 @@ class PanelCausalityFit(TypedDict):
 
     entities: list[int]
     """
-    Entity IDs in ascending order.
+    Entity identifiers indexing individual Wald statistics in ascending order.
     """
     p_value: float
     """
-    Two-sided normal probability for z_tilde.
+    Two-sided normal probability for the finite-time adjustment `z_tilde`.
     """
     w_bar: float
     """
@@ -10897,7 +11504,7 @@ class PanelCausalityFit(TypedDict):
     """
     z_bar_p: NotRequired[float | None]
     """
-    Two-sided asymptotic normal probability for z_bar.
+    Two-sided normal probability for `z_bar`, absent for unequal run lengths.
     """
     z_tilde: float
     """
@@ -10919,11 +11526,12 @@ class PanelChoiceFit(TypedDict):
     """
     effect_std_errors: NotRequired[list[float] | None]
     """
-    Delta-method errors including random scale uncertainty, in marginal effect order.
+    Delta-method errors in marginal effect order, incorporating random
+    scale uncertainty when fitted. Absent under conditioning.
     """
     iterations: int
     """
-    Number of likelihood optimization updates.
+    Number of likelihood optimization updates before convergence.
     """
     log_likelihood: float
     """
@@ -10932,7 +11540,7 @@ class PanelChoiceFit(TypedDict):
     marginal_effects: NotRequired[list[float] | None]
     """
     Mean probability derivative per original predictor unit, in input label order.
-    Entity means are held fixed. Unidentified under conditioning.
+    Entity means are held fixed. Absent under conditioning.
     """
     names: list[str]
     """
@@ -10940,7 +11548,7 @@ class PanelChoiceFit(TypedDict):
     """
     probabilities: NotRequired[list[float] | None]
     """
-    Population success probabilities in input order, unidentified under conditioning.
+    Population success probabilities in input order, absent under conditioning.
     """
     rows: list[int]
     """
@@ -10993,7 +11601,8 @@ class PanelCointSpec(TypedDict):
 
     bandwidth: int
     """
-    HAC window in periods. Set zero when unused by Fisher–Johansen.
+    HAC bandwidth in periods, smaller than the number of first differences per unit.
+    Fisher–Johansen requires zero.
     """
     bootstrap: NotRequired[CointBootstrap | None]
     """
@@ -11001,11 +11610,13 @@ class PanelCointSpec(TypedDict):
     """
     kernel: HacKernel
     """
-    Kernel for serial covariance corrections.
+    Lag weighting for within-unit long-run covariance corrections where required by the
+    chosen estimator or test.
     """
     lags: int
     """
-    Lagged changes in ADF, ECM, DOLS or Johansen. Levels VAR order is lags plus one.
+    Number of lagged changes in ADF, ECM, DOLS or Johansen. The levels VAR order is `lags +
+    1`. Use zero for FMOLS and CCR.
     """
     leads: int
     """
@@ -11021,13 +11632,16 @@ class PanelCointSpec(TypedDict):
     """
     units: list[CointData]
     """
-    Two or more aligned units with the same ordered integrated regressors.
+    Two or more [`crate::CointData`] histories with equal row counts, identical dates and
+    the same ordered regressor columns. Input order determines the rows of unit diagnostics.
     """
 
 class DriscollKraay(TypedDict):
     bandwidth: int
     """
-    HAC bandwidth below the date count. Positive b sets scale b + 1.
+    Integer lag bandwidth b below the distinct retained date count.
+    Zero uses contemporaneous date sums alone. Positive b sets scale b
+    + 1.
     """
     kernel: HacKernel
     """
@@ -11044,6 +11658,10 @@ class PanelCovarianceDriscollKraay(TypedDict):
 PanelCovariance: TypeAlias = PanelCovarianceDriscollKraay | Literal["pairwise"] | Literal["casewise"]
 """
 Contemporaneous or serial covariance for a panel estimator.
+
+Driscoll–Kraay needs at least two distinct retained dates. Pairwise
+estimation needs two shared dates per pair. Casewise estimation needs
+at least two dates on which all retained entities appear.
 """
 
 PanelDiagnostic: TypeAlias = Literal["fixed_f", "random_lm", "hausman", "wooldridge_ar", "modified_wald"]
@@ -11054,6 +11672,9 @@ Null hypothesis and reference distribution for a static panel.
 class PanelIndex(TypedDict):
     """
     Aligned unit and date codes for an unweighted panel.
+
+    Supply keys in observation order. Absorption groups identical codes even
+    if their rows are interleaved. No rows are inserted for missing dates.
     """
 
     entities: list[int]
@@ -11121,11 +11742,13 @@ class PanelIvSpec(TypedDict):
     """
     invariant: list[str]
     """
-    All and only the predictors constant within every unit.
+    Names of all predictors constant over time within every unit. This set
+    can overlap `endogenous` in level models. Exclude the automatic
+    intercept.
     """
     method: PanelIvMethod
     """
-    Identification assumptions and sample transformation.
+    Identification strategy determining the transformation and admissible instruments.
     """
     names: list[str]
     """
@@ -11133,7 +11756,8 @@ class PanelIvSpec(TypedDict):
     """
     panel: PanelIndex
     """
-    Unique entity and period keys. No time effects are absorbed.
+    One unique entity–period key per outcome across at least two entities.
+    Set `time_effects` to false.
     """
     variance_ratio: NotRequired[float | None]
     """
@@ -11142,7 +11766,9 @@ class PanelIvSpec(TypedDict):
     """
     x: list[float]
     """
-    Flat row-major structural predictors, excluding the constant.
+    Finite structural levels in a flat `y.len() × names.len()` row-major
+    matrix without a constant column. The transformation applies to all
+    predictors.
     """
     y: list[float]
     """
@@ -11150,7 +11776,8 @@ class PanelIvSpec(TypedDict):
     """
     z: list[float]
     """
-    Flat row-major excluded instruments, empty for Hausman–Taylor.
+    Finite excluded instruments in a flat `y.len() × instruments.len()`
+    row-major matrix aligned with `x`. Empty for Hausman–Taylor.
     """
 
 PanelLink: TypeAlias = Literal["logit", "probit"]
@@ -11165,7 +11792,7 @@ class PanelPair(TypedDict):
 
     correlation: NotRequired[float | None]
     """
-    Pearson correlation after centring each residual series on the shared dates.
+    Pearson correlation centred on shared dates, absent when `reason` is set.
     """
     left: int
     """
@@ -11179,6 +11806,7 @@ class PanelPair(TypedDict):
     """
     `insufficient_overlap` for fewer than two dates or `constant_residuals` for
     zero variation, including residuals indistinguishable from numerical noise.
+    Absent when the shared dates support a correlation.
     """
     right: int
     """
@@ -11207,12 +11835,14 @@ class PanelRootSpec(TypedDict):
 
     factors: int
     """
-    Positive retained loading rank for Moon–Perron and PANIC, zero otherwise.
+    For Moon–Perron and PANIC use positive rank strictly below `min(N, T − 1)`
+    for N units and T dates. All other tests require zero.
     """
     lags: int
     """
     Fixed lagged differences. For Hadri and Moon–Perron this is instead the
-    maximum Bartlett lag. No data-dependent lag search is performed.
+    maximum Bartlett lag. Require `lags < T` for T dates. Moon–Perron
+    requires `lags < T − 1`, the transition count. No lag search is performed.
     """
     levels: list[list[float]]
     """
@@ -11220,7 +11850,7 @@ class PanelRootSpec(TypedDict):
     """
     method: PanelRootMethod
     """
-    Statistic to compute and calibrate.
+    Statistic determining the null, rejection direction and simulation law.
     """
     names: list[str]
     """
@@ -11265,7 +11895,7 @@ class PanelSummary(TypedDict):
     """
     entities: int
     """
-    Number of retained entities.
+    Distinct entity count after recursive singleton removal.
     """
     iterations: int
     """
@@ -11290,7 +11920,7 @@ class PanelSummary(TypedDict):
     """
     time_effects: bool
     """
-    Whether date indicators were absorbed.
+    True if date indicators contributed to the within transformation.
     """
 
 PanelVarCriterion: TypeAlias = Literal["aic", "bic", "hq"]
@@ -11300,16 +11930,21 @@ Andrews–Lu moment and model selection rule, minimized across candidates.
 
 class PanelVarData(TypedDict):
     """
-    A panel of jointly endogenous series, with gaps represented by absent dates.
+    A panel of jointly endogenous series, with gaps represented by absent
+    dates.
+
+    Input row order is arbitrary. [`crate::panel_var()`] restarts history at
+    each gap, while [`crate::panel_causality()`] needs uninterrupted
+    observations within every entity.
     """
 
     entities: list[int]
     """
-    Entity identifiers aligned with observations.
+    One entity identifier per row of `values`, in the same input order.
     """
     names: list[str]
     """
-    Distinct series labels in equation and shock order.
+    At least two distinct series labels in equation and shock order.
     """
     periods: list[int]
     """
@@ -11317,12 +11952,17 @@ class PanelVarData(TypedDict):
     """
     values: list[list[float]]
     """
-    Observation by series, in finite original units.
+    One row per entity–period pair and one finite level per label in
+    `names`. Keep each series in consistent units across observations.
     """
 
 class PanelVarModel(TypedDict):
     """
     A candidate lag order and moment window.
+
+    The outcome lag count sets the common width of each series block. The
+    inclusive instrument window determines the available level instruments for
+    the transformed equation. All distances count calendar periods.
     """
 
     lags: int
@@ -11331,7 +11971,7 @@ class PanelVarModel(TypedDict):
     """
     max_lag: int
     """
-    Deepest level instrument lag, inclusive.
+    Last instrument lag, at least `min_lag` and supported by a consecutive run.
     """
     min_lag: int
     """
@@ -11353,7 +11993,7 @@ class PanelVarScore(TypedDict):
     """
     df: int
     """
-    Total overidentifying restrictions across equations.
+    Sum of overidentifying restrictions across equations, zero for exact identification.
     """
     hq: NotRequired[float | None]
     """
@@ -11365,7 +12005,7 @@ class PanelVarScore(TypedDict):
     """
     model: PanelVarModel
     """
-    Candidate specification in input order.
+    Lag and instrument window for this candidate score.
     """
     objective: NotRequired[float | None]
     """
@@ -11389,15 +12029,15 @@ class PanelVarWald(TypedDict):
     """
     df: int
     """
-    Number of lag restrictions.
+    Chi-square degrees of freedom, one restriction per fitted lag.
     """
     p_value: NotRequired[float | None]
     """
-    Upper-tail chi-square probability when estimable.
+    Upper-tail chi-square probability, absent whenever the statistic is unresolved.
     """
     response: str
     """
-    Label of the response equation.
+    Series whose conditional equation contains the tested lag block.
     """
     statistic: NotRequired[float | None]
     """
@@ -11407,6 +12047,9 @@ class PanelVarWald(TypedDict):
 class ParameterBound(TypedDict):
     """
     Open interval for one parameter, in model units.
+
+    Use finite endpoints where specified and place the initial value strictly inside the
+    interval. Omit both endpoints to leave this parameter unconstrained.
     """
 
     lower: NotRequired[float | None]
@@ -11475,12 +12118,18 @@ class Participation(TypedDict):
     """
     work_cost: float
     """
-    Nonnegative utility cost of working.
+    Nonnegative utility deduction in each period of work, measured in felicity
+    units.
     """
 
 class ParticleStage(TypedDict):
     """
-    Summary at a date or likelihood power, before outer resampling and mutation.
+    Summary at one date or likelihood power.
+
+    Prediction uses the previous parameter weights. Filtered levels and
+    effective sample sizes follow any adaptive state exchange and weight
+    update. The three resampling and proposal fields describe subsequent
+    outer operations. On the final stage these operations are skipped.
     """
 
     accepted: int
@@ -11514,7 +12163,8 @@ class ParticleStage(TypedDict):
     """
     resampled: bool
     """
-    Whether systematic outer resampling and one Metropolis sweep took place.
+    Whether systematic outer resampling and one Metropolis sweep followed
+    this summary. Inner state resampling is independent of this flag.
     """
     screened: int
     """
@@ -11522,7 +12172,8 @@ class ParticleStage(TypedDict):
     """
     state_ess: float
     """
-    Smallest effective state sample size across the current parameter population.
+    Smallest effective state sample size across clouds after any count
+    increase. The pre-exchange minimum also affects [`ParticleFit::unreliable`].
     """
     temperature: float
     """
@@ -11532,6 +12183,10 @@ class ParticleStage(TypedDict):
 class PcaFitDict(TypedDict):
     """
     Estimated principal axes, frozen training transforms and in-sample decomposition.
+
+    Keep this entire fit for [`crate::project_pca()`] and
+    [`crate::reconstruct_pca()`]. The two-part training center preserves
+    small differences that may be lost when stored as a single mean.
     """
 
     center_offsets: list[float]
@@ -11564,7 +12219,7 @@ class PcaFitDict(TypedDict):
     """
     n_obs: int
     """
-    Training observation count.
+    Number of complete rows used to estimate the axes.
     """
     names: list[str]
     """
@@ -11602,7 +12257,8 @@ class PcaSpec(TypedDict):
 
     components: NotRequired[int | None]
     """
-    Positive retained rank. Supply exactly one of `components` and `threshold`.
+    Optional fixed number of axes, from one through the numerical rank of
+    the transformed training matrix. Omit to select by `threshold`.
     """
     names: list[str]
     """
@@ -11610,11 +12266,13 @@ class PcaSpec(TypedDict):
     """
     standardize: bool
     """
-    After centring, divide by training sample standard deviations (n − 1 divisor).
+    After centering, divide by training sample standard deviations (n − 1 divisor).
+    This requires every column to vary. False keeps the original units.
     """
     threshold: NotRequired[float | None]
     """
-    Smallest cumulative variance fraction to retain, in (0, 1].
+    Required cumulative variance fraction in (0, 1] when `components` is
+    absent. One retains the full numerical rank. Omit for fixed rank.
     """
 
 class PenalizedSpec(TypedDict):
@@ -11628,7 +12286,9 @@ class PenalizedSpec(TypedDict):
     """
     impute: NotRequired[bool]
     """
-    Fill missing predictors with each training sample's column means. Defaults to false.
+    Fill missing predictors from observed training-column means. Each training column
+    needs at least one observed value. Defaults to false, requiring complete
+    predictors on the rows used.
     """
     lambdas: list[float]
     """
@@ -11644,11 +12304,14 @@ class PenalizedSpec(TypedDict):
     """
     x: list[list[float | None]]
     """
-    Decision-time predictors, one row per split record, null for missing values.
+    Predictors available at each decision, one row per split record in `names` order.
+    Use finite original units and represent missing cells with `None`.
     """
     y: list[float | None]
     """
-    Label for each row in response units. Pending labels can be null.
+    One response per split record in the original outcome units. Every row used for
+    training, validation or final fitting needs a finite value. Other outcomes may be
+    missing.
     """
 
 PenaltyCandidate = TypedDict(
@@ -11726,7 +12389,7 @@ class PeriodogramTestFit(TypedDict):
     """
     n_obs: int
     """
-    Number of observations used.
+    Length of the original sample, including all calendar rows.
     """
     peak_frequency: float
     """
@@ -11754,8 +12417,10 @@ class PerturbationFit(TypedDict):
 
     covariance: NotRequired[list[list[float]] | None]
     """
-    Stationary covariance by variable through the requested order. Gaussian odd
-    moments vanish, so higher corrections first enter at degree four.
+    Stationary covariance with both axes in `variables` order, through the
+    requested Taylor degree. Odd Gaussian moments vanish, so higher corrections
+    first enter at degree four.
+    Absent when the first-order law is nonstationary.
     """
     cubic: list[list[float]]
     """
@@ -11775,7 +12440,8 @@ class PerturbationFit(TypedDict):
     """
     levels: list[float]
     """
-    Deterministic steady state levels.
+    Deterministic steady-state levels by variable, before adding any risk
+    correction.
     """
     mean: NotRequired[list[float] | None]
     """
@@ -11783,11 +12449,11 @@ class PerturbationFit(TypedDict):
     """
     order: int
     """
-    Highest retained total degree.
+    Highest retained total Taylor degree shared by the policy and pruned paths.
     """
     paths: int
     """
-    Number of paired paths averaged.
+    Number of baseline and shocked pairs contributing to each response row.
     """
     quadratic: list[list[float]]
     """
@@ -11816,7 +12482,7 @@ class PerturbationFit(TypedDict):
     """
     scale: float
     """
-    Common innovation standard deviation.
+    Common standard deviation applied to both baseline and impulse innovations.
     """
     second: list[list[float]]
     """
@@ -11840,7 +12506,7 @@ class PerturbationFit(TypedDict):
     """
     variables: list[str]
     """
-    Variable names in output order.
+    Model variable names indexing levels, coefficient rows and response columns.
     """
 
 class PolicyDraw(TypedDict):
@@ -11850,7 +12516,7 @@ class PolicyDraw(TypedDict):
 
     baseline: NotRequired[list[float] | None]
     """
-    Paired baseline in the original outcome units or the common fixed baseline.
+    Paired dated path in original outcome units. Omit to reuse the common baseline.
     """
     responses: list[list[float]]
     """
@@ -11896,11 +12562,12 @@ class PolicyLoss(TypedDict):
 
     discount: float
     """
-    Per-period discount in (0,1], applied from the first date.
+    Per-period discount in `(0, 1]`. The first forecast period has unit
+    weight regardless of the order in which dates are supplied.
     """
     target: NotRequired[list[float] | None]
     """
-    Date-by-outcome target path. Defaults to zero.
+    One target per baseline entry in matching outcome units and date order. Defaults to zero.
     """
     weights: NotRequired[list[list[float]] | None]
     """
@@ -11931,7 +12598,7 @@ class PolicyMoments(TypedDict):
     """
     sufficiency_error: NotRequired[float | None]
     """
-    Maximum residual when projecting required shifts on available forecast signals.
+    Largest projection residual across draws, absent without forecast signals.
     """
 
 class PolicyPlan(TypedDict):
@@ -11945,11 +12612,11 @@ class PolicyPlan(TypedDict):
     """
     decision: int
     """
-    Reoptimization period.
+    Later decision date at which unimplemented choices are reconsidered.
     """
     path: list[float]
     """
-    Updated path including realized outcomes.
+    Updated outcomes in original date-block order, including the fixed elapsed rows.
     """
     revision: list[float]
     """
@@ -11987,7 +12654,8 @@ class PolicyRevision(TypedDict):
     """
     vintage: int
     """
-    Latest admissible input vintage for this revision.
+    Input vintage no earlier than the previous vintage and no later than
+    this revision’s decision date.
     """
 
 class PolicyRoot(TypedDict):
@@ -12005,21 +12673,28 @@ class PolicyRoot(TypedDict):
     """
     real: NotRequired[float | None]
     """
-    Real part, absent at infinity.
+    Real coordinate of the generalized root. All three coordinates are absent for
+    an infinite root.
     """
 
 class PolicyRule(TypedDict):
     """
-    Policy equations A y + D u = b, with optional exact enforcement.
+    Policy equations `A y + D u = b`, with optional exact enforcement.
+
+    Here `y` stacks outcomes by forecast date and `u` holds one shift per
+    instrument. Use `outcomes` for `A`, `direct` for `D` and `rhs` for `b`.
+    All three must share the same nonempty equation axis.
     """
 
     direct: NotRequired[list[list[float]] | None]
     """
-    Direct effects of choices on equations. Defaults to zero.
+    Rule rows by instrument columns. Omit for zero direct effects of choices.
     """
     exact: bool
     """
-    Reject a nonzero residual instead of reporting the nearest attainable path.
+    Require every support point’s largest absolute rule residual to be
+    at most `1e-9 × (1 + max_abs(rhs))`. When false, report residuals
+    at the least-squares choice even if the rule cannot be attained.
     """
     outcomes: list[list[float]]
     """
@@ -12027,7 +12702,7 @@ class PolicyRule(TypedDict):
     """
     rhs: list[float]
     """
-    Equation right-hand sides.
+    One target per rule equation in row order, in the equation’s units.
     """
 
 class PolicySensitivity(TypedDict):
@@ -12060,7 +12735,7 @@ class PredictMigrationFit(TypedDict):
 
     as_of: int
     """
-    Origin quarter ordinal.
+    Projection origin in calendar quarters, matching the training and hazard cutoffs.
     """
     grades: list[str]
     """
@@ -12083,7 +12758,7 @@ class PredictMixedFit(TypedDict):
 
     mean: float
     """
-    Conditional mean in the training outcome units.
+    Conditional mean in training outcome units, equal to `population` for a new issuer.
     """
     offset: NotRequired[float | None]
     """
@@ -12111,7 +12786,8 @@ class PredictPenalizedSpec(TypedDict):
 
     model: PenaltyModel
     """
-    Selected model produced by penalized.
+    Selected model from `PenalizedFit.model`, including its fitted intercept and any
+    training means.
     """
     names: list[str]
     """
@@ -12219,7 +12895,9 @@ class PredictiveSpec(TypedDict):
 
     first_forecast: int
     """
-    Zero-based index of the first forecast origin, with at least names.len() + 2 complete training windows.
+    Zero-based row index of the first forecast origin. For `N` returns, horizon `h` and `p`
+    predictors choose from `h + p + 1` through `N − h` to leave training data and a complete
+    target.
     """
     horizon: int
     """
@@ -12227,7 +12905,8 @@ class PredictiveSpec(TypedDict):
     """
     names: list[str]
     """
-    Distinct predictor labels in column order. Exclude the intercept.
+    At least one nonblank predictor label in column order. Labels must be unique after
+    trimming and cannot use the reserved name `intercept`.
     """
     periods: list[int]
     """
@@ -12239,13 +12918,18 @@ class PredictiveSpec(TypedDict):
     """
     x: list[list[float]]
     """
-    One finite predictor row frozen at each period close. Row i predicts the next return.
+    One finite row per period, with one column per name. Freeze each observation at the
+    period close. Row `i` is available before return `i`, and the last row completes the
+    predictor history.
     """
 
 class Factors(TypedDict):
     rank: int
     """
-    Positive number of common factors, below the number of selected variables.
+    Positive common factor count below the selected column count.
+    Within each entity needing a repair, each variable must have
+    more observed values than `rank` and each date at least `rank`
+    observed variables.
     """
 
 class PreparationMissingFactors(TypedDict):
@@ -12269,7 +12953,7 @@ class PreparationRepair(TypedDict):
 
     column: int
     """
-    Zero-based selected column index.
+    Zero-based column in the output variable order after selection.
     """
     last_period: int
     """
@@ -12293,7 +12977,7 @@ class PreparationRepair(TypedDict):
     """
     value: float
     """
-    Replacement in original units.
+    Repaired level in the original unit before transformation.
     """
 
 class PreparationRow(TypedDict):
@@ -12307,7 +12991,7 @@ class PreparationRow(TypedDict):
     """
     entity: str
     """
-    Exact, nonblank group key.
+    Nonblank peer identifier shared by all releases of this entity.
     """
     id: str
     """
@@ -12315,7 +12999,7 @@ class PreparationRow(TypedDict):
     """
     label: NotRequired[str | None]
     """
-    Optional nonblank human-readable observation label.
+    Optional nonblank display label carried into the chosen vintage.
     """
     period: int
     """
@@ -12327,7 +13011,9 @@ class PreparationRow(TypedDict):
     """
     revision: NotRequired[int]
     """
-    Revision within an entity and period, increasing by release day. Defaults to zero.
+    Revision within an entity and period, default zero. All revisions
+    share one period end and have distinct publication days. Revision
+    numbers must strictly increase with those days.
     """
 
 class PreparationSummary(TypedDict):
@@ -12337,11 +13023,11 @@ class PreparationSummary(TypedDict):
 
     count: int
     """
-    Observed cells.
+    Count of non-null cells used for these statistics.
     """
     max: NotRequired[float | None]
     """
-    Largest observation.
+    Largest observed value, absent for an empty sample.
     """
     mean: NotRequired[float | None]
     """
@@ -12349,11 +13035,11 @@ class PreparationSummary(TypedDict):
     """
     median: NotRequired[float | None]
     """
-    Median of available observations.
+    Median in series units, absent when all cells are missing.
     """
     min: NotRequired[float | None]
     """
-    Smallest observation.
+    Smallest observed value, absent for an empty sample.
     """
     missing: int
     """
@@ -12366,7 +13052,7 @@ class PreparationSummary(TypedDict):
 
 class PreparationValuesFloat(TypedDict):
     """
-    Finite real values.
+    Finite measurements in the declared units, with explicit nulls.
     """
 
     float: list[_builtins.float | None]
@@ -12407,43 +13093,44 @@ class PreparedVariable(TypedDict):
 
     code: int
     """
-    FRED transformation number.
+    FRED code 1–7 used to generate this matrix column.
     """
     components: NotRequired[PreparedComponents | None]
     """
-    Optional historical decomposition of levels.
+    Two-sided decomposition when an HP penalty was requested. Its own
+    usable dates account for the entire spell.
     """
     description: NotRequired[str | None]
     """
-    Variable definition.
+    Description copied from the input, absent if none was supplied.
     """
     dropped: list[int]
     """
-    Input positions unavailable after transformation, including anchor rows.
+    Zero-based source indices unavailable after transformation, including anchor rows.
     """
     missing: list[int]
     """
-    Input positions whose selected levels are missing before repair.
+    Zero-based source row indices whose selected levels are missing before repair.
     """
     name: str
     """
-    Output name.
+    Name after renaming, used for table and column lookup.
     """
     source: str
     """
-    Original name.
+    Exact key selected from the input column map.
     """
     summary: PreparationSummary
     """
-    Distribution of observable transformed entries.
+    Summary of non-null transformed values before common-sample deletion.
     """
     transformed_unit: str
     """
-    Unit of transformed entries.
+    Unit for matrix cells, such as log points for log differences.
     """
     unit: str
     """
-    Original level unit.
+    Measurement unit of the source levels before transformation.
     """
 
 class ProjectionBand(TypedDict):
@@ -12453,16 +13140,20 @@ class ProjectionBand(TypedDict):
 
     lower: float
     """
-    Lower bound.
+    Lower confidence limit at the requested fractional coverage.
     """
     upper: float
     """
-    Upper bound.
+    Upper confidence limit at the same coverage as the lower limit.
     """
 
 class ProjectionEstimate(TypedDict):
     """
     Marginal estimation support and impulse estimates.
+
+    `effects` and available uncertainty vectors follow the fit's label order.
+    Use `covariance_offset` to locate the corresponding block. Weak IV can
+    leave a grid test available without a conventional interval.
     """
 
     ar_accepted: list[bool]
@@ -12479,7 +13170,7 @@ class ProjectionEstimate(TypedDict):
     """
     dates: int
     """
-    Number of distinct shock dates.
+    Number of distinct dates among retained shock origins.
     """
     effects: list[float]
     """
@@ -12491,7 +13182,7 @@ class ProjectionEstimate(TypedDict):
     """
     horizon: int
     """
-    Requested lead in calendar periods.
+    Requested lead in calendar periods, where zero is contemporaneous.
     """
     instruments: list[list[float]]
     """
@@ -12530,6 +13221,11 @@ Polynomial approximation space on a rectangular state domain.
 class ProjectionImpulse(TypedDict):
     """
     A single horizon in a multi-shock projection.
+
+    Each matrix has one row per response and one column per shock. If
+    the regression fails, `rows` still identifies potential origins and
+    `unavailable` explains the empty matrices. Variance share failures are
+    recorded separately by cell and can affect just the corrected share.
     """
 
     corrected_fevd: list[list[float | None]]
@@ -12558,7 +13254,7 @@ class ProjectionImpulse(TypedDict):
     """
     rows: list[int]
     """
-    Original zero-based shock origin rows.
+    Original zero-based data rows after lag and horizon trimming, earliest first.
     """
     std_errors: list[list[float]]
     """
@@ -12598,12 +13294,16 @@ class ProjectionInferenceDriscollKraay(TypedDict):
 ProjectionInference: TypeAlias = Literal["white"] | ProjectionInferenceHac | ProjectionInferenceDriscollKraay
 """
 Dependence allowed between shock-date observations.
+
+White applies to either design. Use HAC for a single series and
+Driscoll–Kraay for a panel. The common bandwidth must be below the input
+row count and is used as supplied, without a horizon-specific increase.
 """
 
 class Iv1(TypedDict):
     grid: list[float]
     """
-    Strictly increasing candidate effects in outcome units per shock unit.
+    Nonempty, strictly increasing finite effects in outcome units per shock unit.
     """
 
 class ProjectionMethodIv(TypedDict):
@@ -12616,7 +13316,8 @@ class ProjectionMethodIv(TypedDict):
 class JointGmm(TypedDict):
     instruments: list[list[float]]
     """
-    Excluded instruments in original observation order. Exclude controls and constant.
+    One finite row per observation with at least one instrument and fewer
+    columns than observations. Exclude controls and constant.
     """
 
 class ProjectionMethodJointGmm(TypedDict):
@@ -12629,7 +13330,8 @@ class ProjectionMethodJointGmm(TypedDict):
 class Smooth1(TypedDict):
     knots: list[float]
     """
-    Strictly increasing knots strictly inside the horizon range.
+    Finite knots in calendar periods, strictly increasing and
+    interior to the horizon range. An empty vector omits interior knots.
     """
     penalty: float
     """
@@ -12638,7 +13340,7 @@ class Smooth1(TypedDict):
 
 class ProjectionMethodSmooth(TypedDict):
     """
-    Cubic B-splines in horizon with free controls at each horizon.
+    Cubic B-splines over at least two distinct horizons with free controls at each lead.
     """
 
     smooth: Smooth1
@@ -12646,7 +13348,8 @@ class ProjectionMethodSmooth(TypedDict):
 class Logistic(TypedDict):
     midpoint: float
     """
-    State where each regime has half weight.
+    Finite state value where each regime has half weight.
+    Higher states increase the weight on the high-state response.
     """
     slope: float
     """
@@ -12671,12 +13374,15 @@ class Propensity(TypedDict):
     """
     probabilities: NotRequired[list[float] | None]
     """
-    Known treatment probabilities in original row order. Omit to estimate binary logit.
+    One known treatment probability strictly between zero and
+    one per input row, in original order. Omit to fit a binary
+    logit with intercept on the retained controls at each horizon.
+    Both treatment arms must remain represented.
     """
 
 class ProjectionMethodPropensity(TypedDict):
     """
-    Binary-treatment inverse probability weighting on each horizon sample.
+    Single-series inverse probability weighting requiring shocks of exactly zero or one.
     """
 
     propensity: Propensity
@@ -12691,6 +13397,11 @@ ProjectionMethod: TypeAlias = (
 )
 """
 Shock identification, smoothing or adjustment for horizon regressions.
+
+Use IV with a single row-level instrument. Joint GMM takes a separate
+rectangular instrument matrix and estimates supported leads together.
+State and propensity methods require predictors aligned to the original
+observations, before exclusions at any horizon.
 """
 
 class ProjectionPath(TypedDict):
@@ -12715,19 +13426,23 @@ class ProjectionPath(TypedDict):
 class ProjectionResponse(TypedDict):
     """
     One response conditional on a horizon and optional pre-shock state.
+
+    A reported effect may lack conventional inference. Inspect
+    `unavailable` before using its standard error. Weak identification may
+    leave the Anderson–Rubin test available even without pointwise bands.
     """
 
     ar_p_value: NotRequired[float | None]
     """
-    Two-sided HAC Anderson–Rubin p-value for a zero response in the IV design.
+    Two-sided HAC Anderson–Rubin p-value for a zero response, absent outside supported IV tests.
     """
     bandwidth: int
     """
-    Effective Bartlett lag in periods.
+    Effective Bartlett lag, the larger of horizon and requested bandwidth.
     """
     dates: int
     """
-    Distinct retained shock dates.
+    Number of distinct shock dates, counting a shared panel date once.
     """
     effect: NotRequired[float | None]
     """
@@ -12735,7 +13450,7 @@ class ProjectionResponse(TypedDict):
     """
     first_stage_wald: NotRequired[float | None]
     """
-    HAC Wald statistic for a zero first-stage instrument slope in the IV design.
+    HAC Wald statistic for the zero instrument slope, absent outside IV or without support.
     """
     horizon: int
     """
@@ -12743,7 +13458,7 @@ class ProjectionResponse(TypedDict):
     """
     pointwise: NotRequired[ProjectionBand | None]
     """
-    Asymptotic normal interval for this response.
+    Pointwise normal interval, absent when the standard error is withheld.
     """
     rows: list[int]
     """
@@ -12778,11 +13493,13 @@ class ProjectionRisk(TypedDict):
     """
     model_variance: list[float]
     """
-    Between-economy variance of the conditional mean outcome path.
+    Between-economy variance of conditional means, by date then outcome in squared
+    outcome units.
     """
     parameter_variance: list[float]
     """
-    Expected within-economy variance of outcomes.
+    Posterior average of the within-economy variance at the common shifts, by date
+    then outcome in squared outcome units.
     """
     regret: float
     """
@@ -12792,15 +13509,23 @@ class ProjectionRisk(TypedDict):
 class ProjectionRow(TypedDict):
     """
     One dated observation. Use the same sampling frequency and measurement units throughout.
+
+    Periods need only be unique within an entity. Missing calendar periods
+    can remove different rows at different horizons. Each optional column
+    must be present on every row or absent throughout.
     """
 
     controls: NotRequired[list[float]]
     """
-    Predetermined controls known before this shock, in a fixed order without a constant.
+    Predetermined finite controls known before this shock. Use the
+    same width and order throughout. Exclude the constant and lags
+    already requested in the specification. Use an empty vector for none.
     """
     instrument: NotRequired[float | None]
     """
-    One excluded instrument for the current shock. Set for every row or none.
+    Finite excluded instrument for the current shock. Set for every
+    row or none. An IV interpretation assumes relevance and exclusion
+    conditional on the controls.
     """
     outcome: float
     """
@@ -12816,22 +13541,31 @@ class ProjectionRow(TypedDict):
     """
     state: NotRequired[bool | None]
     """
-    Observable state at this date. If set throughout, split by the state one period earlier.
+    Observable state at this date. Local and panel projections split
+    the sample by the previous period's state when supplied throughout.
+    Missing predecessor dates exclude those origins. Omit for [`crate::projections()`].
     """
 
 class ProjectionSpec(TypedDict):
     """
     Horizon grid, conditioning and uncertainty for a local projection.
+
+    Supply at least one horizon. For a response at h the estimator pairs
+    the shock at t with the outcome at t + h. Cumulative responses also
+    need every intervening date within the same series or entity.
     """
 
     bandwidth: int
     """
-    Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.
+    Minimum Bartlett HAC lag, below the input row count. Each horizon h
+    uses at least h to cover possible overlap.
     """
     bootstrap: NotRequired[ForecastBootstrap | None]
     """
     Circular blocks of calendar dates for simultaneous bands. Use more than the largest
-    horizon and at most half the date range as the block length.
+    horizon and at most half the date range as the block length. Request
+    at least two replications B and a level no greater than B / (B + 1).
+    Omit to request pointwise inference only.
     """
     cumulative: bool
     """
@@ -12843,11 +13577,15 @@ class ProjectionSpec(TypedDict):
     """
     identification: NotRequired[str | None]
     """
-    Caller-supplied justification for external identification. Omit for associations.
+    Optional nonblank explanation of external identification. It is
+    recorded with the settings and does not change the fitted model.
+    Omit when reporting conditional associations.
     """
     lags: int
     """
-    Number of consecutive past periods of the outcome and shock to control for.
+    Number of consecutive past periods of the outcome and shock to
+    control for. Use zero for no automatic lags. Origins without all
+    requested lags on the entity's calendar are excluded.
     """
     level: float
     """
@@ -12865,7 +13603,7 @@ class ProjectionStudyFit(TypedDict):
     """
     hansen_df: NotRequired[int | None]
     """
-    Excess instrument moments in the joint system.
+    Excess moments over supported horizons, present only for overidentified joint GMM.
     """
     hansen_j: NotRequired[float | None]
     """
@@ -12873,7 +13611,7 @@ class ProjectionStudyFit(TypedDict):
     """
     hansen_p_value: NotRequired[float | None]
     """
-    Upper-tail chi-square probability for Hansen's statistic.
+    Upper-tail chi-square probability, absent without an overidentification test.
     """
     inference: ProjectionInference
     """
@@ -12899,7 +13637,9 @@ class ProjectionStudySpec(TypedDict):
     """
     entities: NotRequired[list[int] | None]
     """
-    Optional aligned entity codes. Absorb entity effects separately at each horizon.
+    Omit for a single series with distinct periods. For a panel,
+    supply one integer code per row and unique entity-period pairs.
+    Entity effects are absorbed separately at each horizon.
     """
     horizons: list[int]
     """
@@ -12907,19 +13647,22 @@ class ProjectionStudySpec(TypedDict):
     """
     inference: ProjectionInference
     """
-    Sandwich calculation with an explicit common truncation lag.
+    Dependence assumptions for the sandwich covariance. Use White
+    for independent rows, HAC for a series or Driscoll–Kraay for a panel.
+    Any supplied bandwidth applies unchanged to all horizons.
     """
     lags: int
     """
-    Number of consecutive lags of both outcome and shock.
+    Number of consecutive lags of both outcome and shock. Zero omits
+    automatic lags. Missing required dates exclude that origin.
     """
     level: float
     """
-    Two-sided normal coverage in (0,1).
+    Central normal interval coverage strictly between zero and one.
     """
     method: ProjectionMethod
     """
-    Shock and conditioning model.
+    Estimation method and any method-specific instruments or conditioning variables.
     """
     rows: list[ProjectionRow]
     """
@@ -12933,7 +13676,7 @@ class ProjectionTerm(TypedDict):
 
     coefficient: float
     """
-    Finite multiplier of the monomial.
+    Finite signed weight applied to the product of powers in physical units.
     """
     powers: list[int]
     """
@@ -12944,11 +13687,15 @@ class ProjectionTerm(TypedDict):
 class ProxyDiagnostics(TypedDict):
     """
     External-instrument relevance and weak-identification robust inference conditional on VAR lags.
+
+    Check the sets even when the relevance statistic is large. One
+    coordinate can have a disconnected or unbounded confidence set.
+    Instrument exclusion remains an assumption of the analysis.
     """
 
     level: float
     """
-    Pointwise coverage used for inversion.
+    Pointwise coverage probability used for Fieller confidence set inversion.
     """
     p_value: NotRequired[float | None]
     """
@@ -13013,7 +13760,8 @@ class QuantileFactorSlice(TypedDict):
     """
     factor_errors: list[list[float] | None]
     """
-    Score standard errors conditional on the loadings, by date then factor.
+    Score standard errors conditional on loadings, by date then factor.
+    Absent for dates whose conditional covariance is unresolved.
     """
     factors: list[list[float]]
     """
@@ -13025,7 +13773,8 @@ class QuantileFactorSlice(TypedDict):
     """
     loading_errors: list[list[float] | None]
     """
-    Loading standard errors conditional on the scores, by series then factor.
+    Loading standard errors conditional on scores, by series then factor.
+    Absent for a series whose conditional covariance is unresolved.
     """
     loadings: list[list[float]]
     """
@@ -13033,7 +13782,7 @@ class QuantileFactorSlice(TypedDict):
     """
     probability: float
     """
-    Conditional quantile probability.
+    Requested probability in (0, 1) for this decomposition.
     """
     rank: QuantileFactorRank
     """
@@ -13063,11 +13812,11 @@ class QuantileFactorsFit(TypedDict):
     """
     fits: list[QuantileFactorSlice]
     """
-    Estimated decompositions in probability order.
+    One decomposition for each requested probability, in increasing order.
     """
     growth: NotRequired[FactorGrowthFit | None]
     """
-    Optional distributional prediction.
+    Direct target forecasts and tail estimates, absent without growth settings.
     """
     losses: list[float]
     """
@@ -13075,20 +13824,24 @@ class QuantileFactorsFit(TypedDict):
     """
     n_obs: int
     """
-    Number of training dates.
+    Number of complete panel dates entering the factor regression.
     """
     names: list[str]
     """
-    Series labels in panel order.
+    Series labels shared by loading rows and fitted measurement columns.
     """
     subspace: NotRequired[LoadingSubspaceTest | None]
     """
     Optional paired bootstrap comparing the endpoint probabilities.
     """
 
-class QuantileFit(TypedDict):
+class QuantileFitDict(TypedDict):
     """
     Results ordered by increasing requested probability. Fits are unconstrained across quantiles.
+
+    The first matrix axis indexes `quantiles`. The second indexes `names` for
+    coefficients and training rows for fitted values and residuals. Check `crossings`
+    before interpreting different fits as ordered distribution points.
     """
 
     coefficients: list[list[float]]
@@ -13141,12 +13894,14 @@ class QuantileFit(TypedDict):
     """
     uncertainty: NotRequired[BootstrapFit | None]
     """
-    Optional bootstrap summaries flattened in quantile-major, then coefficient order.
+    Absent unless resampling was requested. Summaries list all terms for the first
+    probability, then all terms for the next. Draw statuses survive failed inference.
     """
 
 class QuantileInferenceHallSheather(TypedDict):
     """
-    IID error sparsity using the 95% Hall–Sheather probability bandwidth.
+    IID error sparsity using the 95% Hall–Sheather probability bandwidth. Both
+    band endpoints must lie in (0, 1) with positive residual quantile spacing.
     """
 
     kind: Literal["hall_sheather"]
@@ -13170,12 +13925,16 @@ class QuantileInferencePairs(TypedDict):
     kind: Literal["pairs"]
     settings: BootstrapSpec
     """
-    Seed, replication count, coverage and optional cluster assignments.
+    Configure [`crate::BootstrapSpec`] for paired rows or whole clusters.
+    Cluster resampling needs at least two distinct groups.
     """
 
 QuantileInference: TypeAlias = QuantileInferenceHallSheather | QuantileInferencePowell | QuantileInferencePairs
 """
 Inference for each requested probability.
+
+Choose an analytic method for one covariance matrix per probability or resample pairs
+to preserve dependence among estimates across the grid.
 """
 
 class QuantileInferenceFit(TypedDict):
@@ -13189,7 +13948,8 @@ class QuantileInferenceFit(TypedDict):
     """
     bootstrap: NotRequired[BootstrapFit | None]
     """
-    Pairs-bootstrap results flattened by probability then coefficient, absent for analytic methods.
+    One shared pairs run, flattened by probability then coefficient. Inspect the
+    failed count before using optional limits. Absent for analytic inference.
     """
     coefficients: list[list[float]]
     """
@@ -13225,7 +13985,7 @@ class QuantileInferenceFit(TypedDict):
     """
     quantiles: list[float]
     """
-    Requested probabilities.
+    Input probabilities in increasing order, one per coefficient vector.
     """
     residuals: list[list[float]]
     """
@@ -13284,7 +14044,8 @@ class QuantileSpec(TypedDict):
 
     bootstrap: NotRequired[BootstrapSpec | None]
     """
-    Optional paired resampling of rows or entire clusters, shared across quantiles.
+    Use [`crate::BootstrapSpec`] to resample rows or whole clusters together across
+    probabilities. Omit to skip uncertainty estimation.
     """
     intercept: bool
     """
@@ -13314,7 +14075,8 @@ class QuantileVarPath(TypedDict):
     """
     irf: list[float]
     """
-    Unit structural shock responses by horizon from zero, response and shock.
+    Flat unit-shock responses from impact through the final horizon,
+    then by response, with shock varying fastest.
     """
     quantile: float
     """
@@ -13332,11 +14094,12 @@ class QuantileVarSpec(TypedDict):
     """
     lags: int
     """
-    Positive common lag count for all equations.
+    Positive number of lags of every series to include in each equation.
     """
     names: list[str]
     """
-    Distinct labels defining both series and recursive shock order.
+    At least two nonblank labels, unique after trimming. Their order
+    determines which current series may enter each equation.
     """
     quantiles: list[float]
     """
@@ -13372,7 +14135,10 @@ class RandomIntercepts(TypedDict):
 
 class RangeTest(TypedDict):
     """
-    One range test before eliminating the candidate with greatest standardized loss.
+    One joint comparison of the currently retained candidates.
+
+    A rejection removes the worse model of the pair with the largest
+    absolute studentized contrast. A nonrejection ends the sequence.
     """
 
     adjusted_p_value: float
@@ -13399,11 +14165,11 @@ class RdFit(TypedDict):
 
     bandwidth: float
     """
-    Estimation half-width in score units.
+    Local-linear estimation half-width in the original running-variable units.
     """
     bias_bandwidth: float
     """
-    Pilot half-width in score units.
+    Local-quadratic bias estimation half-width in the original running-variable units.
     """
     bias_corrected: float
     """
@@ -13411,7 +14177,7 @@ class RdFit(TypedDict):
     """
     cutoff: float
     """
-    Score at the discontinuity.
+    Running-variable cutoff, assigned to the right side on equality.
     """
     distinct_left: int
     """
@@ -13539,7 +14305,8 @@ class RealizationData(TypedDict):
     """
     observed: list[bool]
     """
-    Availability flags in measurement order, true for observed cells.
+    One flag per entry of `y`, true to condition on the measurement and false to
+    skip it. Keep the same date-major layout.
     """
     shock_variances: list[float]
     """
@@ -13551,7 +14318,8 @@ class RealizationData(TypedDict):
     """
     y: list[float]
     """
-    Flat finite measurements in date-major blocks, including placeholders for missing cells.
+    Nonempty sequence of complete date blocks in output order, flattened
+    chronologically. Supply finite placeholders even for masked measurements.
     """
 
 class Responses(TypedDict):
@@ -13632,12 +14400,16 @@ class RecalibrateFit(TypedDict):
 
     actual_rows: list[int]
     """
-    Zero-based input release indices, one per retained schedule index.
+    Zero-based target release indices selected under the archive policy
+    through the current cutoff, paired one-to-one with `rows` in the same order.
     """
     adjusted: NotRequired[ForecastPoint | None]
     """
-    Forecast reissued at the cutoff with adjusted P10/P90 and interval bounds.
-    Its point and any submitted median are preserved.
+    Optional forecast reissued at `archive.as_of` with adjusted P10/P90
+    as its lower and upper bounds in target units. The point and any
+    submitted median are preserved. Absent if the current attempt is
+    ineligible, support is insufficient or the adjustment would cross
+    a submitted quantile.
     """
     original: ForecastPoint
     """
@@ -13645,11 +14417,15 @@ class RecalibrateFit(TypedDict):
     """
     rows: list[int]
     """
-    Zero-based input schedule indices in chronological order.
+    Zero-based schedule indices, oldest first, up to the requested window.
+    Each is a matched, earlier target period with the same issuer, target,
+    units, scenario, slot, cohort, horizon and post-close status. Both
+    forecasts need verified bases, equal steps, identical feed evidence
+    and uncrossed quantiles with the same tail availability.
     """
     unavailable: NotRequired[str | None]
     """
-    Reason for withholding an adjusted interval.
+    Reason for withholding the interval, present exactly when `adjusted` is absent.
     """
 
 class RecoverySubset(TypedDict):
@@ -13663,7 +14439,7 @@ class RecoverySubset(TypedDict):
     """
     impact_rank: int
     """
-    Rank of contemporaneous structural impact.
+    Rank of the contemporaneous impact restricted to the selected measurements.
     """
     observables: list[str]
     """
@@ -13693,11 +14469,11 @@ class Refinement(TypedDict):
     """
     iterations: int
     """
-    Accepted damped Newton steps.
+    Number of accepted damped Newton steps on this grid.
     """
     nodes: int
     """
-    Total number of basis functions.
+    Total basis size after adding the reported block, including previous blocks.
     """
     residual: float
     """
@@ -13769,6 +14545,11 @@ class RegimeFitDict(TypedDict):
 class RegimeForecast(TypedDict):
     """
     Recursive forecasts in outcome units at horizons one through the requested horizon.
+
+    The pointwise bands describe innovation uncertainty conditional on the
+    chosen model and future inputs. They exclude uncertainty about estimated
+    parameters and supplied scenarios. The path at zero shocks can differ
+    from the mean when future transitions depend on simulated outcomes.
     """
 
     lower: list[float]
@@ -13790,12 +14571,18 @@ class RegimeForecast(TypedDict):
 
 class RegimeForecastSpec(TypedDict):
     """
-    Recursive residual bootstrap conditional on estimated autoregression parameters.
+    Recursive residual bootstrap conditional on the fitted autoregression.
+
+    Coefficients, transition rules and supplied predictor and driver paths stay
+    fixed. Threshold fits draw centered residuals from the active regime.
+    Smooth fits draw from one centered pool across the estimation sample.
+    With a self-exciting trigger, simulated outcomes can change later regimes.
     """
 
     draws: int
     """
-    Number of simulation paths, at least two.
+    Number of stochastic paths for means and quantiles, at least two.
+    The zero-innovation path is evaluated separately.
     """
     future_driver: NotRequired[list[float] | None]
     """
@@ -13814,7 +14601,7 @@ class RegimeForecastSpec(TypedDict):
     """
     level: NotRequired[float]
     """
-    Central prediction interval probability, default 0.95.
+    Central equal-tail coverage in (0, 1) at each future date, default 0.95.
     """
     seed: int
     """
@@ -13920,6 +14707,9 @@ class RegionalBlock(TypedDict):
 class RegionalTable(TypedDict):
     """
     Multi-region transactions and final uses in a single monetary unit and valuation basis.
+    With n producer pairs and m final uses, supply n × n intermediate flows
+    and n × m final sales. Labels must be nonempty and free of surrounding
+    whitespace. Every destination must also occur as a producer region.
     """
 
     demand: list[list[float]]
@@ -13974,7 +14764,7 @@ class Release(TypedDict):
     """
     period: int
     """
-    Fiscal quarter being measured.
+    Fiscal quarter ordinal, increasing by one per quarter regardless of filing gaps.
     """
     period_end: int
     """
@@ -14014,6 +14804,9 @@ class ReleaseContribution(TypedDict):
 ReleasePolicy: TypeAlias = Literal["first", "latest"]
 """
 Version of each outcome to use for scoring.
+
+Selection is restricted to publications through the inclusive cutoff.
+Under either policy a successful forecast must precede first publication.
 """
 
 class ReleaseRow(TypedDict):
@@ -14049,7 +14842,7 @@ class ReleasesAsOfSpec(TypedDict):
     """
     entity: str
     """
-    Entity to select, matched exactly.
+    Nonblank entity key matched exactly against each release.
     """
     last: int
     """
@@ -14081,15 +14874,17 @@ class ReportModelLogit(TypedDict):
     kind: Literal["logit"]
     predict: NotRequired[list[float] | None]
     """
-    New flat predictor rows for probability predictions, without a constant.
+    New rows flattened in the same slope order for probabilities of
+    outcome one. Omit for no predictions. Exclude the implicit constant.
     """
     response: str
     """
-    Label for the response equation.
+    Response name used as the equation key in both exported tables.
     """
     x: list[float]
     """
-    Flat observations by predictor, excluding implicit constant.
+    One row per binary outcome, flattened in fitted slope order,
+    excluding the implicit constant.
     """
     y: list[float]
     """
@@ -14104,7 +14899,7 @@ class ReportModelCount(TypedDict):
     kind: Literal["count"]
     response: str
     """
-    Original response label.
+    Outcome label used to identify the fitted response in this report.
     """
     robust: NotRequired[bool]
     """
@@ -14123,7 +14918,7 @@ class ReportModelCensored(TypedDict):
     kind: Literal["censored"]
     response: str
     """
-    Original response label.
+    Outcome label used to identify the fitted response in this report.
     """
     spec: CensoredSpec
     """
@@ -14138,7 +14933,7 @@ class ReportModelChoice(TypedDict):
     kind: Literal["choice"]
     response: str
     """
-    Original response label.
+    Outcome label used to identify the fitted response in this report.
     """
     spec: ChoiceSpec
     """
@@ -14157,11 +14952,12 @@ class ReportModelQuantile(TypedDict):
     kind: Literal["quantile"]
     predict: NotRequired[list[float] | None]
     """
-    Optional new predictor rows in fitted order, omitting implicit constants.
+    New rows flattened in fitted slope order without an implicit
+    constant. Omit to report only the training fit.
     """
     response: str
     """
-    Original response label.
+    Outcome label used to identify the fitted response in this report.
     """
 
 class ReportModelArdl(TypedDict):
@@ -14180,7 +14976,7 @@ class ReportModelArdl(TypedDict):
     """
     response: str
     """
-    Label for the response equation.
+    Response name used as the equation key in both exported tables.
     """
     spec: ArdlSpec
     """
@@ -14203,7 +14999,7 @@ class ReportModelKalman(TypedDict):
     kind: Literal["kalman"]
     names: list[str]
     """
-    Response labels in observation order.
+    One response label per measurement in observation-matrix row order.
     """
     spec: KalmanSpec
     """
@@ -14211,7 +15007,8 @@ class ReportModelKalman(TypedDict):
     """
     states: list[str]
     """
-    State labels in measurement-column order.
+    One label per state in measurement-column order. Exclude the
+    measurement intercept, which the report labels separately.
     """
     y: list[float | None]
     """
@@ -14270,11 +15067,13 @@ class ReportOptions(TypedDict):
     simultaneous: NotRequired[bool | None]
     """
     Bonferroni coverage across coefficients and separately across predictions.
-    Defaults to pointwise intervals.
+    Defaults to pointwise intervals. Stored bootstrap percentiles, regime
+    and PCA estimates and zero-horizon state reports reject this adjustment.
     """
     terms: NotRequired[list[str] | None]
     """
     Permutation of every coefficient label, shared across equations.
+    Omit to retain model order. The design columns follow this permutation.
     """
 
 class ReportedCoefficient(TypedDict):
@@ -14292,7 +15091,8 @@ class ReportedCoefficient(TypedDict):
     """
     lower: NotRequired[float | None]
     """
-    Lower confidence or credible endpoint in coefficient units.
+    Lower confidence, percentile or credible endpoint in coefficient units,
+    absent when the model cannot supply bounds for this term.
     """
     p_value: NotRequired[float | None]
     """
@@ -14330,11 +15130,12 @@ class ReportedPrediction(TypedDict):
     """
     lower: NotRequired[float | None]
     """
-    Lower endpoint, if supported.
+    Lower bound in response units when the prediction admits an interval.
     """
     std_error: NotRequired[float | None]
     """
-    Sampling error of the fitted mean or innovation forecast error standard deviation.
+    Standard error of the fitted mean or forecast error standard deviation.
+    May be absent even with stored predictive quantiles.
     """
     step: int
     """
@@ -14342,7 +15143,7 @@ class ReportedPrediction(TypedDict):
     """
     upper: NotRequired[float | None]
     """
-    Upper endpoint, if supported.
+    Upper bound in response units, absent with the lower bound.
     """
 
 class ResidualCointFit(TypedDict):
@@ -14425,7 +15226,8 @@ class ResistantFit(TypedDict):
     """
     fitted: list[float]
     """
-    Estimated responses in training order.
+    Fitted responses in original units and input order, including zero-weight
+    observations.
     """
     iterations: int
     """
@@ -14441,7 +15243,8 @@ class ResistantFit(TypedDict):
     """
     residuals: list[float]
     """
-    Observed minus fitted responses.
+    Observed minus fitted values in response units, before weighting and in training
+    order.
     """
     scale: float
     """
@@ -14507,6 +15310,9 @@ class ResistantMethodMm(TypedDict):
 ResistantMethod: TypeAlias = ResistantMethodHuber | ResistantMethodBisquare | ResistantMethodFastS | ResistantMethodMm
 """
 Resistant regression criterion and initialization.
+
+Huber and bisquare start from least squares. Fast-S and MM sample elemental subsets,
+so the supplied seed and number of starts affect which local solution is found.
 """
 
 class ResistantSpec(TypedDict):
@@ -14524,11 +15330,13 @@ class ResistantSpec(TypedDict):
     """
     method: ResistantMethod
     """
-    Score, scale rule and initialization controls.
+    Choose the score, residual scale and initialization in
+    [`crate::ResistantMethod`]. Fast-S and MM need more than two rows per fitted
+    term.
     """
     names: list[str]
     """
-    Unique labels in slope order.
+    Unique slope labels in predictor column order, excluding the fitted constant.
     """
     tolerance: float
     """
@@ -14536,11 +15344,12 @@ class ResistantSpec(TypedDict):
     """
     x: list[float]
     """
-    Finite row-major slopes, excluding the implicit constant.
+    Finite predictors flattened by observation in `names` order, excluding the
+    constant. An intercept-only model takes an empty vector.
     """
     y: list[float]
     """
-    Finite responses in observation order.
+    One finite response per observation, aligned with the rows of `x`.
     """
 
 HpTrend = TypedDict(
@@ -14552,7 +15361,7 @@ HpTrend = TypedDict(
 
 class ResponseFilterHpTrend(TypedDict):
     """
-    Infinite-history HP trend.
+    Infinite-history HP trend, retaining the constant component.
     """
 
     hp_trend: HpTrend
@@ -14566,7 +15375,7 @@ HpCycle = TypedDict(
 
 class ResponseFilterHpCycle(TypedDict):
     """
-    Infinite-history HP cycle.
+    Infinite-history HP cycle, removing the constant component.
     """
 
     hp_cycle: HpCycle
@@ -14645,7 +15454,9 @@ class RestorationPath(TypedDict):
 
     anchors: list[float]
     """
-    Original levels immediately before the first transformed period, oldest first.
+    Original levels immediately before the first transformed period,
+    oldest first. Supply no anchors for codes 1 and 4, one for 2 and 5,
+    or two for 3, 6 and 7. Codes 5–7 require positive anchors.
     """
     code: int
     """
@@ -14653,23 +15464,25 @@ class RestorationPath(TypedDict):
     """
     entity: str
     """
-    Entity for this path.
+    Peer identifier shared by every observation on this path.
     """
     first: int
     """
-    First period represented by values.
+    Period ordinal of the first value, immediately after any anchors.
     """
     name: str
     """
-    Output variable name.
+    Output column label identifying the variable across spells.
     """
     unit: str
     """
-    Original level unit.
+    Measurement unit of the source levels before transformation.
     """
     values: list[float]
     """
-    Transformed observations, optionally extended with consecutive forecasts.
+    Nonempty finite sequence starting at `first`, one transformed value
+    per consecutive period. Append forecasts in the same units. Code 7
+    uses changes in decimal growth, with no percentage scaling.
     """
 
 class RestorationSpec(TypedDict):
@@ -14689,23 +15502,23 @@ class RestoredPath(TypedDict):
 
     entity: str
     """
-    Entity for this path.
+    Peer identifier shared by every observation on this path.
     """
     levels: list[float]
     """
-    Inverted levels excluding input anchors.
+    One level per period in original units, excluding input anchors.
     """
     name: str
     """
-    Output variable name.
+    Output column label identifying the variable across spells.
     """
     periods: list[int]
     """
-    Consecutive periods in input order.
+    Consecutive period ordinals starting at the path's first transformed date.
     """
     unit: str
     """
-    Original level unit.
+    Measurement unit of the source levels before transformation.
     """
 
 class Restriction(TypedDict):
@@ -14745,7 +15558,7 @@ class RestrictionResult(TypedDict):
 
     base: float
     """
-    Original unrestricted driver mean.
+    Unrestricted driver mean in original units before applying any scenario guidance.
     """
     conditioned: float
     """
@@ -14753,7 +15566,7 @@ class RestrictionResult(TypedDict):
     """
     period: int
     """
-    Restricted fiscal quarter ordinal.
+    Fiscal quarter ordinal at which the restriction applies to the named driver.
     """
     residual: float
     """
@@ -14878,7 +15691,7 @@ class RiccatiFit(TypedDict):
     """
     iterations: int
     """
-    Number of Riccati map evaluations.
+    Number of Riccati evaluations including the successful residual check.
     """
     predicted_covariance: list[float]
     """
@@ -14910,7 +15723,8 @@ class RiccatiSpec(TypedDict):
     cross: NotRequired[list[float] | None]
     """
     Optional row-major state by measurement covariance between shocks
-    driving the next transition and the current measurement.
+    driving the next transition and the current measurement. Omit for
+    independent process and measurement disturbances.
     """
     max_iterations: int
     """
@@ -14918,7 +15732,8 @@ class RiccatiSpec(TypedDict):
     """
     regularization: float
     """
-    Nonnegative variance added to each measurement diagonal.
+    Finite, nonnegative variance added to each measurement diagonal in squared
+    measurement units. Zero leaves the measurement covariance unchanged.
     """
     system: KalmanSpec
     """
@@ -14958,7 +15773,7 @@ class RiskAttempt(TypedDict):
     """
     period: int
     """
-    Target period ordinal.
+    Target period ordinal paired with the subsequent realized outcome.
     """
     training_start: NotRequired[int | None]
     """
@@ -14966,7 +15781,7 @@ class RiskAttempt(TypedDict):
     """
     var: NotRequired[float | None]
     """
-    Signed forecast quantile when available.
+    Signed lower quantile in outcome units, absent for unsuccessful attempts.
     """
 
 Transition1Item: TypeAlias = int
@@ -14998,7 +15813,8 @@ class RiskForecast(TypedDict):
 
 class RiskModelExternal(TypedDict):
     """
-    Already issued forecasts keyed by target period. Missing dates count as failures.
+    Already issued forecasts keyed by target period. Include ES for every
+    submission or for none. Missing target dates count as failures.
     """
 
     external: list[RiskForecast]
@@ -15045,9 +15861,12 @@ class RiskTest(TypedDict):
     Reason the statistic and probability are absent.
     """
 
-class RobustFit(TypedDict):
+class RobustFitDict(TypedDict):
     """
     Fitted Huber regression and final observation weights.
+
+    Weights describe how the final score downweights large residuals. They refer to the
+    training observations. Prediction uses the fitted coefficients alone.
     """
 
     coefficients: list[float]
@@ -15084,7 +15903,8 @@ class RobustFit(TypedDict):
     """
     uncertainty: NotRequired[BootstrapFit | None]
     """
-    Optional bootstrap standard errors and pointwise intervals in coefficient order.
+    Absent unless resampling was requested. A requested run retains its draw
+    statuses even if too many failures suppress the coefficient-order intervals.
     """
     weights: list[float]
     """
@@ -15118,12 +15938,16 @@ class RobustSpec(TypedDict):
     """
     tuning: NotRequired[float]
     """
-    Positive clipping threshold in residual scale units. Defaults to 1.345.
+    Positive cutoff in residual scale units. Residuals above this absolute threshold
+    receive reduced weight. Defaults to 1.345.
     """
 
 class RollingFitDict(TypedDict):
     """
     Chronological rolling estimates, one row per right endpoint.
+
+    All four matrices have one column per entry of `names` and one row per `end_periods`
+    value. Adjacent rows usually share observations.
     """
 
     coefficients: list[list[float]]
@@ -15136,7 +15960,7 @@ class RollingFitDict(TypedDict):
     """
     level: float
     """
-    Pointwise two-sided coverage probability.
+    Coverage fraction for each individual window and coefficient.
     """
     lower: list[list[float | None]]
     """
@@ -15162,7 +15986,8 @@ class RollingSpec(TypedDict):
 
     bandwidth: int
     """
-    HAC bandwidth below the window length. Positive b sets scale b + 1.
+    HAC bandwidth in grid periods, below the window length. Zero uses contemporaneous
+    scores only. Positive values set the kernel scale to `bandwidth + 1`.
     """
     intercept: bool
     """
@@ -15182,7 +16007,9 @@ class RollingSpec(TypedDict):
     """
     periods: NotRequired[list[int] | None]
     """
-    Strictly increasing ordinals, or consecutive zero-based dates if omitted.
+    One strictly increasing integer ordinal per response. Omit to use consecutive
+    zero-based periods. Gaps change HAC lag matching but leave the window size in
+    observations.
     """
     window: int
     """
@@ -15229,7 +16056,9 @@ class RootSpec(TypedDict):
 
     bandwidth: NotRequired[int | None]
     """
-    Largest Bartlett lag in periods, required only for PP and KPSS variants.
+    Largest Bartlett lag in periods. Required for Phillips–Perron and KPSS variants, absent
+    otherwise. Use less than the number of differences for Phillips–Perron or the level
+    count for KPSS.
     """
     breaks: NotRequired[int | None]
     """
@@ -15237,11 +16066,14 @@ class RootSpec(TypedDict):
     """
     frequency: NotRequired[int | None]
     """
-    Fixed positive integer cycles per sample below the Nyquist frequency for Fourier tests.
+    Fixed integer cycles per sample for a Fourier test, positive and below
+    Nyquist. Omit when searching over frequencies. Fourier tests require
+    exactly one frequency setting and other methods reject both.
     """
     lag_search: NotRequired[RootLagSearch | None]
     """
-    Optional information criterion. Omit for a fixed lag order.
+    Optional criterion minimized from zero through `lags` on common rows. Omit for a fixed
+    order and for all Phillips–Perron or KPSS tests.
     """
     lags: int
     """
@@ -15249,11 +16081,14 @@ class RootSpec(TypedDict):
     """
     level: float
     """
-    Marginal rejection probability strictly between zero and one.
+    Marginal significance probability in (0, 1), at least `1 / (simulations + 1)` to allow
+    rejection.
     """
     max_frequency: NotRequired[int | None]
     """
-    Alternative to frequency. Search integer frequencies one through this limit by RSS.
+    Inclusive upper search limit in cycles per sample, positive and below
+    Nyquist. Minimize the residual sum of squares over integers from one
+    through this limit. Omit for a fixed frequency or a non-Fourier test.
     """
     method: RootMethod
     """
@@ -15265,15 +16100,19 @@ class RootSpec(TypedDict):
     """
     regression: AdfRegression
     """
-    None, intercept or intercept and time trend, subject to the family's restrictions.
+    No deterministic term is allowed only for ADF, Phillips–Perron and HEGY. The
+    unknown-break ADF and minimum LM methods require an intercept with trend. Other families
+    permit an intercept or intercept with trend.
     """
     season: NotRequired[int | None]
     """
-    HEGY cycle length in observations, from two through twelve.
+    Required for HEGY only. Supply a cycle of two through twelve observations shorter than
+    the sample, for example four for quarterly seasonality.
     """
     seasonal_dummies: NotRequired[bool | None]
     """
-    Include season-specific intercepts in HEGY. Defaults to false.
+    Optional HEGY seasonal intercepts, default false. Enabling them requires a deterministic
+    intercept. Omit the field for other methods.
     """
     seed: int
     """
@@ -15289,11 +16128,13 @@ class RootSpec(TypedDict):
     """
     trim: NotRequired[float | None]
     """
-    Minimum segment length as a positive sample fraction. Defaults to 0.15 for break scans.
+    Minimum segment fraction in (0, 1), default 0.15 for break scans. The implied count
+    rounds up, must be at least `lags + 3` and must fit every segment. Omit without breaks.
     """
     y: list[float]
     """
-    Finite levels in common units, oldest observation first.
+    At least four consecutive finite levels in common units, oldest first. The largest
+    candidate lag and all terms must leave enough observations to estimate the regression.
     """
 
 RootTail: TypeAlias = Literal["left", "right"]
@@ -15339,7 +16180,8 @@ class SampleRow(TypedDict):
     """
     period_end: int
     """
-    Last day covered by this period, in whole days since 1970-01-01.
+    Last day covered, in whole days since 1970-01-01. Keep it fixed across
+    revisions and strictly increasing with period within each entity.
     """
     revision: int
     """
@@ -15353,6 +16195,10 @@ class SampleRow(TypedDict):
 class SampleSpec(TypedDict):
     """
     Point-in-time data window, fixed membership and transformations.
+
+    Provide at least one labelled column. The two cutoffs can differ when
+    release dates lag period ends or a budget precedes its target period. Lag
+    and lead distances count periods, including gaps.
     """
 
     as_of: int
@@ -15369,7 +16215,8 @@ class SampleSpec(TypedDict):
     """
     lead: int
     """
-    Positive number of periods ahead for leads within the frozen sample.
+    Positive shift in calendar periods. Leads use only rows visible at
+    `as_of`, including observations that postdate the row being shifted.
     """
     names: list[str]
     """
@@ -15381,7 +16228,8 @@ class SampleSpec(TypedDict):
     """
     rows: list[SampleRow]
     """
-    Unsorted releases. At least one is required. Every row is validated.
+    One or more releases in any order. Every row is validated, including
+    releases outside the peer set or after either cutoff.
     """
     units: list[str]
     """
@@ -15391,19 +16239,23 @@ class SampleSpec(TypedDict):
 class SamplingChain(TypedDict):
     """
     Reproducible chain metadata, including attempts discarded during burn-in or thinning.
+
+    Counts cover the complete chain including burn-in and thinned iterations.
+    Rejection counts refer to different proposal types and need different
+    denominators. Rejections can leave repeated draws in the sample.
     """
 
     id: int
     """
-    Zero-based chain identifier.
+    Zero-based chain index in the returned sampling order.
     """
     iterations: int
     """
-    Total transitions including burn-in.
+    Total chain transitions including burn-in and skipped iterations.
     """
     local_rejections: int
     """
-    Rejected single-site volatility moves.
+    Count of rejected proposals to change a single date’s log variance.
     """
     parameter_rejections: list[int]
     """
@@ -15415,7 +16267,7 @@ class SamplingChain(TypedDict):
     """
     retained: int
     """
-    Retained iterations.
+    Number of iterations entering summaries after burn-in and thinning.
     """
     scale_rejections: int
     """
@@ -15429,23 +16281,28 @@ class SamplingChain(TypedDict):
 class SamplingSpec(TypedDict):
     """
     Independent chains with a common retention schedule.
+
+    Each chain runs `burn_in + thin * draws` transitions. The first saved
+    iteration is `burn_in + thin`. Retaining paths does not change which
+    iterations enter the summaries.
     """
 
     burn_in: int
     """
-    Initial transitions discarded per chain.
+    Initial transitions discarded per chain, zero to start thinning immediately.
     """
     chains: int
     """
-    Positive number of independent chains.
+    Positive count of independent chains using distinct simulation streams.
     """
     draws: int
     """
-    Positive retained count per chain.
+    Positive retained count per chain after warm-up and thinning.
     """
     retain: bool
     """
-    Also return individual draws in chain-major order.
+    Keep individual draws in chain-major order. False computes the same summaries
+    without storing the returned paths.
     """
     seed: int
     """
@@ -15467,15 +16324,19 @@ class SandwichFit(TypedDict):
     """
     clusters: list[int]
     """
-    Intersection counts in ascending nonzero subset mask order, dimension zero in the low bit.
+    Unique cluster counts in ascending nonzero subset mask order, with dimension zero
+    in the low bit. For two dimensions the counts cover the first, second and joint
+    groups. Empty for spatial HAC.
     """
     coefficients: list[float]
     """
-    Least-squares estimates in original units.
+    Least-squares estimates in `names` order, with slopes per original predictor
+    unit.
     """
     covariance: list[list[float]]
     """
-    Covariance after any requested projection.
+    Square covariance in product coefficient units after any requested projection.
+    Both axes follow `names`.
     """
     names: list[str]
     """
@@ -15483,7 +16344,8 @@ class SandwichFit(TypedDict):
     """
     std_errors: list[float]
     """
-    Standard errors in coefficient units.
+    Square roots of the reported covariance diagonal, in coefficient units and
+    `names` order.
     """
 
 class SarganTest(TypedDict):
@@ -15493,7 +16355,7 @@ class SarganTest(TypedDict):
 
     df: int
     """
-    Excluded instruments less endogenous regressors.
+    Overidentifying degrees of freedom, the excluded instrument count less the endogenous column count.
     """
     p_value: float
     """
@@ -15530,6 +16392,10 @@ class SarimaDifferencing(TypedDict):
 class SarimaFixed(TypedDict):
     """
     Fully specified parameter point for filtering without optimization.
+
+    Supply finite coefficients for exactly one [`crate::SarimaOrder`]. Match
+    each factor length to its degree and leave absent factors empty. Supply
+    the factors separately, before generating cross-lags by multiplication.
     """
 
     ar: list[float]
@@ -15546,15 +16412,17 @@ class SarimaFixed(TypedDict):
     """
     regression: list[float]
     """
-    Level regressor slopes in supplied column order.
+    One slope per level regressor, in supplied column order and in series
+    units per unit of that regressor. Leave empty for a univariate fit.
     """
     seasonal_ar: list[float]
     """
-    Seasonal AR coefficients starting at one period.
+    Seasonal AR slopes at one, two and subsequent multiples of `period`.
     """
     seasonal_ma: list[float]
     """
-    Seasonal MA coefficients starting at one period, positive shock convention.
+    Seasonal MA slopes on positive-sign shocks at multiples of `period`,
+    in increasing lag order starting with one seasonal lag.
     """
     variance: float
     """
@@ -15569,6 +16437,10 @@ Treatment of initial innovations and likelihood.
 class SarimaOrder(TypedDict):
     """
     Multiplicative (p,d,q) × (P,D,Q) orders.
+
+    The sum of the four AR and MA degrees may not exceed 32. A seasonal
+    coefficient at index zero acts at lag `period`. Multiplication generates
+    additional cross-lags without adding free parameters.
     """
 
     d: int
@@ -15577,11 +16449,11 @@ class SarimaOrder(TypedDict):
     """
     p: int
     """
-    Ordinary AR factor degree.
+    Number of consecutive ordinary AR coefficients, starting at lag one.
     """
     q: int
     """
-    Ordinary MA factor degree.
+    Number of consecutive ordinary MA coefficients, starting at lag one.
     """
     seasonal_d: int
     """
@@ -15639,7 +16511,8 @@ class Scenario(TypedDict):
     """
     restrictions: list[Restriction]
     """
-    Nonempty restrictions with independent guidance errors.
+    Nonempty restrictions with distinct driver and horizon pairs within
+    this scenario. Guidance errors are independent across coordinates.
     """
 
 class Ebic(TypedDict):
@@ -15659,12 +16532,25 @@ SearchCriterion: TypeAlias = Literal["aic"] | Literal["bic"] | Literal["hqic"] |
 """
 Gaussian information score using n log(RSS/n) plus a penalty for k fitted
 coefficients including the intercept. Common likelihood terms are omitted.
+
+Compare lower scores only on the same response and estimation sample. For subset
+search the extra EBIC penalty counts choices among optional slopes.
+
+# References
+
+* Akaike (1974), [A New Look at the Statistical Model
+  Identification](https://doi.org/10.1109/TAC.1974.1100705).
+* Schwarz (1978), [Estimating the Dimension of a
+  Model](https://doi.org/10.1214/aos/1176344136).
+* Hannan and Quinn (1979), [The Determination of the Order of an
+  Autoregression](https://doi.org/10.1111/j.2517-6161.1979.tb01072.x). The penalty is
+  applied here to the fitted coefficient count.
 """
 
 class GeneralToSpecific(TypedDict):
     cutoff: float
     """
-    Stop when all removable terms have two-sided p-values at or below this probability.
+    Stop when all removable terms have two-sided p-values at or below this cutoff in (0, 1).
     """
 
 class SearchMethodGeneralToSpecific(TypedDict):
@@ -15684,11 +16570,17 @@ SearchMethod: TypeAlias = (
 )
 """
 Search on a common sample. Break tied moves in original column order.
+
+Information-based methods minimize `SearchCriterion`. General-to-specific elimination
+uses the optional slopes’ tests under the specified covariance policy.
 """
 
 class SearchStep(TypedDict):
     """
     One evaluated candidate on the common sample.
+
+    Use `columns` to recover labels from the original slope list. Multiple steps can be
+    accepted along a search path. The final index is `ModelSearchFit::selected`.
     """
 
     accepted: bool
@@ -15701,11 +16593,13 @@ class SearchStep(TypedDict):
     """
     largest_p: NotRequired[float | None]
     """
-    Largest optional-term p-value for significance-based elimination, absent if no removable term.
+    Largest optional-term two-sided p-value for significance-based elimination.
+    Absent for other methods or when no term can be removed.
     """
     score: NotRequired[float | None]
     """
-    Gaussian criterion to minimize for information-based searches.
+    Gaussian criterion to minimize. Absent for fixed models and general-to-specific
+    elimination.
     """
     step: int
     """
@@ -15720,6 +16614,7 @@ class SeasonalCalendar(TypedDict):
     easter_days: NotRequired[int | None]
     """
     Number of days immediately preceding Easter Sunday, from one through 25.
+    Omit to exclude the Easter regressor.
     """
     leap_year: bool
     """
@@ -15741,7 +16636,8 @@ class SeasonalDetection(TypedDict):
     """
     limit: int
     """
-    Maximum number of newly selected intervention dates.
+    Maximum number of new intervention dates, from one through the sample length.
+    Previously supplied interventions do not count against this limit.
     """
     threshold: float
     """
@@ -15775,7 +16671,8 @@ class SelectionSpec(TypedDict):
 
     block_length: int
     """
-    Mean geometric block length in periods, from one to the number of observations.
+    Expected length of a contiguous block in periods, from one to the sample size. A
+    length of one restarts the block at every draw.
     """
     names: list[str]
     """
@@ -15809,7 +16706,8 @@ class SelectionTest(TypedDict):
     """
     recentered: list[bool]
     """
-    True for candidates centred at zero under the bootstrap null, in input order.
+    One flag per candidate in input order. True means the bootstrap null mean is
+    zero. White centers every candidate. SPA can retain strongly negative means.
     """
     spec: SelectionSpec
     """
@@ -15821,18 +16719,24 @@ class SelectionTest(TypedDict):
     """
     std_errors: NotRequired[list[float] | None]
     """
-    Stationary-bootstrap standard errors of the mean differences for SPA, absent for White.
+    One sampling standard error per mean loss difference in input order, in loss
+    units. Available for SPA only.
     """
 
 SeparationCovariance: TypeAlias = Literal["hessian", "outer_product", "sandwich"]
 """
 Sampling covariance for the likelihood parameters in optimizer coordinates.
+
+Applies to fitted linear forms and any free marginal shape coordinates
+in [`crate::SeparationFit`]. Moment estimators report their own covariance
+inside the GMM result.
 """
 
 class Sobi(TypedDict):
     lags: list[int]
     """
-    Distinct positive lags in observation periods.
+    Nonempty list of distinct positive lags in observation periods. Each lag
+    must leave at least two aligned pairs.
     """
 
 class SeparationMethodSobi(TypedDict):
@@ -15866,7 +16770,7 @@ class SkewNormal(TypedDict):
     """
     shapes: list[float]
     """
-    Finite shape per shock, zero denotes a Gaussian.
+    One finite shape per shock. At most one may be zero, denoting a Gaussian.
     """
 
 class SeparationMethodSkewNormal(TypedDict):
@@ -15904,7 +16808,7 @@ class HigherMoments(TypedDict):
     """
     weighting: MomentWeighting
     """
-    Identity or efficient two-step weighting.
+    Use identity weighting or estimate an efficient second-step moment weight.
     """
 
 class SeparationMethodHigherMoments(TypedDict):
@@ -15917,7 +16821,7 @@ class SeparationMethodHigherMoments(TypedDict):
 class LanneLuoto(TypedDict):
     weighting: MomentWeighting
     """
-    Identity or efficient two-step weighting.
+    Use identity weighting or estimate an efficient second-step moment weight.
     """
 
 class SeparationMethodLanneLuoto(TypedDict):
@@ -15943,6 +16847,11 @@ SeparationMethod: TypeAlias = (
 )
 """
 Identification objective for independent or temporally distinct structural components.
+
+Use SOBI for distinct serial covariance patterns, JADE for fourth
+cumulants and a likelihood when marginal families are defensible.
+Discrepancy minimization uses empirical dependence directly. Objective
+values from different criteria have different scales.
 """
 
 class SeparationSpec(TypedDict):
@@ -15952,7 +16861,8 @@ class SeparationSpec(TypedDict):
 
     covariance: NotRequired[SeparationCovariance | None]
     """
-    Likelihood covariance only. Defaults to Hessian or sandwich for logistic pseudo-likelihood.
+    Likelihood inference only. Omit for the inverse Hessian in parametric fits
+    or sandwich covariance in logistic pseudo-likelihood. Other methods require omission.
     """
     innovations: list[float]
     """
@@ -15964,7 +16874,7 @@ class SeparationSpec(TypedDict):
     """
     names: list[str]
     """
-    Reduced-form labels in column order.
+    One reduced-form series label per innovation column in input order.
     """
     starts: int
     """
@@ -15974,6 +16884,10 @@ class SeparationSpec(TypedDict):
 class SeparationStart(TypedDict):
     """
     Outcome of one independent deterministic initialization.
+
+    Failed starts retain their reason in `error` and have no objective
+    or iteration count. Successful starts can still converge to different
+    local optima.
     """
 
     converged: bool
@@ -15986,25 +16900,29 @@ class SeparationStart(TypedDict):
     """
     iterations: NotRequired[int | None]
     """
-    Number of updates on a successful run.
+    Number of updates for a converged solution, absent after failure.
     """
     objective: NotRequired[float | None]
     """
-    Minimized objective on a successful run, lower wins.
+    Minimized objective for ranking successful starts, absent after failure.
     """
     start: int
     """
-    Zero-based start, with identity first.
+    Zero-based starting orientation, with identity at index zero.
     """
 
 class SerialMomentTest(TypedDict):
     """
     Arellano–Bond serial dependence test on fitted first-difference residuals.
+
+    The pair count survives even when inference fails. A statistic needs
+    pairs from at least two issuers, residual variation and a resolved
+    variance after allowing for coefficient estimation.
     """
 
     p_value: NotRequired[float | None]
     """
-    Asymptotic two-sided normal probability.
+    Two-sided normal probability, available exactly when `statistic` is present.
     """
     pairs: int
     """
@@ -16012,7 +16930,7 @@ class SerialMomentTest(TypedDict):
     """
     statistic: NotRequired[float | None]
     """
-    Signed normal statistic for zero autocorrelation.
+    Signed normal statistic for zero autocorrelation, absent if support or variance fails.
     """
     unavailable: NotRequired[str | None]
     """
@@ -16061,7 +16979,7 @@ class SharpeTest(TypedDict):
     """
     n_obs: int
     """
-    Number of matched return periods.
+    Number of aligned periods used for both ratios and paired inference.
     """
     p_value: float
     """
@@ -16073,11 +16991,11 @@ class SharpeTest(TypedDict):
     """
     sharpe_a: float
     """
-    Annualized arithmetic mean excess return divided by sample risk for A.
+    A's mean excess return divided by sample standard deviation, scaled by the square root of periods per year.
     """
     sharpe_b: float
     """
-    Annualized arithmetic mean excess return divided by sample risk for B.
+    B's ratio on the same annualization scale and matched observations.
     """
     statistic: float
     """
@@ -16111,26 +17029,36 @@ class ShiftLoss(TypedDict):
     """
     retained: int
     """
-    Usable observations.
+    Selected rows with a usable shifted value in this column.
     """
 
 class ShockDraw(TypedDict):
     """
     Admissible structural rotations of one reduced-form posterior draw.
+
+    The two vectors share a rotation index. Supply a log density in a
+    common parameterization for each complete path, including the Jacobian
+    when changing coordinates.
     """
 
     log_density: list[float]
     """
-    Comparable joint structural log posterior density at each path.
+    One finite joint structural log posterior density per rotation in path order.
+    Comparable densities determine the modal path and joint envelope.
     """
     responses: list[list[float]]
     """
-    One complete path per row, always in the same horizon, response and shock order.
+    One nonempty finite path per rotation. Use a common width and flatten by
+    horizon, response and shock, with the shock index varying fastest.
     """
 
 class ShockEvent(TypedDict):
     """
     Contributions at all response dates from one date's structural innovations.
+
+    A single event isolates the propagation of one innovation row. Its
+    contributions span the full history even if the impulse report uses
+    a shorter horizon.
     """
 
     contributions: list[float]
@@ -16145,6 +17073,10 @@ class ShockEvent(TypedDict):
 class ShockFrequency(TypedDict):
     """
     Structural and generalized finite-horizon variance shares for one frequency range.
+
+    All share vectors contain one square response-by-shock block. Compare
+    full-spectrum contributions across bands or within-band weights across
+    shocks. Overlapping requested bands count their overlap repeatedly.
     """
 
     band: list[float]
@@ -16175,11 +17107,16 @@ class ShockFrequency(TypedDict):
 class ShockHistory(TypedDict):
     """
     Chronological inputs to the historical decomposition of a specified VAR.
+
+    Supply one initial lag window and then complete dated innovations.
+    The dates belong only to the innovations. Omit deterministic increments
+    when the equation intercept is the only deterministic term.
     """
 
     deterministic: NotRequired[list[float] | None]
     """
-    Optional date-by-series deterministic increments added alongside the intercept.
+    Flat increments in series units, one per innovation cell in the same order.
+    Added alongside the intercept. Omit for no extra deterministic inputs.
     """
     initial: list[float]
     """
@@ -16224,6 +17161,10 @@ class ShockInterval(TypedDict):
 class ShockIntervals(TypedDict):
     """
     Pointwise structural IRF and variance share confidence bounds.
+
+    Response bounds include impact. Forecast variance bounds start at
+    one step. Bootstrap refit counts and path counts can differ when
+    several admissible rotations are retained per refit.
     """
 
     attempts: int
@@ -16270,6 +17211,10 @@ class ShockIntervals(TypedDict):
 class ShockPair(TypedDict):
     """
     Pairwise dependence diagnostics on marginally standardized shocks.
+
+    The three measures describe one pair without separate permutation
+    probabilities. Inspect them alongside the joint tests because dependence
+    can involve three or more components.
     """
 
     cramer_von_mises: float
@@ -16278,11 +17223,11 @@ class ShockPair(TypedDict):
     """
     distance_covariance: float
     """
-    Biased squared distance covariance.
+    Biased squared distance covariance between the two standardized shocks.
     """
     first: int
     """
-    First zero-based column.
+    Lower zero-based component index in the supplied shock order.
     """
     hsic: float
     """
@@ -16290,7 +17235,7 @@ class ShockPair(TypedDict):
     """
     second: int
     """
-    Second zero-based column.
+    Higher zero-based component index in the supplied shock order.
     """
 
 class Block(TypedDict):
@@ -16309,6 +17254,10 @@ class ShockResamplingBlock(TypedDict):
 ShockResampling: TypeAlias = Literal["iid"] | ShockResamplingBlock | Literal["wild"]
 """
 Resample full, centered innovation vectors across dates.
+
+Choose Iid for exchangeable dates, Block to preserve within-window
+serial dependence or Wild to preserve date-specific shock magnitudes.
+Drawing all series together retains contemporaneous dependence.
 """
 
 class Sign(TypedDict):
@@ -16322,11 +17271,11 @@ class Sign(TypedDict):
     """
     response: int
     """
-    Row of the response matrix.
+    Zero-based series row in the response matrix.
     """
     shock: int
     """
-    Structural column.
+    Zero-based column of the structural impact factor.
     """
 
 class ShockRestrictionSign(TypedDict):
@@ -16343,11 +17292,11 @@ class Zero(TypedDict):
     """
     response: int
     """
-    Row of the response matrix.
+    Zero-based series row in the response matrix.
     """
     shock: int
     """
-    Structural column.
+    Zero-based column of the structural impact factor.
     """
 
 class ShockRestrictionZero(TypedDict):
@@ -16360,11 +17309,11 @@ class ShockRestrictionZero(TypedDict):
 class LongRunZero(TypedDict):
     response: int
     """
-    Row of the long-run multiplier.
+    Zero-based series row of the stable long-run multiplier.
     """
     shock: int
     """
-    Structural column.
+    Zero-based column of the structural impact factor.
     """
 
 class ShockRestrictionLongRunZero(TypedDict):
@@ -16377,7 +17326,7 @@ class ShockRestrictionLongRunZero(TypedDict):
 class Magnitude(TypedDict):
     horizon: int
     """
-    Lag from the impulse.
+    Response lag in observation periods, zero for impact.
     """
     lower: float
     """
@@ -16385,11 +17334,11 @@ class Magnitude(TypedDict):
     """
     response: int
     """
-    Response row.
+    Zero-based index of the affected series.
     """
     shock: int
     """
-    Structural column.
+    Zero-based column of the structural impact factor.
     """
     upper: float
     """
@@ -16410,23 +17359,23 @@ class Elasticity(TypedDict):
     """
     horizon: int
     """
-    Common response lag.
+    Common numerator and denominator lag, zero for impact.
     """
     lower: float
     """
-    Inclusive lower ratio.
+    Inclusive lower bound on the signed response ratio.
     """
     response: int
     """
-    Numerator response row.
+    Zero-based series row supplying the ratio numerator.
     """
     shock: int
     """
-    Structural column.
+    Zero-based column of the structural impact factor.
     """
     upper: float
     """
-    Inclusive upper ratio.
+    Inclusive upper bound on the signed response ratio.
     """
 
 class ShockRestrictionElasticity(TypedDict):
@@ -16447,7 +17396,7 @@ class Narrative(TypedDict):
     """
     shock: int
     """
-    Structural innovation column.
+    Zero-based structural innovation column at the requested date.
     """
 
 class ShockRestrictionNarrative(TypedDict):
@@ -16473,11 +17422,11 @@ class Contribution(TypedDict):
     """
     response: int
     """
-    Affected series.
+    Zero-based index of the series receiving the contribution.
     """
     shock: int
     """
-    Structural column.
+    Zero-based column of the structural impact factor.
     """
 
 class ShockRestrictionContribution(TypedDict):
@@ -16498,11 +17447,24 @@ ShockRestriction: TypeAlias = (
 )
 """
 Conditions on structural paths with zero-based shock, series and horizon indices.
+
+Combine conditions on one rotation. Narrative and contribution conditions
+require innovations. Dated contributions include propagation of earlier
+innovations, even when the date is beyond the requested response horizon.
+
+# References
+
+Antolín-Díaz and Rubio-Ramírez (2018), [Narrative Sign Restrictions for SVARs](https://doi.org/10.1257/aer.20161852),
+motivate conditioning on historical innovations and their contributions.
 """
 
 class ShockScale(TypedDict):
     """
     Impact normalization applied to an entire structural impulse path.
+
+    A negative target can reverse the impulse direction. A zero or numerically
+    unresolved impact cannot be used for normalization. This affects the
+    reported structural path and leaves forecast variance shares unchanged.
     """
 
     response: int
@@ -16521,7 +17483,8 @@ class ShockScale(TypedDict):
 class Estimated(TypedDict):
     periods: NotRequired[list[int] | None]
     """
-    Consecutive integer ordinals for all rows, defaulting to zero-based positions.
+    Consecutive integer ordinals for all rows, including the initial p lags.
+    Omit for zero-based positions, making p the first innovation date.
     """
     values: list[float]
     """
@@ -16559,11 +17522,19 @@ class ShockSourceFixed(TypedDict):
 ShockSource: TypeAlias = ShockSourceEstimated | ShockSourceFixed
 """
 Reduced-form VAR to identify and propagate.
+
+Use Estimated when the starting data are levels or sampling intervals
+are needed. Fixed accepts externally estimated coefficients, including
+a model for which no historical residuals are available.
 """
 
 class ShockStatistic(TypedDict):
     """
     Permutation reference conditional on the supplied component observations.
+
+    Ties count toward the upper tail. The observed assignment is included
+    once in the probability calculation, so a finite permutation run cannot
+    report a zero probability.
     """
 
     exceedances: int
@@ -16572,7 +17543,7 @@ class ShockStatistic(TypedDict):
     """
     p_value: float
     """
-    Plus-one upper-tail probability including ties.
+    Upper-tail probability counting ties and the observed assignment once.
     """
     statistic: float
     """
@@ -16666,7 +17637,7 @@ class ShockTestsFit(TypedDict):
     """
     n_obs: int
     """
-    Number of complete dates.
+    Number of complete shock rows used in every test.
     """
     names: list[str]
     """
@@ -16678,7 +17649,7 @@ class ShockTestsFit(TypedDict):
     """
     pairs: list[ShockPair]
     """
-    Pairwise statistics in lexicographic order.
+    One descriptive row per unordered pair in lexicographic column order.
     """
     permutations: int
     """
@@ -16708,7 +17679,7 @@ class ShockTestsSpec(TypedDict):
     """
     seed: int
     """
-    PCG64 stream-zero seed.
+    PCG64 stream-zero seed for replicating the column permutations.
     """
     shocks: list[float]
     """
@@ -16730,7 +17701,8 @@ class SignalDate(TypedDict):
     """
     ic: NotRequired[float | None]
     """
-    Pearson correlation on matched entities.
+    Pearson information coefficient on matched entities, absent with too few pairs or
+    unresolved cross-sectional variation.
     """
     matched: int
     """
@@ -16746,7 +17718,8 @@ class SignalDate(TypedDict):
     """
     rank_ic: NotRequired[float | None]
     """
-    Spearman correlation using average ranks for ties on matched entities.
+    Spearman information coefficient using average ranks within matched pairs, absent when
+    their ranks cannot support correlation.
     """
     spread: NotRequired[float | None]
     """
@@ -16754,7 +17727,8 @@ class SignalDate(TypedDict):
     """
     unavailable: NotRequired[str | None]
     """
-    Reason for missing correlations.
+    Reason the Pearson coefficient is absent. Portfolio results have separate coverage
+    requirements.
     """
 
 class SignalExclusion(TypedDict):
@@ -16783,7 +17757,8 @@ class SignalOutcome(TypedDict):
 
     benchmark: NotRequired[float | None]
     """
-    Compounded simple decimal return of the benchmark.
+    Compounded decimal return over the same window, absent for an
+    immature or incomplete benchmark path. Computed even if `total` is missing.
     """
     delay: int
     """
@@ -16796,10 +17771,12 @@ class SignalOutcome(TypedDict):
     excess: NotRequired[float | None]
     """
     Total minus benchmark, in decimal units. This can be below −1.
+    Absent whenever either component is unavailable.
     """
     exit: NotRequired[SignalExitKind | None]
     """
-    Terminal event known at scoring through the end of this window, if any.
+    Terminal event published by the cutoff with exit period no later
+    than the window end. Can include an exit before delayed entry.
     """
     period: int
     """
@@ -16808,10 +17785,13 @@ class SignalOutcome(TypedDict):
     total: NotRequired[float | None]
     """
     Security total return in decimals, including cash reinvestment after exit.
+    Absent before maturity, after an exit before entry, or if a required
+    security, terminal or reinvestment return is missing.
     """
     unavailable: NotRequired[str | None]
     """
-    Explanation for a missing excess return.
+    Reason for a missing excess return, absent on success. Security
+    problems take precedence when both paths are unavailable.
     """
 
 class SignalRelease(TypedDict):
@@ -16847,7 +17827,8 @@ class SignalSpec(TypedDict):
 
     bandwidth: int
     """
-    Largest lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.
+    Largest Bartlett lag for direct signal studies, in decision periods. Use at least the
+    holding horizon minus one. Gaps between usable dates retain their original spacing.
     """
     level: NotRequired[float]
     """
@@ -16855,7 +17836,8 @@ class SignalSpec(TypedDict):
     """
     quantiles: int
     """
-    At least two equally weighted portfolios, sorted low to high.
+    Number of equal-weight portfolios, at least two. Tied scores stay together, so some
+    buckets can be empty even when there are many names.
     """
     signal: str
     """
@@ -16891,7 +17873,7 @@ class SimulationSmootherFit(TypedDict):
 
     chains: list[SamplingChain]
     """
-    Chain identifiers and transition counts.
+    Chain identifiers and transition counts in zero-based chain order.
     """
     conditional_covariance: list[float]
     """
@@ -16916,11 +17898,11 @@ class SimulationSmootherFit(TypedDict):
     """
     sampling: SamplingSpec
     """
-    Original sampling and storage settings.
+    Requested chain schedule, seed and path retention policy.
     """
     states: int
     """
-    State coordinates per date.
+    Number of state coordinates in each date block, in initial-mean order.
     """
     summary: DrawSummary
     """
@@ -17006,7 +17988,7 @@ class SparseIoFit(TypedDict):
     """
     columns: list[int]
     """
-    Shock indices in request order.
+    Zero-based shock indices in request order, or all indices in sector order.
     """
     dual_aggregation: bool
     """
@@ -17035,7 +18017,7 @@ class SparseIoFit(TypedDict):
     """
     sectors: list[str]
     """
-    Sector axis in input order.
+    Original sector labels indexing response vectors and the requested shock columns.
     """
     totals: list[list[float]]
     """
@@ -17065,7 +18047,8 @@ class SparseIoSpec(TypedDict):
     """
     block_size: int
     """
-    Positive upper bound on simultaneously solved right-hand sides.
+    Maximum simultaneous right-hand sides, from one through `u32::MAX`.
+    Smaller blocks reduce temporary storage without changing shock order.
     """
     coefficients: list[SparseIoEdge]
     """
@@ -17073,11 +18056,13 @@ class SparseIoSpec(TypedDict):
     """
     columns: NotRequired[list[int] | None]
     """
-    Distinct zero-based columns to return in request order. Omit for all columns.
+    Nonempty list of distinct zero-based sector indices in shock order.
+    Omit to solve all columns, in the original sector order.
     """
     groups: NotRequired[list[str] | None]
     """
-    Nonblank group label per output sector. Omit for the single group "total".
+    One nonblank group per sector. Labels are trimmed and grouped in
+    first-occurrence order. Omit for the single group "total".
     """
     sectors: list[str]
     """
@@ -17100,11 +18085,13 @@ class SparseSpec(TypedDict):
 
     max_legs: int
     """
-    Maximum support size, from two through the column count.
+    Largest support to evaluate, from two through the column count. The path records every
+    size from two to this cap.
     """
     names: list[str]
     """
-    Distinct nonempty security names in panel order.
+    At least two nonblank security labels in panel order, unique after trimming. This order
+    also indexes the full weight vector.
     """
     search: SparseSearch
     """
@@ -17114,6 +18101,10 @@ class SparseSpec(TypedDict):
 class SpectrumFit(TypedDict):
     """
     Equal-weight averages of segment powers at nonnegative Fourier frequencies.
+
+    Every spectrum shares the frequency grid. A missing outer cross-series
+    array indicates a single input. A missing bin within a ratio or angle
+    array signals that the relevant power or cross magnitude was zero.
     """
 
     coherence: NotRequired[list[float | None] | None]
@@ -17238,7 +18229,7 @@ class SplineFit(TypedDict):
     """
     grid: list[float]
     """
-    Original predictor grid.
+    Supplied evaluation points in the original grid order.
     """
 
 class SplinePenaltyRidge(TypedDict):
@@ -17295,7 +18286,7 @@ class SplineSpec(TypedDict):
     """
     y: list[float]
     """
-    Finite responses in predictor order.
+    One finite outcome per predictor value in the same row order.
     """
 
 class SpreadStudySpec(TypedDict):
@@ -17346,7 +18337,8 @@ class StabilityTest(TypedDict):
     """
     statistic: float
     """
-    Observed dimensionless statistic.
+    Observed dimensionless scan summary or recursive path statistic, with larger values
+    indicating instability.
     """
 
 class LargeVariance(TypedDict):
@@ -17365,7 +18357,9 @@ class StateInitializationLargeVariance(TypedDict):
 class Diffuse(TypedDict):
     states: list[int]
     """
-    Unique zero-based indices of initial coordinates with improper priors.
+    Nonempty list of unique zero-based initial coordinates with improper priors.
+    Their prior covariance rows and columns are replaced. All must be identified
+    by the observed sample.
     """
 
 class StateInitializationDiffuse(TypedDict):
@@ -17380,20 +18374,29 @@ StateInitialization: TypeAlias = (
 )
 """
 Prior at the first date, before conditioning on any measurements.
+
+Explicit, stationary and large-variance starts are proper distributions
+and count the first observed density. Diffuse initialization integrates
+unrestricted effects and changes the likelihood normalization.
 """
 
 class StaticPanelData(TypedDict):
     """
     Complete observations for a static regression. Input order is arbitrary.
+
+    Use one row per observed entity–period key. Provide levels even for first
+    differences and keep outcome and predictor units consistent across
+    entities.
     """
 
     entities: list[int]
     """
-    Entity identifiers, one per observation.
+    Entity identifiers aligned with outcomes, representing at least two units.
     """
     names: list[str]
     """
-    Distinct labels for the slopes. Reserve "intercept" for the fitted constant.
+    At least one nonblank predictor label, unique after trimming. Reserve
+    `intercept` for the fitted constant.
     """
     periods: list[int]
     """
@@ -17411,6 +18414,10 @@ class StaticPanelData(TypedDict):
 StaticPanelMethod: TypeAlias = Literal["between", "first_difference", "random", "mundlak", "absorb"]
 """
 Transformation applied before ordinary least squares.
+
+With G entities, K predictors and V predictors varying within at least one
+entity, random and Mundlak fits need `G > K + 1` and more than `G + V` rows
+for variance component estimation.
 """
 
 StationarityEvidence: TypeAlias = Literal[
@@ -17426,7 +18433,13 @@ Joint interpretation of the ADF unit-root and KPSS stationarity nulls.
 
 SteadySolver: TypeAlias = Literal["analytic", "newton", "trust_region"]
 """
-Nonlinear root strategy.
+How [`crate::steady_state()`] verifies or solves the static residual equations.
+
+# References
+
+Powell (1970), [A hybrid method for nonlinear equations](https://ndlsearch.ndl.go.jp/en/books/R100000136-I1570009750475515264).
+The trust-region variant uses the dogleg step in scaled coordinates and
+reevaluates derivatives from the declared residuals.
 """
 
 class SteadyStateFit(TypedDict):
@@ -17440,7 +18453,7 @@ class SteadyStateFit(TypedDict):
     """
     equations: list[str]
     """
-    Equation labels in execution order.
+    Row labels for residuals and derivative matrices, including generated optimality conditions.
     """
     innovation: list[float]
     """
@@ -17452,7 +18465,8 @@ class SteadyStateFit(TypedDict):
     """
     jacobian: list[float]
     """
-    Derivative of the static system with all dates at the same level.
+    Equation-by-variable matrix in row-major order, summing the three
+    dated derivatives because a static displacement moves all dates together.
     """
     lag: list[float]
     """
@@ -17464,7 +18478,7 @@ class SteadyStateFit(TypedDict):
     """
     levels: list[float]
     """
-    Solved levels in variable order.
+    One equilibrium level per unknown, including calibrated variables in declaration order.
     """
     max_residual: float
     """
@@ -17472,7 +18486,7 @@ class SteadyStateFit(TypedDict):
     """
     residuals: list[float]
     """
-    Raw equation residuals.
+    Raw residuals at the solution, one per compiled equation before scaling.
     """
     rows: list[ModelRow]
     """
@@ -17480,7 +18494,7 @@ class SteadyStateFit(TypedDict):
     """
     shocks: list[str]
     """
-    Shock axis in declaration order.
+    Innovation derivative column labels in declaration order, empty without shocks.
     """
     solver: SteadySolver
     """
@@ -17488,7 +18502,7 @@ class SteadyStateFit(TypedDict):
     """
     variables: list[str]
     """
-    Variable axis in declaration order.
+    Variable labels shared by levels and all three dated derivative blocks.
     """
     workspace_bytes: int
     """
@@ -17498,11 +18512,11 @@ class SteadyStateFit(TypedDict):
 class Normal1(TypedDict):
     mean: float
     """
-    Untruncated location.
+    Finite location of the unbounded normal in natural parameter units.
     """
     sd: float
     """
-    Positive untruncated standard deviation.
+    Positive finite standard deviation before truncation, in the same units as the mean.
     """
 
 class StructuralPriorNormal(TypedDict):
@@ -17550,7 +18564,10 @@ class StructuralProjectionFit(TypedDict):
     """
     scenario_forecasts: list[list[float] | None]
     """
-    Direct forecasts plus convolution with the supplied scenario in the same order.
+    Direct forecasts unchanged when `scenario` is absent. With a supplied
+    path, element h adds the responses at lags 0 through h to shocks
+    at path indices h back to 0. It is `None` if the direct forecast or
+    any required impulse is missing, even for zero future shocks.
     """
     shocks: list[list[float]]
     """
@@ -17564,7 +18581,8 @@ class StructuralProjectionSpec(TypedDict):
 
     bandwidth: int
     """
-    Bartlett HAC lag in periods used at all horizons.
+    Common maximum Bartlett HAC lag in periods. A horizon with no
+    more usable origins than this lag is unavailable.
     """
     data: list[list[float]]
     """
@@ -17584,17 +18602,23 @@ class StructuralProjectionSpec(TypedDict):
     """
     names: list[str]
     """
-    Unique series labels in response and shock order.
+    One nonblank label per column, unique after trimming. The label
+    `intercept` is reserved. With recursive identification, changing
+    the series order can change which shocks drive each response.
     """
     scenario: NotRequired[list[list[float]] | None]
     """
-    Future shocks at steps one through max_horizon plus one, in shock order.
-    Defaults to an all-zero path.
+    Future shocks in historical shock units, one row per future step
+    from 1 through `max_horizon + 1`, in `names` order. Omit to retain
+    direct forecasts. Supplying even an all-zero path requests convolution
+    and requires every impulse through the step to be available.
     """
     shocks: NotRequired[list[list[float]] | None]
     """
-    Structural shocks for each row after lag trimming, one column per series.
-    Omit for standardized recursive shocks from the auxiliary VAR.
+    Optional finite historical shock matrix in `names` order. The
+    first row aligns with `data[lags]`. Supplied shocks enter in their
+    original units. Omit to derive standardized recursive shocks from
+    the auxiliary VAR.
     """
 
 class Read(TypedDict):
@@ -17617,7 +18641,7 @@ class StudyArchiveSpecRead(TypedDict):
 class Compare(TypedDict):
     bytes: list[int]
     """
-    Reference archive.
+    Reference FQS1 archive whose manifest supplies the expected values.
     """
     other: list[int]
     """
@@ -17646,7 +18670,7 @@ class StudyDependency(TypedDict):
     """
     name: str
     """
-    Unique software or function identifier.
+    Unique dependency identifier following the [`StudyEntry::key`] rules.
     """
     sha256: str
     """
@@ -17654,7 +18678,7 @@ class StudyDependency(TypedDict):
     """
     version: str
     """
-    Pinned release or revision identifier.
+    Pinned nonblank release or revision, at most 256 bytes without control characters.
     """
 
 class StudyDifference(TypedDict):
@@ -17672,11 +18696,11 @@ class StudyDifference(TypedDict):
     """
     field: str
     """
-    Changed field name.
+    Field that differed at this location, such as `shape` or `data_sha256`.
     """
     location: str
     """
-    Key, source or study-level location.
+    Member key, `source/<name>` or `study` for directory-level differences.
     """
 
 class StudyFingerprint(TypedDict):
@@ -17771,7 +18795,7 @@ class StudyInputQuantile(TypedDict):
 class Pca(TypedDict):
     project: NotRequired[list[float] | None]
     """
-    New rows to score in the original units and column order.
+    New rows to score in original units and column order, or omit for training only.
     """
     spec: PcaSpec
     """
@@ -17875,7 +18899,7 @@ Production operation associated with one payload.
 
 class StudyRecipes(TypedDict):
     """
-    Portable recipes for replaying a study saved as study.fqs.
+    Portable recipes for replaying a trusted, size-bounded file named `study.fqs`.
     """
 
     python: str
@@ -17898,7 +18922,8 @@ class Logit1(TypedDict):
     """
     prediction: NotRequired[list[float] | None]
     """
-    Conditional probabilities in prediction row order.
+    Probability of outcome one per new predictor row. Absent if
+    no logit prediction rows were requested.
     """
 
 class StudyResultLogit(TypedDict):
@@ -17915,7 +18940,8 @@ class Robust2(TypedDict):
     """
     prediction: NotRequired[list[float] | None]
     """
-    Fitted conditional locations in prediction row order.
+    Conditional locations in response units, in new predictor row
+    order. Absent for a training-only request.
     """
 
 class StudyResultRobust(TypedDict):
@@ -17932,7 +18958,8 @@ class Quantile3(TypedDict):
     """
     prediction: NotRequired[QuantilePrediction | None]
     """
-    Conditional quantile paths and crossing count.
+    Responses in original units by quantile then new observation,
+    with the crossing count. Absent without new predictor rows.
     """
 
 class StudyResultQuantile(TypedDict):
@@ -17949,7 +18976,8 @@ class Pca1(TypedDict):
     """
     projection: NotRequired[list[list[float]] | None]
     """
-    Projected scores by new observation and retained component.
+    Scores by new observation then retained component using the
+    training transformation. Absent when `project` was omitted.
     """
 
 class StudyResultPca(TypedDict):
@@ -17991,7 +19019,7 @@ class StudySource(TypedDict):
     """
     name: str
     """
-    Unique source identifier.
+    Unique source identifier following the [`StudyEntry::key`] rules.
     """
 
 class SurvivalForecast(TypedDict):
@@ -18001,11 +19029,13 @@ class SurvivalForecast(TypedDict):
 
     available: int
     """
-    First quarter when this follow-up record was known.
+    First quarter when follow-up was known, at or after `origin + observed`.
+    An early exit may be known before the forecast window matures.
     """
     event: NotRequired[ExitCause | None]
     """
-    First exit at the end of observed follow-up. Null means no exit was seen.
+    First exit after at least one observed quarter. Borrowers admit only
+    `Default`. Null before the horizon indicates right censoring.
     """
     facility: NotRequired[str | None]
     """
@@ -18083,6 +19113,10 @@ class SurvivalQuarter(TypedDict):
 SvarmaClass: TypeAlias = Literal["fundamental", "mixed", "non_fundamental"]
 """
 Invertibility category in terms of MA inverse-filter companion eigenvalues.
+
+A modulus above one requires backward filtering for that direction.
+Mixed and nonfundamental solutions can therefore use later observations
+when reconstructing a shock at an earlier date.
 """
 
 class SvarmaMethodFilter(TypedDict):
@@ -18099,7 +19133,8 @@ class SvarmaMethodTwoStageGmm(TypedDict):
 
     first_stage_lags: int
     """
-    Positive pilot lag order at least as large as the sum of the AR and MA orders.
+    Pilot lag order L at least the sum of the AR and MA orders. With k series
+    and MA order q, leave more than k × L rows after the first L + q dates.
     """
     kind: Literal["two_stage_gmm"]
 
@@ -18112,7 +19147,7 @@ class SvarmaMethodMaximumLikelihood(TypedDict):
 
 class SvarmaMethodPseudoLikelihood(TypedDict):
     """
-    Independent unit-variance logistic pseudo-likelihood.
+    Optimize a logistic pseudo-likelihood with independent unit-variance marginals.
     """
 
     kind: Literal["pseudo_likelihood"]
@@ -18122,11 +19157,19 @@ SvarmaMethod: TypeAlias = (
 )
 """
 Strong structural vector ARMA estimation method.
+
+Use Filter to score fixed coefficients, TwoStageGmm for moment-based
+estimation or the likelihood methods to optimize a marginal density.
+All methods evaluate alternatives obtained by flipping MA roots.
 """
 
 class SvarmaRegime(TypedDict):
     """
     Estimated representation reached from one specific subset of root flips.
+
+    The flipped block list describes the starting factor. Consult `regime`
+    and `companion_moduli` for the final fit. Shock rows exclude both trimmed
+    boundaries and the initial AR window.
     """
 
     ar: list[list[list[float]]]
@@ -18143,7 +19186,7 @@ class SvarmaRegime(TypedDict):
     """
     covariance: list[list[float]]
     """
-    Reduced innovation covariance HHᵀ.
+    Square reduced innovation covariance HHᵀ, both axes in input variable order.
     """
     flipped_blocks: list[int]
     """
@@ -18205,7 +19248,8 @@ class SvarmaSpec(TypedDict):
     """
     max_regimes: int
     """
-    Positive upper bound on the number of root subsets, counting conjugate pairs once.
+    Positive cap on the full enumeration. Each real block or conjugate pair
+    doubles the subset count. A smaller cap rejects the request.
     """
     method: SvarmaMethod
     """
@@ -18227,11 +19271,13 @@ class SvarmaSpec(TypedDict):
 class SvecZero(TypedDict):
     """
     A structural zero on impact or in the long-run level response.
+    Use response indices on the data axis and shock indices on the
+    permanent-first axis of [`SvecFit`].
     """
 
     equation: int
     """
-    Zero-based response index.
+    Zero-based response row in the declared series order.
     """
     long_run: bool
     """
@@ -18249,7 +19295,7 @@ class SwamyArora(TypedDict):
 
     entities: list[int]
     """
-    Entity identifiers in ascending order.
+    Distinct entity identifiers indexing the quasi-demeaning fractions in ascending order.
     """
     entity_variance: float
     """
@@ -18271,6 +19317,10 @@ class SwamyArora(TypedDict):
 class SwitchingForecast(TypedDict):
     """
     Conditional predictive distribution request after the last observation.
+
+    Supply `horizon × names.len()` predictor values. Each simulation uses
+    the same future inputs and draws a terminal state history followed by
+    future regimes and outcomes.
     """
 
     horizon: int
@@ -18283,16 +19333,21 @@ class SwitchingForecast(TypedDict):
     """
     simulation: SimulationSpec
     """
-    Path count, unsigned seed and optional retention of every path.
+    At least two paths, an unsigned seed and optional path retention.
+    Keeping draws adds one outcome per path and forecast period.
     """
     x: list[float]
     """
-    Known future predictor rows in chronological order, flattened by row.
+    One finite predictor row per forecast period, flattened in training
+    column order and units. Use an empty vector for intercept-only means.
     """
 
 class SwitchingParameters(TypedDict):
     """
     Gaussian regression equations and transition law in supplied state order.
+
+    The switching flags determine the row counts for AR terms and variances.
+    Each transition row is a distribution over the same `K` next states.
     """
 
     ar: list[list[float]]
@@ -18307,6 +19362,7 @@ class SwitchingParameters(TypedDict):
     transition: list[list[float]]
     """
     K by K transition probabilities, previous state by next state.
+    Each row must be nonnegative and sum to one.
     """
     variances: list[float]
     """
@@ -18320,7 +19376,7 @@ class SwitchingPrediction(TypedDict):
 
     draws: NotRequired[list[list[float]] | None]
     """
-    Optional unsorted outcome paths by replication then horizon.
+    Unsorted outcome paths by replication then horizon, absent unless `retain_draws` is true.
     """
     level: float
     """
@@ -18328,7 +19384,7 @@ class SwitchingPrediction(TypedDict):
     """
     lower: list[float]
     """
-    Lower equal-tail empirical quantiles.
+    Lower equal-tail quantile of simulated outcomes at each horizon in outcome units.
     """
     mean: list[float]
     """
@@ -18336,7 +19392,7 @@ class SwitchingPrediction(TypedDict):
     """
     median: list[float]
     """
-    Empirical median by horizon.
+    Pointwise median of the simulated outcomes in horizon order.
     """
     periods: list[int]
     """
@@ -18356,7 +19412,7 @@ class SwitchingPrediction(TypedDict):
     """
     upper: list[float]
     """
-    Upper equal-tail empirical quantiles.
+    Upper equal-tail quantile of simulated outcomes at each horizon in outcome units.
     """
 
 class SwitchingSpec(TypedDict):
@@ -18370,7 +19426,8 @@ class SwitchingSpec(TypedDict):
     """
     initial: NotRequired[list[float] | None]
     """
-    Prior probabilities for the first input row, only with fixed parameters.
+    One prior probability per state summing to one for the first input row,
+    only with fixed parameters.
     The default is the unique stationary distribution.
     """
     lags: int
@@ -18417,11 +19474,14 @@ class SwitchingSpec(TypedDict):
 class SystemEquation(TypedDict):
     """
     A structural regression in the system's common row order.
+
+    The row labels come from [`crate::SystemSpec`]. Match both the ordering
+    and the sample before fitting. Equations may have different term counts.
     """
 
     name: str
     """
-    Unique equation label.
+    Unique equation label used to interpret the corresponding coefficient block.
     """
     names: list[str]
     """
@@ -18429,7 +19489,8 @@ class SystemEquation(TypedDict):
     """
     x: list[list[float]]
     """
-    Full-column-rank design, observation by term. Include any constant explicitly.
+    Full-column-rank N × p design, with at least one term and p below N.
+    Supply one row per common identifier and include any constant explicitly.
     """
     y: list[float]
     """
@@ -18443,12 +19504,14 @@ class SystemGmmSpec(TypedDict):
 
     collapse: bool
     """
-    Pool dates by lag within each equation instead of using date-specific moments.
+    Pool dates by lag separately for the difference and level blocks. False
+    allocates separate moments per eligible date. Controls remain pooled.
     """
     components: NotRequired[int | None]
     """
     Number of leading uncentered principal components of unit-norm lag columns
-    to retain after pooling. Null keeps every moment. Controls remain separate.
+    to retain after pooling. If supplied, use one through the raw lag column
+    count. Null keeps every moment. Controls remain separate.
     """
     panel: DynamicPanelSpec
     """
@@ -18456,7 +19519,9 @@ class SystemGmmSpec(TypedDict):
     """
     system: bool
     """
-    Add levels instrumented by the lagged first difference on each retained date.
+    Add one level equation per retained date, instrumented by the previous
+    outcome change. Requires mean stationarity and level instruments
+    orthogonal to issuer effects.
     """
     windmeijer: bool
     """
@@ -18466,16 +19531,24 @@ class SystemGmmSpec(TypedDict):
 SystemMethod: TypeAlias = Literal["sur", "iterated_sur", "three_stage"]
 """
 Estimation procedure for an aligned equation system.
+
+Choose SUR for exogenous regressors with correlated equation errors.
+Iterated SUR re-estimates the error weights. ThreeStage uses instruments
+for endogenous regressors and does not accept SUR restrictions.
 """
 
 class SystemRestriction(TypedDict):
     """
     A single linear equality imposed on the joint SUR solve.
+
+    Supply one weight per stacked coefficient, including zeros for terms
+    outside this restriction. Equal coefficients across two equations use
+    opposite unit weights and a zero target.
     """
 
     target: float
     """
-    Required value of the linear combination.
+    Finite right-hand side in the units of the weighted coefficient sum.
     """
     weights: list[float]
     """
@@ -18494,7 +19567,9 @@ class SystemSpec(TypedDict):
     instruments: NotRequired[list[list[list[float]]]]
     """
     For 3SLS only, one shared matrix or one per equation, observation by instrument.
-    Include all exogenous regressors, including any constant. Defaults to empty.
+    For N rows and p terms, provide between p and N instrument columns for the
+    corresponding equation. Include all exogenous terms and any constant.
+    A shared block must cover the widest equation. Leave empty for SUR.
     """
     max_iterations: NotRequired[int]
     """
@@ -18502,7 +19577,7 @@ class SystemSpec(TypedDict):
     """
     method: NotRequired[SystemMethod]
     """
-    Defaults to a single SUR update.
+    Equation weighting and instrument policy, defaulting to one SUR update.
     """
     restrictions: NotRequired[list[SystemRestriction]]
     """
@@ -18524,7 +19599,8 @@ class TemperedEstimate(TypedDict):
 
     draws: NotRequired[list[list[float]] | None]
     """
-    Final natural parameter vectors in particle order if requested.
+    One row per final particle in free parameter order. Omitted when
+    [`ModelTempering::retain`] is false.
     """
     ess: list[float]
     """
@@ -18567,7 +19643,8 @@ class ThresholdCell(TypedDict):
 
     accepted: NotRequired[bool | None]
     """
-    Membership of this entire cell in the confidence set for the selected delay.
+    Confidence-set membership of the entire half-open cell. Absent for
+    other delays, which are outside the conditional inversion.
     """
     cutoff: float
     """
@@ -18591,7 +19668,7 @@ class ThresholdCell(TypedDict):
     """
     rss: float
     """
-    Residual sum of squares.
+    Combined residual sum of squares across both equations in squared outcome units.
     """
     wald: float
     """
@@ -18635,7 +19712,7 @@ class ThresholdFit(TypedDict):
     """
     states: list[int]
     """
-    Regime indicator at each fitted date, zero for driver at or below cutoff.
+    Chronological labels from `first`, zero at or below the cutoff and one above.
     """
     terms: list[str]
     """
@@ -18653,7 +19730,8 @@ class ThresholdSpec(TypedDict):
     """
     driver: NotRequired[list[float] | None]
     """
-    One known threshold variable per date. If absent, use past outcomes.
+    One known finite threshold variable per date, including lag history.
+    Omit to search on past outcomes in their original units.
     """
     lags: int
     """
@@ -18695,7 +19773,7 @@ class ThresholdTestFit(TypedDict):
     """
     forecast: NotRequired[RegimeForecast | None]
     """
-    Forecast bands when requested.
+    Recursive forecasts conditional on the selected split, absent without a request.
     """
     lm_p_value: float
     """
@@ -18716,15 +19794,15 @@ class ThresholdTestFit(TypedDict):
     """
     residuals: list[float]
     """
-    Chronological outcome minus conditional mean.
+    Observed outcome minus selected conditional mean, starting at `fit.first`.
     """
     sup_lm: float
     """
-    Supremum robust Lagrange multiplier statistic.
+    Largest robust Lagrange multiplier statistic across admissible cutoffs and delays.
     """
     sup_wald: float
     """
-    Supremum robust Wald statistic.
+    Largest robust Wald statistic across admissible cutoffs and delays.
     """
     variance_ratio: float
     """
@@ -18752,7 +19830,8 @@ class ThresholdTestSpec(TypedDict):
     """
     level: NotRequired[float]
     """
-    Confidence probability for likelihood-ratio inversion, default 0.95.
+    Confidence probability in (0, 1) for likelihood-ratio inversion,
+    default 0.95. Forecast coverage is chosen separately.
     """
     model: ThresholdSpec
     """
@@ -18760,7 +19839,8 @@ class ThresholdTestSpec(TypedDict):
     """
     replications: int
     """
-    Positive number of common Gaussian multiplier paths.
+    Positive number of Gaussian multiplier paths shared across all tested
+    splits and delays. More paths give finer upper-tail probability resolution.
     """
     seed: int
     """
@@ -18769,7 +19849,8 @@ class ThresholdTestSpec(TypedDict):
 
 class TimeCycle(TypedDict):
     """
-    Damped stochastic oscillation.
+    Damped stochastic oscillation used by the trend-cycle and AR peak designs.
+    The period controls the root angle and the modulus controls decay per date.
     """
 
     modulus: float
@@ -18782,7 +19863,7 @@ class TimeCycle(TypedDict):
     """
     sigma: float
     """
-    Positive cycle shock scale.
+    Positive standard deviation of each cycle innovation.
     """
 
 class TimeDesignArima(TypedDict):
@@ -18804,7 +19885,7 @@ class TimeDesignArima(TypedDict):
     """
     intercept: float
     """
-    Intercept in the stationary equation.
+    Constant added each step before ordinary integration.
     """
     kind: Literal["arima"]
     ma: list[float]
@@ -18825,7 +19906,7 @@ class TimeDesignArima(TypedDict):
     """
     sigma: float
     """
-    Positive innovation standard deviation.
+    Positive shock standard deviation in stationary equation units.
     """
 
 class TimeDesignTrendCycle(TypedDict):
@@ -18836,16 +19917,16 @@ class TimeDesignTrendCycle(TypedDict):
 
     cycle: TimeCycle
     """
-    Cycle specification.
+    Damping, period and innovation scale of the AR(2) component.
     """
     drift: float
     """
-    Drift per date.
+    Deterministic increment of the trend per date.
     """
     kind: Literal["trend_cycle"]
     noise_sigma: float
     """
-    Nonnegative measurement shock scale.
+    Measurement error standard deviation, zero for noise-free observation.
     """
     trend_sigma: float
     """
@@ -18879,7 +19960,7 @@ class TimeDesignLaggedPair(TypedDict):
     """
     sigma: float
     """
-    Nonnegative response noise scale.
+    Standard deviation of additive response noise, zero for a noiseless delay.
     """
 
 class TimeDesignStateSpace(TypedDict):
@@ -18892,7 +19973,7 @@ class TimeDesignStateSpace(TypedDict):
 
     drift: list[float]
     """
-    k state intercepts.
+    One additive drift per state in transition row order.
     """
     initial: list[float]
     """
@@ -18901,7 +19982,7 @@ class TimeDesignStateSpace(TypedDict):
     kind: Literal["state_space"]
     measurement: list[list[float]]
     """
-    m by k measurement loadings.
+    One row per observed variable, with k coefficients on the updated state.
     """
     noise: list[list[float]]
     """
@@ -18909,7 +19990,7 @@ class TimeDesignStateSpace(TypedDict):
     """
     offset: list[float]
     """
-    m measurement intercepts.
+    One additive intercept per measurement row in output units.
     """
     process: list[list[float]]
     """
@@ -18934,7 +20015,7 @@ class TimeDesignArdl(TypedDict):
     """
     intercept: float
     """
-    Response intercept.
+    Constant added before the autoregressive and driver contributions.
     """
     kind: Literal["ardl"]
     negative: NotRequired[list[float] | None]
@@ -18947,7 +20028,7 @@ class TimeDesignArdl(TypedDict):
     """
     sigma: float
     """
-    Positive response innovation scale.
+    Positive response disturbance standard deviation per date.
     """
     weights: list[float]
     """
@@ -18959,6 +20040,12 @@ class TimeDesignPmg(TypedDict):
     Pooled mean group error correction with independent unit random walks.
     Alternating driver and response innovations by group, also the output order.
     Truth `spread` lists current deviations in date then group order.
+
+    # References
+
+    Pesaran, Shin and Smith (1999), [Pooled Mean Group Estimation of
+    Dynamic Heterogeneous Panels](https://doi.org/10.1080/01621459.1999.10474156),
+    for common long-run coefficients and heterogeneous short-run dynamics.
     """
 
     adjustment: list[float]
@@ -18976,12 +20063,15 @@ class TimeDesignPmg(TypedDict):
     """
     slope: float
     """
-    Common long-run slope.
+    Equilibrium response per unit of driver in every group.
     """
 
 class TimeFold(TypedDict):
     """
     One fold of original zero-based row indices in source order.
+
+    Holdouts and rows older than the training window are omitted from these lists. Use
+    the same indices to slice predictors and responses.
     """
 
     cutoff: int
@@ -19016,12 +20106,12 @@ class TimePairRoot(TypedDict):
 
     constant: float
     """
-    Constant in both levels.
+    Common additive level shift before the deterministic trend.
     """
     kind: Literal["root"]
     rho: float
     """
-    Stable AR slope.
+    Slope on the stationary component’s previous level, strictly between −1 and 1.
     """
     stationary_null: bool
     """
@@ -19039,16 +20129,16 @@ class TimePairBreak(TypedDict):
 
     at: int
     """
-    First affected date.
+    Zero-based first shifted date, strictly after row zero and within the history.
     """
     kind: Literal["break"]
     level: float
     """
-    Level change.
+    Immediate additive shift in the alternative path at the break.
     """
     rho: float
     """
-    Stable AR slope.
+    Common stationary error persistence, strictly between −1 and 1.
     """
     trend: float
     """
@@ -19063,11 +20153,11 @@ class TimePairSeasonal(TypedDict):
     kind: Literal["seasonal"]
     period: int
     """
-    Seasonal period greater than one.
+    Seasonal lag of at least two dates, shorter than the simulated history.
     """
     rho: float
     """
-    Stable seasonal slope.
+    Alternative feedback at the seasonal lag, strictly between −1 and 1.
     """
 
 class TimePairFourier(TypedDict):
@@ -19077,12 +20167,12 @@ class TimePairFourier(TypedDict):
 
     amplitude: float
     """
-    Nonzero sine amplitude.
+    Nonzero signed scale of the alternative’s deterministic sine wave.
     """
     kind: Literal["fourier"]
     period: float
     """
-    Period in dates above two.
+    Length of a sinusoidal cycle in observations, greater than two.
     """
 
 class TimePairExplosive(TypedDict):
@@ -19097,7 +20187,7 @@ class TimePairExplosive(TypedDict):
     kind: Literal["explosive"]
     rho: float
     """
-    Slope above one.
+    Explosive autoregressive coefficient strictly above one from the break onward.
     """
 
 class TimePairCointegrated(TypedDict):
@@ -19109,11 +20199,11 @@ class TimePairCointegrated(TypedDict):
     kind: Literal["cointegrated"]
     rho: float
     """
-    Stationary residual slope.
+    Lag-one feedback of the equilibrium error, strictly between −1 and 1.
     """
     slope: float
     """
-    Nonzero cointegrating loading.
+    Nonzero long-run loading of the alternative response on x.
     """
 
 class TimePairGranger(TypedDict):
@@ -19124,7 +20214,7 @@ class TimePairGranger(TypedDict):
     kind: Literal["granger"]
     rho: float
     """
-    Stationary own-lag feedback.
+    Common own-lag coefficient for driver and responses, strictly between −1 and 1.
     """
     slope: float
     """
@@ -19148,7 +20238,7 @@ class TimePairPanel(TypedDict):
     kind: Literal["panel"]
     rho: float
     """
-    Stationary alternative slope.
+    Alternative autoregressive coefficient common to all groups, strictly between −1 and 1.
     """
 
 class TimePairNonGaussian(TypedDict):
@@ -19159,7 +20249,7 @@ class TimePairNonGaussian(TypedDict):
     kind: Literal["non_gaussian"]
     nu: float
     """
-    Degrees of freedom above two.
+    Finite degrees of freedom strictly above two for the unit-variance Student alternative.
     """
 
 class TimePairHeteroskedastic(TypedDict):
@@ -19169,7 +20259,7 @@ class TimePairHeteroskedastic(TypedDict):
 
     at: int
     """
-    First affected date.
+    Zero-based first date with the new scale, after row zero and within the history.
     """
     kind: Literal["heteroskedastic"]
     scale: float
@@ -19227,7 +20317,7 @@ class TimeTransitionSmooth(TypedDict):
 
     center: float
     """
-    Center of the transition.
+    Lagged response giving half weight for logistic or zero weight for exponential.
     """
     exponential: bool
     """
@@ -19266,12 +20356,12 @@ class TimeWeightsFixed(TypedDict):
     kind: Literal["fixed"]
     values: list[float]
     """
-    Nonempty values in newest-to-oldest order.
+    Nonempty finite weights in newest-to-oldest order, including lag zero.
     """
 
 class TimeWeightsExpAlmon(TypedDict):
     """
-    Unit-sum exponential Almon lag polynomial.
+    Normalize exponentiated lag-polynomial values to sum to one.
     """
 
     coefficients: list[float]
@@ -19287,11 +20377,17 @@ class TimeWeightsExpAlmon(TypedDict):
 TimeWeights: TypeAlias = TimeWeightsSum | TimeWeightsAverage | TimeWeightsFixed | TimeWeightsExpAlmon
 """
 Temporal aggregation and mixed-frequency lag shapes.
+The newest high-frequency reading in the row has lag zero. An explicit
+window can reach back into previous rows.
 """
 
 class TransferFit(TypedDict):
     """
     Complex frequency response and implied power density, in frequency order.
+
+    The arrays share a common nonnegative frequency axis. The two-sided
+    density is continuous in frequency. For one-sided empirical powers per
+    bin see [`crate::spectrum()`].
     """
 
     density: list[float]
@@ -19300,7 +20396,7 @@ class TransferFit(TypedDict):
     """
     frequency: list[float]
     """
-    Supplied cycles per observation.
+    Strictly increasing evaluation grid in cycles per observation.
     """
     gain: list[float]
     """
@@ -19334,7 +20430,7 @@ class TransferSpec(TypedDict):
     """
     frequency: list[float]
     """
-    Strictly increasing Fourier frequencies in cycles per observation from zero through 0.5.
+    Nonempty, strictly increasing frequencies in cycles per observation from zero through 0.5.
     """
     numerator: list[float]
     """
@@ -19360,7 +20456,8 @@ class TransitionBound(TypedDict):
     """
     lower: NotRequired[float | None]
     """
-    Inclusive floor in levels. Omit for no floor.
+    Inclusive floor in variable levels. Omit for a ceiling alone. Supply at least
+    one finite endpoint per pair.
     """
     upper: NotRequired[float | None]
     """
@@ -19440,6 +20537,10 @@ class TrendBounds(TypedDict):
 class TvpDrift(TypedDict):
     """
     Gaussian random walks centered initially on the training fit.
+
+    The initial spread describes uncertainty at the training boundary.
+    The increment spread controls movement between successive dates. A
+    missing `innovation_df` keeps that spread fixed while parameters drift.
     """
 
     initial_sd: float
@@ -19449,7 +20550,9 @@ class TvpDrift(TypedDict):
     innovation_df: NotRequired[int | None]
     """
     Optional inverse-Wishart degrees of freedom, strictly greater than
-    block dimension plus one. Its prior mean is innovation_sd² times
+    block dimension plus one. Use all stacked coefficients for the slope
+    block and the largest row width (k − 1) for loading drift.
+    Its prior mean is innovation_sd² times
     identity. Null fixes the process covariance at that matrix.
     """
     innovation_sd: float
@@ -19460,6 +20563,10 @@ class TvpDrift(TypedDict):
 class TvpResponse(TypedDict):
     """
     Frozen-date recursive response paths and forecast error variance shares.
+
+    With horizon H and k series there are (H + 1) × k² responses but
+    H × k² variance shares. All horizons use the parameter vector at the
+    requested sample row.
     """
 
     date: int
@@ -19479,11 +20586,19 @@ class TvpResponse(TypedDict):
 TvpStability: TypeAlias = Literal["all", "terminal", "every_date"]
 """
 Screen complete post-training parameter paths using frozen-date companion roots.
+
+Selection after thinning affects all dates of the same draw together.
+Future simulated paths are unrestricted under every rule. A locally
+stable matrix alone cannot establish path stability.
 """
 
 class TvpVarDraw(TypedDict):
     """
     A complete eligible posterior state path and one future predictive trajectory.
+
+    The state arrays cover only post-training rows. With k series there
+    are k(k − 1)/2 contemporaneous loadings per date. Step covariance
+    parameters apply to the entire path, including future increments.
     """
 
     coefficient_steps: list[float]
@@ -19541,6 +20656,10 @@ class TvpVarDraw(TypedDict):
 class TvpVolatility(TypedDict):
     """
     Stationary log structural variances and optional drifting recursive loadings.
+
+    Changing the recursive order changes the contemporaneous regressions.
+    Loading drift requires two or more series. For a fixed covariance block
+    omit the entire volatility specification.
     """
 
     loading_drift: NotRequired[TvpDrift | None]
@@ -19596,11 +20715,12 @@ class UtilityKernel(TypedDict):
     """
     inflation: float
     """
-    Independent standard-normal inflation innovation.
+    Independent standard normal inflation draw before scaling by inflation
+    volatility.
     """
     news: float
     """
-    Standard-normal innovation to expected growth.
+    Standard normal draw moving the next period's expected growth state.
     """
     nominal: float
     """
@@ -19608,7 +20728,8 @@ class UtilityKernel(TypedDict):
     """
     real: float
     """
-    Real one-period stochastic discount factor.
+    Real discount factor for a one-period consumption payoff at this quadrature
+    outcome.
     """
     volatility: float
     """
@@ -19650,7 +20771,8 @@ class UtilityMoments(TypedDict):
     """
     sdf_mean: float
     """
-    Expected real stochastic discount factor.
+    Conditional mean of the one-period real discount factor under physical
+    probabilities.
     """
     sdf_std: float
     """
@@ -19691,7 +20813,7 @@ class ValueChainSector(TypedDict):
     """
     dva: float
     """
-    Domestic value added absorbed abroad.
+    Home value added ultimately absorbed abroad, excluding returned value.
     """
     fva: float
     """
@@ -19699,7 +20821,7 @@ class ValueChainSector(TypedDict):
     """
     gross_exports: float
     """
-    Cross-border intermediate and final sales.
+    Industry sales to foreign producers and foreign final users combined.
     """
     industry: str
     """
@@ -19743,6 +20865,9 @@ class ValueChainSpec(TypedDict):
 class VarBootstrapSpec(TypedDict):
     """
     Controls for two-stage predictive residual resampling.
+
+    Requires a stable starting system and at least two usable results in each stage. A
+    requested path count is a budget of attempts.
     """
 
     level: float
@@ -19761,6 +20886,9 @@ class VarBootstrapSpec(TypedDict):
 class VarConditionalPath(TypedDict):
     """
     Gaussian conditioning results, with simulation moments for range constraints.
+
+    For `H` steps and `k` series, the mean has `H * k` entries and the covariance has `(H
+    * k)²` entries. Values and residuals instead follow the supplied restrictions.
     """
 
     accepted: int
@@ -19803,6 +20931,10 @@ class VarConditionalPath(TypedDict):
 class VarDiagnostic(TypedDict):
     """
     Upper-tail chi-squared diagnostic for the full system.
+
+    Interpret `p_value` under the relevant system null, either no residual
+    autocorrelation through the requested lag or joint normality after Cholesky
+    whitening.
     """
 
     df: int
@@ -19821,6 +20953,10 @@ class VarDiagnostic(TypedDict):
 class VarRestriction(TypedDict):
     """
     One linear forecast restriction in weighted series units.
+
+    Supply at least one finite endpoint. Equal endpoints impose a hard equality. A single
+    nonzero weight selects a series and horizon while several weights can constrain a
+    spread or cumulative quantity.
     """
 
     lower: NotRequired[float | None]
@@ -19833,12 +20969,17 @@ class VarRestriction(TypedDict):
     """
     weights: list[float]
     """
-    Finite nonzero loading vector over steps one through H, then series.
+    Exactly one finite weight per horizon and series, flattened by step from one
+    through H then series in model order. At least one weight must be nonzero.
     """
 
 class VarSpec(TypedDict):
     """
     Specification of an unrestricted VAR with a common lag order.
+
+    Use [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]
+    to fit exactly that order. Changing the series order changes the recursive
+    shock identification.
     """
 
     horizon: int
@@ -19853,6 +20994,7 @@ class VarSpec(TypedDict):
     lags: int
     """
     Positive number of consecutive past periods used by every equation.
+    For [`crate::select_lags()`] this is the inclusive maximum order.
     """
     names: list[str]
     """
@@ -19863,6 +21005,7 @@ class Macro(TypedDict):
     releases: list[MidasRelease]
     """
     Slow period ordinals, publication days and finite observations.
+    Each pair of period and publication day must be unique.
     """
 
 class VarianceDriverMacro(TypedDict):
@@ -19880,7 +21023,8 @@ class Rolling1(TypedDict):
     """
     window: int
     """
-    Number of consecutive returns per realized sum, at least one.
+    Number of consecutive returns per realized sum, from one through
+    the input length. Each new return advances the window by one row.
     """
 
 class VarianceDriverRolling(TypedDict):
@@ -19910,21 +21054,32 @@ class VarianceDriverFixed(TypedDict):
 
 VarianceDriver: TypeAlias = VarianceDriverMacro | VarianceDriverRolling | VarianceDriverFixed
 """
-Source of the lagged variance driver. All releases must precede the target date.
+Source of the lagged variance driver. Each target uses only earlier releases.
+
+For realized sums, provide one positive close per return plus its starting
+close or omit prices to use the original squared returns. The final return
+date in each window or completed block acts as its publication day.
 """
 
 class VarianceEstimation(TypedDict):
     """
     Joint likelihood estimation controls. The initial states remain fixed.
+
+    Estimation needs at least twelve varying returns and at least two
+    more observations than free parameters. At most 32 parameters can be
+    estimated. Retain at least three FIGARCH or two FIEGARCH weights
+    when fitting fractional dynamics.
     """
 
     estimate_mean: bool
     """
-    Estimate the common mean from its supplied starting value.
+    Estimate the common mean from its supplied starting value. When false,
+    keep `mean` fixed and require varying squared shocks for non-log models.
     """
     estimate_shape: bool
     """
     Estimate the Student degrees of freedom or generalized-error shape.
+    Set false for Normal innovations or to hold the supplied shape fixed.
     """
 
 class VarianceInference(TypedDict):
@@ -19958,12 +21113,12 @@ class VarianceInference(TypedDict):
     """
     stability: list[float]
     """
-    Individual Nyblom cumulative-score stability statistics.
+    One Nyblom cumulative-score stability statistic per free parameter in `names` order.
     """
 
 class VarianceLawNormal(TypedDict):
     """
-    Standard normal.
+    Gaussian innovations with mean zero and unit variance.
     """
 
     kind: Literal["normal"]
@@ -19976,7 +21131,7 @@ class VarianceLawStudentT(TypedDict):
     kind: Literal["student_t"]
     nu: float
     """
-    Degrees of freedom above two.
+    Finite degrees of freedom strictly above two, so the variance exists.
     """
 
 class VarianceLawGeneralizedError(TypedDict):
@@ -19997,7 +21152,7 @@ Symmetric standardized innovation family. Each density has unit variance.
 
 class VarianceModelArch(TypedDict):
     """
-    Finite-order autoregression in squared residuals.
+    Finite-order autoregression using only lagged squared residuals.
     """
 
     alpha: list[float]
@@ -20013,11 +21168,11 @@ class VarianceModelGarch(TypedDict):
 
     alpha: list[float]
     """
-    Nonempty squared-residual slopes.
+    Nonempty nonnegative slopes on squared residuals, newest lag first.
     """
     beta: list[float]
     """
-    Nonempty lagged conditional variance slopes.
+    Nonempty nonnegative slopes on past conditional variances, newest first.
     """
     kind: Literal["garch"]
 
@@ -20028,11 +21183,12 @@ class VarianceModelGjr(TypedDict):
 
     alpha: list[float]
     """
-    Nonnegative positive-shock slopes.
+    Nonnegative slopes on squared positive shocks, one per shock lag.
     """
     beta: list[float]
     """
-    Nonnegative lagged conditional variance slopes.
+    Nonnegative slopes on past variances, contributing to persistence alongside
+    the sum of alpha plus half of gamma across shock lags.
     """
     gamma: list[float]
     """
@@ -20066,11 +21222,11 @@ class VarianceModelAparch(TypedDict):
 
     alpha: list[float]
     """
-    Nonnegative transformed shock slopes.
+    Nonnegative slopes on the sign-adjusted shock raised to `delta`.
     """
     beta: list[float]
     """
-    Nonnegative lagged powered volatility slopes.
+    Nonnegative slopes on past conditional standard deviations raised to `delta`.
     """
     delta: float
     """
@@ -20100,11 +21256,11 @@ class VarianceModelComponent(TypedDict):
 
     alpha: float
     """
-    Nonnegative transitory shock slope.
+    Nonnegative loading on the previous squared shock minus permanent variance.
     """
     beta: float
     """
-    Nonnegative transitory variance slope.
+    Nonnegative loading on the lagged gap between total and permanent variance.
     """
     initial_component: float
     """
@@ -20150,7 +21306,7 @@ class VarianceModelFiegarch(TypedDict):
 
     alpha: float
     """
-    Slope on |z| − E|z|.
+    Loading on centered absolute standardized shocks before fractional weighting.
     """
     beta: float
     """
@@ -20162,7 +21318,7 @@ class VarianceModelFiegarch(TypedDict):
     """
     gamma: float
     """
-    Signed standardized shock slope.
+    Loading on signed standardized shocks before fractional weighting.
     """
     kind: Literal["fiegarch"]
     truncation: int
@@ -20183,11 +21339,19 @@ VarianceModel: TypeAlias = (
 )
 """
 Conditional variance equation. All arrays begin at lag one.
+
+Use squared residuals for ARCH, GARCH and GJR, standardized shocks
+for log-variance models and powered residual magnitudes for APARCH.
+The returned variance always uses squared observation units.
 """
 
 class VariancePair(TypedDict):
     """
     Separation of two diagonal variance profiles.
+
+    The statistic, degrees of freedom and probability are present together
+    only for hard regimes with strictly positive variances in both profiles.
+    The numerical distinctness flag is available for every method.
     """
 
     df: NotRequired[int | None]
@@ -20204,15 +21368,15 @@ class VariancePair(TypedDict):
     """
     first: int
     """
-    First zero-based shock index.
+    Lower zero-based shock index into the fitted profile rows.
     """
     p_value: NotRequired[float | None]
     """
-    Asymptotic upper chi-square probability conditional on the estimated directions.
+    Conditional upper-tail chi-square probability, absent when the Wald statistic is undefined.
     """
     second: int
     """
-    Second zero-based shock index.
+    Higher zero-based shock index into the fitted profile rows.
     """
     statistic: NotRequired[float | None]
     """
@@ -20235,7 +21399,7 @@ class VariancePathMarkov(TypedDict):
     """
     variances: list[float]
     """
-    Positive variances in state one.
+    One positive variance per shock in state one, in structural shock order.
     """
 
 class VariancePathSmooth(TypedDict):
@@ -20250,12 +21414,12 @@ class VariancePathSmooth(TypedDict):
     """
     variances: list[float]
     """
-    Positive variances at weight one.
+    One positive variance per shock at the upper endpoint of the logistic transition.
     """
 
 class VariancePathExternal(TypedDict):
     """
-    Single known variance break.
+    Switch from unit variances on a prespecified date, without another driver.
     """
 
     at: int
@@ -20305,7 +21469,7 @@ class VarianceRatio(TypedDict):
     """
     p_value: float
     """
-    Unadjusted two-sided asymptotic normal probability.
+    Two-sided normal p-value against a ratio of one, before adjustment across horizons.
     """
     ratio: float
     """
@@ -20350,11 +21514,11 @@ class VarianceShiftFit(TypedDict):
     """
     iterations: int
     """
-    Number of joint Jacobi sweeps.
+    Number of Jacobi sweeps over all pairs before joint convergence.
     """
     means: list[float]
     """
-    Sample means subtracted before whitening.
+    One sample mean per innovation column, subtracted before whitening.
     """
     moments: list[str]
     """
@@ -20366,11 +21530,11 @@ class VarianceShiftFit(TypedDict):
     """
     names: list[str]
     """
-    Reduced-form series order.
+    One reduced-form series label per row of the impact matrix.
     """
     pairs: list[VariancePair]
     """
-    Pairwise numerical and conditional statistical evidence.
+    One comparison for each distinct pair of shock columns, in lexicographic order.
     """
     profiles: list[list[float]]
     """
@@ -20426,7 +21590,8 @@ class VarianceShiftMethodStochastic(TypedDict):
 class External(TypedDict):
     regimes: list[int]
     """
-    One zero-based code per date, contiguous from zero across the sample.
+    One zero-based code per date for 2 to 32 contiguous regimes. Each code
+    must occur at least as many times as there are innovation columns.
     """
 
 class VarianceShiftMethodExternal(TypedDict):
@@ -20460,7 +21625,8 @@ class VarianceShiftMethodSmooth(TypedDict):
 class Profiles(TypedDict):
     weights: list[list[float]]
     """
-    Nonnegative probabilities, dates by regime, each row summing to one.
+    Date rows of 2 to 32 nonnegative regime probabilities summing to one.
+    Every regime must have positive total weight over the sample.
     """
 
 class VarianceShiftMethodProfiles(TypedDict):
@@ -20473,7 +21639,8 @@ class VarianceShiftMethodProfiles(TypedDict):
 class Volatility(TypedDict):
     paths: list[list[float]]
     """
-    Finite date-by-instrument paths, such as smoothed log volatility.
+    One to 32 finite log variance instruments per date. Supply a rectangular
+    date-by-instrument matrix, preserving column order across dates.
     """
 
 class VarianceShiftMethodVolatility(TypedDict):
@@ -20486,7 +21653,8 @@ class VarianceShiftMethodVolatility(TypedDict):
 class Lewis(TypedDict):
     lags: list[int]
     """
-    Distinct positive integer lags in observation periods.
+    Nonempty list of distinct positive lags in observation periods. Each lag
+    must leave at least two aligned pairs.
     """
 
 class VarianceShiftMethodLewis(TypedDict):
@@ -20554,11 +21722,13 @@ class VecmFit(TypedDict):
 class VecmGrangerTest(TypedDict):
     """
     Conditional predictive exclusion in an error-correction equation.
+    The test holds beta fixed, freeing adjustment coefficients even when
+    the fitted system imposes an adjustment basis.
     """
 
     cause: int
     """
-    Zero-based predictor index.
+    Zero-based predictor column in the input series order.
     """
     df_den: int
     """
@@ -20566,7 +21736,7 @@ class VecmGrangerTest(TypedDict):
     """
     df_num: int
     """
-    Number of independent exclusions.
+    Numerator degrees of freedom counting independent exclusions.
     """
     long_run: bool
     """
@@ -20574,11 +21744,11 @@ class VecmGrangerTest(TypedDict):
     """
     p_value: float
     """
-    Upper-tail F reference probability.
+    Upper-tail probability from the F distribution with the reported degrees of freedom.
     """
     response: int
     """
-    Zero-based response equation index.
+    Zero-based response equation in the input series order.
     """
     statistic: float
     """
@@ -20601,11 +21771,14 @@ class VecmRankFixed(TypedDict):
 VecmRank: TypeAlias = VecmRankFixed | Literal["trace"] | Literal["max_eigen"]
 """
 Number of cointegrating relations used for conditional estimation.
+The tests start at zero. Rejecting every null selects full rank.
+A fixed rank leaves both unrestricted test decisions available.
 """
 
 class VecmRankTest(TypedDict):
     """
     Sequential evidence against one null rank in an unrestricted Gaussian system.
+    A statistic must strictly exceed its own critical value to reject.
     """
 
     max_eigen: float
@@ -20622,21 +21795,22 @@ class VecmRankTest(TypedDict):
     """
     trace: float
     """
-    Likelihood ratio against full rank.
+    Trace likelihood ratio combining all remaining roots against full rank.
     """
     trace_critical: float
     """
-    Upper five-percent trace critical value.
+    Five-percent upper critical value for this deterministic case and null rank.
     """
 
 class VecmRestrictionTest(TypedDict):
     """
     Likelihood ratio for homogeneous adjustment or relation restrictions.
+    The comparison holds the rank fixed at the selected value.
     """
 
     df: int
     """
-    Number of independent excluded parameters.
+    Number of independent exclusions used as chi-square degrees of freedom.
     """
     p_value: float
     """
@@ -20667,17 +21841,21 @@ class VecmSpec(TypedDict):
     """
     system: JohansenSpec
     """
-    Column names, positive levels order p and unrestricted deterministic terms.
+    [`crate::JohansenSpec`] supplies the column order and unrestricted deterministic terms.
+    Its positive levels order `p` determines `p − 1` lagged changes per series.
     """
 
 class VecmSystemFit(TypedDict):
     """
     Estimation, tests and level conversion under the selected rank.
+    Compare the projector for the relation space across normalizations.
+    Only the stochastic levels enter `pi`. Contributions from restricted
+    deterministic rows move to the level intercept or trend.
     """
 
     alpha: list[list[float]]
     """
-    Adjustment columns by response equation.
+    One row per response equation and one column per normalized equilibrium relation.
     """
     beta: list[list[float]]
     """
@@ -20689,11 +21867,12 @@ class VecmSystemFit(TypedDict):
     """
     eigenvalues: list[float]
     """
-    Descending unrestricted squared canonical correlations.
+    Unrestricted squared canonical correlations in descending order, one per series.
     """
     forecasts: NotRequired[list[list[float]] | None]
     """
-    Forecast levels by future date from the converted level system, absent if unstable.
+    One row per future date in series order. A stable system at horizon zero
+    returns an empty matrix. Unstable transitory dynamics leave this absent.
     """
     granger: list[VecmGrangerTest]
     """
@@ -20709,7 +21888,7 @@ class VecmSystemFit(TypedDict):
     """
     max_eigen_rank: int
     """
-    Sequential five-percent maximum eigenvalue decision.
+    Number of consecutive five-percent largest-root rejections starting at zero.
     """
     n_obs: int
     """
@@ -20738,6 +21917,7 @@ class VecmSystemFit(TypedDict):
     restrictions: NotRequired[VecmRestrictionTest | None]
     """
     Joint likelihood ratio against the unrestricted model at the same rank.
+    Absent when the supplied bases impose no independent exclusions.
     """
     short_run: list[list[float]]
     """
@@ -20749,7 +21929,7 @@ class VecmSystemFit(TypedDict):
     """
     trace_rank: int
     """
-    Sequential five-percent trace decision.
+    Number of consecutive five-percent trace rejections starting at zero.
     """
     transitory_radius: float
     """
@@ -20761,7 +21941,7 @@ class VecmSystemFit(TypedDict):
     """
     unavailable: NotRequired[str | None]
     """
-    Reason forecasts could not be produced.
+    Stability explanation when forecasts are withheld, absent when a path is returned.
     """
     weak_exogeneity: list[VecmRestrictionTest]
     """
@@ -20772,6 +21952,9 @@ class VecmSystemFit(TypedDict):
 class VecmSystemSpec(TypedDict):
     """
     Gaussian system with optional joint column-space restrictions.
+    For [`crate::vecm_system()`], supply complete levels in the desired
+    series order. Each supplied basis must have at least as many independent
+    columns as the selected rank. Omit both bases at rank zero.
     """
 
     alpha_basis: NotRequired[list[list[float]] | None]
@@ -20786,7 +21969,8 @@ class VecmSystemSpec(TypedDict):
     """
     case: JohansenCase
     """
-    Deterministic terms and critical value family.
+    Placement of deterministic terms for both estimation and rank tests.
+    Only restricted terms need matching rows in `beta_basis`.
     """
     horizon: int
     """
@@ -20799,6 +21983,8 @@ class VecmSystemSpec(TypedDict):
     levels: list[list[float]]
     """
     Complete equally spaced levels, oldest date first, one row per date.
+    After trimming `lags` rows, allow at least two rows per series plus
+    one row per lagged change column and deterministic regressor.
     """
     names: list[str]
     """
@@ -20806,7 +21992,8 @@ class VecmSystemSpec(TypedDict):
     """
     normalization: NotRequired[list[str]]
     """
-    Ordered labels of the rows of beta to set to identity, empty for automatic pivoting.
+    One distinct series label per relation, in the order that sets the corresponding
+    rows of beta to identity. Leave empty for automatic pivoting.
     """
     rank: VecmRank
     """
@@ -20834,11 +22021,11 @@ class VectorDesignVecm(TypedDict):
     """
     horizon: int
     """
-    Final included impulse horizon.
+    Last response horizon in dates, with impact at zero.
     """
     impact: list[list[float]]
     """
-    Square structural loading matrix.
+    Square nonsingular loading matrix with one column per structural innovation.
     """
     intercept: NotRequired[list[float] | None]
     """
@@ -20863,7 +22050,7 @@ class VectorDesignCointegrated(TypedDict):
     kind: Literal["cointegrated"]
     scale: float
     """
-    Positive disturbance standard deviation.
+    Positive disturbance scale in units of the dependent variable.
     """
     spurious: bool
     """
@@ -20881,7 +22068,7 @@ class VectorDesignProjectionIv(TypedDict):
 
     effect: float
     """
-    Outcome effect on impact.
+    Immediate response of y to a unit change in the shock.
     """
     horizon: int
     """
@@ -20895,14 +22082,14 @@ class VectorDesignProjectionIv(TypedDict):
 
 class VectorInnovationGaussian(TypedDict):
     """
-    Standard normal.
+    Use the primary standard normal coordinate directly.
     """
 
     kind: Literal["gaussian"]
 
 class VectorInnovationStudent(TypedDict):
     """
-    Scaled Student t.
+    Transform the primary normal to a Student t with unit variance.
     """
 
     df: float
@@ -20942,7 +22129,7 @@ class VectorInnovationSkew(TypedDict):
 
 class VectorInnovationSkewNormal(TypedDict):
     """
-    Centered skew normal.
+    Combine an absolute normal and an auxiliary normal, then center and standardize.
     """
 
     kind: Literal["skew_normal"]
@@ -20953,7 +22140,7 @@ class VectorInnovationSkewNormal(TypedDict):
 
 class VectorInnovationGed(TypedDict):
     """
-    Symmetric generalized error distribution.
+    Symmetric generalized error law with a shape-dependent variance adjustment.
     """
 
     kind: Literal["ged"]
@@ -20992,7 +22179,9 @@ class VectorLaw(TypedDict):
 
     ar: list[list[list[float]]]
     """
-    Lag matrices A1 through Ap in equation by variable order. May be empty.
+    Lag matrices A1 through Ap in ascending order, each square with the
+    same dimension as `impact`. Rows are equations and columns are lagged
+    variables. An empty list removes autoregressive feedback.
     """
     horizon: int
     """
@@ -21005,7 +22194,7 @@ class VectorLaw(TypedDict):
     """
     intercept: NotRequired[list[float] | None]
     """
-    Constant by equation. Omit for zero intercepts.
+    One intercept per equation in response units. Omit for zero intercepts.
     """
 
 VineFamily: TypeAlias = Literal[
@@ -21077,16 +22266,19 @@ class VineSpec(TypedDict):
 
     names: list[str]
     """
-    Distinct labels in root order, target last.
+    At least two nonblank labels, unique after trimming. List the conditioning roots in
+    panel order and the scored target last.
     """
     selection: VineSelection
     """
-    Edge-specific family assignments or a shared candidate set.
+    Use [`crate::VineSelection::PerEdge`] to prescribe the triangular family layout or
+    [`crate::VineSelection::Automatic`] to minimize AIC per edge.
     """
     student_df: NotRequired[float | None]
     """
-    Common fixed Student t degrees of freedom, greater than two. Required
-    exactly when Student t is requested. Omit for other families.
+    Common finite Student t degrees of freedom above two, small enough that adding one
+    remains distinguishable. Required exactly when a Student t pair is requested.
+    Omit for other families.
     """
     training: int
     """
@@ -21100,7 +22292,7 @@ class VintageBridgeFit(TypedDict):
 
     cutoff: int
     """
-    Inclusive publication day.
+    Inclusive publication cutoff in days since 1970-01-01.
     """
     equations: list[PairwiseBridge]
     """
@@ -21108,15 +22300,15 @@ class VintageBridgeFit(TypedDict):
     """
     first_month: int
     """
-    First monthly ordinal represented.
+    First reference month represented in the source grid.
     """
     month: int
     """
-    Target quarter's closing month.
+    Closing month ordinal of the pending target quarter.
     """
     names: list[str]
     """
-    Target and indicator column order.
+    Target label followed by the monthly indicator labels in request order.
     """
     ridge: float
     """
@@ -21190,6 +22382,10 @@ Location of the conditional return distribution.
 class VolatilityPrior(TypedDict):
     """
     Independent normal priors on unconstrained parameters. Centers are given in model units.
+
+    Supply four widths for Gaussian observations or five for Student
+    observations, all finite and nonnegative. Choose zero widths for fixed
+    parameters, including zero leverage when a symmetric model is required.
     """
 
     leverage: float
@@ -21198,7 +22394,8 @@ class VolatilityPrior(TypedDict):
     """
     mean: float
     """
-    Long-run mean of the natural logarithm of conditional variance.
+    Long-run mean of log conditional variance in the squared observation units.
+    Its exponential must be representable, finite and strictly positive.
     """
     nu: NotRequired[float | None]
     """
@@ -21220,7 +22417,11 @@ class VolatilityPrior(TypedDict):
 
 class VolatilitySpec(TypedDict):
     """
-    Variance forecast settings. Horizon is always in observation periods.
+    Settings shared by [`crate::volatility_forecast()`] and [`crate::dcc()`].
+
+    Horizon is always in observation periods. Both calls validate the path
+    count before choosing the analytic or simulated forecast. A single step
+    is exact in either API.
     """
 
     horizon: int
@@ -21229,11 +22430,12 @@ class VolatilitySpec(TypedDict):
     """
     seed: int
     """
-    PCG stream seed for multi-step EGARCH simulation.
+    PCG seed, including zero, used for multi-step EGARCH or joint DCC paths.
     """
     simulations: NotRequired[int]
     """
-    Independent paths for multi-step EGARCH, at least two. Defaults to 999.
+    Requested independent paths, at least two even for analytic forecasts.
+    Defaults to 999 when deserializing. See the result's `paths` for actual usage.
     """
 
 class WaldSpec(TypedDict):
@@ -21243,16 +22445,21 @@ class WaldSpec(TypedDict):
 
     restrictions: list[list[float]]
     """
-    One independent row of R per hypothesis, with one entry per fitted coefficient.
+    Nonempty matrix of finite weights with one row per linearly independent
+    restriction and one column per fitted term, including any constant.
     """
     targets: list[float]
     """
-    Right-hand side r in the same order and units as the linear combinations.
+    One finite null value per row of `restrictions`, in the units of that linear
+    combination.
     """
 
 class WaldTest(TypedDict):
     """
     Joint test of linear coefficient restrictions.
+
+    Read `statistic` with `law` and both degrees-of-freedom fields. Only the classical F
+    statistic divides the quadratic form by the restriction count.
     """
 
     denominator_df: NotRequired[int | None]
@@ -21291,7 +22498,7 @@ class WealthDensity(TypedDict):
     """
     iterations: int
     """
-    Accepted Newton steps.
+    Accepted Newton updates before the standardized residual reached tolerance.
     """
     log_normalizer: float
     """
@@ -21299,7 +22506,7 @@ class WealthDensity(TypedDict):
     """
     nodes: list[float]
     """
-    Ordered asset quadrature nodes.
+    Asset levels in increasing order, eight nodes per integration panel.
     """
     probabilities: list[float]
     """
@@ -21311,7 +22518,7 @@ class WealthDensity(TypedDict):
     """
     residual: float
     """
-    Largest absolute standardized moment error.
+    Largest absolute standardized moment error across all fitted orders.
     """
 
 class WeightUpdate(TypedDict):
@@ -21331,6 +22538,9 @@ class WeightUpdate(TypedDict):
 WildWeights: TypeAlias = Literal["exact", "rademacher", "webb"]
 """
 Cluster multiplier schedule for the wild bootstrap.
+
+Select `Exact` to enumerate every sign pattern or use a simulated or fixed code
+schedule for either of the other two laws.
 """
 
 class WoldDraw(TypedDict):
@@ -21344,7 +22554,7 @@ class WoldDraw(TypedDict):
     """
     impulses: list[list[float]]
     """
-    Baseline response path per innovation, starting at impact.
+    Matrix of dated outcome rows by innovation columns, with impact at the first forecast date.
     """
     responses: NotRequired[list[list[float]] | None]
     """
@@ -21352,7 +22562,7 @@ class WoldDraw(TypedDict):
     """
     weight: float
     """
-    Unnormalized positive probability mass.
+    Positive finite weight normalized across Wold draws before averaging moments.
     """
 
 class WoldSpec(TypedDict):
@@ -21366,11 +22576,11 @@ class WoldSpec(TypedDict):
     """
     history: NotRequired[list[list[float]] | None]
     """
-    Chronological realized innovations, optionally including future conditional shocks.
+    Nonempty date-by-innovation rows for optional history reconstruction. Omit to skip convolution.
     """
     signals: NotRequired[list[list[float]] | None]
     """
-    Shock combinations visible in the forecast, one row per signal.
+    One row per visible signal and one column per innovation. Omit to skip the sufficiency test.
     """
 
 WrightScore: TypeAlias = Literal["r1", "r2", "s1", "s2"]
@@ -21446,7 +22656,7 @@ class YouthDate(TypedDict):
     """
     capital: float
     """
-    Physical capital per capita.
+    Capital stock per person along the selected local solution.
     """
     capital_drift: float
     """
@@ -21454,7 +22664,7 @@ class YouthDate(TypedDict):
     """
     consumption: float
     """
-    Consumption rate per capita.
+    Consumption in real goods per person per unit of elapsed time.
     """
     consumption_drift: float
     """
@@ -21505,7 +22715,7 @@ class YouthSpec(TypedDict):
     """
     discount: float
     """
-    Positive instantaneous subjective discount rate.
+    Positive continuous discount rate per unit of elapsed time.
     """
     feedback: float
     """
@@ -21529,11 +22739,12 @@ class YouthSpec(TypedDict):
     """
     policy: list[float]
     """
-    Additive nominal policy shifts at observation times, in rate units.
+    One additive nominal rate shift per observation time in the same units as the
+    inflation target. Use zero at dates without intervention.
     """
     productivity: float
     """
-    Positive total factor productivity.
+    Positive flow output at unit capital and unit aggregate labor.
     """
     root: NotRequired[int | None]
     """
@@ -21545,7 +22756,8 @@ class YouthSpec(TypedDict):
     """
     times: list[float]
     """
-    Strictly increasing nonnegative times to sample the stable mode.
+    Nonempty, strictly increasing nonnegative observation times in the time unit
+    used by the mortality and discount rates.
     """
     tolerance: float
     """
@@ -21559,7 +22771,7 @@ class AccuracyGroup(TypedDict):
 
     metrics: list[AccuracyMetrics]
     """
-    Model-order scores, empty without matches.
+    One score record per model in archive order, empty if no common matches.
     """
     nested: list[ClarkWest]
     """
@@ -21597,31 +22809,35 @@ class AdoptionEvent(TypedDict):
     """
     pointwise: NotRequired[ProjectionBand | None]
     """
-    Normal pointwise interval in outcome units.
+    Normal interval at `panel.level` in outcome units, absent without a standard error.
     """
     relative: NotRequired[ProjectionBand | None]
     """
-    Conservative interval allowing the requested relative trend deviations.
+    Post-treatment bound for relative deviations, absent for leads or without sensitivity analysis.
     """
     simultaneous: NotRequired[ProjectionBand | None]
     """
-    Common multiplier maximum-statistic band in outcome units.
+    Multiplier band in outcome units, absent without a common critical
+    value or a strictly positive standard error.
     """
     smooth: NotRequired[ProjectionBand | None]
     """
-    Conservative interval allowing the requested changes of slope.
+    Post-treatment bound for slope changes, absent for leads or without sensitivity analysis.
     """
     std_error: NotRequired[float | None]
     """
     Unit-clustered standard error, absent with inadequate independent support.
+    For paths aggregated from comparison cells, each contributing cell
+    needs at least two switchers and two controls.
     """
     switches: int
     """
-    Retained transitions at this horizon.
+    Number of retained transitions, zero without a fitted effect.
     """
     unavailable: NotRequired[str | None]
     """
-    Reason the estimate or its uncertainty was withheld.
+    Reason the contrast or its cluster standard error was withheld.
+    Absent when both are available, even if no simultaneous band was requested.
     """
 
 class AdoptionFit(TypedDict):
@@ -21635,7 +22851,7 @@ class AdoptionFit(TypedDict):
     """
     covariance: list[list[float]]
     """
-    Entity-clustered influence covariance for estimable events, in squared units.
+    Entity-clustered covariance for `supported` only, in squared outcome units.
     """
     critical_value: NotRequired[float | None]
     """
@@ -21647,19 +22863,22 @@ class AdoptionFit(TypedDict):
     """
     method: AdoptionMethod
     """
-    Estimator used for this path.
+    Estimator defining the comparison population for this path.
     """
     pooled: NotRequired[float | None]
     """
-    Equal-horizon average over estimable post-entry events.
+    Equal-weight mean of all available effects at offsets ≥ 0, including
+    effects without inference. Absent when no such point estimates exist.
     """
     pooled_std_error: NotRequired[float | None]
     """
-    Standard error of the equal-horizon average, accounting for dependence.
+    Standard error accounting for cross-horizon dependence, absent when
+    the mean is absent or any contributing effect lacks inference.
     """
     pretrend: NotRequired[float | None]
     """
-    Wald chi-square statistic for zero supported pre-treatment effects.
+    Wald chi-square statistic testing whether all supported lead effects
+    are zero. Absent without supported leads or with singular lead covariance.
     """
     pretrend_df: int
     """
@@ -21671,7 +22890,7 @@ class AdoptionFit(TypedDict):
     """
     supported: list[int]
     """
-    Signed event times indexing both axes of the joint covariance.
+    Signed event times with cluster inference in covariance row and column order.
     """
     warnings: list[str]
     """
@@ -21693,7 +22912,7 @@ class AggregateLawFitReiter(TypedDict):
     """
     densities: list[WealthDensity]
     """
-    Conditional smooth stationary wealth densities by income, when requested.
+    Smooth stationary densities in income order, empty when moments are omitted.
     """
     density_changes: NotRequired[list[list[float]] | None]
     """
@@ -21763,7 +22982,7 @@ class AggregateLawSpecReiter(TypedDict):
 
     horizon: int
     """
-    Number of response dates including the surprise date.
+    Positive number of response dates including the surprise date.
     """
     household: HouseholdSpec
     """
@@ -21772,11 +22991,13 @@ class AggregateLawSpecReiter(TypedDict):
     method: Literal["reiter"]
     moments: NotRequired[int | None]
     """
-    Optional number of stationary conditional moments to fit per income, two through six.
+    Fit two through six stationary moments for each positive-mass income
+    state. Zero-mass states invalidate the request. Omit to skip density fitting.
     """
     rank: int
     """
-    Positive number of independent distribution modes to keep.
+    Positive number of independent distribution modes to keep, strictly
+    below the number of income-by-asset cells and within numerical rank.
     """
     transfer: float
     """
@@ -21790,15 +23011,17 @@ class AggregateLawSpecKrusellSmith(TypedDict):
 
     audit: list[int]
     """
-    Separate zero-based regime path for the unanchored forecast test.
+    Nonempty held-out path of zero-based productivity indices. The audit
+    starts at stationary capital and does not discard a burn-in period.
     """
     burn_in: int
     """
-    Number of initial training dates excluded from regression.
+    Initial training dates used for simulation but excluded from the forecast regression.
     """
     capital_grid: list[float]
     """
-    Increasing positive aggregate capital nodes bracketing the stationary and simulated economies.
+    At least two strictly increasing positive capital nodes bracketing
+    the stationary and simulated economies.
     """
     household: HouseholdSpec
     """
@@ -21811,7 +23034,7 @@ class AggregateLawSpecKrusellSmith(TypedDict):
     method: Literal["krusell_smith"]
     productivity: list[float]
     """
-    Distinct log productivity deviations from the stationary firm's productivity.
+    At least two distinct log productivity deviations from the stationary firm’s productivity.
     """
     tolerance: float
     """
@@ -21819,11 +23042,15 @@ class AggregateLawSpecKrusellSmith(TypedDict):
     """
     training: list[int]
     """
-    Consecutive zero-based aggregate regimes for policy fitting.
+    Consecutive zero-based aggregate regimes for policy fitting. Leave
+    at least four dates after burn-in. Both paths must follow transitions
+    of positive probability.
     """
     transition: list[list[float]]
     """
-    Current-by-next aggregate regime probabilities, independent of household income transitions.
+    Square matrix in productivity order, independent of household income
+    transitions. Each current regime row gives the probabilities of next
+    regimes and must sum to one within `1e-12`.
     """
 
 AggregateLawSpec: TypeAlias = (
@@ -21848,7 +23075,7 @@ class ArSpectrumFit(TypedDict):
     """
     n_obs: int
     """
-    Number of equations after conditioning on the first order observations.
+    Number of scored response rows after conditioning on the initial AR lags.
     """
     response: TransferFit
     """
@@ -21920,7 +23147,9 @@ class ArdlBoundsSpec(TypedDict):
     """
     names: list[str]
     """
-    Distinct driver labels in column order before splitting.
+    One nonblank label per driver before splitting. The original and
+    expanded names must each be unique after trimming and exclude
+    `intercept`.
     """
     orders: list[DistributedOrder]
     """
@@ -21936,7 +23165,8 @@ class ArdlBoundsSpec(TypedDict):
     """
     y: list[float]
     """
-    Consecutive, equally spaced outcome levels in chronological order.
+    Finite outcome levels at consecutive, equally spaced dates in
+    chronological order. Use one consistent response unit throughout.
     """
 
 class ArdlCandidate(TypedDict):
@@ -21946,7 +23176,7 @@ class ArdlCandidate(TypedDict):
 
     order: DistributedOrder
     """
-    Original undoubled lag specification.
+    Candidate lag specification before splitting any asymmetric driver.
     """
     score: float
     """
@@ -22018,7 +23248,7 @@ class ArdlSimulationStepDict(TypedDict):
     """
     period: int
     """
-    Simulated fiscal quarter ordinal.
+    Fiscal quarter ordinal shared by all paths at this step.
     """
 
 class ArdlSymmetry(TypedDict):
@@ -22036,7 +23266,7 @@ class ArdlSymmetry(TypedDict):
     """
     name: str
     """
-    Original driver label.
+    Input driver label shared by the two signed partial sums.
     """
     short_run: NotRequired[WaldTest | None]
     """
@@ -22062,7 +23292,7 @@ class ArfimaFit(TypedDict):
     """
     d: float
     """
-    Fractional integration order.
+    Fitted or supplied fractional order in the open stationary range (−0.5, 0.5).
     """
     estimated_d: bool
     """
@@ -22102,7 +23332,7 @@ class ArfimaFit(TypedDict):
     """
     mean: float
     """
-    Level mean before fractional differencing.
+    Unconditional level mean before differencing, zero when excluded.
     """
     method: ArfimaMethod
     """
@@ -22110,7 +23340,7 @@ class ArfimaFit(TypedDict):
     """
     n_obs: int
     """
-    Number of scored observations.
+    Length of the aligned innovation, variance and fitted level paths.
     """
     start: int
     """
@@ -22118,7 +23348,7 @@ class ArfimaFit(TypedDict):
     """
     truncation: int
     """
-    Requested lag cutoff. Ignored for a supplied zero order.
+    Validated lag cutoff. A supplied `d` of zero bypasses the truncation approximation.
     """
     variance: float
     """
@@ -22206,7 +23436,7 @@ class AttentionFit(TypedDict):
     """
     policy: AttentionPolicy
     """
-    Solution on the original menu.
+    Policy and optimality checks retaining every original choice column.
     """
 
 class AttentionLogitFit(TypedDict):
@@ -22220,7 +23450,7 @@ class AttentionLogitFit(TypedDict):
     """
     iterations: int
     """
-    Number of outer optimization steps.
+    Number of outer utility optimization steps, excluding policy solver sweeps.
     """
     log_likelihood: float
     """
@@ -22228,7 +23458,7 @@ class AttentionLogitFit(TypedDict):
     """
     names: list[str]
     """
-    Shared utility characteristic labels.
+    Characteristic labels indexing the shared slopes across all environments.
     """
     policies: list[AttentionPolicy]
     """
@@ -22286,19 +23516,19 @@ class BankFit(TypedDict):
 
     covariance: list[list[float]]
     """
-    Tapered and regularized target covariance.
+    Square target covariance after horizon tapering and diagonal regularization.
     """
     models: list[BankWeight]
     """
-    Model probabilities, loadings and evidence.
+    Model probabilities, loadings and evidence in candidate order.
     """
     ridge: float
     """
-    Applied diagonal regularization.
+    Diagonal addition applied in squared response units.
     """
-    samples: list[list[Sample]]
+    samples: list[list[Sample1]]
     """
-    Sampled zero-based (model,parameter) pairs.
+    Zero-based model and within-model draw indices, empty when no replay samples are requested.
     """
 
 class BankModel(TypedDict):
@@ -22320,11 +23550,12 @@ class BankModel(TypedDict):
     """
     log_evidence: NotRequired[float | None]
     """
-    Log marginal likelihood from an independent estimation sample, e.g. bridge evidence.
+    Additive log marginal likelihood from an independent estimation sample.
+    Omit for a zero log adjustment, avoiding reuse of the empirical target.
     """
     name: str
     """
-    Unique model identifier.
+    Unique candidate identifier carried into the model probability report.
     """
     outcomes: list[str]
     """
@@ -22332,11 +23563,11 @@ class BankModel(TypedDict):
     """
     prior: float
     """
-    Strictly positive prior mass.
+    Positive finite model mass before combining evidence and normalizing over candidates.
     """
     units: list[str]
     """
-    Unit per policy column.
+    Unit per policy column, matching the reference menu exactly.
     """
 
 class BasketSpec(TypedDict):
@@ -22351,7 +23582,8 @@ class BasketSpec(TypedDict):
     grid: list[int]
     """
     Distinct allowed signed integer holdings for each leg, including zero.
-    Both positive and negative holdings must be available.
+    Include both signs and keep each magnitude at most `gross_units`. The same grid applies
+    independently to each security.
     """
     gross_units: int
     """
@@ -22369,7 +23601,8 @@ class BasketSpec(TypedDict):
     """
     max_std: NotRequired[float | None]
     """
-    Optional inclusive upper limit on the same dispersion.
+    Optional finite ceiling on population spread dispersion, at least `min_std`. Omit to
+    impose only the floor.
     """
     min_std: float
     """
@@ -22378,11 +23611,13 @@ class BasketSpec(TypedDict):
     """
     names: list[str]
     """
-    Unique, nonempty security labels in matrix column order.
+    At least two nonblank security labels in panel order, unique after trimming. This order
+    applies to every loading and previous holding.
     """
     turnover: NotRequired[BasketTurnover | None]
     """
-    Optional two-sided turnover budget relative to a supplied portfolio.
+    Optional budget for total absolute changes from a supplied portfolio, in grid units.
+    Omit to leave turnover unconstrained.
     """
 
 class BayesianVarPriorMinnesota(TypedDict):
@@ -22395,11 +23630,19 @@ class BayesianVarPriorMinnesota(TypedDict):
 BayesianVarPrior: TypeAlias = Literal["diffuse"] | BayesianVarPriorNormalInverseWishart | BayesianVarPriorMinnesota
 """
 Prior for an equation system with k series and m predictors.
+
+Use a diffuse law only with enough observations to estimate an
+unrestricted system. The two proper priors encode scale and coefficient
+information explicitly, or through lag decay in the Minnesota case.
 """
 
 class BayesianVarStructural(TypedDict):
     """
     Structural decompositions summarized across parameter draws.
+
+    The response and variance-share arrays have different first horizons.
+    Index responses starting at impact and shares at one step. Past
+    contributions exclude the initial p lag rows.
     """
 
     contributions: BayesianVarSummary
@@ -22422,11 +23665,13 @@ class BekkFit(TypedDict):
 
     correlation: list[list[list[float]]]
     """
-    Implied correlation in observation order.
+    Unit-diagonal correlation matrix for each covariance, in the same period and series order.
     """
     covariance: list[list[list[float]]]
     """
-    Conditional covariance before each observation, squared decimal units per period.
+    One matrix per observed period, before that row's update, in squared
+    decimal return units. The default initial state and estimated parameters
+    both use the full panel, so this history can depend on later innovations.
     """
     forecast_periods: list[int]
     """
@@ -22438,7 +23683,7 @@ class BekkFit(TypedDict):
     """
     initial: list[list[float]]
     """
-    Covariance before the first observation.
+    Starting covariance, computed from the whole panel unless explicitly supplied.
     """
     iterations: int
     """
@@ -22450,19 +23695,19 @@ class BekkFit(TypedDict):
     """
     model: BekkModel
     """
-    Feedback restriction.
+    Scalar or series-specific feedback applied to shocks and lagged covariances.
     """
     names: list[str]
     """
-    Series labels.
+    Series labels in the original innovation column order.
     """
     parameters: BekkParameters
     """
-    Fitted or supplied coefficients.
+    Coefficients used for both filtering and forecasting, estimated when omitted.
     """
     periods: list[int]
     """
-    Dates of observed innovations.
+    Observed period ordinals indexing the outer axis of the filtered paths.
     """
     persistence: float
     """
@@ -22569,7 +23814,7 @@ class BoostedHpFit(TypedDict):
     """
     stopping: HpStopping
     """
-    Criterion and its tuning choices.
+    Selection criterion and any test settings used to choose the pass count.
     """
     tests: list[AdfTest]
     """
@@ -22594,32 +23839,42 @@ class BoundedRegressionSpec(TypedDict):
 
     bounds: NotRequired[list[ParameterBound] | None]
     """
-    One pair per coefficient. Missing limits are unbounded. Initial transforms
-    use the open interior, and minimization permits either endpoint.
+    Lower and upper limits in the same order and units as `initial`.
+    Omit the vector for an unconstrained fit or leave an individual limit
+    absent to allow movement without bound in that direction. The final
+    estimate can equal either endpoint.
     """
     initial: list[float]
     """
-    Starting coefficients strictly inside all supplied limits, in model units.
+    One finite starting coefficient per column in response units per unit
+    of the predictor. Each start must be strictly inside its limits so
+    that the initial change of coordinates has a finite value.
     """
     max_iterations: NotRequired[int]
     """
-    Positive iteration budget, default 500.
+    Positive search budget, default 500 on deserialization. Exhausting
+    the budget before convergence fails the request.
     """
     method: NotRequired[BoundOptimizer]
     """
-    Solver, defaulting to projected limited-memory BFGS.
+    Search algorithm, defaulting to projected limited-memory BFGS on
+    deserialization. The scalar solver requires exactly one coefficient
+    with both a finite lower and a finite upper limit.
     """
     names: list[str]
     """
-    Unique nonempty coefficient names in column order.
+    One label per design column, nonempty and unique after trimming.
+    Labels are copied verbatim to the result.
     """
     x: list[list[float]]
     """
-    Finite observations by named regressor, including any constant explicitly.
+    One row per observation with a finite value for every named regressor.
+    Supply any intercept as an explicit column of ones. All columns must
+    be linearly independent at the numerical rank cutoff.
     """
     y: list[float]
     """
-    Finite response in observation order.
+    One finite observed response per design row, in the desired prediction units.
     """
 
 class BreaksFit(TypedDict):
@@ -22649,7 +23904,8 @@ class BreaksFit(TypedDict):
     """
     n_obs: int
     """
-    Observations visible by the cutoff.
+    Number of consecutive first-release rows available on or before the cutoff, shared by
+    the retrospective fits.
     """
     p_value: float
     """
@@ -22666,12 +23922,12 @@ class BreaksFit(TypedDict):
 
 class BridgeEstimate(TypedDict):
     """
-    A released component or the median of its eligible bridge equations.
+    One target in the pending block, with its source or estimation diagnostics.
     """
 
     equations: list[BridgeEquation]
     """
-    Individual bridge results, empty when the outcome is known.
+    Individual bridge results, empty for released outcomes and factor fits.
     """
     observed_id: NotRequired[str | None]
     """
@@ -22679,7 +23935,7 @@ class BridgeEstimate(TypedDict):
     """
     period: int
     """
-    Target quarter ordinal.
+    Fiscal quarter ordinal shared by the target and its mapped indicators.
     """
     reason: NotRequired[str | None]
     """
@@ -22699,7 +23955,8 @@ class BridgeEstimate(TypedDict):
     """
     value: NotRequired[float | None]
     """
-    Latest visible outcome or median estimate in quarterly series units.
+    Latest visible outcome, median eligible bridge estimate or joint factor
+    estimate in quarterly units. Absent if no bridge can supply a value.
     """
 
 class BubbleEndpoint(TypedDict):
@@ -22747,7 +24004,7 @@ class BubbleFit(TypedDict):
     """
     duration: int
     """
-    Minimum episode length in periods.
+    Minimum run of consecutive pointwise rejections required to report an episode.
     """
     episodes: list[BubbleEpisode]
     """
@@ -22755,7 +24012,8 @@ class BubbleFit(TypedDict):
     """
     first: int
     """
-    Starting period of the levels.
+    Period code of the first supplied level, used as the fixed start in every expanding
+    window.
     """
     gsadf: float
     """
@@ -22771,7 +24029,7 @@ class BubbleFit(TypedDict):
     """
     last: int
     """
-    Ending period of the levels.
+    Inclusive final level date and last endpoint in the recursive path.
     """
     level: float
     """
@@ -22783,7 +24041,7 @@ class BubbleFit(TypedDict):
     """
     n_obs: int
     """
-    Number of original levels.
+    Count of consecutive input levels before lagging, including the initial condition.
     """
     null: str
     """
@@ -22795,15 +24053,17 @@ class BubbleFit(TypedDict):
     """
     regression: AdfRegression
     """
-    Deterministic specification, always an intercept.
+    Intercept-only deterministic specification shared by observed and simulated ADF
+    regressions.
     """
     replications: int
     """
-    Number of independent simulated paths.
+    Number of independent null paths reused across all endpoints and both global maxima.
     """
     sadf: float
     """
-    Maximum expanding-window statistic.
+    Largest expanding-window ADF statistic over endpoints, with the first input level fixed
+    as the start.
     """
     sadf_episodes: list[BubbleEpisode]
     """
@@ -22819,7 +24079,7 @@ class BubbleFit(TypedDict):
     """
     tail: str
     """
-    Rejection direction, always right.
+    Right tail, where unusually large ADF statistics indicate evidence of explosiveness.
     """
 
 class BurgSpectrumFit(TypedDict):
@@ -22829,7 +24089,8 @@ class BurgSpectrumFit(TypedDict):
 
     aic_difference: list[float]
     """
-    AIC less the smallest AIC across all orders starting at zero.
+    AIC above the minimum for every order from zero through the requested
+    maximum, even when using a fixed order.
     """
     ar: list[float]
     """
@@ -22837,7 +24098,7 @@ class BurgSpectrumFit(TypedDict):
     """
     order: int
     """
-    Selected lag count.
+    Number of retained AR slopes, possibly zero with AIC selection.
     """
     response: TransferFit
     """
@@ -22863,7 +24124,7 @@ class BvarFit(TypedDict):
     """
     coverage: NotRequired[float | None]
     """
-    Fraction of supplied future cells inside their inclusive simulated P10 to P90 interval.
+    Fraction of future cells inside their inclusive simulated P10 to P90 interval. Absent without actuals.
     """
     df: int
     """
@@ -22887,7 +24148,7 @@ class BvarFit(TypedDict):
     """
     log_score: NotRequired[float | None]
     """
-    Joint log predictive density of the entire supplied holdout conditional on training. Higher is better.
+    Joint log predictive density of the entire holdout conditional on training. Higher is better. Absent without actuals.
     """
     model: VarSpec
     """
@@ -22941,7 +24202,7 @@ class BvarSpec(TypedDict):
     """
     decay: float
     """
-    Nonnegative exponent on lag number in prior standard deviation decay.
+    Nonnegative exponent on lag number in prior SD decay. Zero gives every lag equal weight.
     """
     draws: int
     """
@@ -22961,7 +24222,8 @@ class BvarSpec(TypedDict):
     """
     scales: NotRequired[list[float] | None]
     """
-    Positive prior innovation standard deviations in series units. Omit to estimate training AR(1) residual RMS with intercept.
+    One positive innovation standard deviation per series in input units. Omit to estimate
+    each training AR(1) residual RMS with intercept. A degenerate estimate is an error.
     """
     seed: int
     """
@@ -22969,7 +24231,8 @@ class BvarSpec(TypedDict):
     """
     tightness: list[float]
     """
-    Positive shrinkage scales. Maximize training log evidence, selecting the first maximizer.
+    Nonempty grid of positive prior SD multipliers. Smaller values tighten shrinkage.
+    The first maximizer of training log evidence wins.
     """
     x: list[float]
     """
@@ -23005,7 +24268,7 @@ class CensoredFit(TypedDict):
     """
     covariance: list[list[float]]
     """
-    Observed-information covariance in coefficient order.
+    Observed-information covariance of location coefficients, excluding the error scale.
     """
     effects: list[CensoredEffect]
     """
@@ -23017,7 +24280,7 @@ class CensoredFit(TypedDict):
     """
     iterations: int
     """
-    Accepted quasi-Newton steps.
+    Number of accepted quasi-Newton steps before convergence.
     """
     left_censored: int
     """
@@ -23029,11 +24292,11 @@ class CensoredFit(TypedDict):
     """
     model: CensoredModel
     """
-    Fitted observation rule.
+    Fitted error distribution and censoring or truncation convention.
     """
     names: list[str]
     """
-    Intercept followed by slope names.
+    Intercept followed by slope labels indexing coefficients and both covariance axes.
     """
     right_censored: int
     """
@@ -23071,7 +24334,7 @@ class ChoiceFit(TypedDict):
     """
     diagnostic: NotRequired[ChoiceDiagnostic | None]
     """
-    Requested proportionality or substitution diagnostic.
+    Requested proportionality or substitution test, absent if neither was requested.
     """
     effect_std_errors: list[list[float]]
     """
@@ -23091,7 +24354,7 @@ class ChoiceFit(TypedDict):
     """
     log_likelihood: float
     """
-    Summed conditional log likelihood.
+    Conditional log likelihood summed over all training choices at the reported coefficients.
     """
     marginal_effects: list[list[float]]
     """
@@ -23099,7 +24362,7 @@ class ChoiceFit(TypedDict):
     """
     model: ChoiceModel
     """
-    Fitted link and parameter convention.
+    Fitted family determining the reference code and ordering of `terms`.
     """
     names: list[str]
     """
@@ -23111,7 +24374,7 @@ class ChoiceFit(TypedDict):
     """
     probabilities: list[list[float]]
     """
-    Training row by category probabilities.
+    Fitted probabilities in original row order with one column per category code.
     """
     std_errors: list[float]
     """
@@ -23133,7 +24396,8 @@ class CitationFit(TypedDict):
     """
     critical: list[CriticalReference]
     """
-    Applicable statistical calibration descriptions.
+    One calibration description for ADF, KPSS, simulation-based unit-root,
+    Engle–Granger or Johansen requests. Empty for other methods.
     """
     data: list[str]
     """
@@ -23145,7 +24409,8 @@ class CitationFit(TypedDict):
     """
     format: CitationFormat
     """
-    Selected output format.
+    Presentation convention used for [`Self::text`]. Structured entries
+    remain unescaped regardless of this selection.
     """
     keys: list[str]
     """
@@ -23162,21 +24427,21 @@ class CitationFit(TypedDict):
 
 class CitationSourceKpss(TypedDict):
     """
-    Level or trend stationarity test.
+    KPSS result identifying the stationarity null and deterministic terms.
     """
 
     kpss: KpssTest
 
 class CitationSourceEngleGranger(TypedDict):
     """
-    Cointegrating regression and residual test.
+    Estimated cointegrating regression with the selected residual test specification.
     """
 
     engle_granger: EngleGrangerTest
 
 class CitationSourceJohansen(TypedDict):
     """
-    System rank test.
+    System rank test with its fitted deterministic specification.
     """
 
     johansen: JohansenTest
@@ -23191,6 +24456,11 @@ class CitationSourceSteadyState(TypedDict):
 class CleanProjection(TypedDict):
     """
     Clean-control projection choices, in calendar periods.
+
+    Keep each lag count, stabilization window and baseline shorter than
+    the panel calendar. To weight controls, supply either fixed entry
+    probabilities at the origin or predictors for a fitted logit. Omit
+    both for equal observation weights within each comparison group.
     """
 
     balanced: bool
@@ -23221,8 +24491,9 @@ class CleanProjection(TypedDict):
     """
     propensity: NotRequired[list[float] | None]
     """
-    Fixed externally supplied probabilities of entry, one per panel row in (0,1).
-    The odds weight clean controls. Uncertainty conditions on these probabilities.
+    Optional external entry probabilities strictly between zero and one,
+    one per original row. The comparison uses the origin row per unit.
+    Clean controls receive weight `p / (1 - p)`. Inference treats `p` as fixed.
     """
     rule: ExposureRule
     """
@@ -23253,7 +24524,8 @@ class CohortFitYouth(TypedDict):
     """
     selected: int
     """
-    Zero-based chosen root.
+    Zero-based index into `roots` identifying the steady state used for the
+    path.
     """
     slope: float
     """
@@ -23261,7 +24533,7 @@ class CohortFitYouth(TypedDict):
     """
     steady: YouthDate
     """
-    Stationary allocation and policy rates.
+    Allocation and instantaneous policy rates at the selected capital root.
     """
 
 CohortFit: TypeAlias = CohortFitLifeCycle | CohortFitYouth
@@ -23335,7 +24607,8 @@ class CointegratingSpec(TypedDict):
     """
     data: CointData
     """
-    Aligned level series in their original units.
+    Consecutive response and regressor levels in original units. Start at the first common
+    date and exclude deterministic columns.
     """
     kernel: HacKernel
     """
@@ -23347,7 +24620,8 @@ class CointegratingSpec(TypedDict):
     """
     leads: int
     """
-    Number of future regressor differences in DOLS. Zero otherwise.
+    Number of future regressor differences in DOLS. Each lead removes one row from the end
+    of the estimation sample. Set to zero for other methods.
     """
     method: CointEstimator
     """
@@ -23355,7 +24629,8 @@ class CointegratingSpec(TypedDict):
     """
     regression: AdfRegression
     """
-    None, a constant, or a constant and one-based linear time.
+    Deterministic part of the levels equation. Choose no extra columns, an intercept, or an
+    intercept plus a trend starting at one on the first supplied date.
     """
 
 class CollocationFit(TypedDict):
@@ -23377,7 +24652,7 @@ class CollocationFit(TypedDict):
     """
     control: str
     """
-    Policy variable name.
+    Label of the scalar control evaluated by the policy interpolant.
     """
     domain_escapes: int
     """
@@ -23390,7 +24665,8 @@ class CollocationFit(TypedDict):
     """
     history: list[Refinement]
     """
-    Per-grid refinement and convergence history.
+    Convergence diagnostics for the initial grid followed by one record per
+    accepted refinement.
     """
     impulse: NotRequired[CollocationResponse | None]
     """
@@ -23406,7 +24682,7 @@ class CollocationFit(TypedDict):
     """
     powers: list[list[int]]
     """
-    Chebyshev multi-indices in coefficient order.
+    One row of Chebyshev degrees per coefficient, one column per state.
     """
     probe_policy: list[float]
     """
@@ -23414,7 +24690,8 @@ class CollocationFit(TypedDict):
     """
     probe_values: list[float]
     """
-    Interpolated values at caller-supplied probes.
+    One interpolated value per validation point in the order of the supplied
+    probes.
     """
     quadrature_nodes: int
     """
@@ -23430,7 +24707,7 @@ class CollocationFit(TypedDict):
     """
     shocks: list[str]
     """
-    Independent innovation labels.
+    Independent standard normal innovations in the order used for impulse paths.
     """
     states: list[str]
     """
@@ -23448,7 +24725,8 @@ class CollocationSpec(TypedDict):
 
     adaptive_refinements: NotRequired[int]
     """
-    Maximum extra Smolyak index blocks, zero by default. At most sixteen.
+    Maximum extra Smolyak index blocks, zero by default and at most sixteen. Use
+    zero on tensor grids.
     """
     bounds: list[list[float]]
     """
@@ -23464,7 +24742,7 @@ class CollocationSpec(TypedDict):
     """
     discount: float
     """
-    Discount factor in [0,1).
+    Per-period continuation weight in [0,1). Zero selects the current reward alone.
     """
     grid: ProjectionGrid
     """
@@ -23472,7 +24750,8 @@ class CollocationSpec(TypedDict):
     """
     impulse: NotRequired[CollocationImpulse | None]
     """
-    Optional common-path responses to a specified innovation.
+    Optional paired experiment requiring at least one shock. Omit to return just
+    the fitted policy and approximation diagnostics.
     """
     max_iterations: int
     """
@@ -23480,7 +24759,8 @@ class CollocationSpec(TypedDict):
     """
     orders: list[int]
     """
-    Tensor degrees (1–12) or Smolyak directional levels (1–5).
+    One tensor degree (1–12) or Smolyak directional level (1–5) per state. The
+    constructed grid may contain at most 256 nodes.
     """
     probes: list[list[float]]
     """
@@ -23488,19 +24768,23 @@ class CollocationSpec(TypedDict):
     """
     quadrature: int
     """
-    Normal quadrature order per shock, one of 5, 7, 10, 15 or 20.
+    Normal quadrature order per shock, one of 5, 7, 10, 15 or 20. The joint rule
+    may contain at most 1,024 nodes.
     """
     reward: list[ProjectionTerm]
     """
-    Terms summed into the one-period reward before taking expectations.
+    Nonempty list of monomials summed into the one-period reward before taking
+    expectations.
     """
     shocks: list[str]
     """
-    Independent standard normal innovation labels, empty for deterministic laws.
+    At most four independent standard normal innovations, in polynomial and impulse
+    order. Leave empty for deterministic laws.
     """
     states: list[str]
     """
-    Unique state labels shared by bounds, transition laws and query points.
+    One to eight state labels in the order of bounds, transition laws and probes.
+    All state, control and innovation names must be distinct.
     """
     tolerance: float
     """
@@ -23514,6 +24798,10 @@ class CollocationSpec(TypedDict):
 class Combination(TypedDict):
     """
     Models combined on the same target, horizon, update slot and outcome convention.
+
+    The caller aligns the decisions and limits outcomes to releases visible
+    when choosing weights. [`crate::combine_forecasts()`] selects the most
+    recent complete rows and reports the excluded decision days.
     """
 
     method: CombinationMethod
@@ -23540,11 +24828,14 @@ class CombinationSpec(TypedDict):
     """
     current: NotRequired[list[float | None] | None]
     """
-    Optional current point forecasts in `combination.models` order, in target units.
+    Optional current forecasts in target units, in `combination.models`
+    order. A point combination requires a finite value from every model.
     """
     draws: NotRequired[list[list[float]] | None]
     """
-    Optional predictive sample draws per component in `combination.models` order.
+    Optional nonempty finite samples in target units, one per model in
+    `combination.models` order. Each model divides its weight equally among
+    its own draws, so sample lengths may differ.
     """
     history: NotRequired[list[CombinationHistory]]
     """
@@ -23552,7 +24843,8 @@ class CombinationSpec(TypedDict):
     """
     probabilities: NotRequired[list[float] | None]
     """
-    Optional strictly increasing probabilities in `(0, 1)`. Defaults to `[0.1, 0.5, 0.9]` when `draws` is given.
+    Nonempty increasing probabilities strictly inside `(0, 1)` with no ties.
+    Omit without `draws`. With draws the default is `[0.1, 0.5, 0.9]`.
     """
 
 class ComparisonFit(TypedDict):
@@ -23570,11 +24862,12 @@ class ComparisonFit(TypedDict):
     """
     denominator_df: NotRequired[float | None]
     """
-    Denominator degrees of freedom for F tests.
+    Denominator degrees of freedom for F tests only, possibly fractional.
     """
     df: NotRequired[float | None]
     """
-    t, numerator F or chi-square degrees of freedom.
+    Student t, numerator F or chi-square degrees of freedom. Absent
+    for exact and normal reference laws. Welch t permits fractional values.
     """
     estimate: NotRequired[float | None]
     """
@@ -23590,15 +24883,17 @@ class ComparisonFit(TypedDict):
     """
     interval: NotRequired[list[float] | None]
     """
-    Central t bounds, or Fisher z bounds transformed back to Pearson r for n > 3.
+    Central lower and upper bounds for a mean or mean difference,
+    or back-transformed Fisher z bounds for Pearson with more than
+    three pairs. Absent otherwise. A one-sided test keeps a central interval.
     """
     law: ComparisonLaw
     """
-    Reference distribution for inference.
+    Reference law used to compute the probability, including exact or approximate rank tails.
     """
     method: ComparisonMethod
     """
-    Selected comparison.
+    Method used to compute the observed statistic and select its reference law.
     """
     p_value: float
     """
@@ -23606,7 +24901,7 @@ class ComparisonFit(TypedDict):
     """
     standard_error: NotRequired[float | None]
     """
-    Standard error in sample units for a mean or mean difference.
+    Estimated standard error in sample units, only for a mean or mean difference.
     """
     statistic: float
     """
@@ -23631,23 +24926,28 @@ class ComparisonSpec(TypedDict):
     """
     groups: list[list[float]]
     """
-    One finite vector per sample. Pair by position, without dropping rows.
+    One nonempty, finite vector per sample. For paired tests and
+    correlations supply equal lengths. Independent groups may differ
+    in length. No missing observations are dropped.
     """
     level: NotRequired[float]
     """
-    Central confidence probability in (0,1), default 0.95, for t and Pearson.
+    Central confidence probability in (0, 1), default 0.95. Validated
+    for all methods, used for mean and Pearson intervals.
     """
     median_ties: NotRequired[MedianTies]
     """
-    Classification in the median test. Defaults to below.
+    Classification of observations equal to the pooled median. Use
+    the default `Below` for every method except the median test.
     """
     method: ComparisonMethod
     """
-    Test and sample design.
+    Selects the null hypothesis, required number of groups and pairing rules.
     """
     null: NotRequired[float]
     """
-    Hypothesized location in sample units for t and signed-rank tests.
+    Finite hypothesized location in sample units for t and signed-rank
+    tests. With two samples the direction is first minus second.
     Defaults to zero. Leave zero for all other tests.
     """
 
@@ -23658,11 +24958,11 @@ class CompetingRisksFit(TypedDict):
 
     as_of: int
     """
-    Training cutoff in calendar quarters.
+    Last calendar quarter permitted for training information, inclusive.
     """
     causes: list[ExitCause]
     """
-    Outcome order excluding continued exposure.
+    Probability column order for exits, excluding the continued-exposure reference.
     """
     coefficients: list[list[float]]
     """
@@ -23679,7 +24979,7 @@ class CompetingRisksFit(TypedDict):
     """
     iterations: int
     """
-    Number of optimizer iterations.
+    Number of optimizer iterations used to fit the hazard coefficients.
     """
     log_likelihood: float
     """
@@ -23695,7 +24995,7 @@ class CompetingRisksFit(TypedDict):
     """
     population: RiskPopulation
     """
-    Population of the training sample.
+    Borrowers or facilities, determining the admissible exit causes at prediction.
     """
     ridge: float
     """
@@ -23705,6 +25005,10 @@ class CompetingRisksFit(TypedDict):
 class ComponentData(TypedDict):
     """
     Univariate measurements and independent process variances for a built-in state model.
+
+    The model determines the state dimension. Supply one mean and process
+    variance per state and a square initial covariance in that same order.
+    Only univariate observations are supported by the built-in models.
     """
 
     horizon: NotRequired[int]
@@ -23713,11 +25017,13 @@ class ComponentData(TypedDict):
     """
     initial_covariance: list[float]
     """
-    Row-major covariance of the first predicted state, in squared state units.
+    Prior covariance before the first update, a row-major k × k matrix for k
+    states. Each entry has the product units of its row and column states.
     """
     initial_mean: list[float]
     """
-    First predicted state mean, in state order.
+    One finite prior mean per state before the first measurement, in the
+    order defined by the selected model and in that state’s units.
     """
     initialization: NotRequired[StateInitialization | None]
     """
@@ -23777,12 +25083,17 @@ class ComponentModelDrifting(TypedDict):
     x: list[list[float]]
     """
     One finite predictor row per date, including missing outcomes and
-    forecast dates. Slopes are response units per unit of the predictor.
+    forecast dates. Supply one column per entry in `names`, in that order.
+    Slopes are response units per unit of the predictor.
     """
 
 class ComponentParameter(TypedDict):
     """
     One scalar likelihood parameter, optionally shared by multiple system entries.
+
+    Sharing a parameter ties the target entries across the optimization.
+    Bounds constrain the parameter itself. The implied covariance and other
+    system restrictions apply after all target assignments.
     """
 
     lower: NotRequired[float | None]
@@ -23825,7 +25136,8 @@ class ConditionalVarSpec(TypedDict):
     """
     initial: NotRequired[InitialMoments | None]
     """
-    Optional joint bridge mean and covariance covering pending quarters through `current`.
+    Required joint moments from the first quarter after `history` through
+    `current` when releases are pending. Omit if `history` reaches `current`.
     """
     max_lags: NotRequired[int]
     """
@@ -23833,11 +25145,12 @@ class ConditionalVarSpec(TypedDict):
     """
     names: list[str]
     """
-    Distinct nonblank driver series labels in row order.
+    Distinct nonblank driver labels in the column order of every history row.
     """
     scenarios: NotRequired[list[Scenario]]
     """
-    Named scenario restriction sets conditioned jointly on the fitted baseline VAR.
+    Each named set conditions the same baseline independently. Restrictions
+    within a set apply jointly. An empty list returns only the baseline.
     """
 
 class ConditionalVarianceSpec(TypedDict):
@@ -23847,7 +25160,7 @@ class ConditionalVarianceSpec(TypedDict):
 
     distribution: VarianceLaw
     """
-    Symmetric standardized shock law.
+    Unit-variance shock law used for likelihood, moment corrections and simulation.
     """
     estimation: NotRequired[VarianceEstimation | None]
     """
@@ -23871,16 +25184,20 @@ class ConditionalVarianceSpec(TypedDict):
     """
     news: list[float]
     """
-    Residuals in return units replacing the final residual in the news curve.
+    Finite residuals in return units. Each independently replaces the final
+    residual to measure one-step news impact. Use an empty vector to skip it.
     """
     omega: float
     """
     Intercept in variance units, powered volatility for APARCH, log variance
     for EGARCH, or the level around which FIEGARCH log variance evolves.
+    Must be finite. Log models allow either sign, IGARCH permits zero and
+    all other models require a strictly positive intercept.
     """
     paths: NotRequired[int]
     """
-    Positive simulation count when needed. Defaults to 4096.
+    Requested paths, at least one even for analytic forecasts. Defaults to 4096
+    when deserializing. Only simulated forecasts consume the random stream.
     """
     periods: NotRequired[list[int] | None]
     """
@@ -23898,6 +25215,9 @@ class ConditionalVarianceSpec(TypedDict):
 class ConfidenceGroup(TypedDict):
     """
     Surviving candidates at the requested level for one forecast series.
+
+    An empty retained set signals unavailable inference. When a test stops
+    without rejection, all remaining names stay in their original order.
     """
 
     retained: list[str]
@@ -23914,12 +25234,17 @@ class ConfidenceGroup(TypedDict):
     """
     unavailable: NotRequired[str | None]
     """
-    Reason a confidence set could not be constructed.
+    Absent for an estimated set. Otherwise explains why this group lacks
+    support, such as a gap in origins or insufficient block coverage.
     """
 
 class Conley(TypedDict):
     """
     Spatial and optional time taper. Self pairs always receive unit weight.
+
+    A spatial weight is multiplied by the time taper when both time controls are present.
+    Repeated periods and irregular spacing use the absolute difference of the supplied
+    period codes.
     """
 
     bartlett: bool
@@ -23928,7 +25253,8 @@ class Conley(TypedDict):
     """
     coordinates: list[list[float]]
     """
-    One location per observation, in regression order.
+    One finite pair per regression row. Supply planar `[x, y]` or `[latitude,
+    longitude]` in degrees, within ±90° and ±180° respectively.
     """
     cutoff: float
     """
@@ -23936,7 +25262,9 @@ class Conley(TypedDict):
     """
     max_lag: NotRequired[int | None]
     """
-    Maximum lag L, with time weight 1 - lag/(L+1) inside the window.
+    Maximum lag L in grid periods. Weight each pair by `1 - lag/(L+1)` through L and
+    zero beyond. Set L to zero for same-period pairs only. Omit both time fields for
+    purely spatial weights.
     """
     metric: DistanceMetric
     """
@@ -23944,7 +25272,8 @@ class Conley(TypedDict):
     """
     periods: NotRequired[list[int] | None]
     """
-    Integer observation periods. Omit both time fields for purely spatial dependence.
+    Integer grid position per observation. Supply with `max_lag` or omit both to
+    ignore time separation.
     """
 
 class ContinuousSpec(TypedDict):
@@ -23954,7 +25283,8 @@ class ContinuousSpec(TypedDict):
 
     assets: list[float]
     """
-    Increasing liquid grid in consumption units, first node is the borrowing limit.
+    At least two strictly increasing liquid holdings in consumption units. The
+    first node sets the borrowing limit.
     """
     boundary_tolerance: float
     """
@@ -23962,15 +25292,17 @@ class ContinuousSpec(TypedDict):
     """
     discount: float
     """
-    Positive instantaneous subjective discount rate.
+    Positive instantaneous discount rate in the time units of the income generator.
     """
     generator: list[list[float]]
     """
-    Row generator with nonnegative off-diagonal intensities and zero row sums.
+    Square generator with one row per current income state. Off-diagonal entries
+    are nonnegative jump intensities to destination states. Choose diagonal entries
+    so each row sums to zero within 1e-12.
     """
     illiquid: NotRequired[IlliquidGrid | None]
     """
-    Optional second asset and costly transfer menu.
+    Illiquid stock and transfer menu. Omit to allow only liquid saving.
     """
     income: list[float]
     """
@@ -23991,7 +25323,8 @@ class ContinuousSpec(TypedDict):
     """
     step: float
     """
-    Positive interval length in time units.
+    Positive length of each announced productivity interval in generator time
+    units. Required even for a stationary solve.
     """
     tolerance: float
     """
@@ -24110,11 +25443,12 @@ class CountFit(TypedDict):
     """
     coefficients: list[float]
     """
-    Log-rate coefficients in name order.
+    Log-rate coefficients excluding the known log exposure and fixed offset.
     """
     covariance: list[list[float]]
     """
-    Model-based covariance for the coefficients.
+    Model-based covariance of the log-rate coefficients, with `names` on
+    both axes. The NB2 dispersion estimate has no row or column here.
     """
     dispersion: NotRequired[DispersionTest | None]
     """
@@ -24138,11 +25472,11 @@ class CountFit(TypedDict):
     """
     model: CountModel
     """
-    Fitted count distribution.
+    Fitted family defining the variance and overdispersion test.
     """
     names: list[str]
     """
-    Intercept and slope labels.
+    Intercept then slope labels indexing both covariance matrices.
     """
     rate_ratios: list[float]
     """
@@ -24160,15 +25494,17 @@ class CounterfactualFit(TypedDict):
 
     active_lower: list[int]
     """
-    Zero-based binding floor indices.
+    Zero-based positions in `instruments` where the chosen shift meets its floor.
+    Empty if no floor binds.
     """
     active_upper: list[int]
     """
-    Zero-based binding cap indices.
+    Zero-based positions in `instruments` where the chosen shift meets its cap. A
+    fixed shift can appear in both active sets.
     """
     bank: NotRequired[BankFit | None]
     """
-    Model-selection diagnostics.
+    Candidate weights and conditional diagnostics only for a supplied model bank.
     """
     baseline_loss: float
     """
@@ -24184,7 +25520,9 @@ class CounterfactualFit(TypedDict):
     """
     errors: list[float]
     """
-    Signed equation discrepancies, stacked by posterior support point.
+    Signed equation discrepancies stacked by support point. Rule residuals
+    use equation units. In the absence of a rule the entries are weighted
+    deviations from target. Neither includes the support probability factor.
     """
     exact: bool
     """
@@ -24192,7 +25530,7 @@ class CounterfactualFit(TypedDict):
     """
     instruments: list[str]
     """
-    Column order.
+    Instrument labels in response-column and shift-vector order.
     """
     loss: float
     """
@@ -24200,23 +25538,26 @@ class CounterfactualFit(TypedDict):
     """
     lower: NotRequired[list[float] | None]
     """
-    Lower endpoint of the conditional path for the signed response box.
+    Lower endpoints in date then outcome order at the chosen shifts. Absent without
+    a response interval.
     """
     moments: NotRequired[PolicyMoments | None]
     """
-    Wold second moments and forecast information diagnostics.
+    Wold second moments and forecast information diagnostics. Absent when the
+    request omits `wold`.
     """
     outcomes: list[str]
     """
-    Outcome order per date.
+    Outcome labels repeated in this order within each date block of the path and
+    response rows.
     """
     path: list[float]
     """
-    Probability-weighted counterfactual path.
+    Mean outcome path across support points, stacked by caller date then outcome.
     """
     plans: list[PolicyPlan]
     """
-    Subsequent policy decisions.
+    One plan per requested revision in chronological order, empty without revisions.
     """
     rank: int
     """
@@ -24232,19 +25573,19 @@ class CounterfactualFit(TypedDict):
     """
     spanning_error: NotRequired[float | None]
     """
-    Maximum residual of the supplied direction menu against the reference span.
+    Maximum projection residual against the reference span, absent without comparison directions.
     """
     uncertainty: NotRequired[ProjectionRisk | None]
     """
-    Parameter and model uncertainty, if evaluated.
+    Dispersion and regret when ordinary draws or a model bank were supplied.
     """
     units: list[str]
     """
-    Shift units per column.
+    Physical unit of each shift in the same order as the instrument names.
     """
     upper: NotRequired[list[float] | None]
     """
-    Corresponding upper endpoint.
+    Upper endpoint in the same path order, absent together with the lower endpoint.
     """
     vintage: int
     """
@@ -24282,6 +25623,23 @@ Covariance: TypeAlias = (
 )
 """
 Sampling covariance of the coefficient vector.
+
+Choose the independent, serial or clustered score model before fitting. Only the
+clustered estimators accept group arrays. HAC matches observed lags using the period
+ordinals supplied to [`crate::LinearSpec`].
+
+# References
+
+* White (1980), [A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct
+  Test for Heteroskedasticity](https://doi.org/10.2307/1912934). The HC0 estimator uses
+  unadjusted influence products.
+* Newey and West (1987), [A Simple, Positive Semi-Definite, Heteroskedasticity and
+  Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). Bartlett
+  HAC is one of the available kernels.
+* Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust
+  Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). For
+  cluster tests the smallest marginal cluster count determines the reference degrees of
+  freedom.
 """
 
 class DatasetEntry(TypedDict):
@@ -24311,7 +25669,8 @@ class DatasetEntry(TypedDict):
     """
     first_subperiod: NotRequired[int | None]
     """
-    First calendar month or quarter, one for annual data.
+    One-based starting month or quarter, one for annual data, absent
+    for cross sections and input-output accounts.
     """
     first_year: NotRequired[int | None]
     """
@@ -24327,7 +25686,7 @@ class DatasetEntry(TypedDict):
     """
     key: DatasetKey
     """
-    Stable dataset name.
+    Stable key identifying the release family when querying [`crate::dataset()`].
     """
     licence: str
     """
@@ -24375,12 +25734,19 @@ class DatasetEntry(TypedDict):
 class DatasetFile(TypedDict):
     """
     Caller-owned CSV and independent pin for one normalized release.
+
+    Supply source, licence and permitted-use statements separately from
+    the CSV. Each must contain 1–1024 UTF-8 bytes without surrounding
+    whitespace or control characters. The file digest excludes these
+    statements and the variable codebook.
     """
 
     bytes: list[int]
     """
-    Complete unquoted UTF-8 CSV bytes, up to 16 MiB. Each row starts
-    with key and vintage followed by axis labels and numeric fields.
+    Unquoted UTF-8 CSV, 1 byte to 16 MiB, without a byte order mark.
+    Records use LF or CRLF, at most 64 KiB per line with no empty lines.
+    The header begins `key,vintage`, then axis and measurement headings.
+    Repeat the release key and vintage on each observation row.
     """
     licence: str
     """
@@ -24422,7 +25788,9 @@ class DatasetSpec(TypedDict):
     """
     vintage: NotRequired[str | None]
     """
-    Exact release identifier. Requires a key.
+    Exact release identifier from [`crate::DatasetEntry::vintage`].
+    Requires a key even for metadata queries. Omit to inspect the
+    catalogue edition before supplying a file.
     """
 
 class DateMean(TypedDict):
@@ -24448,7 +25816,7 @@ class DateMean(TypedDict):
     """
     lower: NotRequired[float | None]
     """
-    Lower pointwise confidence bound in mean units.
+    Lower pointwise confidence bound in mean units, absent without a standard error.
     """
     mean: NotRequired[float | None]
     """
@@ -24460,7 +25828,8 @@ class DateMean(TypedDict):
     """
     p_value: NotRequired[float | None]
     """
-    Two-sided probability under the reported reference distribution.
+    Two-sided p-value for a zero mean, absent when the standard error is withheld. Direct
+    studies use a normal reference and automatic Parzen studies use Student’s t.
     """
     reference_df: NotRequired[float | None]
     """
@@ -24477,7 +25846,8 @@ class DateMean(TypedDict):
     """
     std_error: NotRequired[float | None]
     """
-    Calendar HAC standard error, adjusted for demeaning for automatic Parzen studies.
+    Calendar HAC standard error of the mean, absent when support or variation is
+    insufficient. Automatic Parzen studies adjust for demeaning.
     """
     unavailable: NotRequired[str | None]
     """
@@ -24485,7 +25855,7 @@ class DateMean(TypedDict):
     """
     upper: NotRequired[float | None]
     """
-    Upper pointwise confidence bound in mean units.
+    Upper pointwise confidence bound in mean units, absent without a standard error.
     """
 
 class DecompositionFitDict(TypedDict):
@@ -24523,7 +25893,7 @@ class DecompositionFitDict(TypedDict):
     """
     method: OutputDecomposition
     """
-    Difference or ratio convention.
+    Additive effects have neutral value zero and multiplicative effects one.
     """
     mix: NotRequired[list[float] | None]
     """
@@ -24535,11 +25905,11 @@ class DecompositionFitDict(TypedDict):
     """
     sectors: list[str]
     """
-    Common labels in base-period order.
+    Sector order for both years and all effects, taken from the base table.
     """
     technology: list[float]
     """
-    Effect of changing total requirements.
+    Sector contributions of changing the total requirements matrix alone.
     """
 
 class DefaultFit(TypedDict):
@@ -24565,7 +25935,7 @@ class DefaultFit(TypedDict):
     """
     income: list[float]
     """
-    Income levels labelling rows.
+    Current income levels indexing borrower decisions, prices and exclusion values.
     """
     iterations: int
     """
@@ -24605,7 +25975,8 @@ class DefaultFit(TypedDict):
     """
     study: NotRequired[DefaultStudy | None]
     """
-    Optional simulated moments and complete-window event profiles.
+    Retained-sample moments and complete event profiles. Absent when simulation was
+    omitted.
     """
     values: list[list[float]]
     """
@@ -24685,7 +26056,7 @@ class DensityFit(TypedDict):
     """
     n_obs: int
     """
-    Number of equally weighted observations.
+    Total number of equally weighted observations, counting duplicates.
     """
 
 class DiagnosticFit(TypedDict):
@@ -24695,7 +26066,7 @@ class DiagnosticFit(TypedDict):
 
     denominator_df: NotRequired[int | None]
     """
-    Residual degrees of freedom for RESET.
+    Residual degrees of freedom for RESET, absent for all other tests.
     """
     df: NotRequired[int | None]
     """
@@ -24703,7 +26074,7 @@ class DiagnosticFit(TypedDict):
     """
     law: DiagnosticLaw
     """
-    Reference law and tail convention.
+    Reference distribution and tail convention used for `p_value`.
     """
     n_obs: int
     """
@@ -24715,7 +26086,7 @@ class DiagnosticFit(TypedDict):
     """
     statistic: float
     """
-    Dimensionless test statistic.
+    Dimensionless statistic interpreted using `law` and the applicable degrees of freedom.
     """
     test: DiagnosticTest
     """
@@ -24729,7 +26100,7 @@ class DidCell(TypedDict):
 
     cohort: int
     """
-    Calendar period of first exposure.
+    First calendar period in which this cohort receives treatment.
     """
     effect: DidEstimate
     """
@@ -24819,7 +26190,7 @@ class DiscontinuityFit(TypedDict):
     """
     degree: int
     """
-    Main fit degree.
+    Polynomial degree for the main estimate, one less than the bias pilot.
     """
     fit: RdFit
     """
@@ -24827,7 +26198,7 @@ class DiscontinuityFit(TypedDict):
     """
     kernel: CutoffKernel
     """
-    Kernel used on both sides.
+    Weight profile shared by the two sides and both polynomial windows.
     """
 
 class DistributionFit(TypedDict):
@@ -24911,7 +26282,7 @@ class DsgeVarFit(TypedDict):
     """
     points: list[DsgeVarPosterior]
     """
-    Conditional results in prior order.
+    One conditional posterior per input support point in the original prior order.
     """
     responses: list[float]
     """
@@ -24923,7 +26294,7 @@ class DsgeVarFit(TypedDict):
     """
     variables: list[str]
     """
-    Ordered series labels.
+    Observed series in the order shared by equations and response rows.
     """
 
 class DynamicFactorSpec(TypedDict):
@@ -24942,7 +26313,7 @@ class DynamicFactorSpec(TypedDict):
     """
     first_month: int
     """
-    First inclusive monthly ordinal in the estimation grid.
+    First inclusive monthly ordinal of a grid spanning at least three months.
     """
     last_month: int
     """
@@ -24950,7 +26321,8 @@ class DynamicFactorSpec(TypedDict):
     """
     max_iterations: int
     """
-    Positive limit on expectation-maximization updates.
+    Positive EM update budget per estimation cutoff. Exhaustion before
+    convergence fails the fit.
     """
     releases: list[FactorRelease]
     """
@@ -24989,7 +26361,7 @@ class DynamicPanelFit(TypedDict):
     """
     df: int
     """
-    Instrument count minus parameter count.
+    Hansen degrees of freedom after reduction, equal to retained instruments minus slopes.
     """
     entities: int
     """
@@ -24997,7 +26369,8 @@ class DynamicPanelFit(TypedDict):
     """
     hansen_j: NotRequired[float | None]
     """
-    Efficient quadratic form of summed issuer moments for overidentified two-step fits.
+    Efficient quadratic form of summed issuer moments. Absent for
+    one-step fits or when the retained instruments exactly identify the slopes.
     """
     instrument_rows: list[int]
     """
@@ -25014,7 +26387,7 @@ class DynamicPanelFit(TypedDict):
     """
     p_value: NotRequired[float | None]
     """
-    Upper-tail chi-square probability for Hansen's test.
+    Upper-tail chi-square probability, present only when `hansen_j` is available.
     """
     residuals: list[float]
     """
@@ -25035,7 +26408,7 @@ class DynamicPanelFit(TypedDict):
     """
     unavailable: NotRequired[str | None]
     """
-    Reason for withholding the overidentification test.
+    Reason Hansen inference is absent for one-step or exactly identified estimates.
     """
     uncertainty_unavailable: NotRequired[str | None]
     """
@@ -25155,11 +26528,13 @@ class EcmSpec(TypedDict):
 
     future_x: list[float]
     """
-    Assumed future hedge levels starting one step after training. Empty for estimation only.
+    Finite hedge scenario in the same units as `x`, one level per forecast period starting
+    immediately after training. Leave empty for estimation only.
     """
     lags: int
     """
-    Number of lagged changes of each series in the second step. Zero is allowed.
+    Number `q` of lagged changes of each series. Supply more than `3q + 4` level pairs to
+    fit the change equation. Zero retains the current hedge change and previous spread.
     """
     relation: EngleGrangerSpec
     """
@@ -25167,7 +26542,8 @@ class EcmSpec(TypedDict):
     """
     x: list[float]
     """
-    Weakly exogenous hedge levels on the same dates, in one consistent unit.
+    One finite hedge level per dependent level, in fixed units on the same dates.
+    Conditional projections assume this leg is weakly exogenous.
     """
     y: list[float]
     """
@@ -25185,7 +26561,7 @@ class EncompassingGroup(TypedDict):
     """
     tests: list[EncompassingTest]
     """
-    Ordered model pairs. Empty if no origins matched.
+    Baseline then challenger in model order, excluding self-pairs. Empty without matches.
     """
 
 class EstimatedParameter(TypedDict):
@@ -25199,7 +26575,8 @@ class EstimatedParameter(TypedDict):
     """
     prior: NotRequired[StructuralPrior | None]
     """
-    Independent density. Mandatory for posterior estimation and sampling.
+    Independent density. Required for posterior modes, MCMC and tempering.
+    Omit for a pure likelihood evaluation or fit without prior diagnostics.
     """
 
 class EvaluateMigrationSpec(TypedDict):
@@ -25235,7 +26612,8 @@ class EvaluateSurvivalSpec(TypedDict):
     """
     cause: ExitCause
     """
-    Target exit. Other first exits are controls in the probability forecast.
+    Target exit, necessarily `Default` for borrowers. Competing first
+    exits count as controls in facility forecasts.
     """
     horizon: int
     """
@@ -25261,7 +26639,8 @@ class EventEvaluationSpec(TypedDict):
     """
     capacity: int
     """
-    Maximum number of reviews available on each decision date, across segments.
+    Positive limit per queue on each decision date, shared across segments.
+    A pending or censored review occupies a slot even when excluded from scoring.
     """
     outcome: str
     """
@@ -25269,7 +26648,8 @@ class EventEvaluationSpec(TypedDict):
     """
     rows: list[EventObservation]
     """
-    One forecast per entity and decision date in original input order.
+    Nonempty list of forecasts, at most one per entity and decision
+    date. Preserve source order for the returned allocation records.
     """
 
 class EventMetrics(TypedDict):
@@ -25312,7 +26692,7 @@ class EventMetrics(TypedDict):
     """
     observed: int
     """
-    Number of realized events.
+    Number of scored decisions followed by an event in their own window.
     """
     observed_rate: NotRequired[float | None]
     """
@@ -25342,7 +26722,7 @@ class ExhibitBand(TypedDict):
 
     kind: ExhibitInterval
     """
-    Statistical meaning of these limits.
+    Interpretation shared by all nonmissing endpoint pairs along this path.
     """
     level: NotRequired[float | None]
     """
@@ -25392,7 +26772,7 @@ class Censored(TypedDict):
     """
     unit: str
     """
-    Observed outcome unit.
+    Unit of expected outcomes on the observed measurement scale.
     """
 
 class ExhibitDataCensored(TypedDict):
@@ -25405,7 +26785,7 @@ class ExhibitDataCensored(TypedDict):
 class Rolling(TypedDict):
     fit: RollingFit
     """
-    Stored coefficients and confidence limits.
+    Coefficients and stored limits aligned with the fitted window end periods.
     """
     units: list[str]
     """
@@ -25467,7 +26847,8 @@ class Dynamics(TypedDict):
     """
     units: list[str]
     """
-    Measurement units in variable order.
+    One unit per structural variable in solution order. Variance
+    shares use fractions regardless of the variable units.
     """
     view: ExhibitDynamicView
     """
@@ -25488,7 +26869,7 @@ class Bvar(TypedDict):
     """
     units: list[str]
     """
-    Measurement units in model order.
+    One original measurement unit per forecast variable in model order.
     """
 
 class ExhibitDataBvar(TypedDict):
@@ -25578,7 +26959,7 @@ class Kalman(TypedDict):
     """
     units: list[str]
     """
-    One measurement unit per supplied name.
+    One unit per name, in state order for estimates or measurement order for forecasts.
     """
     view: ExhibitStateView
     """
@@ -25637,7 +27018,8 @@ class ExhibitDataCorrelogram(TypedDict):
 class Spectrum(TypedDict):
     cross_unit: NotRequired[str | None]
     """
-    Unit of cross power, required for a two-series fit.
+    Unit shared by the real and imaginary cross-power components.
+    Required for two series and omitted for a single series.
     """
     fit: SpectrumFit
     """
@@ -25645,11 +27027,13 @@ class Spectrum(TypedDict):
     """
     gain_unit: NotRequired[str | None]
     """
-    Response unit divided by input unit, required for a two-series fit.
+    Response unit divided by input unit. Required for two series
+    and omitted for a single series. Phase remains in radians.
     """
     other_power_unit: NotRequired[str | None]
     """
-    Unit for input power, required for a two-series fit.
+    Input power unit on the same spectral scale as `power_unit`.
+    Required for two series and omitted for a single series.
     """
     power_unit: str
     """
@@ -25670,7 +27054,7 @@ class Policy(TypedDict):
     """
     units: list[str]
     """
-    Measurement units in outcome order.
+    One original unit per policy outcome in the order of `fit.outcomes`.
     """
 
 class ExhibitDataPolicy(TypedDict):
@@ -25715,11 +27099,11 @@ class ExhibitSeries(TypedDict):
     """
     group: NotRequired[str | None]
     """
-    Optional cohort, regime or scenario.
+    Cohort, regime or scenario key, absent on ungrouped paths.
     """
     shock: NotRequired[str | None]
     """
-    Optional impulse or intervention label.
+    Impulse or intervention label, absent when the path has no shock axis.
     """
     unit: str
     """
@@ -25727,19 +27111,22 @@ class ExhibitSeries(TypedDict):
     """
     variable: str
     """
-    Exact outcome or statistic name.
+    Exact outcome or statistic label used for selection and grouping.
     """
     x: list[float]
     """
-    Strictly increasing horizontal coordinates in the exhibit's x unit.
+    Nonempty, finite and strictly increasing coordinates in the common
+    horizontal unit. Keep the coordinate even when its estimate is absent.
     """
     x_labels: NotRequired[list[str] | None]
     """
-    Optional category names aligned with x, for example industry labels.
+    Optional distinct category names, one per coordinate. Paths sharing
+    a categorical axis must agree on both coordinates and labels.
     """
     y: list[float | None]
     """
-    Original estimates aligned with x, preserving absent points.
+    One finite estimate or explicit gap per coordinate. A gap requires
+    both corresponding interval endpoints to be absent.
     """
 
 class ExpectationSpec(TypedDict):
@@ -25762,7 +27149,10 @@ class ExpectationSpec(TypedDict):
     """
     tolerance: NotRequired[float | None]
     """
-    Positive absolute/relative refinement target. Omit for a fixed rule.
+    Omit for a fixed rule. A finite positive tolerance requires each
+    successive estimate to change by at most this fraction of the
+    larger of one and its absolute size. Starting at the highest order
+    leaves no second estimate and cannot establish convergence.
     """
 
 class Extraction(TypedDict):
@@ -25802,7 +27192,7 @@ class FacilityPathFit(TypedDict):
     """
     facility: str
     """
-    Individual loan spell identifier.
+    Identifier of the original loan spell, which ends on refinancing.
     """
     issuer: str
     """
@@ -25810,7 +27200,7 @@ class FacilityPathFit(TypedDict):
     """
     scenario: str
     """
-    Common scenario name.
+    Scenario label shared by the borrower and facility projections.
     """
 
 class FactorBlock(TypedDict):
@@ -25820,7 +27210,8 @@ class FactorBlock(TypedDict):
 
     cap: int
     """
-    Positive upper bound on retained factors.
+    Positive upper bound on retained factors, at most the smaller of the
+    block width and the number of dates minus one.
     """
     columns: list[int]
     """
@@ -25846,7 +27237,8 @@ class FactorForecast(TypedDict):
     """
     lags: int
     """
-    Number of preceding score vectors in each equation.
+    Positive number of previous score vectors per equation. These initial
+    dates condition the VAR and leave the forecast origin unchanged.
     """
     level: float
     """
@@ -25896,11 +27288,12 @@ class FactorSystemSpec(TypedDict):
 
     allowed: list[list[bool]]
     """
-    Series by factor. False fixes this coefficient at zero.
+    One row per series and one column per factor, with at least one true
+    entry per row. False fixes the corresponding loading at zero.
     """
     autoregressive: list[bool]
     """
-    Include an additional monthly AR(1) idiosyncratic state for each true entry.
+    One flag per series. Each true entry adds a monthly AR(1) idiosyncratic state.
     White measurement noise remains at the publication frequency.
     """
     horizon: int
@@ -25925,7 +27318,8 @@ class FactorSystemSpec(TypedDict):
     """
     transition_lags: NotRequired[int | None]
     """
-    Positive lag order of an unrestricted monthly factor VAR with correlated innovations.
+    Positive lag order of an unrestricted monthly factor VAR with correlated
+    innovations. It must be shorter than the panel in months.
     Omit for independent AR(1) factors with unit innovation variance.
     """
 
@@ -25944,11 +27338,11 @@ class FactorVarFit(TypedDict):
     """
     n_obs: int
     """
-    Dates remaining after initial lags.
+    Number of transition response dates after removing the initial lags.
     """
     panel_names: list[str]
     """
-    Original panel labels.
+    Measurement labels in the column order of projected panel forecasts.
     """
     path: FactorVarPath
     """
@@ -25989,7 +27383,8 @@ class FamaMacBethFit(TypedDict):
 
     delays: list[FamaMacBethDelay]
     """
-    Results sorted by entry delay.
+    One result per delay present in the panel, sorted by waiting time. Delays are never
+    pooled for estimation.
     """
     horizon: int
     """
@@ -26001,7 +27396,7 @@ class FamaMacBethFit(TypedDict):
     """
     spec: FamaMacBethSpec
     """
-    Bandwidth and interval coverage.
+    Calendar lag cutoff and pointwise confidence level applied to each coefficient mean.
     """
 
 class FeSpec(TypedDict):
@@ -26011,7 +27406,8 @@ class FeSpec(TypedDict):
 
     covariance: Covariance
     """
-    Classical, entity-clustered or entity-period-clustered CR0 or CR1 inference.
+    Classical inference or CR0 or CR1 clustering by entity alone or jointly
+    by entity and period. Clusters are formed after pruning.
     """
     level: float
     """
@@ -26019,11 +27415,13 @@ class FeSpec(TypedDict):
     """
     names: list[str]
     """
-    Unique slope labels in predictor order. The effects absorb the constant.
+    One nonblank slope label per predictor, unique after trimming. Reserve
+    `intercept` because the effects absorb the constant.
     """
     panel: PanelIndex
     """
-    Entity and date keys for the rows of the response and predictors.
+    One entity and date per outcome. Enable `time_effects` to absorb date
+    indicators alongside entity intercepts.
     """
 
 class FilterResponseFit(TypedDict):
@@ -26033,15 +27431,15 @@ class FilterResponseFit(TypedDict):
 
     filter: ResponseFilter
     """
-    Filter and supplied parameters.
+    Filter definition and parameter settings used at every frequency.
     """
     frequency: list[float]
     """
-    Frequencies in cycles per observation.
+    Evaluation grid in cycles per observation, preserving request order.
     """
     gain: list[float]
     """
-    Dimensionless amplitude response.
+    Absolute amplitude ratio of output to input for each frequency.
     """
     imaginary: list[float]
     """
@@ -26053,7 +27451,7 @@ class FilterResponseFit(TypedDict):
     """
     real: list[float]
     """
-    Signed in-phase weights.
+    Real part of the response at each frequency, retaining its sign.
     """
 
 class FilterResponseSpec(TypedDict):
@@ -26063,11 +27461,11 @@ class FilterResponseSpec(TypedDict):
 
     filter: ResponseFilter
     """
-    Selected filter and its parameters.
+    Theoretical filter and parameters in observation-period units.
     """
     frequency: list[float]
     """
-    Increasing frequencies in cycles per observation from zero to 0.5.
+    Nonempty, strictly increasing grid in cycles per observation between zero and 0.5 inclusive.
     """
 
 class FoldsFit(TypedDict):
@@ -26077,7 +27475,8 @@ class FoldsFit(TypedDict):
 
     folds: list[TimeFold]
     """
-    Walk-forward partitions in chronological order.
+    One partition per requested origin in increasing date order. Empty for a
+    refit-only schedule.
     """
     holdout: list[int]
     """
@@ -26119,12 +27518,12 @@ class FootprintChange(TypedDict):
     """
     year: int
     """
-    Year of the comparison account.
+    Calendar year of the later table used to compute this change.
     """
 
 class FootprintPeriod(TypedDict):
     """
-    Additional observation for structural decomposition.
+    Later monetary accounts and physical indicators for the same production network.
     """
 
     satellites: list[Satellite]
@@ -26143,7 +27542,8 @@ class FootprintSpec(TypedDict):
 
     current: NotRequired[FootprintPeriod | None]
     """
-    Optional later year for additive polar decomposition.
+    Optional later year for additive polar decomposition. Use the same
+    geographic scope, monetary unit and valuation as in the base year.
     """
     demand_shock: NotRequired[list[list[float]] | None]
     """
@@ -26152,16 +27552,19 @@ class FootprintSpec(TypedDict):
     """
     factors: NotRequired[list[FootprintFactor] | None]
     """
-    Ordered polar switches. Default intensity, technology, final demand.
+    Ordered polar switches for a period comparison only. The default order
+    is intensity, technology, final demand.
     Replace final demand with level, mix and destination for positive use totals.
     """
     industry_map: NotRequired[dict[str, str] | None]
     """
-    Original industry to combined industry on both production axes.
+    Combine industries on both production axes and sum their physical
+    flows. Omission and unlisted keys preserve original industries.
     """
     region_map: NotRequired[dict[str, str] | None]
     """
-    Original region to combined region on both axes. Unlisted labels stay unchanged.
+    Map producer and destination regions in both periods before computing
+    intensities. Omission and unlisted keys preserve original region labels.
     """
     satellites: list[Satellite]
     """
@@ -26169,12 +27572,17 @@ class FootprintSpec(TypedDict):
     """
     table: RegionalTable
     """
-    Balanced regional accounts, with suppliers in rows and destinations in columns.
+    Base monetary accounts. Use the sector and final-use key order here
+    for all base indicators and for both axes of the optional demand shock.
     """
 
 class ForecastCohort(TypedDict):
     """
     Descriptive distribution checks and equal-issuer accuracy on one comparable cohort.
+
+    Per-model interval and quantile checks pool observations. Pairwise
+    comparisons first average within issuer and then give issuers equal
+    weight. Quantile support may differ from point support.
     """
 
     cohort: str
@@ -26207,7 +27615,7 @@ class ForecastCohort(TypedDict):
     """
     matched: int
     """
-    Number of matched issuer-period observations.
+    Number of matched issuer-period observations on common point support.
     """
     post_close: bool
     """
@@ -26237,11 +27645,18 @@ class ForecastCohort(TypedDict):
 class ForecastEvaluationSpec(TypedDict):
     """
     Inputs for one reproducible as-of comparison over rolling origins.
+
+    [`crate::evaluate_forecasts()`] expects at least two models and one
+    schedule. [`crate::recalibrate()`] uses the same archive with exactly
+    one model and no bootstrap. Include dated base releases for tests
+    requiring verified reporting depth.
     """
 
     actuals: list[ForecastActual]
     """
-    Dated outcomes and revisions. May be empty before the first publication.
+    Dated outcomes and revisions, including any named base releases.
+    Use unique release IDs and distinct publication days per issuer,
+    target and fiscal period. May be empty without published actuals.
     """
     as_of: int
     """
@@ -26249,11 +27664,15 @@ class ForecastEvaluationSpec(TypedDict):
     """
     bootstrap: NotRequired[ForecastBootstrap | None]
     """
-    Optional common-date block bootstrap for cohort comparisons.
+    Supply [`crate::ForecastBootstrap`] for paired 95% cohort intervals
+    on balanced dates with adequate block support. Omit for descriptive
+    cohort results. This does not control the issuer-level Bartlett tests.
     """
     forecasts: list[ForecastPoint]
     """
-    Frozen attempts, possibly empty. Missing models remain visible as exclusions.
+    At most one [`crate::ForecastPoint`] per model and schedule ID,
+    in any order. An explicit failure is distinguished from an omitted
+    attempt. Both prevent a complete match for that comparison.
     """
     loss: NotRequired[ForecastLoss]
     """
@@ -26261,7 +27680,7 @@ class ForecastEvaluationSpec(TypedDict):
     """
     models: list[str]
     """
-    Ordered list of at least two unique nonblank names. Every comparison requires all named models.
+    Ordered unique nonblank names. Each scored comparison requires all named models.
     The key `__proto__` is reserved for JavaScript object transport.
     """
     policy: NotRequired[ReleasePolicy]
@@ -26270,7 +27689,10 @@ class ForecastEvaluationSpec(TypedDict):
     """
     schedule: list[ForecastSchedule]
     """
-    Required schedule. Each row expects every named model at one common cutoff.
+    One [`crate::ForecastSchedule`] per expected comparison. Use unique
+    IDs and distinct combinations of issuer, target, scenario, slot,
+    target period, decision and cutoff. Origin and target period ends
+    must agree across all rows on the same issuer's calendar.
     """
 
 class ForecastExplanationDict(TypedDict):
@@ -26284,7 +27706,7 @@ class ForecastExplanationDict(TypedDict):
     """
     decision: int
     """
-    Original decision day since 1970-01-01.
+    Original decision date in whole days since 1970-01-01, before first publication.
     """
     error: NotRequired[ForecastErrorBreakdown | None]
     """
@@ -26310,23 +27732,33 @@ class ForecastExplanationDict(TypedDict):
 class ForecastMatch(TypedDict):
     """
     Source rows for one scheduled comparison. All indices are zero-based.
+
+    Per-model vectors follow the input model order. Errors can be present
+    for successful attempts on an excluded row. Use `exclusion` to select
+    common support before aggregating errors.
     """
 
     actual_available: NotRequired[int | None]
     """
-    Publication day of the selected actual, in whole days since 1970-01-01.
+    Publication day since 1970-01-01, absent without a visible outcome.
     """
     actual_id: NotRequired[str | None]
     """
-    Stable identifier of the scored version.
+    Selected release ID, absent without a visible outcome.
     """
     actual_row: NotRequired[int | None]
     """
-    Input actual row selected by the release policy.
+    Selected release's input index, absent without a visible outcome.
+    """
+    actual_value: NotRequired[float | None]
+    """
+    Target value from `actual_id` in the scheduled units, absent before
+    publication. The release policy applies even on incomplete comparisons.
     """
     errors: list[float | None]
     """
-    Prediction minus realized outcome in target units for each available matched model.
+    Prediction minus selected actual in target units when both exist.
+    Check `exclusion` to distinguish scored errors from other attempts.
     """
     exclusion: NotRequired[ForecastExclusion | None]
     """
@@ -26334,11 +27766,11 @@ class ForecastMatch(TypedDict):
     """
     first_actual_id: NotRequired[str | None]
     """
-    Identifier of the first publication known at the scoring cutoff.
+    ID of the first visible publication, absent before any release.
     """
     first_actual_row: NotRequired[int | None]
     """
-    First actual input row, absent before publication.
+    First publication's input index, absent until a release is visible.
     """
     forecast_rows: list[int | None]
     """
@@ -26356,22 +27788,32 @@ class ForecastMatch(TypedDict):
     """
     Whether the decision was made after the target period closed.
     """
+    predictions: list[float | None]
+    """
+    Submitted point values in model order and target units. Missing or
+    failed attempts are null. Successful submissions remain visible
+    before publication and on comparisons excluded from scoring.
+    """
     reasons: list[str | None]
     """
     Missing or failed attempt reasons by model.
     """
     schedule: ForecastSchedule
     """
-    Original scheduled comparison item.
+    Copy of the decision and target metadata at this input index.
     """
     schedule_row: int
     """
-    Input schedule row before sorting.
+    Original zero-based schedule index, independent of result ordering.
     """
 
 class ForecastSummaryDict(TypedDict):
     """
     Accuracy and paired losses for a single series at one horizon.
+
+    Fiscal inference needs a positive horizon, pre-close decisions, a
+    common verified depth across every matched attempt, and more matched
+    observations than that depth. Individual tests can need further support.
     """
 
     cohort: str
@@ -26388,7 +27830,7 @@ class ForecastSummaryDict(TypedDict):
     """
     horizon: int
     """
-    Number of calendar periods ahead.
+    Fiscal target ordinal minus origin ordinal, distinct from reporting depth.
     """
     inference_unavailable: NotRequired[str | None]
     """
@@ -26424,7 +27866,7 @@ class ForecastSummaryDict(TypedDict):
     """
     slot: str
     """
-    Recurring update label.
+    Recurring decision slot, kept separate even for the same realization.
     """
     target: str
     """
@@ -26450,11 +27892,13 @@ class ForwardReturns(TypedDict):
     """
     horizon: int
     """
-    Number of periods held for every observation.
+    Common positive number of consecutive periods held after entry. This sets the minimum
+    lag coverage required by the direct studies.
     """
     names: list[str]
     """
-    Labels for predictors, excluding the regression intercept.
+    Nonblank predictor labels in row-value order, unique after trimming. Provide at least
+    one and exclude the reserved name `intercept`.
     """
     rows: list[ForwardRow]
     """
@@ -26472,7 +27916,8 @@ class ForwardSpec(TypedDict):
     """
     delays: list[int]
     """
-    Distinct nonnegative waiting periods before entry. Use `[0]` for immediate entry.
+    Nonempty list of distinct waiting periods before entry. Use `[0]` for immediate entry.
+    Delay `d` starts with the return ending at decision period plus `d + 1`.
     """
     horizon: int
     """
@@ -26480,15 +27925,20 @@ class ForwardSpec(TypedDict):
     """
     names: list[str]
     """
-    Unique nonempty characteristic names in signal column order.
+    One nonblank name per characteristic column, unique after trimming. Supply at least one
+    and reserve `intercept` for regression use.
     """
     returns: list[ReturnRelease]
     """
-    One-period realized returns with publication dates.
+    Realized one-period returns keyed by entity, period and publication date. Each key must
+    be unique. The latest vintage visible at `as_of` replaces earlier values even if
+    missing.
     """
     signals: list[SignalRelease]
     """
-    Decision snapshots, possibly including multiple vintages at different availability dates.
+    At least one decision snapshot. For each entity and decision period, use distinct
+    availability periods for revisions. The last snapshot visible at the decision determines
+    membership and all predictor cells.
     """
 
 class FrozenProjection(TypedDict):
@@ -26521,7 +27971,7 @@ class FundamentalnessFit(TypedDict):
     """
     distance: float
     """
-    Integrated squared generalized spectral distance.
+    Integrated squared generalized spectral distance using the requested Bartlett bandwidth.
     """
     information: list[InformationTest]
     """
@@ -26533,11 +27983,11 @@ class FundamentalnessFit(TypedDict):
     """
     p_value: float
     """
-    Upper-tail asymptotic standard normal probability.
+    Asymptotic standard normal upper-tail probability for the joint spectral test.
     """
     statistic: float
     """
-    Centered and standardized spectral statistic.
+    Spectral distance standardized using its estimated null mean and variance.
     """
     variance: float
     """
@@ -26555,11 +28005,11 @@ class GarchMidasFit(TypedDict):
     """
     forecast_long: float
     """
-    One-step slow variance.
+    Slow variance for the target date in squared decimal return units.
     """
     forecast_period: int
     """
-    Next trading date.
+    First future target date on the input publication calendar.
     """
     forecast_publication_days: list[int]
     """
@@ -26567,7 +28017,7 @@ class GarchMidasFit(TypedDict):
     """
     forecast_short: float
     """
-    One-step short multiplier.
+    Dimensionless multiplier after updating with the final observed return.
     """
     forecast_variance: float
     """
@@ -26591,11 +28041,11 @@ class GarchMidasFit(TypedDict):
     """
     parameters: GarchMidasParameters
     """
-    Fitted or supplied parameters.
+    Fixed or jointly estimated coefficients used throughout the retained sample.
     """
     periods: list[int]
     """
-    Dates of included returns.
+    Retained suffix of trading dates, after the driver warm-up.
     """
     persistence: float
     """
@@ -26653,12 +28103,16 @@ class GarchMidasSpec(TypedDict):
     """
     returns: list[float]
     """
-    Zero-mean decimal returns in period order.
+    One finite decimal return per trading date, already centered on the assumed zero mean.
     """
 
 class GarchSpec(TypedDict):
     """
     Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.
+
+    Use a fixed zero mean for centered innovations or estimate a constant
+    location with the variance dynamics. The shock distribution sets both
+    the likelihood and the absolute-shock centering term for EGARCH.
     """
 
     distribution: NotRequired[VolatilityDistribution]
@@ -26671,7 +28125,7 @@ class GarchSpec(TypedDict):
     """
     model: NotRequired[GarchModel]
     """
-    Equation for the conditional variance.
+    First-order variance recursion, symmetric GARCH by default.
     """
 
 class GeneralizedFactorsFit(TypedDict):
@@ -26771,12 +28225,15 @@ class GeneralizedFactorsSpec(TypedDict):
 
     auto_window: NotRequired[list[int] | None]
     """
-    At least two distinct trailing spans of three or more rows, instead of local_window.
+    Optional set of at least two distinct trailing spans of three or more
+    rows, mutually exclusive with `local_window`.
     The longest span plus its floored square root forms a pilot excluded from reported endpoints.
     """
     band: NotRequired[list[float] | None]
     """
-    Inclusive frequency interval in cycles per period in [0, 0.5]. Omit for all bins.
+    Inclusive frequency interval in cycles per period between zero and 0.5.
+    Include at least one grid frequency `k / (2 × bandwidth + 1)` for
+    the effective bandwidth. Omit for all bins.
     """
     bandwidth: int
     """
@@ -26800,7 +28257,8 @@ class GeneralizedFactorsSpec(TypedDict):
     """
     integrated: bool
     """
-    Estimate on first differences and accumulate fitted changes from an observed level.
+    Estimate on first differences and accumulate fitted changes from an
+    observed level. Requires all series to have a first-row anchor.
     """
     local_window: NotRequired[int | None]
     """
@@ -26828,7 +28286,8 @@ class GeneralizedFactorsSpec(TypedDict):
     """
     static_rank: NotRequired[int | None]
     """
-    Positive number of generalized directions for one-sided projection. Omit for all estimable directions.
+    Positive number of generalized directions for one-sided projection,
+    bounded by the number of series. Omit for all estimable directions.
     """
     values: list[list[float | None]]
     """
@@ -26860,7 +28319,7 @@ class GmmFit(TypedDict):
 
     coefficients: list[float]
     """
-    Structural parameters in original units.
+    Structural coefficients in `names` order, expressed per original regressor unit.
     """
     covariance: list[list[float]]
     """
@@ -26872,7 +28331,7 @@ class GmmFit(TypedDict):
     """
     hansen_j: NotRequired[float | None]
     """
-    N times the objective for an overidentified, two-step robust fit.
+    N times the objective, absent unless the two-step robust fit is overidentified.
     """
     instruments: list[str]
     """
@@ -26892,7 +28351,7 @@ class GmmFit(TypedDict):
     """
     p_value: NotRequired[float | None]
     """
-    Upper tail of the asymptotic chi-square law with `df` degrees of freedom.
+    Asymptotic chi-square upper-tail probability with `df` degrees of freedom, absent without Hansen's test.
     """
     rank: int
     """
@@ -26944,7 +28403,7 @@ class GoodnessFit(TypedDict):
 
     distribution: GoodnessDistribution
     """
-    Continuous null family.
+    Reference distribution determining the order of `parameters`.
     """
     exceedances: int
     """
@@ -26972,15 +28431,15 @@ class GoodnessFit(TypedDict):
     """
     simulations: int
     """
-    Number of completed replicates.
+    Number of completed null samples in the calibration.
     """
     statistic: float
     """
-    Dimensionless observed statistic.
+    Dimensionless observed discrepancy, with larger values indicating worse fit.
     """
     test: GoodnessTest
     """
-    Selected discrepancy.
+    Discrepancy used for both observed and simulated samples.
     """
 
 class GoodnessSpec(TypedDict):
@@ -26990,7 +28449,7 @@ class GoodnessSpec(TypedDict):
 
     distribution: GoodnessDistribution
     """
-    Candidate family and parameter order.
+    Candidate null family specifying the support and parameter order.
     """
     parameters: NotRequired[list[float] | None]
     """
@@ -27002,7 +28461,7 @@ class GoodnessSpec(TypedDict):
     """
     seed: int
     """
-    PCG seed, stream zero.
+    PCG stream-zero seed for the full sequence of null samples.
     """
     simulations: int
     """
@@ -27010,7 +28469,7 @@ class GoodnessSpec(TypedDict):
     """
     test: GoodnessTest
     """
-    Upper-tail test statistic to calibrate.
+    Upper-tail statistic to calibrate. Lilliefors requires a fitted normal or exponential null.
     """
 
 class HankPath(TypedDict):
@@ -27050,7 +28509,8 @@ class HankSpec(TypedDict):
 
     bank: HankBank
     """
-    Intermediation and loan demand parameters.
+    Stationary leverage, pricing, payout and firm demand parameters shared by both
+    policy paths.
     """
     counterfactual: NotRequired[HankRule | None]
     """
@@ -27060,20 +28520,21 @@ class HankSpec(TypedDict):
     """
     Stationary income process and household preferences. Supply a fixed real
     rate yielding positive aggregate savings. Omit household market, search,
-    sequence inputs and shocks. The household step controls the central
-    log-output differences used here, default 1e-5.
+    sequence inputs, curvature step and shocks. Set the household horizon to zero.
+    The household step controls central log-output differences, default 1e-5.
     """
     max_iterations: NotRequired[int]
     """
-    Maximum Newton updates for each rule, default 40.
+    Positive Newton update limit for each rule independently. Defaults to 40.
     """
     rule: HankRule
     """
-    Baseline policy rule.
+    Monetary rule applied to every date of the baseline experiment.
     """
     shocks: list[HankShock]
     """
-    One or more consecutive dates, including any desired recovery periods.
+    One row per period starting at date zero. Supply at least one row and
+    include any desired recovery periods with zero disturbances.
     """
     slope: float
     """
@@ -27081,7 +28542,8 @@ class HankSpec(TypedDict):
     """
     tolerance: NotRequired[float]
     """
-    Maximum absolute equilibrium residual, default 1e-9.
+    Absolute equilibrium residual tolerance in (0, 1), applied separately to each
+    rule. Defaults to 1e-9.
     """
 
 class HeckmanFit(TypedDict):
@@ -27103,7 +28565,7 @@ class HeckmanFit(TypedDict):
     """
     method: HeckmanMethod
     """
-    Estimator used.
+    Fitted estimator determining the covariance and likelihood conventions.
     """
     mills_coefficient: float
     """
@@ -27111,7 +28573,7 @@ class HeckmanFit(TypedDict):
     """
     names: list[str]
     """
-    Outcome coefficient labels, intercept first.
+    Outcome coefficient labels indexing both covariance axes, with intercept first.
     """
     rho: float
     """
@@ -27119,11 +28581,11 @@ class HeckmanFit(TypedDict):
     """
     selected: int
     """
-    Number of observed outcomes.
+    Rows with an observed outcome entering the selected regression.
     """
     selection_coefficients: list[float]
     """
-    Selection probit coefficients.
+    Probit coefficients in `selection_names` order, on the unit-normal latent scale.
     """
     selection_covariance: list[list[float]]
     """
@@ -27131,7 +28593,7 @@ class HeckmanFit(TypedDict):
     """
     selection_names: list[str]
     """
-    Selection coefficient labels, intercept first.
+    Probit coefficient labels indexing both selection covariance axes, with intercept first.
     """
     sigma: float
     """
@@ -27149,7 +28611,7 @@ class HouseholdChoiceFit(TypedDict):
     """
     assets: float
     """
-    Average end-of-period liquid assets.
+    Population average liquid asset choice, in consumption goods.
     """
     bellman_error: float
     """
@@ -27161,31 +28623,32 @@ class HouseholdChoiceFit(TypedDict):
     """
     consumption: float
     """
-    Average consumption.
+    Mean spending on consumption in goods across states and chosen actions.
     """
     distribution: list[float]
     """
-    Stationary probability by joint state.
+    Invariant mass in the same flattened order as `value`, summing to one over all
+    joint states.
     """
     distribution_error: float
     """
-    L1 stationarity error.
+    L1 discrepancy between the reported mass and one further policy update.
     """
     distribution_iterations: int
     """
-    Histogram iterations.
+    Number of policy-induced updates used to find the invariant population.
     """
     employment: float
     """
-    Share working.
+    Population fraction choosing work, one when participation is fixed.
     """
     illiquid_assets: float
     """
-    Average end-of-period illiquid assets.
+    Population average illiquid position after current stock adjustments.
     """
     iterations: int
     """
-    Bellman evaluations.
+    Number of Bellman evaluations during value iteration.
     """
     resource_error: float
     """
@@ -27211,7 +28674,7 @@ class HouseholdChoiceSpec(TypedDict):
     """
     beta: float
     """
-    Discount factor in (0,1).
+    One-period weight on continuation utility, strictly between zero and one.
     """
     grid: list[float]
     """
@@ -27231,7 +28694,9 @@ class HouseholdChoiceSpec(TypedDict):
     """
     initial: NotRequired[list[float] | None]
     """
-    Optional unit mass in state, illiquid, liquid order for multiple recurrent classes.
+    One probability per joint state, summing to one across income, illiquid stock
+    and liquid assets with liquid assets varying fastest. Omit for a unique
+    invariant class.
     """
     participation: NotRequired[Participation | None]
     """
@@ -27247,21 +28712,27 @@ class HouseholdChoiceSpec(TypedDict):
     """
     taste_scale: NotRequired[float]
     """
-    Scale of mean-zero independent type-I extreme-value tastes. Zero selects the first maximizer.
+    Nonnegative scale of independent mean-zero type-I extreme-value tastes in
+    utility units. Defaults to zero, selecting the first maximizing action.
     """
     transition: list[list[float]]
     """
-    Row-stochastic current-to-next productivity law.
+    Productivity probabilities with current states in rows and next states in
+    columns, each row summing to one.
     """
 
 class HouseholdFit(TypedDict):
     """
     Household policies are indexed first by income and then by increasing assets.
+
+    Use `refinement` to compare node and midpoint Euler errors across grids. The
+    distribution and policy arrays use the last grid. Sequence derivatives are partial
+    responses, whereas the transition can also include asset-market clearing.
     """
 
     assets: float
     """
-    Aggregate end-of-period assets.
+    Average end-of-period household wealth in units of the consumption good.
     """
     capital: float
     """
@@ -27273,11 +28744,11 @@ class HouseholdFit(TypedDict):
     """
     consumption: float
     """
-    Aggregate consumption.
+    Mean real consumption per person under the invariant distribution.
     """
     consumption_policy: list[list[float]]
     """
-    Stationary consumption policy.
+    Consumption in goods by current income and inherited asset node.
     """
     distribution: list[list[float]]
     """
@@ -27293,11 +28764,12 @@ class HouseholdFit(TypedDict):
     """
     expansion: NotRequired[HouseholdExpansion | None]
     """
-    Optional second-order directional expansion.
+    Directional coefficients by path date, absent without a requested curvature
+    step.
     """
     grid: list[float]
     """
-    Final asset grid.
+    Increasing liquid asset nodes after all requested refinement passes.
     """
     jacobians: list[HouseholdJacobian]
     """
@@ -27325,7 +28797,7 @@ class HouseholdFit(TypedDict):
     """
     rate: float
     """
-    Net decimal real return.
+    Per-period net real return, at the clearing rate when a market was supplied.
     """
     refinement: list[HouseholdGrid]
     """
@@ -27333,7 +28805,7 @@ class HouseholdFit(TypedDict):
     """
     savings: list[list[float]]
     """
-    Stationary asset choices.
+    End-of-period asset choices by current income and inherited asset node.
     """
     state_mass: list[float]
     """
@@ -27341,7 +28813,8 @@ class HouseholdFit(TypedDict):
     """
     transition: list[list[float]]
     """
-    Current-to-next income probabilities at stationarity.
+    Stationary transition matrix with current income states in rows and next states
+    in columns.
     """
     wage: float
     """
@@ -27351,7 +28824,8 @@ class HouseholdFit(TypedDict):
 class Rotations(TypedDict):
     budget: int
     """
-    Maximum number of candidate draws. Exhaustion returns a validation error.
+    Proposal cap, at least `draws`. Exhausting it before filling the requested
+    number of admissible rotations returns a validation error.
     """
     draws: int
     """
@@ -27363,11 +28837,12 @@ class Rotations(TypedDict):
     """
     seed: int
     """
-    PCG64 stream-zero seed.
+    PCG64 stream-zero seed for reproducible candidate rotations.
     """
     uhlig: bool
     """
-    Treat signs as soft Uhlig penalties and rank candidates across the full budget.
+    Treat response signs as soft Uhlig penalties and rank the entire budget.
+    True requires at least one response sign restriction.
     Other constraints remain hard. False enforces strict signs and stops once filled.
     """
 
@@ -27390,6 +28865,17 @@ IdentificationMethod: TypeAlias = (
 )
 """
 Identification strategy for the reduced-form covariance.
+
+Cholesky and LongRun use the supplied ordering. Rotations explore a
+set of admissible factors. Proxy and share criteria identify only one
+direction, so avoid assigning economic names to their completion columns.
+
+# References
+
+- Blanchard and Quah (1988), [The Dynamic Effects of Aggregate Demand and Supply Disturbances](https://doi.org/10.3386/w2737),
+  for exclusion restrictions on cumulative responses.
+- Uhlig (2005), [What are the effects of monetary policy on output? Results from an agnostic identification procedure](https://doi.org/10.1016/j.jmoneco.2004.05.007),
+  for sign penalties. Here the penalty ranks a finite candidate set.
 """
 
 class IdentificationSpec(TypedDict):
@@ -27407,7 +28893,8 @@ class IdentificationSpec(TypedDict):
     """
     innovations: NotRequired[list[float] | None]
     """
-    Optional row-major residuals by date and series, required for narratives and proxies.
+    Nonempty row-major residuals by date and series when supplied. Required for
+    narratives, contribution restrictions, proxies and explicit period labels.
     """
     method: IdentificationMethod
     """
@@ -27419,7 +28906,8 @@ class IdentificationSpec(TypedDict):
     """
     spec: VarSpec
     """
-    Series labels, lag count, intercept convention and final response horizon.
+    Series order, positive lag count, intercept convention and final response horizon.
+    Use at most 128 series and at most 1,024 lag coefficients per equation.
     """
 
 class IncidenceFit(TypedDict):
@@ -27441,7 +28929,7 @@ class IncidenceFit(TypedDict):
     """
     central_hessian: NotRequired[list[list[float]] | None]
     """
-    Centered equilibrium second differences in the same order as the analytical Hessian.
+    Central second differences in analytical Hessian order, absent unless full is requested.
     """
     central_linear: float
     """
@@ -27473,7 +28961,7 @@ class IncidenceFit(TypedDict):
     """
     factor_incidence: list[float]
     """
-    Directional log wage responses.
+    Log wage derivatives by factor along the supplied shock direction.
     """
     factor_weights: list[float]
     """
@@ -27481,15 +28969,15 @@ class IncidenceFit(TypedDict):
     """
     factors: list[str]
     """
-    Factor labels in payment order.
+    Factor order for wage responses and the endowment block of the derivatives.
     """
     full_hessian: NotRequired[list[list[float]] | None]
     """
-    Symmetric log real GDP Hessian in primitive order.
+    Symmetric Hessian of log real GDP in primitive order, absent unless full is requested.
     """
     goods_incidence: list[float]
     """
-    Directional log sector price responses.
+    Log price derivatives by sector along the supplied shock direction.
     """
     gradient: NotRequired[list[float] | None]
     """
@@ -27549,11 +29037,11 @@ class IncidenceFit(TypedDict):
     """
     supply: list[float]
     """
-    Cost-weighted endowment contributions by factor.
+    Each factor’s log supply shock weighted by its cost exposure.
     """
     technology: list[float]
     """
-    Cost-weighted technology contributions by sector.
+    Each sector’s log productivity shock weighted by its cost exposure.
     """
     wage_jacobian: NotRequired[list[list[float]] | None]
     """
@@ -27583,7 +29071,7 @@ class InformationAllocation(TypedDict):
     """
     posterior: list[list[float]]
     """
-    Individual posterior error covariance.
+    State-by-state error covariance after one individual incorporates the signal.
     """
     price: float
     """
@@ -27591,7 +29079,7 @@ class InformationAllocation(TypedDict):
     """
     prior: list[list[float]]
     """
-    Pre-signal error covariance.
+    State-by-state error covariance immediately before the current signal arrives.
     """
     private_noise: list[list[float]]
     """
@@ -27599,7 +29087,7 @@ class InformationAllocation(TypedDict):
     """
     rank: int
     """
-    Number of informative signal directions.
+    Dimension of the subspace on which the optimal signal conveys information.
     """
     residual: float
     """
@@ -27622,7 +29110,8 @@ class InformationAllocation(TypedDict):
 
 class InformationFitGaussian(TypedDict):
     """
-    One-period or stationary tracking allocation.
+    One-period or stationary tracking allocation with forecast gains and posterior
+    uncertainty.
     """
 
     bits: NotRequired[float | None]
@@ -27644,7 +29133,7 @@ class InformationFitGaussian(TypedDict):
     method: Literal["gaussian"]
     posterior: list[list[float]]
     """
-    Individual posterior error covariance.
+    State-by-state error covariance after one individual incorporates the signal.
     """
     price: float
     """
@@ -27652,7 +29141,7 @@ class InformationFitGaussian(TypedDict):
     """
     prior: list[list[float]]
     """
-    Pre-signal error covariance.
+    State-by-state error covariance immediately before the current signal arrives.
     """
     private_noise: list[list[float]]
     """
@@ -27660,7 +29149,7 @@ class InformationFitGaussian(TypedDict):
     """
     rank: int
     """
-    Number of informative signal directions.
+    Dimension of the subspace on which the optimal signal conveys information.
     """
     residual: float
     """
@@ -27689,7 +29178,8 @@ class InformationFitDynamic(TypedDict):
     method: Literal["dynamic"]
     path: list[InformationAllocation]
     """
-    Allocations in chronological order.
+    One allocation per supplied regime in chronological order, excluding the
+    stationary continuation.
     """
     terminal: InformationAllocation
     """
@@ -27711,13 +29201,15 @@ class InformationFitHousehold(TypedDict):
     """
     jacobian: list[list[float]]
     """
-    Population-weighted news-adjusted sequence Jacobian.
+    Population-weighted response after accounting for news, with response dates
+    in rows and target dates in columns.
     """
     method: Literal["household"]
 
 class InformationFitSticky(TypedDict):
     """
-    Sticky cohort responses.
+    Finite responses and cumulative updating weights for sticky-information
+    cohorts.
     """
 
     autocovariance: list[list[list[float]]]
@@ -27736,7 +29228,7 @@ class InformationFitSticky(TypedDict):
     method: Literal["sticky"]
     residual: float
     """
-    Largest scaled equilibrium discrepancy.
+    Largest scaled equation discrepancy in the retained finite system.
     """
     system: KalmanSpec
     """
@@ -27756,12 +29248,14 @@ class InformationFitSticky(TypedDict):
     """
     whittle: NotRequired[float | None]
     """
-    Gaussian frequency-domain log likelihood, excluding the estimated mean.
+    Gaussian frequency-domain log likelihood excluding the estimated mean. Absent
+    when observations were omitted.
     """
 
 class InformationFitDispersed(TypedDict):
     """
-    Dispersed consensus responses.
+    Finite consensus responses to fundamentals and common signal errors under
+    dispersed information.
     """
 
     autocovariance: list[list[list[float]]]
@@ -27780,7 +29274,7 @@ class InformationFitDispersed(TypedDict):
     method: Literal["dispersed"]
     residual: float
     """
-    Largest scaled equilibrium discrepancy.
+    Largest scaled equation discrepancy in the retained finite system.
     """
     system: KalmanSpec
     """
@@ -27800,7 +29294,8 @@ class InformationFitDispersed(TypedDict):
     """
     whittle: NotRequired[float | None]
     """
-    Gaussian frequency-domain log likelihood, excluding the estimated mean.
+    Gaussian frequency-domain log likelihood excluding the estimated mean. Absent
+    when observations were omitted.
     """
 
 class InformationSpecEstimate(TypedDict):
@@ -27811,11 +29306,13 @@ class InformationSpecEstimate(TypedDict):
     method: Literal["estimate"]
     observations: list[list[float | None]]
     """
-    Chronological observation rows, with missing cells represented by null.
+    Rectangular sample in chronological rows and common measurement order. Use
+    `None` for missing cells. At least one observation must be present.
     """
     systems: list[KalmanSpec]
     """
-    Candidate systems returned by Gaussian, sticky or dispersed solutions.
+    One or more candidate systems with zero forecast horizon, such as those
+    returned by Gaussian, sticky or dispersed solutions.
     Each must measure the same ordered variables in identical units.
     """
 
@@ -27894,7 +29391,7 @@ class IoInspection(TypedDict):
     """
     replacements: list[IoReplacement]
     """
-    Substitutions in row-major order.
+    Cells replaced with zero in row-major order, empty when no substitutions occurred.
     """
     sales_rounding: list[float]
     """
@@ -27906,7 +29403,7 @@ class IoInspection(TypedDict):
     """
     sheet: NotRequired[str | None]
     """
-    Selected worksheet name, if any.
+    Resolved worksheet name for a workbook, absent for delimited text.
     """
     table: RegionalTable
     """
@@ -27920,7 +29417,7 @@ class IoManifest(TypedDict):
 
     licence: str
     """
-    Recorded provider licence or terms.
+    Licence or terms identifier recorded with the file’s provenance.
     """
     name: str
     """
@@ -27928,11 +29425,11 @@ class IoManifest(TypedDict):
     """
     provider: IoProvider
     """
-    Database and table system.
+    Source and product system used to distinguish files with the same name.
     """
     release: str
     """
-    Edition identifier.
+    Exact provider release code, including leading zeros.
     """
     sha256: str
     """
@@ -27940,7 +29437,7 @@ class IoManifest(TypedDict):
     """
     size: int
     """
-    File size in bytes.
+    Length of the verified file in bytes before any decompression.
     """
     source: str
     """
@@ -27948,7 +29445,7 @@ class IoManifest(TypedDict):
     """
     year: int
     """
-    Selected reference year.
+    Transaction year selected within the release’s coverage.
     """
 
 class IoNetwork(TypedDict):
@@ -28023,7 +29520,7 @@ class IoReadSpec(TypedDict):
 
     bytes: list[int]
     """
-    Raw bytes of the entire file or outer ZIP, up to 128 MiB.
+    Nonempty original file or outer ZIP, at most 128 MiB before extraction.
     """
     format: IoFormat
     """
@@ -28039,7 +29536,8 @@ class IoReadSpec(TypedDict):
     """
     metadata: IoMetadata
     """
-    Source, year, units, valuation and aggregate labels.
+    Original year, scale, valuation and source labels. The year helps select
+    among dated archive members. Provider layouts require a year within the release.
     """
     sectors: NotRequired[list[IoSector]]
     """
@@ -28047,11 +29545,13 @@ class IoReadSpec(TypedDict):
     """
     sha256: NotRequired[str | None]
     """
-    Optional expected SHA-256 of those bytes, 64 hexadecimal digits.
+    Expected SHA-256 of the original bytes in 64 case-insensitive hex digits.
+    Omit to compute and report the digest without comparing it to a pin.
     """
     sheet: NotRequired[IoSheet | None]
     """
-    Required for multiple worksheets and invalid for text.
+    Select a worksheet by exact name or zero-based index. Omit for the
+    only worksheet. Text files reject worksheet selection.
     """
     uses: NotRequired[list[FinalUse]]
     """
@@ -28059,17 +29559,21 @@ class IoReadSpec(TypedDict):
     """
     zero_non_numeric: NotRequired[bool]
     """
-    Replace nonnumeric generic worksheet cells with zero and report them. Default false.
+    Replace nonnumeric generic worksheet cells with zero and report them.
+    Defaults to false. Text files and provider layouts reject this option.
     """
 
 class IoSpec(TypedDict):
     """
     National table, exogenous changes and optional household and extraction scenarios.
+    Use one monetary scale and valuation basis throughout. Omit all shocks
+    for a baseline solve. Household closure affects only the closed multipliers.
     """
 
     cost_shock: NotRequired[list[float] | None]
     """
-    Change in primary cost per unit output, in decimals relative to unit prices.
+    Sector changes in primary cost per unit output, in decimals relative
+    to unit prices. Omission leaves primary costs unchanged.
     Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
     unit prices (net subsidy exceeding 100%).
     """
@@ -28079,7 +29583,7 @@ class IoSpec(TypedDict):
     """
     employment: NotRequired[list[float] | None]
     """
-    Job counts by sector. Required for jobs per unit of final demand.
+    Job counts by sector. Omit to skip employment multipliers.
     """
     extraction: NotRequired[Extraction | None]
     """
@@ -28097,12 +29601,16 @@ class IoSpec(TypedDict):
     """
     household_consumption: NotRequired[list[float] | None]
     """
-    Household purchases out of labor income by supplier, included in final demand.
-    Supply together with income to request household-closed multipliers.
+    Nonnegative household purchases by supplier, capped at that supplier’s
+    final sales. Positive labor income must cover total purchases, and
+    some final demand must remain outside the household sector.
+    Supply with income to request closed multipliers alongside the open results.
+    Omission leaves households outside the production system.
     """
     income: NotRequired[list[float] | None]
     """
-    Labor payments by sector in table units. Required for income multipliers.
+    Nonnegative labor payments per sector, bounded by its primary inputs.
+    Omit to skip income multipliers and household closure.
     """
     metadata: NotRequired[IoMetadata | None]
     """
@@ -28111,7 +29619,8 @@ class IoSpec(TypedDict):
     """
     named_demand_shock: NotRequired[dict[str, float] | None]
     """
-    Final sale changes keyed by sector, with omitted sectors unchanged.
+    Monetary changes keyed by exact sector label. Unlisted sectors retain
+    their final sales. Do not combine with the dense demand shock.
     """
     output: NotRequired[list[float] | None]
     """
@@ -28123,7 +29632,7 @@ class IoSpec(TypedDict):
     """
     tax_shock: NotRequired[list[float] | None]
     """
-    Additive tax wedge per unit output, in decimals. Omission means zero.
+    One additive tax wedge per sector in decimal price units. Omission means zero.
     Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
     unit prices (net subsidy exceeding 100%).
     """
@@ -28151,12 +29660,18 @@ class IvRelevance(TypedDict):
     """
     treatment: str
     """
-    Endogenous variable label.
+    Treatment column whose first-stage relevance is being tested.
     """
 
 class IvSpec(TypedDict):
     """
     Common design for a single endogenous treatment and one or more instruments.
+
+    Use this design with [`crate::iv()`] for a point estimate or
+    [`crate::anderson_rubin()`] for a test at a specified effect.
+    Keep the included controls separate from excluded instruments.
+    Panel keys trigger common absorption and singleton pruning across
+    the outcome, treatment and both predictor blocks.
     """
 
     controls: list[str]
@@ -28195,7 +29710,8 @@ class JointMetricSpec(TypedDict):
 
     adjustment: NotRequired[PValueAdjustment]
     """
-    Correction for the p-values. Defaults to Romano–Wolf.
+    Correction for the p-values. Defaults to Romano–Wolf. Simultaneous
+    intervals always use a single-step maximum, independent of this choice.
     """
     alternative: NotRequired[Alternative]
     """
@@ -28204,6 +29720,7 @@ class JointMetricSpec(TypedDict):
     block_length: int
     """
     Consecutive observations per block, from one to half the row count.
+    Blocks wrap at the sample end. A length of one resamples individual dates.
     """
     level: NotRequired[float]
     """
@@ -28211,11 +29728,13 @@ class JointMetricSpec(TypedDict):
     """
     names: list[str]
     """
-    Unique nonblank input names in matrix column order.
+    One nonblank name per input column, unique after trimming.
+    Include at least one column in the exact order used by the callback.
     """
     null_values: NotRequired[dict[str, float]]
     """
-    Finite nulls in metric units keyed by every output label, or empty for all zeros.
+    Finite nulls in metric units keyed by every output label, or empty
+    for all zeros. A scalar requires the single key `value` if specified.
     """
     replications: NotRequired[int]
     """
@@ -28233,7 +29752,8 @@ class JointMetricTest(TypedDict):
 
     covariance: list[list[float]]
     """
-    Bootstrap sample covariance matrix in the same order on both axes.
+    Square sample covariance of the bootstrap estimates, in products
+    of output units. Both axes follow `metrics`, independent of input names.
     """
     metrics: list[JointMetric]
     """
@@ -28241,7 +29761,7 @@ class JointMetricTest(TypedDict):
     """
     n_obs: int
     """
-    Number of aligned dates.
+    Number of complete input rows, each representing one observation date.
     """
     spec: JointMetricSpec
     """
@@ -28293,7 +29813,7 @@ class KClassFit(TypedDict):
     """
     residual_df: int
     """
-    Observations less the structural rank.
+    Structural residual degrees of freedom after all fitted regressors and any intercept.
     """
     residuals: list[float]
     """
@@ -28361,11 +29881,15 @@ class LinearFitDict(TypedDict):
 
     For zero or numerically unresolved variance the test, p-value and interval
     are absent and a warning identifies the coefficient.
+
+    The row axis follows `rows`, which can be a subset of the source sample after
+    absorption. Use [`crate::coefficient_table()`] for a labelled export and
+    [`crate::predict()`] for conditional means from ordinary or weighted fits.
     """
 
     cluster_count: NotRequired[int | None]
     """
-    Number of distinct groups along the first clustering dimension.
+    Distinct first-dimension groups on retained rows, absent without clustering.
     """
     coefficients: list[float]
     """
@@ -28373,7 +29897,10 @@ class LinearFitDict(TypedDict):
     """
     cooks_distance: NotRequired[list[float | None] | None]
     """
-    Cook's distances for linear fits, absent for a unit leverage or zero residual scale.
+    Cook's distances in retained row order. Outer `None` means no influence
+    diagnostics for this fit. An individual row has `None` for an exact fit, zero
+    residual scale, leverage numerically indistinguishable from one, or a distance
+    outside finite range.
     """
     covariance: list[list[float]]
     """
@@ -28389,7 +29916,7 @@ class LinearFitDict(TypedDict):
     """
     intersection_count: NotRequired[int | None]
     """
-    Number of occupied joint cells, for two-way clustering.
+    Occupied pairs of group codes, absent unless clustering is two-way.
     """
     level: float
     """
@@ -28397,7 +29924,8 @@ class LinearFitDict(TypedDict):
     """
     leverage: NotRequired[list[float] | None]
     """
-    Full diagonal of the whitened projection, available for ordinary linear fits.
+    Diagonal of the whitened projection in retained row order. Absent when the fit
+    does not provide influence diagnostics.
     """
     lower: list[float | None]
     """
@@ -28409,7 +29937,7 @@ class LinearFitDict(TypedDict):
     """
     n_obs: int
     """
-    Number of retained observations.
+    Number of retained observations, equal to the length of `rows` and `residuals`.
     """
     names: list[str]
     """
@@ -28421,7 +29949,7 @@ class LinearFitDict(TypedDict):
     """
     other_cluster_count: NotRequired[int | None]
     """
-    Number of distinct groups along the second dimension, for two-way clustering.
+    Distinct second-dimension groups, absent unless clustering is two-way.
     """
     p_values: list[float | None]
     """
@@ -28469,7 +29997,7 @@ class LinearFitDict(TypedDict):
     """
     weighted: bool
     """
-    Whether analytic weights were supplied.
+    True for analytic weighting, including an explicit vector of unit weights.
     """
 
 class LinearSpec(TypedDict):
@@ -28479,11 +30007,13 @@ class LinearSpec(TypedDict):
 
     clusters: NotRequired[list[int] | None]
     """
-    First grouping dimension, one code per observation for all clustered methods.
+    One group code per observation for clustered covariance, absent otherwise. Each
+    clustering dimension must contain at least two distinct groups.
     """
     covariance: Covariance
     """
-    Sampling covariance used for standard errors, tests and intervals.
+    Choose the error dependence assumption for standard errors, tests and intervals.
+    See [`crate::Covariance`] for kernel and small-sample conventions.
     """
     intercept: bool
     """
@@ -28495,7 +30025,9 @@ class LinearSpec(TypedDict):
     """
     names: list[str]
     """
-    Distinct slope labels in design order. Exclude the automatically named intercept.
+    One slope label per design column. Require nonblank labels unique after trimming.
+    The fitted constant reserves `intercept`. Prediction matches the original
+    spelling.
     """
     other_clusters: NotRequired[list[int] | None]
     """
@@ -28514,6 +30046,11 @@ class LinearSpec(TypedDict):
 class LinearStateFit(TypedDict):
     """
     Conditional state paths, Gaussian likelihood and initialization diagnostics.
+
+    State moments and diagnostics retain all calendar dates. Compare
+    `likelihood_terms` with the observed scalar count, especially after
+    integrating flat initial effects. Only full-sample estimates use later
+    measurements at a given date when the model parameters are fixed.
     """
 
     diffuse_rank: list[int]
@@ -28583,6 +30120,11 @@ class LinearStateFit(TypedDict):
 class LinearStateSpec(TypedDict):
     """
     Linear state system with separate availability and correlated noises.
+
+    Supply one mask entry per measurement, including fully missing dates.
+    On date t the measurement innovation can inform the transition to t + 1
+    via `cross`. The combined shock covariance must be positive semidefinite
+    before regularization.
     """
 
     cross: NotRequired[list[float] | None]
@@ -28596,11 +30138,14 @@ class LinearStateSpec(TypedDict):
     observation_path: NotRequired[list[float] | None]
     """
     Optional date-major m × k row-major loadings replacing the fixed observation
-    matrix on all in-sample and forecast dates. Offsets remain fixed.
+    matrix on all in-sample and forecast dates. Supply exactly
+    `(periods + horizon) * m * k` values or omit for fixed loadings.
+    Offsets remain fixed.
     """
     observed: list[bool]
     """
-    True to observe a cell, false to ignore it. Same order and length as y.
+    One flag per cell in the same order as `y`. True includes the measurement
+    in the update. An all-false date still advances the state by one period.
     """
     regularization: float
     """
@@ -28693,19 +30238,25 @@ class MacroPath(TypedDict):
 class MidasDriver(TypedDict):
     """
     A complete release archive for one high-frequency driver.
+
+    For an anchor a and L lags, supply a visible release for every ordinal from
+    a − L + 1 through a. The weight restriction applies to this same window for
+    each target.
     """
 
     degree: NotRequired[int | None]
     """
-    Polynomial degree for either Almon family. Defaults to two. Omit otherwise.
+    Degree below the lag count for either Almon family. Exponential Almon
+    requires positive degree. Defaults to two. Omit for other families.
     """
     lags: int
     """
     Number of consecutive high-frequency levels ending at each anchor.
+    Require at least one lag, three for Beta and four for Beta3.
     """
     name: str
     """
-    Unique nonblank series label.
+    Unique nonblank label identifying this driver throughout the fit.
     """
     releases: list[MidasRelease]
     """
@@ -28713,7 +30264,7 @@ class MidasDriver(TypedDict):
     """
     weight: MidasWeight
     """
-    Restriction on the lag coefficients.
+    Weight family determining lag support and whether nonlinear fitting is needed.
     """
 
 class MidasLagFit(TypedDict):
@@ -28727,7 +30278,7 @@ class MidasLagFit(TypedDict):
     """
     name: str
     """
-    Driver label from the request.
+    Input label associated with these high-frequency lag estimates.
     """
     parameters: list[float]
     """
@@ -28736,7 +30287,8 @@ class MidasLagFit(TypedDict):
     """
     publication_days: list[list[int]]
     """
-    Selected publication day by equation or forecast row, then by lag.
+    Selected publication days for estimation rows followed by forecast rows,
+    with the anchor first and older lags following in each row.
     """
     scale: NotRequired[float | None]
     """
@@ -28748,7 +30300,7 @@ class MidasLagFit(TypedDict):
     """
     weight: MidasWeight
     """
-    Fitted family.
+    Requested restriction defining the order and meaning of `parameters`.
     """
     weights: NotRequired[list[float] | None]
     """
@@ -28762,7 +30314,9 @@ class MidasSpec(TypedDict):
 
     ar: int
     """
-    Number of consecutive low-frequency outcome lags, zero for static MIDAS.
+    Number of consecutive low-frequency outcome lags starting at `lead`.
+    Positive orders reserve the first `lead + ar − 1` outcomes as history.
+    Zero fits static MIDAS without reserving rows.
     """
     cutoff: int
     """
@@ -28774,7 +30328,7 @@ class MidasSpec(TypedDict):
     """
     lead: NotRequired[int]
     """
-    First included outcome lag for direct projections, at least one.
+    First included outcome lag for direct projections, from one through the row count.
     Defaults to one. Set each high-frequency anchor explicitly at the intended lead.
     """
     level: NotRequired[float]
@@ -28797,7 +30351,7 @@ class MinimumConstraint(TypedDict):
     """
     label: str
     """
-    Unique constraint identifier.
+    Unique label indexing this constraint's value and multipliers.
     """
     lower: NotRequired[float | None]
     """
@@ -28805,7 +30359,8 @@ class MinimumConstraint(TypedDict):
     """
     upper: NotRequired[float | None]
     """
-    Inclusive upper limit in expression units. Equal limits give an equality.
+    Upper endpoint in expression units. Omit for a lower bound only. Equal
+    endpoints impose equality.
     """
 
 class MinimumSpec(TypedDict):
@@ -28815,15 +30370,17 @@ class MinimumSpec(TypedDict):
 
     bounds: NotRequired[list[MinimumBound]]
     """
-    Optional variable intervals, default none.
+    Variable intervals keyed by name. An omitted decision has no explicit bounds.
     """
     constraints: NotRequired[list[MinimumConstraint]]
     """
-    Optional nonlinear constraints, default none.
+    Scalar expression intervals in multiplier order. Leave empty for a problem with
+    only variable limits.
     """
     initial: list[float]
     """
-    Finite initial levels in variable order, inside the domain of all expressions.
+    One finite starting value per decision in declaration order. Every objective
+    and constraint expression must be defined at this point.
     """
     max_iterations: NotRequired[int]
     """
@@ -28831,11 +30388,13 @@ class MinimumSpec(TypedDict):
     """
     objective: list[ModelOp]
     """
-    Scalar objective in postfix order.
+    Scalar expression to minimize in postfix order. The final stack must contain
+    one value.
     """
     tolerance: NotRequired[float]
     """
-    Absolute first-order and complementary slackness tolerance, default 1e-8.
+    Absolute tolerance in (0, 1) for first-order feasibility, stationarity and
+    complementary slackness. Defaults to 1e-8.
     """
     variables: list[str]
     """
@@ -28849,11 +30408,12 @@ class MixedEffectsFit(TypedDict):
 
     coefficients: list[float]
     """
-    Fixed effects in original units.
+    One coefficient per entry of `terms`, in outcome units for intercepts and
+    outcome units per predictor unit for slopes and their contrasts.
     """
     interactions: list[str]
     """
-    Predictors with sector-specific slopes.
+    Training labels of predictors with sector-specific slopes, empty for common slopes.
     """
     names: list[str]
     """
@@ -28879,11 +30439,15 @@ class MixedEffectsSpec(TypedDict):
 
     interactions: NotRequired[list[str]]
     """
-    Predictors given separate slopes per sector. Omit for common slopes.
+    Distinct labels drawn from `names` whose slopes may differ by sector.
+    Omitted or empty gives common slopes. Requires two or more sectors when
+    nonempty.
     """
     names: list[str]
     """
-    Distinct predictor labels. Empty fits sector means with issuer offsets.
+    Nonblank predictor names in the order of each `x`, unique after
+    trimming and excluding `intercept`. Empty fits sector means with issuer
+    offsets.
     """
     rows: list[MixedObservation]
     """
@@ -28928,7 +30492,8 @@ class MixedVarFit(TypedDict):
     """
     covariance: list[float]
     """
-    Mean innovation covariance, row-major.
+    Posterior mean monthly innovation covariance, series by series in
+    row-major order, in products of monthly units.
     """
     cutoff: int
     """
@@ -28944,8 +30509,10 @@ class MixedVarFit(TypedDict):
     """
     mapped_responses: list[float | None]
     """
-    Corresponding measurements on publication dates, null between releases.
-    Pre-impact changes in the response are zero.
+    Aggregated responses by horizon, response series, then shock. Horizon
+    zero is the first month after the sample. Ineligible reference months
+    are null and pre-impact changes contribute zero. Publication delays
+    leave this grid unchanged.
     """
     max_release_error: float
     """
@@ -28965,7 +30532,7 @@ class MixedVarFit(TypedDict):
     """
     response_months: list[int]
     """
-    Response dates, impact at the first future month through horizon H.
+    Reference months `last_month + 1` through `last_month + 1 + H`, inclusive.
     """
     responses: list[float]
     """
@@ -28973,7 +30540,7 @@ class MixedVarFit(TypedDict):
     """
     retained: NotRequired[list[MixedVarDraw] | None]
     """
-    Saved paths in iteration order, omitted in summary mode.
+    Saved paths in post-burn-in iteration order, serialized as null in summary mode.
     """
     series: list[FactorSeries]
     """
@@ -28995,15 +30562,19 @@ class ModelBank(TypedDict):
     """
     covariance: NotRequired[list[list[float]]]
     """
-    Empirical covariance of the stacked estimates, before taper and ridge.
+    Square positive semidefinite covariance in target order. Omit only
+    when providing `target_draws`. The tapered matrix with ridge added
+    must be positive definite for the restricted loading fit.
     """
     loading_columns: list[int]
     """
-    Permitted instrument columns of the shock loading. Excluded entries are fixed at zero.
+    Nonempty list of distinct zero-based instrument columns allowed to
+    load on the shock. Other loadings are zero. The selected design must
+    have full column rank at every support point.
     """
     models: list[BankModel]
     """
-    Candidate economies in reporting order.
+    Nonempty set of candidate economies, each with nonempty weighted support.
     """
     ridge: float
     """
@@ -29023,11 +30594,12 @@ class ModelBank(TypedDict):
     """
     target: list[float]
     """
-    Stacked estimated responses to one identified unit shock.
+    One estimated response to the identified unit shock per selected row, in `rows` order.
     """
     target_draws: NotRequired[list[list[float]] | None]
     """
-    Optional paired empirical target draws in place of a supplied covariance.
+    At least two paired draws in empirical target order. Leave `covariance`
+    empty when using these draws to estimate it.
     """
 
 class ModelConfidenceSetFit(TypedDict):
@@ -29037,7 +30609,7 @@ class ModelConfidenceSetFit(TypedDict):
 
     groups: list[ConfidenceGroup]
     """
-    Series-specific tests and support diagnostics.
+    One entry per forecast summary, including groups without enough support.
     """
 
 class ModelConfidenceSetSpec(TypedDict):
@@ -29047,11 +30619,15 @@ class ModelConfidenceSetSpec(TypedDict):
 
     evaluation: ForecastEvaluationSpec
     """
-    Dated forecasts, releases, loss and required moving-block bootstrap options.
+    Dated forecast archive with a mandatory moving-block bootstrap.
+    Model order resolves ties. All elimination steps reuse the same
+    matched rows and point-loss convention.
     """
     level: float
     """
-    Desired coverage as a fraction strictly between zero and one.
+    Desired coverage strictly between zero and one. For example,
+    0.90 tests at 10% and retains the remaining candidates once the
+    adjusted probability exceeds that threshold.
     """
 
 class ModelEquation(TypedDict):
@@ -29065,7 +30641,7 @@ class ModelEquation(TypedDict):
     """
     residual: list[ModelOp]
     """
-    Scalar postfix expression.
+    Postfix operations yielding one scalar in the equation’s residual units.
     """
     role: NotRequired[ModelRole]
     """
@@ -29077,7 +30653,8 @@ class ModelEquation(TypedDict):
     """
     source: NotRequired[str | None]
     """
-    Optional source reference such as a file and line or paper equation.
+    File location or paper equation for diagnostics. If absent, the compiled
+    row records its path through the declaration.
     """
 
 class ModelObservation(TypedDict):
@@ -29087,7 +30664,8 @@ class ModelObservation(TypedDict):
 
     demean: NotRequired[bool]
     """
-    Remove observed sample mean after offsets and trends and use model deviations.
+    Remove this column’s observed sample mean after offsets and trends
+    and use model deviations. Missing cells do not enter the sample mean.
     Likelihood then refers to the prefiltered series. Defaults to false.
     """
     error_sd: NotRequired[float]
@@ -29104,11 +30682,12 @@ class ModelObservation(TypedDict):
     """
     terms: list[ObservationTerm]
     """
-    Weighted sum of dated levels, or deviations if demeaned.
+    Nonempty list of weighted dated levels, or deviations if demeaned.
     """
     trend: NotRequired[float]
     """
-    Known linear increment per model period from date zero. Defaults to zero.
+    Known linear increment in measurement units per period. The first row
+    is date zero, so its trend adjustment is zero. Defaults to zero.
     """
 
 class ModelSampler(TypedDict):
@@ -29118,15 +30697,17 @@ class ModelSampler(TypedDict):
 
     kernel: ModelKernel
     """
-    Proposal family.
+    Transition applied in each chain on the unconstrained parameter scale.
     """
     sampling: SamplingSpec
     """
-    Equal length chains with independent PCG64 stream selectors.
+    Equal-length chains with independent PCG64 stream selectors. Raw draw
+    retention controls storage separately from evidence and summaries.
     """
     step_size: float
     """
-    Positive proposal standard deviation or leapfrog step size.
+    Positive finite Gaussian proposal standard deviation for random walks
+    or fixed leapfrog step size for HMC and NUTS, in unconstrained coordinates.
     """
 
 class ModelSearchFit(TypedDict):
@@ -29140,7 +30721,8 @@ class ModelSearchFit(TypedDict):
     """
     dffits: list[float | None]
     """
-    Signed standardized change in fitted response on deletion, in row order.
+    Signed standardized change in fitted response on deletion, in input order. Absent
+    for rows without a defined deletion or scale.
     """
     fit: LinearFit
     """
@@ -29148,7 +30730,8 @@ class ModelSearchFit(TypedDict):
     """
     forced: list[str]
     """
-    Forced slope labels as supplied.
+    Required slope labels in the supplied order, excluding the implicit constant.
+    Empty when all slopes were optional.
     """
     history: list[SearchStep]
     """
@@ -29182,7 +30765,8 @@ class ModelSearchSpec(TypedDict):
     """
     forced: NotRequired[list[str]]
     """
-    Terms present throughout the search. Defaults to no forced slopes.
+    Distinct slope labels from `linear.names` retained in every model. Defaults to
+    none. Through-origin searches require at least one forced slope.
     """
     linear: LinearSpec
     """
@@ -29198,11 +30782,13 @@ class ModelSearchSpec(TypedDict):
     """
     x: list[list[float]]
     """
-    Observation-major predictors in the order of linear.names.
+    One complete finite row per outcome in `linear.names` order. Omit the intercept
+    column, which `linear.intercept` controls.
     """
     y: list[float]
     """
-    Finite outcomes in row order.
+    Finite outcome for each row of `x`. All candidate subsets use these same
+    responses.
     """
 
 class MomentFit(TypedDict):
@@ -29212,7 +30798,7 @@ class MomentFit(TypedDict):
 
     coefficients: list[float]
     """
-    Final parameters in model units.
+    Fitted structural values in model units, one per entry in `parameters`.
     """
     covariance: list[list[float]]
     """
@@ -29228,7 +30814,8 @@ class MomentFit(TypedDict):
     """
     means: list[float]
     """
-    Mean observed minus implied contributions.
+    One observed mean minus model-implied mean per moment, in that moment’s original
+    units.
     """
     moment_covariance: list[list[float]]
     """
@@ -29236,7 +30823,8 @@ class MomentFit(TypedDict):
     """
     moments: list[str]
     """
-    Names in discrepancy order.
+    Discrepancy labels in callback column order, also indexing the rows of
+    `jacobian`.
     """
     nobs: int
     """
@@ -29248,7 +30836,8 @@ class MomentFit(TypedDict):
     """
     parameters: list[str]
     """
-    Names in coefficient order.
+    Parameter labels shared by both coefficient vectors and both axes of the
+    coefficient covariance.
     """
     simulation_length: NotRequired[int | None]
     """
@@ -29268,7 +30857,9 @@ class MomentFit(TypedDict):
     """
     test: NotRequired[MomentTest | None]
     """
-    Available only for efficient weighting with more moments than coefficients.
+    Hansen J and moment selection criteria for more moments than parameters with
+    estimated efficient weights. Absent for exactly identified fits and fixed
+    identity or supplied weights.
     """
     transform_jacobian: list[float]
     """
@@ -29276,7 +30867,8 @@ class MomentFit(TypedDict):
     """
     unconstrained: list[float]
     """
-    Optimizer coordinates before imposing bounds.
+    Final optimizer coordinates in parameter order, before applying the bound
+    transforms.
     """
     updates: list[WeightUpdate]
     """
@@ -29284,7 +30876,7 @@ class MomentFit(TypedDict):
     """
     weight: list[list[float]]
     """
-    Final weight in discrepancy order.
+    Final criterion weight matrix, square with both axes in `moments` order.
     """
     weighting: MomentWeighting
     """
@@ -29298,7 +30890,8 @@ class MomentSpec(TypedDict):
 
     bandwidth: NotRequired[int]
     """
-    Number of positive Bartlett lags, zero by default for independent observations.
+    Number of positive Bartlett lags, strictly below `n`. Zero uses only
+    contemporaneous products.
     """
     bounds: NotRequired[list[ParameterBound] | None]
     """
@@ -29310,7 +30903,8 @@ class MomentSpec(TypedDict):
     """
     initial: list[float]
     """
-    Finite starting coefficients strictly inside any bounds.
+    One finite starting coefficient per parameter in model units, strictly inside its
+    bounds. Optimal weighting uses this vector as the consistent pilot.
     """
     moments: list[str]
     """
@@ -29318,7 +30912,8 @@ class MomentSpec(TypedDict):
     """
     observed: list[list[float]]
     """
-    Finite observed contributions, one row per consecutive period, oldest first.
+    An `n` by `q` matrix of finite contributions in `moments` order, one row per
+    consecutive period, oldest first. Limit the matrix to one million entries.
     """
     parameters: list[str]
     """
@@ -29326,7 +30921,8 @@ class MomentSpec(TypedDict):
     """
     weight: NotRequired[list[list[float]] | None]
     """
-    Square symmetric positive definite matrix, required only for supplied weighting.
+    Symmetric positive definite `q` by `q` matrix in moment order. Supply only for
+    `MomentWeighting::Supplied`, which requires it.
     """
     weighting: MomentWeighting
     """
@@ -29348,7 +30944,8 @@ class NardlResponse(TypedDict):
     """
     lag_symmetry: NotRequired[WaldTest | None]
     """
-    Classical F test that the positive and negative coefficients coincide at every lag.
+    Classical F test of equal positive and negative coefficients at each lag, absent if the
+    joint restriction cannot be evaluated.
     """
     long_run_decrease: NotRequired[float | None]
     """
@@ -29360,7 +30957,8 @@ class NardlResponse(TypedDict):
     """
     long_run_symmetry: NotRequired[WaldTest | None]
     """
-    Classical F test that their sums coincide, conditional on stable adjustment.
+    Classical F test of equal sums of signed coefficients. Absent for unresolved long-run
+    adjustment or an unsupported restriction.
     """
     name: str
     """
@@ -29402,15 +31000,15 @@ class NetworkFit(TypedDict):
     """
     household_shares: list[float]
     """
-    Shares of final household expenditure.
+    Decimal shares of household spending by sector at the solved prices.
     """
     markups: list[float]
     """
-    Gross markup ratios after shocks.
+    Sector price divided by unit cost after applying markup shocks.
     """
     nominal_gdp: float
     """
-    Nominal GDP in table units.
+    Nominal GDP fixed at benchmark final expenditure in table units.
     """
     price_index: float
     """
@@ -29426,7 +31024,7 @@ class NetworkFit(TypedDict):
     """
     quantities: list[float]
     """
-    Gross production at benchmark prices.
+    Real gross output by sector, measured at benchmark prices.
     """
     real_gdp: float
     """
@@ -29438,7 +31036,7 @@ class NetworkFit(TypedDict):
     """
     sales: list[float]
     """
-    Gross sales in table units.
+    Sector revenues at counterfactual prices, in table monetary units.
     """
     sectors: list[str]
     """
@@ -29452,6 +31050,9 @@ class NetworkFit(TypedDict):
 class NetworkSpec(TypedDict):
     """
     CES calibration and simultaneous technology, supply and wedge shocks.
+    Benchmark sales divided by the gross markup give each industry’s costs.
+    Intermediate purchases are deducted before assigning the remaining cost
+    to primary factors. Every factor needs positive aggregate payments.
     """
 
     adjust_negative: NotRequired[bool]
@@ -29461,11 +31062,13 @@ class NetworkSpec(TypedDict):
     """
     elasticity: NotRequired[list[float] | None]
     """
-    Nonnegative substitution elasticities in sector order. Defaults to one.
+    Nonnegative substitution elasticities in sector order. The default
+    of one gives Cobb–Douglas shares.
     """
     endowments: NotRequired[list[float] | None]
     """
-    Log changes to primary supplies in factor order. Omission means zero.
+    Natural log changes in factor supplies, one per factor in allocation
+    order. Omit for unchanged supplies.
     """
     factors: NotRequired[NetworkFactors | None]
     """
@@ -29473,7 +31076,8 @@ class NetworkSpec(TypedDict):
     """
     household_elasticity: NotRequired[float]
     """
-    Consumer substitution elasticity among final goods. Default one.
+    Finite nonnegative elasticity of substitution among final goods.
+    The default of one fixes household expenditure shares.
     """
     intermediate_elasticity: NotRequired[list[float] | None]
     """
@@ -29482,7 +31086,8 @@ class NetworkSpec(TypedDict):
     """
     markup_shocks: NotRequired[list[float] | None]
     """
-    Log changes to gross markups. Counterfactual subsidies are permitted.
+    Natural log changes in gross markups by sector. Omit for benchmark
+    markups. Counterfactual price-to-cost ratios below one imply subsidies.
     """
     markups: NotRequired[list[float] | None]
     """
@@ -29494,7 +31099,8 @@ class NetworkSpec(TypedDict):
     """
     productivity: NotRequired[list[float] | None]
     """
-    Log productivity changes in sector order. Omission means zero.
+    Natural log of shocked over benchmark productivity for each sector.
+    Omission leaves all technologies at benchmark.
     """
     solver: NotRequired[NetworkSolver]
     """
@@ -29502,7 +31108,9 @@ class NetworkSpec(TypedDict):
     """
     table: IoSpec
     """
-    Balanced benchmark accounts in common monetary units, with no linear scenarios.
+    Balanced monetary accounts with positive sector outputs and total
+    final expenditure. Leave demand, output-change, price, extraction
+    and household-consumption scenarios unset.
     """
     tolerance: NotRequired[float]
     """
@@ -29584,7 +31192,7 @@ class NormalityFit(TypedDict):
     """
     n_obs: int
     """
-    Number of complete observations.
+    Complete observation count shared by every marginal and joint statistic.
     """
 
 class NowcastAttempt(TypedDict):
@@ -29626,7 +31234,9 @@ class NowcastFit(TypedDict):
     """
     Row-major joint sample covariance in products of series units, conditional
     on each current contributing equation's month positions and target lag.
-    Known components have zero variance. Absent for inadequate aligned history.
+    Known components have zero variance. Absent if a mean is unavailable,
+    fewer than `min_errors` blocks qualify, or a comparable historical
+    refit fails numerically or exceeds its iteration budget.
     """
     error_periods: list[int]
     """
@@ -29685,7 +31295,7 @@ class NowcastSpec(TypedDict):
     """
     last: int
     """
-    Last requested fiscal quarter ordinal.
+    Inclusive final fiscal quarter ordinal, paired with `period_end`.
     """
     min_errors: int
     """
@@ -29693,7 +31303,8 @@ class NowcastSpec(TypedDict):
     """
     min_history: int
     """
-    Minimum eligible quarterly outcomes per equation, at least four.
+    At least four matched outcomes per bridge equation. With factors this
+    minimum applies to each quarterly driver before `last` in the window.
     """
     monthly: list[MonthlyRelease]
     """
@@ -29721,7 +31332,9 @@ class NowcastSpec(TypedDict):
     """
     window: NotRequired[int | None]
     """
-    Optional fixed training window in fiscal quarters. Omit for an expanding sample.
+    Optional lookback in fiscal quarters. For each current or replay slot,
+    the earliest permitted quarter is its last quarter minus this value.
+    Omit to use the full history available at the slot cutoff.
     """
 
 class PanelArdlFit(TypedDict):
@@ -29784,11 +31397,11 @@ class PanelArdlFit(TypedDict):
     """
     trend: PanelArdlTrend
     """
-    Fitted deterministic terms.
+    Deterministic specification applied to each differenced equation.
     """
     units: list[PanelArdlUnit]
     """
-    Conditional equation estimates by entity.
+    One conditional equation per input entity in ascending code order.
     """
     warnings: list[str]
     """
@@ -29802,11 +31415,12 @@ class PanelArdlSpec(TypedDict):
 
     max_iter: NotRequired[int]
     """
-    Positive maximum count of PMG scoring steps. Defaults to 200.
+    Positive cap on accepted PMG updates, default 200 when omitted in
+    serialized input. Validated for all methods.
     """
     method: PanelArdlMethod
     """
-    Degree of pooling across entities.
+    Restrictions on equilibrium slopes, short-run dynamics and unit variances.
     """
     names: list[str]
     """
@@ -29814,7 +31428,9 @@ class PanelArdlSpec(TypedDict):
     """
     order: ArdlOrder
     """
-    Positive autoregressive order p and nonnegative common last driver lag q.
+    Positive autoregressive order p and common nonnegative last driver lag
+    q. At q = 0 the equation uses current driver levels without driver
+    differences.
     """
     rows: list[PanelArdlRow]
     """
@@ -29822,11 +31438,13 @@ class PanelArdlSpec(TypedDict):
     """
     tolerance: NotRequired[float]
     """
-    Relative PMG slope-step tolerance strictly between zero and one. Defaults to 1e-8.
+    Relative PMG slope-step tolerance in (0, 1), default 1e-8 when omitted
+    in serialized input. Every long-run slope step must meet this
+    threshold.
     """
     trend: PanelArdlTrend
     """
-    Deterministic terms to fit.
+    Deterministic terms included in the differenced equation outside equilibrium.
     """
 
 class PanelCausalitySpec(TypedDict):
@@ -29858,7 +31476,7 @@ class PanelChoiceSpec(TypedDict):
 
     entities: list[int]
     """
-    Integer entity identifier per observation.
+    Integer key grouping repeated decisions from the same entity.
     """
     link: PanelLink
     """
@@ -29886,7 +31504,7 @@ class PanelChoiceSpec(TypedDict):
     """
     y: list[int]
     """
-    Zero or one per observation.
+    Binary outcome per row, with one denoting success.
     """
 
 class PanelCointFit(TypedDict):
@@ -29896,11 +31514,13 @@ class PanelCointFit(TypedDict):
 
     bootstrap: NotRequired[CointBootstrap | None]
     """
-    Simulation settings when applied.
+    Seed, draw count and circular block length, absent for methods run without bootstrap
+    calibration.
     """
     calibration: str
     """
-    Reference distribution and cross-unit assumptions.
+    Reference law or resampling convention and associated assumptions about dependence
+    across units.
     """
     covariance: list[list[float]]
     """
@@ -29916,11 +31536,12 @@ class PanelCointFit(TypedDict):
     """
     method: PanelCointMethod
     """
-    Selected aggregation or diagnostic.
+    Estimator or diagnostic determining which slope, test and unit-level output vectors are
+    populated.
     """
     n_units: int
     """
-    Number of contributing units.
+    Number of aligned input units sharing the same period count and regressor layout.
     """
     names: list[str]
     """
@@ -29944,7 +31565,7 @@ class PanelCointFit(TypedDict):
     """
     unit_names: list[str]
     """
-    Columns of unit_statistics in order.
+    Names of the diagnostic columns in `unit_statistics`. Unit rows follow input order.
     """
     unit_p_values: list[list[float]]
     """
@@ -29974,7 +31595,7 @@ class PanelDependence(TypedDict):
     """
     mean_absolute_correlation: NotRequired[float | None]
     """
-    Unweighted mean absolute correlation over the same valid pairs.
+    Unweighted mean absolute correlation, absent when `valid_pairs` is zero.
     """
     mean_correlation: NotRequired[float | None]
     """
@@ -29982,7 +31603,7 @@ class PanelDependence(TypedDict):
     """
     p_value: NotRequired[float | None]
     """
-    Two-sided asymptotic standard normal probability for the null of independence.
+    Two-sided normal probability under independence, absent whenever `cd` is absent.
     """
     pairs: list[PanelPair]
     """
@@ -30004,7 +31625,7 @@ class PanelErrorsFit(TypedDict):
 
     absorption: NotRequired[PanelSummary | None]
     """
-    Effect rank, projection convergence and singleton exclusions for within fits.
+    Rank, projection convergence and exclusions for within fits, absent for pooled fits.
     """
     coefficients: list[float]
     """
@@ -30012,7 +31633,7 @@ class PanelErrorsFit(TypedDict):
     """
     covariance: list[list[float]]
     """
-    Sampling covariance, without degrees-of-freedom scaling.
+    Square sampling covariance in `names` order, without degrees-of-freedom scaling.
     """
     entities: list[int]
     """
@@ -30028,7 +31649,7 @@ class PanelErrorsFit(TypedDict):
     """
     overlap: list[list[int]]
     """
-    Dates used to estimate each residual cross moment, empty for HAC.
+    Shared date counts by entity pair in `entities` order on both axes, empty for HAC.
     """
     pair_counts: list[int]
     """
@@ -30044,7 +31665,7 @@ class PanelErrorsFit(TypedDict):
     """
     rows: list[int]
     """
-    Retained zero-based source indices.
+    Zero-based retained input indices in original order, aligned with residuals.
     """
     std_errors: list[float]
     """
@@ -30070,7 +31691,8 @@ class PanelErrorsSpec(TypedDict):
     """
     names: list[str]
     """
-    Distinct slope labels in column order.
+    Nonblank slope labels in predictor order, unique after trimming and
+    excluding `intercept`.
     """
     panel: PanelIndex
     """
@@ -30082,11 +31704,13 @@ class PanelErrorsSpec(TypedDict):
     """
     x: list[float]
     """
-    Flat row-major predictors, excluding any constant.
+    Finite predictors as a flat `y.len() × names.len()` row-major matrix,
+    excluding the constant. Supply at least one column if `intercept` is
+    false.
     """
     y: list[float]
     """
-    Outcomes in input row order.
+    One finite outcome per predictor row in consistent response units.
     """
 
 class PanelIvFit(TypedDict):
@@ -30128,7 +31752,7 @@ class PanelIvFit(TypedDict):
     """
     pair_counts: list[int]
     """
-    Available adjacent pairs per entity before transformation.
+    Number of adjacent observation pairs per entity in `entities` order.
     """
     residuals: list[float]
     """
@@ -30140,7 +31764,7 @@ class PanelIvFit(TypedDict):
     """
     theta: list[float]
     """
-    Fraction of each entity mean removed, empty for first differences.
+    Fraction removed from each entity mean in `entities` order, empty for first differences.
     """
     variance_ratio: NotRequired[float | None]
     """
@@ -30204,7 +31828,7 @@ class PanelRootCalibration(TypedDict):
     """
     seed: int
     """
-    Original PCG64 seed.
+    PCG64 seed used to reproduce this reference sample on stream zero.
     """
 
 class PanelRootFit(TypedDict):
@@ -30235,11 +31859,11 @@ class PanelRootFit(TypedDict):
     """
     method: PanelRootMethod
     """
-    Statistic family and deterministic transformation.
+    Statistic family calibrated against the reported null.
     """
     moon_perron_ta: NotRequired[float | None]
     """
-    Companion Moon–Perron t-a statistic. Inference applies to t-b.
+    Companion t-a statistic for Moon–Perron only. Inference applies to t-b.
     """
     n_obs: int
     """
@@ -30247,7 +31871,7 @@ class PanelRootFit(TypedDict):
     """
     names: list[str]
     """
-    Unit labels in input order.
+    Input unit labels indexing unit statistics and loading rows when available.
     """
     null: PanelRootNull
     """
@@ -30298,11 +31922,11 @@ class PanelTestFit(TypedDict):
     """
     law: TestLaw
     """
-    Reference distribution under the null.
+    F or chi-square reference under the selected null hypothesis.
     """
     method: PanelDiagnostic
     """
-    Hypothesis evaluated.
+    Selected restriction and corresponding auxiliary regression.
     """
     p_value: float
     """
@@ -30315,7 +31939,7 @@ class PanelTestFit(TypedDict):
     """
     statistic: float
     """
-    Nonnegative F or chi-square statistic.
+    Nonnegative statistic on the scale of `law`, before tail conversion.
     """
 
 class PanelTestSpec(TypedDict):
@@ -30347,7 +31971,8 @@ class PanelVarFit(TypedDict):
     """
     covariance: list[list[float]]
     """
-    Level innovation covariance under serial independence, in squared units.
+    Level innovation covariance in series order on both axes, estimated
+    from differenced residuals under serial independence.
     """
     equations: list[DynamicPanelFit]
     """
@@ -30364,7 +31989,7 @@ class PanelVarFit(TypedDict):
     """
     granger: list[PanelVarWald]
     """
-    Robust zero-lag-block tests for each ordered pair of distinct series.
+    Joint tests that all lag coefficients vanish, by response then distinct predictor.
     """
     instrument_matrix: list[list[float]]
     """
@@ -30412,7 +32037,8 @@ class PanelVarSpec(TypedDict):
     """
     collapse: bool
     """
-    Pool transformed and level moments separately across dates for each lag.
+    Pool transformed and level moments separately across dates for each
+    lag. False creates distinct date-specific instruments.
     """
     horizon: int
     """
@@ -30428,7 +32054,8 @@ class PanelVarSpec(TypedDict):
     """
     selection: PanelVarCriterion
     """
-    Criterion minimized across models on a common retained date sample.
+    Criterion minimized across models on a common sample. Ties select the
+    earliest candidate. A single one-step fit reports no objective.
     """
     system: bool
     """
@@ -30444,7 +32071,7 @@ class PanelVarSpec(TypedDict):
     """
     windmeijer: bool
     """
-    Correct two-step uncertainty for weight estimation.
+    Apply the Windmeijer covariance correction. Requires `two_step`.
     """
 
 class ParticleFit(TypedDict):
@@ -30458,7 +32085,8 @@ class ParticleFit(TypedDict):
     """
     posterior: list[float]
     """
-    Final weighted calibration probabilities in input order before the last mutation.
+    Final cloud weights summed by calibration in input order. The final
+    stage retains its weighted population without resampling or mutation.
     """
     prior_overlap: float
     """
@@ -30470,7 +32098,9 @@ class ParticleFit(TypedDict):
     """
     unreliable: bool
     """
-    True if a stage has fewer than two effective state or nontrivial outer draws.
+    True if any stage has state ESS below two before or after exchange,
+    or parameter ESS below two with multiple clouds. A low pre-exchange
+    ESS can trigger this flag even when every displayed ESS is at least two.
     A false flag does not establish Monte Carlo accuracy.
     """
 
@@ -30537,7 +32167,8 @@ class PenaltyPathSpec(TypedDict):
     """
     criterion: NotRequired[SearchCriterion | None]
     """
-    Select by training information score instead of equal-fold validation MSE.
+    Optional training information score. If absent, use equal-fold MSE or a single
+    fixed penalty when no validation folds exist.
     """
     data: PenalizedSpec
     """
@@ -30545,12 +32176,15 @@ class PenaltyPathSpec(TypedDict):
     """
     fold_ids: NotRequired[list[int] | None]
     """
-    Exchangeable-data fold labels aligned with all rows. Only final estimation rows
-    participate. Mutually exclusive with ordered validation origins or an embargo.
+    One integer label per input row, with at least two distinct labels among refit
+    rows. Each label is held out in turn. Requires empty origins and zero gap. `None`
+    uses the dated partitions.
     """
     post_ols: NotRequired[bool]
     """
-    Refit a strict OLS model on selected slopes, default false.
+    Also refit classical OLS with the selected nonzero slopes and a constant on the
+    final training rows. Requires full rank and positive residual degrees of freedom.
+    Defaults to false.
     """
 
 class PolicyFit(TypedDict):
@@ -30558,11 +32192,16 @@ class PolicyFit(TypedDict):
     Policy of all variables in deviations from the reported steady state.
     The transition multiplies the previous deviation and impact multiplies
     the current innovation. Neither matrix is emitted for a nonunique graph.
+
+    A successful solve can return diagnostics alone. Both unique and marginal graphs
+    supply the policy matrices. Only a stationary graph supports unconditional second
+    moments under [`crate::dynamics()`].
     """
 
     anticipation: NotRequired[list[float] | None]
     """
-    n by n propagation of anticipated future deviations, row-major.
+    Row-major n by n effect of anticipated next-period deviations on current
+    variables. Absent without a unique graph.
     """
     coincident_zero: int
     """
@@ -30578,7 +32217,8 @@ class PolicyFit(TypedDict):
     """
     impact: NotRequired[list[float] | None]
     """
-    Unique n by k impact on the declared innovations, row-major.
+    Row-major n by k response to current innovations in shock order. Absent without
+    a unique graph.
     """
     infinite: int
     """
@@ -30586,11 +32226,11 @@ class PolicyFit(TypedDict):
     """
     levels: list[float]
     """
-    Steady-state levels in model units.
+    Steady-state levels to add back to propagated deviations, in variable order.
     """
     method: PolicyMethod
     """
-    Chosen graph construction.
+    Requested graph construction, including on diagnostic fits.
     """
     near_boundary: int
     """
@@ -30606,7 +32246,8 @@ class PolicyFit(TypedDict):
     """
     residual: NotRequired[float | None]
     """
-    Maximum normalized transition and innovation equation discrepancy.
+    Maximum normalized discrepancy across transition, impact and anticipation
+    equations. Absent without a unique graph.
     """
     roots: list[PolicyRoot]
     """
@@ -30614,7 +32255,8 @@ class PolicyFit(TypedDict):
     """
     schur_residual: NotRequired[float | None]
     """
-    Maximum normalized backward error of the generalized Schur pair.
+    Maximum normalized backward error of the generalized Schur pair. Absent for a
+    singular pencil.
     """
     shocks: list[str]
     """
@@ -30626,7 +32268,8 @@ class PolicyFit(TypedDict):
     """
     stable_projector: NotRequired[list[float] | None]
     """
-    Real orthogonal projector onto admissible right coordinates, row-major.
+    Real orthogonal projector onto admissible right coordinates, row-major. Absent
+    for a singular pencil.
     Axes are the lifted lags followed by current variables. Unreduced
     systems append unused lags after the requested states.
     """
@@ -30644,7 +32287,8 @@ class PolicyFit(TypedDict):
     """
     transition: NotRequired[list[float] | None]
     """
-    Unique n by n transition on deviations, row-major, including zero lag columns.
+    Row-major n by n transition on lagged deviations, including unused zero
+    columns. Absent without a unique graph.
     """
     unique: bool
     """
@@ -30666,7 +32310,7 @@ class PolicyFit(TypedDict):
 class Policy1(TypedDict):
     fit: PolicyFit
     """
-    Solved graph in deviation units.
+    Unique solved policy graph whose response rows use model deviation units.
     """
     shocks: list[str]
     """
@@ -30687,7 +32331,8 @@ class Household(TypedDict):
     """
     inputs: list[HouseholdInput]
     """
-    Household inputs in instrument order.
+    One input per instrument, each matching a unique Jacobian covering
+    the horizon. Supported outcome names are `consumption` and `assets`.
     """
 
 class PolicySourceHousehold(TypedDict):
@@ -30704,11 +32349,12 @@ class PredictMixedSpec(TypedDict):
 
     fit: MixedEffectsFit
     """
-    Frozen fit, estimated before the prediction date.
+    Frozen output of [`crate::mixed_effects()`], estimated before
+    prediction. Retain its term order and all issuer offsets.
     """
     issuer: str
     """
-    Stable borrower ID. Unseen borrowers receive zero offset.
+    Stable borrower ID. Unseen borrowers use the population mean with no offset.
     """
     names: list[str]
     """
@@ -30734,7 +32380,7 @@ class PredictSurvivalFit(TypedDict):
     """
     causes: list[ExitCause]
     """
-    Cause order for probabilities.
+    Column order shared by conditional hazards and cumulative incidence.
     """
     curve: list[SurvivalPoint]
     """
@@ -30742,7 +32388,7 @@ class PredictSurvivalFit(TypedDict):
     """
     population: RiskPopulation
     """
-    Original risk population.
+    Risk population copied from the training histories.
     """
     scenario: str
     """
@@ -30760,7 +32406,7 @@ class PredictSurvivalSpec(TypedDict):
     """
     fit: CompetingRisksFit
     """
-    Saved quarterly logit model.
+    Quarterly logit fit from `competing_risks`, including the predictor order and term rule.
     """
     names: list[str]
     """
@@ -30790,7 +32436,8 @@ class PredictiveFit(TypedDict):
     """
     comparison_unavailable: NotRequired[str | None]
     """
-    Reason for withholding the forecast comparison.
+    Reason relative out-of-sample R² is unavailable, independent of the IVX test status.
+    Absent when the benchmark resolves.
     """
     covariance: NotRequired[list[list[float]] | None]
     """
@@ -30826,7 +32473,8 @@ class PredictiveFit(TypedDict):
     """
     p_value: NotRequired[float | None]
     """
-    Asymptotic upper-tail chi-squared probability of the joint IVX statistic.
+    Asymptotic upper-tail chi-squared probability for the joint IVX test, absent when the
+    Wald statistic is unavailable.
     """
     rho: float
     """
@@ -30842,7 +32490,8 @@ class PredictiveFit(TypedDict):
     """
     wald: NotRequired[float | None]
     """
-    Joint Wald test of zero slopes with one degree of freedom per predictor.
+    Joint Wald statistic for zero IVX slopes, absent when uncertainty cannot be estimated.
+    Each predictor contributes one degree of freedom.
     """
 
 class PreparationColumn(TypedDict):
@@ -30852,7 +32501,10 @@ class PreparationColumn(TypedDict):
 
     code: NotRequired[int]
     """
-    FRED code 1 through 7. Defaults to unchanged levels.
+    FRED code for [`crate::transform()`]. Default 1 keeps levels. Codes 2–3
+    difference levels once or twice, 4 takes logs, 5–6 difference logs
+    once or twice, and 7 differences decimal growth. Codes 4–7 require
+    strictly positive levels and gaps restart the transformation.
     """
     description: NotRequired[str | None]
     """
@@ -30860,15 +32512,19 @@ class PreparationColumn(TypedDict):
     """
     hp_lambda: NotRequired[float | None]
     """
-    Optional nonnegative HP penalty for two-sided decomposition of each regular level spell.
+    Optional finite, nonnegative HP penalty. A two-sided decomposition
+    runs on each uninterrupted level spell of at least three observations.
+    It produces separate components and leaves the transformed matrix intact.
     """
     present: NotRequired[list[bool] | None]
     """
-    Optional row mask. False also marks a supplied placeholder missing.
+    Optional flag per input row. False masks a placeholder. Without a mask,
+    only explicit nulls are missing. A true flag on a null is invalid.
     """
     rename: NotRequired[str | None]
     """
-    Optional output column name applied after selection.
+    Output name after selection, defaulting to the source name. It must
+    be distinct and avoid row keys listed by [`crate::prepared_table()`].
     """
     unit: str
     """
@@ -30886,7 +32542,7 @@ class PreparationGroup(TypedDict):
 
     count: int
     """
-    Number of released rows.
+    Number of selected rows, including rows with null values.
     """
     entity: str
     """
@@ -30894,7 +32550,7 @@ class PreparationGroup(TypedDict):
     """
     first: NotRequired[int | None]
     """
-    First observed period in the selected vintage.
+    First period ordinal, absent for a peer with no eligible release.
     """
     gaps: int
     """
@@ -30902,7 +32558,7 @@ class PreparationGroup(TypedDict):
     """
     last: NotRequired[int | None]
     """
-    Last observed period in the selected vintage.
+    Last period ordinal, absent for a peer with no eligible release.
     """
     summaries: list[PreparationSummary]
     """
@@ -30920,7 +32576,9 @@ class PreparationSpec(TypedDict):
     """
     columns: dict[str, PreparationColumn]
     """
-    Source names mapped to equally long typed columns. A series uses a single entity.
+    At least one source column, with one cell per release in `rows` order.
+    Names must be nonblank and unique after trimming. Every column is
+    validated, including columns omitted by `select`.
     """
     common_sample: NotRequired[bool]
     """
@@ -30932,7 +32590,8 @@ class PreparationSpec(TypedDict):
     """
     frequency: int
     """
-    Observations per year on a regular ordinal grid.
+    Positive periods per year on the supplied grid, such as 12 for monthly.
+    The calendar preserves gaps and does not resample releases.
     """
     lag: NotRequired[int]
     """
@@ -30948,15 +32607,18 @@ class PreparationSpec(TypedDict):
     """
     origin: int
     """
-    Last admissible period ordinal.
+    Last admissible period ordinal on the common grid, independent of release day.
     """
     peers: list[str]
     """
-    Frozen nonempty cohort, including peers with no eligible releases.
+    Nonempty list of distinct entity names in group-summary order.
+    Releases outside the cohort are excluded. Peers with no eligible
+    releases remain in the summaries with a zero count.
     """
     rows: list[PreparationRow]
     """
-    Keys in original order. For a cross section use one common period and distinct entities.
+    Nonempty release list in source order, which may be unsorted. For a
+    cross section use one common period and distinct entities.
     """
     select: NotRequired[list[str]]
     """
@@ -30966,11 +32628,15 @@ class PreparationSpec(TypedDict):
 class ProjectionFit(TypedDict):
     """
     Local or issuer fixed-effects responses in requested horizon order, false state before true.
+
+    Each requested state and horizon keeps its place even if a fit fails.
+    The single critical value applies to the complete requested family.
     """
 
     band_unavailable: NotRequired[str | None]
     """
     Reason requested simultaneous bands could not be estimated on common origins.
+    Absent on success and when no bootstrap was requested.
     """
     critical_value: NotRequired[float | None]
     """
@@ -31004,7 +32670,9 @@ class QuantileFactorsSpec(TypedDict):
     """
     covariates: NotRequired[list[list[list[float]]] | None]
     """
-    Optional fixed design by date, series and regressor, with common slopes.
+    Optional finite regressors by date then series then regressor. Match
+    the panel's first two axes. Use a common positive width smaller than
+    the number of panel cells. Slopes are shared across series and dates.
     """
     growth: NotRequired[FactorGrowthSpec | None]
     """
@@ -31054,7 +32722,8 @@ class QuantileInferenceSpec(TypedDict):
     """
     quantiles: list[float]
     """
-    Strictly increasing probabilities in (0,1).
+    One or more strictly increasing probabilities in (0, 1). Each probability defines
+    a separate conditional quantile.
     """
     solver: QuantileSolver
     """
@@ -31062,11 +32731,13 @@ class QuantileInferenceSpec(TypedDict):
     """
     x: list[float]
     """
-    Finite predictors, flattened by observation, excluding the constant.
+    Finite predictors flattened by observation in `names` order, excluding the
+    constant. For an intercept-only fit supply no values or labels.
     """
     y: list[float]
     """
-    Finite response in observation order.
+    One finite response per design row. Each probability uses the full response
+    vector.
     """
 
 class QuantileVarFit(TypedDict):
@@ -31088,7 +32759,7 @@ class QuantileVarFit(TypedDict):
     """
     names: list[str]
     """
-    Series and structural shock order.
+    Input labels indexing equations and both response and shock dimensions.
     """
     paths: list[QuantileVarPath]
     """
@@ -31110,7 +32781,7 @@ class RealizationFit(TypedDict):
     """
     impact: list[float]
     """
-    Row-major order-by-inputs B.
+    Row-major impact B mapping current inputs into the retained state.
     """
     inference: NotRequired[LinearStateFit | None]
     """
@@ -31126,11 +32797,11 @@ class RealizationFit(TypedDict):
     """
     observation: list[float]
     """
-    Row-major outputs-by-order C.
+    Row-major observation C mapping the preceding state to current outputs.
     """
     order: int
     """
-    Number of retained state coordinates.
+    State dimension after any requested truncation, at most the numerical rank.
     """
     outputs: list[str]
     """
@@ -31150,7 +32821,7 @@ class RealizationFit(TypedDict):
     """
     transition: list[float]
     """
-    Row-major order-by-order A.
+    Row-major square transition A on the retained state coordinates.
     """
 
 class RecalibrateSpec(TypedDict):
@@ -31173,11 +32844,14 @@ class RecalibrateSpec(TypedDict):
     """
     vintages: list[CalibrationVintage]
     """
-    One record per schedule, including the current forecast.
+    One record per schedule ID, in any order. Only histories matching
+    the current feed names, visible-month masks and quarterly lags
+    contribute to the adjustment.
     """
     window: int
     """
     Maximum number of most recent comparable, matured observations.
+    Count eligible target periods after filtering, without padding gaps.
     """
 
 class RecoveryFit(TypedDict):
@@ -31203,7 +32877,8 @@ class RecoveryFit(TypedDict):
     """
     explained: list[list[float]]
     """
-    Fractions of shock variance explained by the information set through each lead.
+    Explained variance fractions by lead then structural shock. Row zero uses
+    information through the impact date.
     """
     gain: list[float]
     """
@@ -31211,7 +32886,7 @@ class RecoveryFit(TypedDict):
     """
     impact_rank: int
     """
-    Numerical rank of D.
+    Numerical column rank of D before any independent measurement noise is added.
     """
     innovations: list[float]
     """
@@ -31231,7 +32906,8 @@ class RecoveryFit(TypedDict):
     """
     ranking: list[RecoverySubset]
     """
-    Requested subsets sorted by final mean information share, then by labels.
+    Requested subsets sorted by final mean information share, then by labels. Empty
+    without a subset request.
     """
     recoverable: bool
     """
@@ -31257,7 +32933,8 @@ class RegionalSpec(TypedDict):
 
     extraction: NotRequired[RegionExtraction | None]
     """
-    Optional extraction experiment on the resulting production regions.
+    Optional extraction experiment on the mapped production regions.
+    The remaining outputs describe the original mapped economy.
     """
     industry_map: NotRequired[dict[str, str] | None]
     """
@@ -31281,11 +32958,13 @@ class ReportFitDict(TypedDict):
 
     aic: NotRequired[float | None]
     """
-    Akaike criterion counting all fitted likelihood parameters.
+    Akaike criterion using the fitted likelihood parameter count.
+    Absent when the model lacks a comparable likelihood or parameter count.
     """
     bic: NotRequired[float | None]
     """
-    Schwarz criterion counting all fitted likelihood parameters.
+    Schwarz criterion with the log sample-size penalty. Absent when
+    the model lacks a comparable likelihood or parameter count.
     """
     coefficient_band: ReportBand
     """
@@ -31297,11 +32976,14 @@ class ReportFitDict(TypedDict):
     """
     critical: NotRequired[float | None]
     """
-    Coefficient critical quantile applied to the uncertainty scale.
+    Common coefficient critical quantile when available. The posterior
+    Student t scale can differ from the reported standard deviation.
     """
     csv: str
     """
-    Full-precision coefficient data with a CSV header. Missing numbers are empty fields.
+    Full-precision coefficient CSV with a header. Missing numbers are empty
+    fields. CSV quoting preserves original labels. Import untrusted labels
+    as text to prevent spreadsheet formula evaluation.
     """
     cutoff: NotRequired[float | None]
     """
@@ -31310,15 +32992,20 @@ class ReportFitDict(TypedDict):
     design: NotRequired[list[float] | None]
     """
     Flat retained regression design including any explicit constant,
-    omitting absorbed effects and using observed treatment for IV.
+    omitting absorbed effects and using observed treatment for IV. PCA
+    stores component scores. If present, shape is `n_obs × terms.len()`.
     """
     equations: list[str]
     """
-    Original equation order.
+    Equation labels in the order used within each prediction step.
     """
     fitted: NotRequired[list[float] | None]
     """
-    Flat model predictions on the retained data, including any absorbed effects.
+    Fitted values by row then equation when available. These include
+    absorbed effects in panel regressions, conditional variances for GARCH
+    and reconstructions for PCA. Linear state models return full-sample
+    smoothed signals excluding measurement shocks. These can use later
+    observations. Basic Kalman reports omit this array.
     """
     horizon: int
     """
@@ -31326,7 +33013,8 @@ class ReportFitDict(TypedDict):
     """
     html: str
     """
-    Escaped HTML tables.
+    HTML escaped during rendering. Display saved markup only from
+    trusted sources. [`Self::validate`] does not verify presentation strings.
     """
     latex: str
     """
@@ -31338,7 +33026,8 @@ class ReportFitDict(TypedDict):
     """
     log: list[str]
     """
-    Optional call-local diagnostic messages.
+    Summary of sample size, term count and coverage followed by warnings
+    in report order. Empty when logging is disabled.
     """
     log_likelihood: NotRequired[float | None]
     """
@@ -31346,11 +33035,13 @@ class ReportFitDict(TypedDict):
     """
     model: str
     """
-    Fitted estimator family.
+    Model family identifier corresponding to the request's `kind`.
     """
     n_obs: int
     """
-    Retained observations, after initial lags for VAR.
+    Retained rows after exclusions such as initial VAR lags. Kalman and
+    linear state reports count all calendar dates including gaps. Their
+    observed measurement cell count appears in [`Self::warnings`].
     """
     null_log_likelihood: NotRequired[float | None]
     """
@@ -31362,7 +33053,8 @@ class ReportFitDict(TypedDict):
     """
     prediction_csv: str
     """
-    Full-precision prediction data with a CSV header.
+    Full-precision prediction CSV with the same label and missing-value
+    conventions as [`Self::csv`]. Header only when there are no predictions.
     """
     predictions: list[ReportedPrediction]
     """
@@ -31370,7 +33062,9 @@ class ReportFitDict(TypedDict):
     """
     r_squared: NotRequired[float | None]
     """
-    Ordinary or analytically weighted R², including absorbed effects for panel regressions.
+    Ordinary or analytically weighted R², including absorbed effects
+    for panel regressions. Absent for unsupported models or undefined
+    response variation.
     """
     rank: NotRequired[int | None]
     """
@@ -31382,7 +33076,8 @@ class ReportFitDict(TypedDict):
     """
     replication: NotRequired[str | None]
     """
-    Replication summary if requested.
+    Crate version and model-specific estimation details, absent unless
+    replication was requested.
     """
     residual_df: NotRequired[int | None]
     """
@@ -31390,15 +33085,17 @@ class ReportFitDict(TypedDict):
     """
     residuals: NotRequired[list[float] | None]
     """
-    Observed minus fitted, in original units.
+    Model residuals or innovations, when supplied, by row then equation.
     """
     response: NotRequired[list[float] | None]
     """
-    Flat retained outcomes in original units.
+    Retained outcomes when supplied, flattened by row then equation.
     """
     rows: list[int]
     """
-    Original zero-based retained row indices, if supplied by the estimator.
+    Zero-based input indices in report order, empty when unavailable.
+    For state-space reports these are all calendar positions, even dates
+    without measurements. Regime reports exclude lag history and holdout.
     """
     simultaneous: bool
     """
@@ -31406,7 +33103,8 @@ class ReportFitDict(TypedDict):
     """
     spectral_radius: NotRequired[float | None]
     """
-    Largest absolute autoregressive companion root.
+    Largest absolute autoregressive companion root, dimensionless.
+    Absent for models without a reported autoregressive stability measure.
     """
     terms: list[str]
     """
@@ -31438,18 +33136,21 @@ class ReportModelLinear(TypedDict):
     predict: NotRequired[list[float] | None]
     """
     New flat predictor rows in fitted order for conditional mean inference.
+    Exclude the implicit intercept and omit this field for no predictions.
     """
     response: str
     """
-    Label for the response equation.
+    Response name used as the equation key in both exported tables.
     """
     weights: NotRequired[list[float] | None]
     """
-    Original positive analytic weights, required exactly for weighted fits.
+    For a weighted fit, supply the original positive analytic weight
+    for each retained row in design order. Omit for unweighted fits.
     """
     x: list[float]
     """
-    Flat retained observations by slope, without any implicit intercept.
+    Training rows flattened in slope-label order. Exclude the implicit
+    intercept and use an empty vector for an intercept-only fit.
     """
     y: list[float]
     """
@@ -31467,7 +33168,8 @@ class ReportModelIv(TypedDict):
     """
     instruments: list[float]
     """
-    Original excluded instruments, flattened by observation then instrument.
+    Original excluded instruments, one row per outcome before
+    singleton pruning, flattened in the instrument order in `spec`.
     """
     kind: Literal["iv"]
     response: str
@@ -31495,7 +33197,7 @@ class ReportModelFixedEffects(TypedDict):
     kind: Literal["fixed_effects"]
     response: str
     """
-    Label for the response equation.
+    Response name used as the equation key in both exported tables.
     """
     spec: FeSpec
     """
@@ -31503,7 +33205,8 @@ class ReportModelFixedEffects(TypedDict):
     """
     x: list[float]
     """
-    Original row-major predictors before demeaning, excluding absorbed effects.
+    One predictor row per original outcome before pruning or
+    demeaning, flattened in `spec.names` order. Exclude absorbed effects.
     """
     y: list[float]
     """
@@ -31522,11 +33225,12 @@ class ReportModelRobust(TypedDict):
     kind: Literal["robust"]
     predict: NotRequired[list[float] | None]
     """
-    Optional new predictor rows in fitted order, omitting implicit constants.
+    New rows flattened in fitted slope order without an implicit
+    constant. Omit to report only the training fit.
     """
     response: str
     """
-    Original response label.
+    Outcome label used to identify the fitted response in this report.
     """
 
 class ReportModelLinearState(TypedDict):
@@ -31537,15 +33241,18 @@ class ReportModelLinearState(TypedDict):
     kind: Literal["linear_state"]
     names: list[str]
     """
-    Response labels in observation order.
+    One response label per measurement in observation-matrix row order.
     """
     spec: LinearStateSpec
     """
     Training sample, system matrices, initial distribution and forecast controls.
+    Leave `observation_path` absent. A single measurement table requires
+    fixed observation loadings across all dates.
     """
     states: list[str]
     """
-    State labels in measurement-column order.
+    One label per state in measurement-column order. Exclude the
+    measurement intercept, which the report labels separately.
     """
 
 class ReportModelArima(TypedDict):
@@ -31560,7 +33267,7 @@ class ReportModelArima(TypedDict):
     kind: Literal["arima"]
     response: str
     """
-    Original response label.
+    Outcome label used to identify the fitted response in this report.
     """
 
 class ReportModelBvar(TypedDict):
@@ -31570,7 +33277,9 @@ class ReportModelBvar(TypedDict):
 
     fit: BvarFit
     """
-    Fit including optional posterior draws for changing predictive coverage.
+    Fit with a positive forecast horizon. The stored predictive quantiles
+    cover 80%. Any other marginal coverage, including a Bonferroni
+    adjustment that changes it, requires at least two retained draws.
     """
     kind: Literal["bvar"]
 
@@ -31585,11 +33294,13 @@ class ResidualCointSpec(TypedDict):
     """
     bootstrap: NotRequired[CointBootstrap | None]
     """
-    Optional block calibration under no cointegration, or stable residuals for Hansen.
+    Optional calibration using joint difference blocks under no cointegration or conditional
+    residual blocks for Hansen. Omit for Park, which uses a chi-squared reference.
     """
     data: CointData
     """
-    Matched integrated levels, oldest first.
+    Complete consecutive response and regressor levels, oldest first. The response fixes the
+    direction of the fitted spread.
     """
     kernel: HacKernel
     """
@@ -31615,7 +33326,7 @@ class RestorationFit(TypedDict):
 
     paths: list[RestoredPath]
     """
-    Reconstructed paths in request order.
+    One reconstructed path per requested spell, preserving request order.
     """
 
 class ReversionReport(TypedDict):
@@ -31625,11 +33336,11 @@ class ReversionReport(TypedDict):
 
     adf: AdfTest
     """
-    Unit-root test including finite-sample cutoffs.
+    ADF unit-root test including finite-sample cutoffs for the selected deterministic terms.
     """
     break_detected: NotRequired[bool | None]
     """
-    Whether CUSUM rejects stability at the specified significance level.
+    Whether CUSUM rejects stability at one minus coverage, absent when CUSUM is unavailable.
     """
     current: float
     """
@@ -31637,7 +33348,7 @@ class ReversionReport(TypedDict):
     """
     cusum: NotRequired[CusumTest | None]
     """
-    OLS residual CUSUM for the stable AR(1) with an intercept.
+    OLS residual CUSUM, absent without a stable AR(1) with an intercept.
     """
     evidence: StationarityEvidence
     """
@@ -31645,7 +33356,7 @@ class ReversionReport(TypedDict):
     """
     half_life_interval: NotRequired[HalfLifeInterval | None]
     """
-    Half-life uncertainty in observation periods for stable, fixed-mean fits.
+    Half-life uncertainty in observation periods, absent without a stable fixed-mean fit.
     """
     hurst: HurstFit
     """
@@ -31681,12 +33392,16 @@ class ReversionReport(TypedDict):
     """
     z_score: NotRequired[float | None]
     """
-    Last deviation from fitted equilibrium in stationary standard deviations.
+    Last deviation in stationary standard deviations, absent without a stable fixed mean.
     """
 
 class RiskBacktest(TypedDict):
     """
     VaR breach frequency, clustering, severity and joint ES calibration.
+
+    Tests report availability separately. In particular, joint calibration
+    requires ES, both breach states, at least three matched dates, more dates
+    than the bandwidth and usable score covariance.
     """
 
     breaches: int
@@ -31742,6 +33457,7 @@ class RiskBacktest(TypedDict):
 class RiskModelGarch(TypedDict):
     """
     One-period conditional quantile and tail mean from a fresh fit at each origin.
+    The supplied [`crate::GarchSpec`] chooses the mean, variance and shock law.
     """
 
     garch: GarchSpec
@@ -31766,7 +33482,7 @@ class RiskReplayDict(TypedDict):
     """
     forecasts: list[RiskAttempt]
     """
-    Chronological target records including failures.
+    One chronological record per scheduled target after warm-up, including failures.
     """
 
 class RiskReplaySpec(TypedDict):
@@ -31776,7 +33492,9 @@ class RiskReplaySpec(TypedDict):
 
     bandwidth: NotRequired[int]
     """
-    Maximum Bartlett lag for the joint VaR and ES test. Defaults to zero.
+    Maximum Bartlett lag for the joint VaR and ES test. Must be below
+    `periods.len() - window`. Defaults to zero. Too few successful matches
+    can still leave joint calibration unavailable.
     """
     confidence: float
     """
@@ -31832,7 +33550,8 @@ class RootStatistic(TypedDict):
     """
     tail: RootTail
     """
-    Rejection direction.
+    Direction of evidence against the simulated null, used to count exceedances and choose
+    the critical value.
     """
 
 class SampleExclusion(TypedDict):
@@ -31842,7 +33561,7 @@ class SampleExclusion(TypedDict):
 
     id: str
     """
-    Source identifier of the release.
+    Stable release identifier copied from the excluded input row.
     """
     reason: SampleReason
     """
@@ -31860,7 +33579,8 @@ class SandwichSpec(TypedDict):
 
     adjust: NotRequired[bool]
     """
-    Apply CR1 separately to each cluster intersection. Unavailable for spatial HAC.
+    Apply the CR1 degrees-of-freedom correction separately to each cluster
+    intersection. Defaults to false and must remain false for spatial HAC.
     """
     conley: NotRequired[Conley | None]
     """
@@ -31868,7 +33588,8 @@ class SandwichSpec(TypedDict):
     """
     project: NotRequired[bool]
     """
-    Clip negative eigenvalues to zero before inference. Otherwise reject indefinite estimates.
+    Set negative covariance eigenvalues to zero before inference and report how many
+    were clipped. Defaults to false, so an indefinite estimate fails validation.
     """
     regression: CustomCovarianceSpec
     """
@@ -31890,16 +33611,21 @@ class SarimaCandidate(TypedDict):
     """
     order: SarimaOrder
     """
-    Fitted or attempted lag structure.
+    Attempted order after common differencing selection.
     """
     score: NotRequired[float | None]
     """
-    Requested criterion if successfully scored.
+    Value minimized by the search, absent if the candidate was rejected.
     """
 
 class SarimaSpec(TypedDict):
     """
     Data and controls for a regression with seasonal ARIMA errors.
+
+    [`crate::sarima()`] removes level regressors before differencing.
+    Specify the same ordinary and seasonal differences across all candidates.
+    For automatic selection those common orders are upper bounds. Drift
+    requires exactly one selected difference, ordinary or seasonal.
     """
 
     criterion: SarimaCriterion
@@ -31910,15 +33636,18 @@ class SarimaSpec(TypedDict):
     """
     If present, interpret shared d and seasonal_d as maxima. Choose D by
     the joint HEGY seasonal test, then d by level KPSS. A zero maximum
-    skips its test. Omit to estimate the supplied differences exactly.
+    skips its test. At least one maximum must be positive. Omit to keep both
+    supplied differencing orders fixed.
     """
     fixed: NotRequired[SarimaFixed | None]
     """
-    Optional fixed point for one order, otherwise estimate parameters.
+    Omit to estimate. A fixed point requires exactly one order, matching
+    coefficient lengths, one slope per regressor and no automatic differencing.
     """
     future_x: NotRequired[list[list[float]]]
     """
-    Level regressor rows for each horizon, empty if there are no regressors.
+    Known level regressors for steps one through horizon, in the same column
+    order and units as `x`. Leave empty when `x` is empty.
     """
     horizon: int
     """
@@ -31926,35 +33655,40 @@ class SarimaSpec(TypedDict):
     """
     level: float
     """
-    Pointwise prediction coverage strictly between zero and one.
+    Pointwise coverage fraction for each forecast interval, strictly between
+    zero and one. For example, 0.95 requests central 95% limits.
     """
     method: SarimaMethod
     """
-    Initial state and likelihood convention.
+    Treatment of the initial state and the rows used for scoring.
     """
     orders: list[SarimaOrder]
     """
-    Nonempty list sharing both differencing orders. Ties retain request order.
+    Nonempty list of distinct orders sharing both differencing orders.
+    Each must have at most 32 AR and MA coefficients combined. Ties favor
+    the earlier candidate in the supplied list.
     """
     period: int
     """
-    Integer observations per season, at least two for seasonal factors or differences.
+    Observations per seasonal cycle, from one through `i32::MAX`. Require
+    at least two when seasonal factors or differences are present.
     """
     search: SarimaSearch
     """
-    Candidate traversal strategy.
+    Whether to inspect the entire grid or only stepwise neighbors.
     """
     term: SarimaTerm
     """
-    Meaning of the reported constant.
+    Constant convention for the differenced series after regression removal.
     """
     x: NotRequired[list[list[float]]]
     """
-    Optional rectangular level regressors with one row per y.
+    Finite level regressors with one row per observation and positive width.
+    Leave both regressor matrices empty to fit the series alone.
     """
     y: list[float]
     """
-    Consecutive finite levels, oldest first.
+    Finite levels on a complete regular grid, oldest first.
     """
 
 class SatelliteFit(TypedDict):
@@ -31968,7 +33702,7 @@ class SatelliteFit(TypedDict):
     """
     change: NotRequired[FootprintChange | None]
     """
-    Matched two-period decomposition when requested.
+    Two-period decomposition, absent when the later account is omitted.
     """
     consumption: list[float]
     """
@@ -31996,7 +33730,7 @@ class SatelliteFit(TypedDict):
     """
     direct_total: float
     """
-    Worldwide direct final-use flows.
+    Worldwide direct final use, measured separately from production flows.
     """
     embodied: list[list[float]]
     """
@@ -32004,15 +33738,15 @@ class SatelliteFit(TypedDict):
     """
     impact: NotRequired[float | None]
     """
-    Net indicator response to the demand experiment at fixed direct flows.
+    Net physical response at fixed direct use. Absent without a demand shock.
     """
     impact_by_sector: NotRequired[list[float] | None]
     """
-    Demand experiment contributions by producing sector.
+    Physical contributions by producing sector, absent without a demand shock.
     """
     impact_by_use: NotRequired[list[float] | None]
     """
-    Demand experiment contributions by final use.
+    Physical contributions by final-use column, absent without a demand shock.
     """
     intensities: list[float]
     """
@@ -32024,7 +33758,7 @@ class SatelliteFit(TypedDict):
     """
     name: str
     """
-    Matched indicator name.
+    Indicator key used to match physical flows across the two periods.
     """
     production: list[float]
     """
@@ -32054,19 +33788,20 @@ class SeasonalChoice(TypedDict):
 
     diagnostic: NotRequired[str | None]
     """
-    Reason for an unavailable candidate.
+    Reason the candidate was unavailable, absent for a scored transformation.
     """
     log_likelihood: NotRequired[float | None]
     """
-    Maximized log likelihood including the log-transform Jacobian.
+    Original-scale log likelihood including the log-transform Jacobian,
+    absent when the transformation failed.
     """
     order: NotRequired[SarimaOrder | None]
     """
-    Best SARIMA order before any automatic interventions.
+    Best SARIMA order before automatic detection, absent if fitting failed.
     """
     transform: SeasonalTransform
     """
-    Candidate transformation.
+    Level or log transformation attempted before intervention detection.
     """
 
 class SeasonalComponents(TypedDict):
@@ -32080,7 +33815,7 @@ class SeasonalComponents(TypedDict):
     """
     calendar: list[float]
     """
-    Trading-day, leap-year and Easter effects.
+    Combined calendar effect per period, zero or one when neutral according to scale.
     """
     irregular: list[float]
     """
@@ -32092,7 +33827,7 @@ class SeasonalComponents(TypedDict):
     """
     scale: SeasonalScale
     """
-    Combination rule for each row.
+    Whether effects add to the trend or multiply it as dimensionless factors.
     """
     seasonal: list[float]
     """
@@ -32110,11 +33845,12 @@ class SeasonalIntervention(TypedDict):
 
     decay: NotRequired[float | None]
     """
-    Per-period retention in (0,1), required only for temporary changes.
+    Per-period retention strictly between zero and one for temporary changes.
+    Omit for a pulse or permanent shift.
     """
     kind: SeasonalKind
     """
-    Shape of the intervention.
+    Effect pattern beginning in the specified month or quarter.
     """
     period: int
     """
@@ -32184,7 +33920,8 @@ class SeasonalSpec(TypedDict):
 
     calendar: NotRequired[SeasonalCalendar | None]
     """
-    Optional calendar columns before any intervention regressors.
+    Optional calendar columns before any intervention regressors. Omit to
+    exclude trading-day, leap-year and Easter effects from the regression.
     """
     criterion: SarimaCriterion
     """
@@ -32193,6 +33930,7 @@ class SeasonalSpec(TypedDict):
     detect: NotRequired[SeasonalDetection | None]
     """
     Optional automatic intervention search after transformation selection.
+    Omit to use only the interventions supplied explicitly.
     """
     differencing: NotRequired[SarimaDifferencing | None]
     """
@@ -32234,15 +33972,17 @@ class SeasonalSpec(TypedDict):
     """
     search: SarimaSearch
     """
-    Grid search or stepwise search from the first candidate.
+    Grid search or stepwise search starting from the first successful candidate.
     """
     start_period: int
     """
-    One-based quarter or month of the first observation.
+    First quarter from one through four or first month from one through twelve,
+    consistent with the number of observations per year.
     """
     start_year: int
     """
-    Gregorian year of the first observation.
+    Gregorian year of the first observation, from 1600 through 9999. The entire
+    extended sample, including filter padding, must stay within 1583–9999.
     """
     term: SarimaTerm
     """
@@ -32250,7 +33990,8 @@ class SeasonalSpec(TypedDict):
     """
     transform: SeasonalTransform
     """
-    Transformation of original levels before fitting.
+    Observation scale for the regression. Log fitting requires positive levels.
+    Automatic selection compares transformations before detecting interventions.
     """
     x11: NotRequired[X11Spec | None]
     """
@@ -32259,7 +34000,8 @@ class SeasonalSpec(TypedDict):
     """
     y: list[float]
     """
-    At least four years of finite consecutive levels in observation units.
+    Finite flow levels, oldest first, covering at least four complete years of
+    observations or five with revision analysis. Supply at most 120,000 rows.
     """
 
 class SeparationFit(TypedDict):
@@ -32281,7 +34023,7 @@ class SeparationFit(TypedDict):
     """
     gmm: NotRequired[MomentFit | None]
     """
-    Full stage-eight moment fit including weight, sandwich and efficient Hansen test if applicable.
+    GMM fit with weight, sandwich and any efficient Hansen test, absent for other methods.
     """
     impact: list[list[float]]
     """
@@ -32297,15 +34039,15 @@ class SeparationFit(TypedDict):
     """
     moment_order: NotRequired[int | None]
     """
-    Highest moment order for GMM and cumulant methods.
+    Moment order for SOBI, JADE and GMM, absent for other criteria.
     """
     n_obs: int
     """
-    Number of input observations.
+    Number of complete innovation dates before any lag conditioning.
     """
     names: list[str]
     """
-    Variable labels in input order.
+    Reduced-form variable labels in impact-row and innovation-column order.
     """
     objective: float
     """
@@ -32314,7 +34056,7 @@ class SeparationFit(TypedDict):
     """
     parameters: list[str]
     """
-    Likelihood parameter labels, shock-major whitened linear forms then transformed shapes.
+    Likelihood labels for shock-major whitened forms then transformed shapes, empty otherwise.
     """
     selected: int
     """
@@ -32326,7 +34068,7 @@ class SeparationFit(TypedDict):
     """
     starts: list[SeparationStart]
     """
-    Diagnostics for all initial rotations.
+    Diagnostics for each starting rotation in evaluation order, including failures.
     """
     unmixing: list[list[float]]
     """
@@ -32340,6 +34082,10 @@ class SeparationFit(TypedDict):
 class ShockAccounting(TypedDict):
     """
     Historical paths after conditioning on the initial lag window.
+
+    The reconstructed levels combine initial conditions, deterministic
+    terms and cumulative effects of successive innovation dates. Event
+    paths isolate parts of those effects and must not be added a second time.
     """
 
     contributions: list[float]
@@ -32364,7 +34110,7 @@ class ShockAccounting(TypedDict):
     """
     periods: list[int]
     """
-    Response dates in chronological order.
+    Consecutive innovation period ordinals after the initial lag window.
     """
     reconstructed: list[float]
     """
@@ -32378,6 +34124,10 @@ class ShockAccounting(TypedDict):
 class ShockFit(TypedDict):
     """
     Structural impulse paths, generalized shares, frequency and historical decompositions.
+
+    The fastest index in each impulse or variance array is the shock or
+    innovation column. Generalized responses allow correlated innovations.
+    Their raw shares need not sum to one, so use `normalized` for row shares.
     """
 
     cumulative: bool
@@ -32402,7 +34152,7 @@ class ShockFit(TypedDict):
     """
     history: NotRequired[ShockAccounting | None]
     """
-    Historical accounting in original units for the selected identification.
+    Historical accounting in original units, absent for a fixed model without history.
     """
     impact: list[float]
     """
@@ -32410,7 +34160,7 @@ class ShockFit(TypedDict):
     """
     intervals: NotRequired[ShockIntervals | None]
     """
-    Optional structural confidence bands.
+    Structural confidence bands in reported units, absent unless inference was requested.
     """
     multipliers: list[float]
     """
@@ -32440,7 +34190,7 @@ class Bootstrap(TypedDict):
     """
     kilian: NotRequired[int | None]
     """
-    Optional residual pilot count for Kilian bias adjustment before resampling.
+    Residual pilot draw count for Kilian bias adjustment. Omit to skip correction.
     """
     level: float
     """
@@ -32465,6 +34215,16 @@ class ShockInferenceBootstrap(TypedDict):
 ShockInference: TypeAlias = ShockInferenceTheoretical | ShockInferenceBootstrap
 """
 Pointwise sampling intervals for structural shocks in an estimated system.
+
+Use Theoretical for local Gaussian uncertainty in a stable recursive
+model. Bootstrap repeats the identification step, so restrictions must
+remain meaningful on simulated histories. A fixed supplied impact
+cannot identify bootstrap refits.
+
+# References
+
+Kilian (1998), [Small-Sample Confidence Intervals for Impulse Response Functions](https://doi.org/10.1162/003465398557465),
+motivates the optional residual pilot for bias correction.
 """
 
 class ShockSpec(TypedDict):
@@ -32474,7 +34234,8 @@ class ShockSpec(TypedDict):
 
     bands: NotRequired[list[list[float]]]
     """
-    Angular frequency ranges in radians per period, each inside [0, π].
+    Angular frequency bands as `[lower, upper]` in radians per period, each strictly
+    increasing within [0, π]. Empty skips frequency decomposition.
     """
     cumulative: NotRequired[bool]
     """
@@ -32482,7 +34243,7 @@ class ShockSpec(TypedDict):
     """
     events: NotRequired[list[int]]
     """
-    Innovation dates for which to isolate individual event contributions.
+    Distinct innovation dates to isolate, in output order. Empty skips event paths.
     """
     inference: NotRequired[ShockInference | None]
     """
@@ -32520,7 +34281,8 @@ class SignalDelay(TypedDict):
     """
     ic: DateMean
     """
-    Mean information coefficient across dates.
+    Equally weighted mean of available Pearson coefficients, with date counts and support
+    for inference.
     """
     quantiles: list[DateMean]
     """
@@ -32546,7 +34308,8 @@ class SignalExit(TypedDict):
     """
     entity: str
     """
-    Security identifier. Use a new identifier following any relisting.
+    Nonblank security identifier distinct from the benchmark and cash
+    labels. Use a new identifier following any relisting.
     """
     kind: SignalExitKind
     """
@@ -32554,7 +34317,9 @@ class SignalExit(TypedDict):
     """
     period: int
     """
-    Last period earning a security return, inclusive.
+    Last period earning a security return, inclusive. A delayed entry
+    after this period has no security outcome. Otherwise cash accrues
+    on any remaining proceeds from the next period onward.
     """
 
 class SignalStudyDict(TypedDict):
@@ -32587,7 +34352,7 @@ class SimulationSmootherSpec(TypedDict):
     """
     sampling: SamplingSpec
     """
-    Chain schedule and draw storage.
+    Per-chain path count, thinning, seed and optional storage of complete paths.
     """
 
 class SmmSpec(TypedDict):
@@ -32597,11 +34362,13 @@ class SmmSpec(TypedDict):
 
     burn_in: int
     """
-    Additional leading periods simulated and discarded before averaging.
+    Number of additional leading periods passed to the simulator and discarded before
+    averaging. Use zero to retain the whole path.
     """
     innovations: NotRequired[list[float] | None]
     """
-    Fixed finite innovations, one per period including burn-in, instead of a seed.
+    Fixed finite path in chronological order with `burn_in + simulation_length`
+    values. Omit when `seed` supplies the path.
     """
     model: MomentSpec
     """
@@ -32609,7 +34376,8 @@ class SmmSpec(TypedDict):
     """
     seed: NotRequired[int | None]
     """
-    PCG64 stream-zero standard normal seed, mutually exclusive with innovations.
+    PCG64 stream-zero seed for standard normal innovations. Required when
+    `innovations` is absent and omitted for an explicit path.
     """
     simulation_length: int
     """
@@ -32639,15 +34407,15 @@ class SmoothTransitionFit(TypedDict):
     """
     first: int
     """
-    Zero-based first fitted date.
+    Zero-based input row corresponding to the first weight and fitted value.
     """
     fitted: list[float]
     """
-    Conditional fitted levels, oldest first.
+    Weighted equation predictions in outcome units starting at `first`.
     """
     forecast: NotRequired[RegimeForecast | None]
     """
-    Recursive forecast bands when requested.
+    Recursive conditional forecasts, absent unless requested in the specification.
     """
     grid_rss: float
     """
@@ -32675,7 +34443,7 @@ class SmoothTransitionFit(TypedDict):
     """
     n_obs: int
     """
-    Number of fitted dates.
+    Number of response rows retained after lag and delay conditioning.
     """
     null_rss: float
     """
@@ -32687,11 +34455,11 @@ class SmoothTransitionFit(TypedDict):
     """
     residuals: list[float]
     """
-    Observed minus fitted levels.
+    Observed outcome minus the weighted prediction on each fitted row.
     """
     rss: float
     """
-    Residual sum of squares.
+    Sum of squared residuals on the common sample in squared outcome units.
     """
     sequential: list[TransitionTest]
     """
@@ -32708,7 +34476,7 @@ class SmoothTransitionFit(TypedDict):
     """
     terms: list[str]
     """
-    Intercept and newest lag first.
+    Coefficient labels in order, intercept then outcome lags from newest to oldest.
     """
     weights: list[float]
     """
@@ -32730,7 +34498,8 @@ class SmoothTransitionSpec(TypedDict):
     """
     family: NotRequired[TransitionFamily]
     """
-    Transition family or automatic selection by sequential tests.
+    Transition family, defaulting to automatic selection between ESTR and
+    LSTR1. Request LSTR2 explicitly for two ordered locations.
     """
     forecast: NotRequired[RegimeForecastSpec | None]
     """
@@ -32747,7 +34516,7 @@ class SmoothTransitionSpec(TypedDict):
     """
     y: list[float]
     """
-    Consecutive finite levels, oldest first.
+    Consecutive finite outcomes in a common unit, oldest first.
     """
 
 class SparseFit(TypedDict):
@@ -32849,7 +34618,8 @@ class StabilityScan(TypedDict):
     """
     supremum: StabilityTest
     """
-    Maximum over dates.
+    Largest statistic on the trimmed date grid, calibrated against simulated maxima on that
+    grid.
     """
     values: list[float]
     """
@@ -32879,7 +34649,9 @@ class StabilitySpec(TypedDict):
     """
     known_period: NotRequired[int | None]
     """
-    Optional prespecified first period of a new regime for a Chow test.
+    Optional period code for a prespecified Chow test. It must identify the first
+    observation of the new regime in the visible sample, leaving positive residual degrees
+    of freedom on each side.
     """
 
 class StaticFactorSpec(TypedDict):
@@ -32928,7 +34700,7 @@ class StaticPanelFit(TypedDict):
     """
     method: StaticPanelMethod
     """
-    Transformation applied to the data.
+    Transformation determining the support and scale of each fitted residual.
     """
     source_rows: list[list[int]]
     """
@@ -32948,7 +34720,7 @@ class StaticPanelSpec(TypedDict):
     """
     data: StaticPanelData
     """
-    Aligned observations and slope labels.
+    Complete level observations and slope labels before any transformation.
     """
     effects: NotRequired[list[list[int]]]
     """
@@ -32971,11 +34743,11 @@ class StochasticVolatilityFit(TypedDict):
 
     chains: list[SamplingChain]
     """
-    Per-chain transition and rejection counts.
+    Transition and proposal rejection counts in zero-based chain order.
     """
     draws: NotRequired[list[list[float]] | None]
     """
-    Optional rows in chain then draw order. Each row concatenates parameters,
+    Absent unless retention is enabled. Each row in chain then draw order contains parameters,
     log variances in sample order and future returns from one through horizon.
     """
     estimates: DrawSummary
@@ -32996,7 +34768,7 @@ class StochasticVolatilityFit(TypedDict):
     """
     periods: int
     """
-    Number of observations.
+    Number of supplied dates in each smoothed variance path.
     """
     predictive: NotRequired[DrawSummary | None]
     """
@@ -33016,7 +34788,7 @@ class StochasticVolatilityFit(TypedDict):
     """
     sampling: SamplingSpec
     """
-    Original sampling and storage settings.
+    User-supplied chain lengths, thinning, burn-in, seed and retention flag.
     """
     squared_acf: NotRequired[float | None]
     """
@@ -33042,11 +34814,12 @@ class StochasticVolatilitySpec(TypedDict):
     """
     sampling: SamplingSpec
     """
-    Chain schedule and draw storage.
+    Independent chains, proposal schedule, seed and optional draw storage.
     """
     y: list[float]
     """
-    Nonempty complete residual series in consistent units. Zero observations are allowed.
+    Nonempty chronological residual series in consistent units. Supply finite centered
+    observations at every step. Zero observations are allowed.
     """
 
 class StudyDescriptor(TypedDict):
@@ -33076,11 +34849,12 @@ class StudyDescriptor(TypedDict):
     """
     method_version: int
     """
-    Revision of this family's replay contract.
+    Revision of this family's replay contract. Only revision 1 is accepted.
     """
     order: list[str]
     """
-    Input column or structural variable order.
+    Ordered input labels or structural variables. Data records the selected
+    source names before renaming. Empty for Kalman, generator, ARIMA and GARCH.
     """
     seed: NotRequired[str | None]
     """
@@ -33092,7 +34866,14 @@ class StudyDescriptor(TypedDict):
     """
     shape: list[int]
     """
-    Source dimensions in operation-specific order, including retained draws when applicable.
+    Dimensions of the source request, before any release filtering.
+    Regression variants use rows and slope labels. PCA, ARDL and VAR use
+    rows and columns. Data counts all source columns, even with a selection.
+    Kalman uses periods, measurements and states. Posterior uses dates,
+    variables and draws. Structural uses innovation count, variables,
+    shocks and horizon. Generator counts observations after burn-in.
+    ARIMA and GARCH record only the series length. Reports use the
+    model's row count and the length of its archived label axis.
     """
     specification_sha256: str
     """
@@ -33114,7 +34895,7 @@ class Regression(TypedDict):
     """
     y: list[float]
     """
-    Response in original training order.
+    One response in original units per training row, in design order.
     """
 
 class StudyInputRegression(TypedDict):
@@ -33135,7 +34916,7 @@ class Garch1(TypedDict):
     """
     y: list[float]
     """
-    Chronological returns in consistent units.
+    Chronological returns in a single scale. Forecast variances use its square.
     """
 
 class StudyInputGarch(TypedDict):
@@ -33159,7 +34940,7 @@ class Series(TypedDict):
     """
     x: list[float]
     """
-    Complete date-major training observations.
+    Complete training data flattened by date, then by series in `spec.names` order.
     """
 
 class StudyInputSeries(TypedDict):
@@ -33187,15 +34968,15 @@ class StudyMember(TypedDict):
     """
     expanded: int
     """
-    Exact uncompressed byte count.
+    Expected length after expansion, checked before accepting the record.
     """
     length: int
     """
-    Exact stored byte count.
+    Length on disk, including compression when enabled.
     """
     offset: int
     """
-    Byte position from the end of the manifest.
+    Zero-based byte offset from the end of the encoded manifest.
     """
     sha256: str
     """
@@ -33237,7 +35018,8 @@ class Ardl2(TypedDict):
     """
     prediction: NotRequired[ArdlPrediction | None]
     """
-    Projected outcomes indexed by fiscal quarter.
+    Conditional outcomes in response units by fiscal quarter.
+    Absent without a dated prediction request.
     """
 
 class StudyResultArdl(TypedDict):
@@ -33268,7 +35050,7 @@ class SurvivalFit(TypedDict):
 
     as_of: int
     """
-    Inclusive calendar quarter cutoff.
+    Inclusive calendar quarter cutoff for released historical outcomes.
     """
     at_risk: list[int]
     """
@@ -33288,7 +35070,7 @@ class SurvivalFit(TypedDict):
     """
     pending: int
     """
-    Number of histories without any known outcomes at the cutoff.
+    Number of histories whose first interval is still unreleased at the cutoff.
     """
     population: RiskPopulation
     """
@@ -33320,6 +35102,12 @@ class SurvivalHistory(TypedDict):
 class SurvivalSpec(TypedDict):
     """
     Histories to reconstruct at one cutoff for a Kaplan–Meier or competing-exit curve.
+
+    Each spell contributes its consecutive prefix of outcomes released by
+    `as_of`. The first unresolved outcome stops the prefix even if a later
+    quarter is already available. A retained prefix ending without an exit
+    is right censored at its final close. Use [`crate::survival()`] for
+    empirical curves or [`crate::competing_risks()`] to fit predictor effects.
     """
 
     as_of: int
@@ -33364,11 +35152,13 @@ class SvarmaFit(TypedDict):
 class Custom(TypedDict):
     seed: int
     """
-    Unsigned seed for drawing otherwise unidentified directions.
+    Seed for selecting free rotation directions. Reuse the seed and
+    restriction order to reproduce a partially identified solution.
     """
     zeros: list[SvecZero]
     """
-    Nonempty list of simultaneous short-run and long-run exclusions.
+    Distinct (equation, shock, horizon) exclusions applied simultaneously.
+    Provide at least one. Both indices are zero-based and below the series count.
     """
 
 class SvecMethodCustom(TypedDict):
@@ -33381,6 +35171,8 @@ class SvecMethodCustom(TypedDict):
 SvecMethod: TypeAlias = Literal["kpsw"] | Literal["gonzalo_ng"] | SvecMethodCustom
 """
 Identification inside the permanent and transitory shock spaces.
+Select a recursive convention or supply simultaneous exclusions.
+A seeded rotation may be one of several admissible solutions.
 """
 
 class SvecSpec(TypedDict):
@@ -33390,7 +35182,8 @@ class SvecSpec(TypedDict):
 
     method: SvecMethod
     """
-    Structural identification rule inside the shock spaces.
+    Rule for separating shocks within each block. Custom exclusions
+    rotate the recursive solution without mixing permanent and transitory shocks.
     """
     system: VecmSystemSpec
     """
@@ -33424,7 +35217,7 @@ class SwitchingFit(TypedDict):
     """
     forecast: NotRequired[SwitchingPrediction | None]
     """
-    Predictive summaries conditional on fitted or fixed equations.
+    Predictive summaries conditional on the final observed history, absent without a forecast request.
     """
     histories: int
     """
@@ -33492,7 +35285,7 @@ class SystemFit(TypedDict):
     """
     equations: list[str]
     """
-    Equation labels in stacking order.
+    Equation labels in coefficient-block order, also indexing residual rows.
     """
     error_covariance: list[list[float]]
     """
@@ -33564,6 +35357,7 @@ class SystemGmmFit(TypedDict):
     """
     Raw lag columns by retained components, including column normalization.
     Multiply the original lag matrix by this matrix to reproduce the scores.
+    Absent when `components` was omitted. Control columns have no loadings.
     """
     raw_instruments: list[PanelInstrument]
     """
@@ -33589,6 +35383,13 @@ class TimeDesignGarch(TypedDict):
     """
     Any conditional variance recursion with one normal input per date.
     Non-Gaussian laws use a normal probability transform.
+
+    # References
+
+    Bollerslev (1986), [Generalized Autoregressive Conditional
+    Heteroskedasticity](https://doi.org/10.1016/0304-4076(86)90063-1),
+    for the symmetric GARCH recursion. The selected variance model
+    determines any threshold, power or fractional terms.
     """
 
     distribution: VarianceLaw
@@ -33602,7 +35403,7 @@ class TimeDesignGarch(TypedDict):
     kind: Literal["garch"]
     mean: float
     """
-    Return mean.
+    Constant conditional mean in the same units as the simulated return.
     """
     model: VarianceModel
     """
@@ -33630,21 +35431,28 @@ class TimeDesignSv(TypedDict):
     """
     mean: float
     """
-    Long-run mean log variance.
+    Unconditional log variance mean and initial log variance level.
     """
     rho: float
     """
-    Log-variance persistence in (−1,1).
+    Autoregressive coefficient on centered log variance, strictly between −1 and 1.
     """
     sigma: float
     """
-    Positive log-variance innovation scale.
+    Positive standard deviation of the log-variance disturbance.
     """
 
 class TimeDesignSwitching(TypedDict):
     """
     Two-regime AR(1). A Markov design uses a transition normal before
     the response innovation. Other transitions use only the response shock.
+
+    # References
+
+    Hamilton (1989), [A New Approach to the Economic Analysis of
+    Nonstationary Time Series and the Business Cycle](https://doi.org/10.2307/1912559),
+    for latent Markov switching. Here the autoregression has one lag
+    and the threshold and smooth variants use the lagged response instead.
     """
 
     ar: list[float]
@@ -33653,7 +35461,7 @@ class TimeDesignSwitching(TypedDict):
     """
     intercept: list[float]
     """
-    Lower and upper regime intercepts.
+    Conditional intercepts ordered lower regime first, upper second.
     """
     kind: Literal["switching"]
     sigma: list[float]
@@ -33662,7 +35470,7 @@ class TimeDesignSwitching(TypedDict):
     """
     transition: TimeTransition
     """
-    Upper-regime membership rule.
+    Determines the upper-regime weight before drawing the current response.
     """
 
 class TimeDesignMidas(TypedDict):
@@ -33681,15 +35489,15 @@ class TimeDesignMidas(TypedDict):
     """
     rho: float
     """
-    High-frequency persistence in (−1,1).
+    Autoregressive coefficient per high-frequency observation, strictly between −1 and 1.
     """
     sigma: float
     """
-    Nonnegative low-frequency response innovation scale.
+    Low-frequency response error standard deviation, zero for an exact response.
     """
     slope: float
     """
-    Loading on the weighted driver.
+    Response per unit of the weighted high-frequency aggregate.
     """
     weights: TimeWeights
     """
@@ -33719,6 +35527,10 @@ Innovation columns are independent standard normals in the documented order.
 class TransitionFit(TypedDict):
     """
     Realized path and decision-time expectations under successive information sets.
+
+    Compare `vintages` before joining adjacent rows. The lead in an earlier plan can
+    differ from the realized next row. A binding inequality can have a nonzero raw
+    residual even when the multiplier-adjusted equation clears.
     """
 
     active_dates: list[list[int]]
@@ -33739,11 +35551,12 @@ class TransitionFit(TypedDict):
     """
     dates: list[int]
     """
-    Dates numbered from zero.
+    Consecutive solved dates from zero, excluding the initial lag and terminal
+    lead.
     """
     equations: list[str]
     """
-    Equation columns in residual order.
+    Equation labels indexing the raw and multiplier-adjusted residual columns.
     """
     innovations: list[list[float]]
     """
@@ -33767,7 +35580,8 @@ class TransitionFit(TypedDict):
     """
     method: TransitionMethod
     """
-    Solver and interpretation of residuals.
+    Chosen method. OccBin reports linearized residuals, other methods use the
+    original equations.
     """
     path: list[list[float]]
     """
@@ -33779,7 +35593,7 @@ class TransitionFit(TypedDict):
     """
     shocks: list[str]
     """
-    Innovation columns in declaration order.
+    Model innovation names indexing the columns of the realized shock history.
     """
     terminal: list[float]
     """
@@ -33803,17 +35617,22 @@ class TransitionFit(TypedDict):
     """
     vintages: list[int]
     """
-    Forecast origin used for each realized date.
+    Zero-based information date of the plan governing each realized row.
     """
 
 class TvpVarFit(TypedDict):
     """
     Posterior summaries conditional on the training fit and path selection policy.
+
+    The fit uses one chain and averages the eligible paths. Missing R-hat
+    entries are expected. Retrospective state means use the whole sample.
+    Compare the frozen terminal forecast with predictive quantiles to assess
+    future shocks and drift together.
     """
 
     burn_in: int
     """
-    Initial discarded sweeps.
+    Markov transitions discarded before the thinning schedule begins.
     """
     coefficient_steps: list[float]
     """
@@ -33855,7 +35674,7 @@ class TvpVarFit(TypedDict):
     """
     n_obs: int
     """
-    Number of smoothed post-training dates.
+    Count of smoothed post-training dates, excluding the entire training prefix.
     """
     p10: list[float]
     """
@@ -33904,7 +35723,7 @@ class TvpVarFit(TypedDict):
     """
     thin: int
     """
-    Sweeps between candidate paths.
+    Sweeps between candidates, including those later rejected for instability.
     """
     training: int
     """
@@ -33947,7 +35766,8 @@ class TvpVarSpec(TypedDict):
     """
     response_dates: list[int]
     """
-    Strictly increasing zero-based input row indices after training for impulse responses.
+    Strictly increasing zero-based input rows for frozen-parameter responses.
+    The first eligible index is `training`. Empty skips response calculations.
     """
     retain_draws: bool
     """
@@ -33986,10 +35806,12 @@ class UpdatePaths(TypedDict):
     assumptions: NotRequired[list[list[float]] | None]
     """
     New assumed driver rows after the last observed quarter through the target.
+    Omit to keep the driver assumptions from the previous step.
     """
     news: NotRequired[ProjectionPath | None]
     """
     New releases, including newly observed quarters, at the old coefficients.
+    Omit if no new observations enter after revisions.
     """
     refit: NotRequired[ArdlFit | None]
     """
@@ -33997,7 +35819,8 @@ class UpdatePaths(TypedDict):
     """
     revised: NotRequired[ProjectionPath | None]
     """
-    Revised data on the old borrower calendar, still using the old coefficients.
+    Revised data on the old borrower calendar at the original coefficients.
+    Omit to retain the original observations.
     """
 
 class UpdatedComponent(TypedDict):
@@ -34007,7 +35830,8 @@ class UpdatedComponent(TypedDict):
 
     assumptions: NotRequired[float | None]
     """
-    External rerun after changed assumptions or guidance, before refitting.
+    Optional forecast level in target units after changing assumptions
+    or guidance, before refitting. Omit to keep the level after news.
     """
     forecast: float
     """
@@ -34019,15 +35843,18 @@ class UpdatedComponent(TypedDict):
     """
     news: NotRequired[float | None]
     """
-    External rerun after new observations. Omission preserves the previous step.
+    Optional forecast level in target units after new observations.
+    Omit to keep the level after revisions.
     """
     paths: NotRequired[UpdatePaths | None]
     """
-    ARDL reruns in place of external levels. Requires the original projection.
+    ARDL reruns for a continuing model with an original projection. When
+    supplied, leave `revised`, `news` and `assumptions` absent.
     """
     revised: NotRequired[float | None]
     """
-    External rerun after historical revisions. Omission preserves the original level.
+    Optional forecast level in target units after historical revisions.
+    Omit to keep the original level when supplying external reruns.
     """
     weight: float
     """
@@ -34099,7 +35926,8 @@ class UtilitySpec(TypedDict):
 
     annualization: int
     """
-    Positive number of periods per year for continuously compounded yield quotes.
+    Positive number of model periods per year for annual continuously compounded
+    yields. For example, use four for quarterly inputs.
     """
     discount: float
     """
@@ -34123,15 +35951,18 @@ class UtilitySpec(TypedDict):
     """
     inflation_growth: float
     """
-    Signed log inflation response to a unit transitory growth shock z.
+    Signed change in log inflation per standard normal transitory growth
+    innovation, before scaling the consumption innovation.
     """
     inflation_loading: float
     """
-    Signed loading on the expected growth deviation x.
+    Signed change in conditional mean log inflation per unit of the current
+    expected log growth deviation.
     """
     inflation_news: float
     """
-    Signed log inflation response to a unit growth news shock e.
+    Signed change in log inflation per standard normal news innovation shared with
+    next period's expected growth.
     """
     inflation_volatility: float
     """
@@ -34189,7 +36020,7 @@ class ValueChainFit(TypedDict):
     """
     dc_share: NotRequired[float | None]
     """
-    Domestic content divided by gross exports.
+    Domestic share of exporter gross exports, absent for zero exports.
     """
     domestic_content: float
     """
@@ -34217,7 +36048,7 @@ class ValueChainFit(TypedDict):
     """
     participation: NotRequired[float | None]
     """
-    Sum of forward and backward participation shares. Can exceed one.
+    Sum of the two specialization shares. Can exceed one and is absent for zero exports.
     """
     pdc: float
     """
@@ -34237,7 +36068,7 @@ class ValueChainFit(TypedDict):
     """
     vax_ratio: NotRequired[float | None]
     """
-    Domestic value absorbed abroad divided by gross exports.
+    Domestic value absorbed abroad relative to exporter gross exports, absent at zero.
     """
     vs: float
     """
@@ -34249,11 +36080,11 @@ class ValueChainFit(TypedDict):
     """
     vs1_share: NotRequired[float | None]
     """
-    Forward specialization divided by gross exports.
+    Forward specialization divided by exporter gross exports, absent for zero exports.
     """
     vs_share: NotRequired[float | None]
     """
-    Backward specialization divided by gross exports.
+    Foreign content per unit of exporter gross sales abroad, absent for zero exports.
     """
     world_exports: float
     """
@@ -34263,6 +36094,10 @@ class ValueChainFit(TypedDict):
 class VarBootstrap(TypedDict):
     """
     Pointwise forecast intervals with parameter and future innovation uncertainty.
+
+    `point` uses corrected coefficients and zero shocks. `mean` averages the accepted
+    simulated forecasts. Check the accepted counts against the attempted budgets before
+    interpreting the tails.
     """
 
     accepted: int
@@ -34313,6 +36148,9 @@ class VarBootstrap(TypedDict):
 class VarConditions(TypedDict):
     """
     Joint fixed-parameter guidance on the stacked future observations.
+
+    Apply every restriction to the same path. Range constraints need at least two
+    accepted proposals to estimate the joint covariance.
     """
 
     restrictions: list[VarRestriction]
@@ -34321,7 +36159,8 @@ class VarConditions(TypedDict):
     """
     simulation: NotRequired[SimulationSpec | None]
     """
-    Optional Gaussian proposal budget, seed and draw retention. Required with any range.
+    Gaussian proposal budget, seed and retention policy. Required for a range. For
+    equalities alone, omitting this returns analytic moments without draws.
     """
 
 class VarFitDict(TypedDict):
@@ -34437,6 +36276,10 @@ VarianceShiftMethod: TypeAlias = (
 )
 """
 Observable or externally filtered drivers of structural variance shifts.
+
+Choose External for known regime dates or Profiles for probabilistic
+memberships. Proxy methods estimate an aligned driver first. Lewis uses
+lagged second moments of the innovations themselves.
 """
 
 class VarianceShiftSpec(TypedDict):
@@ -34472,7 +36315,8 @@ class VarianceTestsSpec(TypedDict):
     """
     horizons: list[int]
     """
-    Distinct holding periods in [2, number of increments), preserving input order.
+    Nonempty list of distinct overlapping holding periods from two through `y.len() - 2`.
+    The joint test spans all supplied horizons.
     """
     level: NotRequired[float]
     """
@@ -34488,11 +36332,13 @@ class VarianceTestsSpec(TypedDict):
     """
     wild: NotRequired[VarianceWild | None]
     """
-    Optional Kim bootstrap of the heteroskedasticity-robust statistics.
+    Optional multiplier distribution for the Kim bootstrap. Omit to skip the individual and
+    joint wild tests while retaining rank and sign tests.
     """
     y: list[float]
     """
-    Equally spaced levels in chronological order. Use log prices for log returns.
+    At least four finite, consecutive, equally spaced levels, oldest first. Use log prices
+    to analyze log returns.
     """
 
 class VectorDesignVar(TypedDict):
@@ -34503,7 +36349,7 @@ class VectorDesignVar(TypedDict):
     kind: Literal["var"]
     law: VectorLaw
     """
-    Coefficients and population response horizon.
+    Lag and impact coefficients with a common population response horizon.
     """
 
 class VectorDesignIndependent(TypedDict):
@@ -34514,11 +36360,11 @@ class VectorDesignIndependent(TypedDict):
     kind: Literal["independent"]
     law: VectorLaw
     """
-    Structural coefficients.
+    Stationary dynamics and impact applied to the independent shocks.
     """
     margins: list[VectorInnovation]
     """
-    One marginal per shock.
+    One marginal per structural shock, ordered like the impact columns.
     """
 
 class VectorDesignHeteroskedastic(TypedDict):
@@ -34531,11 +36377,11 @@ class VectorDesignHeteroskedastic(TypedDict):
     kind: Literal["heteroskedastic"]
     law: VectorLaw
     """
-    Structural coefficients.
+    Stationary baseline dynamics for the unit-variance reference responses.
     """
     path: VariancePath
     """
-    Within-date shock variance process.
+    Conditional variance rule applied to the structural shocks before mixing.
     """
 
 class VectorDesignSvarma(TypedDict):
@@ -34549,7 +36395,7 @@ class VectorDesignSvarma(TypedDict):
     kind: Literal["svarma"]
     law: VectorLaw
     """
-    Structural coefficients.
+    Stationary autoregressive law and impact before the moving-average terms.
     """
     ma: list[list[list[float]]]
     """
@@ -34557,7 +36403,7 @@ class VectorDesignSvarma(TypedDict):
     """
     margins: list[VectorInnovation]
     """
-    One marginal per structural shock.
+    One innovation law per impact column, before the moving-average filter.
     """
 
 class VectorDesignPanelVar(TypedDict):
@@ -34579,7 +36425,7 @@ class VectorDesignPanelVar(TypedDict):
     """
     units: int
     """
-    Positive number of units.
+    Positive entity count determining the number of variable blocks per row.
     """
 
 class VectorDesignStateDependent(TypedDict):
@@ -34601,7 +36447,7 @@ class VectorDesignStateDependent(TypedDict):
     """
     speed: float
     """
-    Positive logistic transition steepness.
+    Positive coefficient on the current state in the expansion log odds.
     """
 
 VectorDesign: TypeAlias = (
@@ -34637,7 +36483,7 @@ class VineEdge(TypedDict):
     """
     family: VineFamily
     """
-    Selected or caller-specified family.
+    Copula used for this conditional root–child pair, including any rotation.
     """
     log_likelihood: float
     """
@@ -34681,8 +36527,9 @@ class WildClusterSpec(TypedDict):
     """
     draws: NotRequired[list[list[int]]]
     """
-    At least two draws for fixed schedules, one code per ascending cluster ID.
-    Leave empty for exact or seeded schedules. Reuse the schedule across all nulls.
+    For a fixed schedule, supply at least two rows of codes from
+    [`crate::WildWeights`], with one column per distinct cluster in ascending ID
+    order. Leave empty for exact or seeded schedules.
     """
     intercept: bool
     """
@@ -34690,7 +36537,8 @@ class WildClusterSpec(TypedDict):
     """
     level: float
     """
-    Confidence level strictly between zero and one.
+    Two-sided coverage in (0, 1). The confidence set includes grid values whose
+    bootstrap p-value exceeds one minus this fraction.
     """
     names: list[str]
     """
@@ -34714,7 +36562,7 @@ class WildClusterSpec(TypedDict):
     """
     term: str
     """
-    Exact coefficient name to test, including the constant if fitted.
+    Exact fitted coefficient label. Use `intercept` to test the fitted constant.
     """
     weights: WildWeights
     """
@@ -34732,11 +36580,11 @@ class WildClusterTest(TypedDict):
     """
     cluster_count: int
     """
-    Number of independent groups.
+    Number of distinct group codes represented in each multiplier draw.
     """
     estimate: float
     """
-    Unrestricted OLS coefficient.
+    Unrestricted OLS estimate in the tested term's original units.
     """
     exceedances: list[int]
     """
@@ -34744,11 +36592,11 @@ class WildClusterTest(TypedDict):
     """
     level: float
     """
-    Requested coverage fraction.
+    Coverage fraction used to invert the two-sided tests.
     """
     nulls: list[float]
     """
-    Tested values in coefficient units.
+    Tested coefficient values in the strictly increasing input order.
     """
     p_values: list[float]
     """
@@ -34768,7 +36616,7 @@ class WildClusterTest(TypedDict):
     """
     statistics: list[float]
     """
-    Observed signed t statistics.
+    Signed CR1 t statistic against each corresponding null value.
     """
     std_error: float
     """
@@ -34776,7 +36624,7 @@ class WildClusterTest(TypedDict):
     """
     term: str
     """
-    Tested coefficient label.
+    Exact fitted coefficient label, including `intercept` if selected.
     """
     warnings: list[str]
     """
@@ -34784,7 +36632,7 @@ class WildClusterTest(TypedDict):
     """
     weights: WildWeights
     """
-    Multiplier law and enumeration policy.
+    Multiplier law used across the complete grid of null hypotheses.
     """
 
 class WrightRatio(TypedDict):
@@ -34798,7 +36646,7 @@ class WrightRatio(TypedDict):
     """
     score: WrightScore
     """
-    Score type and critical-value source.
+    Rank or sign transformation and the null randomization used for its simulated tail.
     """
     statistic: float
     """
@@ -34816,15 +36664,21 @@ class AccuracySpec(TypedDict):
 
     evaluation: ForecastEvaluationSpec
     """
-    Frozen attempts, vintage policy, release calendar and comparison loss.
+    Archive for [`crate::evaluate_forecasts()`]. Include training
+    releases in `actuals` as well as the realizations to score. The
+    chosen vintage policy applies to both histories.
     """
     nested: NotRequired[list[list[str]]]
     """
-    Ordered pairs of model names, restricted model then enclosing model.
+    Distinct ordered pairs of different model names, restricted then enclosing.
+    Use exact names from `evaluation.models`. The caller asserts nesting.
+    Defaults to an empty list, which skips Clark–West tests.
     """
     season: int
     """
-    Positive integer distance in fiscal periods for the MASE training differences.
+    Positive fiscal distance for MASE. Use 1 for consecutive-period
+    differences. Gaps leave pairs out, and a missing or zero scale
+    suppresses only the scaled score.
     """
 
 class AdoptionSpec(TypedDict):
@@ -34840,15 +36694,16 @@ class AdoptionSpec(TypedDict):
     """
     draws: NotRequired[int | None]
     """
-    Number of common draws. Defaults to 999 when a seed is supplied.
+    Common multiplier draws, allowed only with a seed (default 999 draws).
+    Require at least two and `panel.level <= draws / (draws + 1)`.
     """
     horizons: list[int]
     """
-    Increasing signed offsets from entry. Omit −1, the reference.
+    Nonempty, strictly increasing period offsets from the transition. Exclude −1.
     """
     method: AdoptionMethod
     """
-    Estimator and comparison population.
+    Estimator determining eligible controls and whether exposure can reverse.
     """
     not_yet: NotRequired[bool]
     """
@@ -34864,15 +36719,19 @@ class AdoptionSpec(TypedDict):
     """
     projection: NotRequired[CleanProjection | None]
     """
-    Required only for LP-DiD.
+    Clean-window and control settings. Required for LP-DiD and forbidden otherwise.
     """
     seed: NotRequired[int | None]
     """
-    Request a Rademacher multiplier band using this unsigned PCG seed.
+    Optional unsigned PCG seed for a simultaneous Rademacher multiplier
+    band. Omit to skip the multiplier draws and retain pointwise inference.
     """
     sensitivity: NotRequired[TrendBounds | None]
     """
-    Optional conservative post-treatment sensitivity intervals on a complete event grid.
+    Optional trend bounds. Require cluster inference at every requested
+    horizon, consecutive leads ending at −2 and consecutive lags starting
+    at zero, with both sides present. Disable `varying_base` and use a
+    one-period baseline for LP-DiD. Missing support fails the request.
     """
     treated: list[bool]
     """
@@ -34902,15 +36761,15 @@ class AndersonRubinSetFit(TypedDict):
     """
     level: float
     """
-    Nominal coverage probability.
+    Nominal two-sided coverage as a fraction strictly between zero and one.
     """
     panel: NotRequired[PanelSummary | None]
     """
-    Fixed-effect absorption and singleton diagnostics for panels.
+    Fixed-effect absorption and singleton diagnostics, absent for cross sections.
     """
     rows: list[int]
     """
-    Retained zero-based original row indices.
+    Zero-based original row indices retained for every tested coefficient.
     """
     tests: list[InstrumentTest]
     """
@@ -34929,7 +36788,7 @@ class AndersonRubinSetSpec(TypedDict):
     grid: NotRequired[list[float] | None]
     """
     Strictly increasing finite candidate effects in outcome units per treatment unit.
-    Omit for analytic inversion of the classical F test.
+    A supplied grid must be nonempty. Omit only for analytic inversion of the classical F test.
     """
     instruments: list[float]
     """
@@ -34945,7 +36804,7 @@ class AndersonRubinSetSpec(TypedDict):
     """
     y: list[float]
     """
-    Original outcomes, one per observation.
+    Finite structural outcomes aligned to treatment and instrument rows before panel pruning.
     """
 
 class ArdlBoundsFit(TypedDict):
@@ -35004,7 +36863,8 @@ class ArdlBoundsFit(TypedDict):
     """
     radius: float
     """
-    Largest autoregressive companion root modulus.
+    Largest autoregressive companion root modulus. Values at or above one
+    rule out interpreting the long-run ratio as a stable limit.
     """
     scores: list[ArdlCandidate]
     """
@@ -35020,11 +36880,13 @@ class ArdlBoundsFit(TypedDict):
     """
     t_test: NotRequired[ArdlBoundTest | None]
     """
-    Left-tail test on the lagged outcome for cases I, III and V.
+    Left-tail test on the lagged outcome for cases I, III and V, absent
+    when the null restricts a deterministic term.
     """
     warnings: list[str]
     """
-    Unstable dynamics and conditional-inference qualifications.
+    Qualifications for boundary or unstable roots, order selection and
+    partial-sum dependence. Empty when none of these apply.
     """
 
 class ArdlSimulationDict(TypedDict):
@@ -35034,7 +36896,8 @@ class ArdlSimulationDict(TypedDict):
 
     residual_dependence: NotRequired[ResidualDependence | None]
     """
-    Contemporaneous residual dependence between fitted ARDL residuals and supplied macro innovations.
+    Contemporaneous dependence of fitted ARDL residuals and macro innovations.
+    Absent when the caller omitted the macro innovation history.
     """
     steps: list[ArdlSimulationStep]
     """
@@ -35098,7 +36961,7 @@ class BalanceFit(TypedDict):
     """
     columns: list[str]
     """
-    Purchaser labels.
+    Purchaser labels in column order, defaulting to the supplier axis.
     """
     iterations: int
     """
@@ -35110,7 +36973,7 @@ class BalanceFit(TypedDict):
     """
     method: BalanceMethod
     """
-    Scaling rule used.
+    Scaling rule used for both row and column sweeps.
     """
     row_factors: list[float]
     """
@@ -35126,7 +36989,7 @@ class BalanceFit(TypedDict):
     """
     sectors: list[str]
     """
-    Supplier labels.
+    Supplier labels in row order for both the fitted matrix and cell adjustments.
     """
     table: NotRequired[IoSpec | None]
     """
@@ -35143,11 +37006,15 @@ class BalanceFit(TypedDict):
 class BayesianVarDraw(TypedDict):
     """
     Parameter and path draw conditional on the selected prior hyperparameters.
+
+    Compare `forecasts` and `predictive` within a draw to isolate future
+    innovations. Each has H × k entries. A skipped candidate leaves a gap
+    in the iteration identifiers.
     """
 
     chain: int
     """
-    Zero-based chain identifier.
+    Zero-based chain index into the fitted chain counts.
     """
     coefficients: list[float]
     """
@@ -35155,7 +37022,7 @@ class BayesianVarDraw(TypedDict):
     """
     covariance: list[float]
     """
-    Row-major innovation covariance.
+    Draw-specific k × k innovation covariance in row-major series order.
     """
     forecasts: list[float]
     """
@@ -35189,7 +37056,7 @@ class BayesianVarFit(TypedDict):
 
     accepted: int
     """
-    Total number selected.
+    Selected draws pooled across chains, including those summarized without storage.
     """
     burn_in: int
     """
@@ -35197,7 +37064,7 @@ class BayesianVarFit(TypedDict):
     """
     candidates: int
     """
-    Candidates per chain.
+    Candidate count per chain before any stability exclusions.
     """
     chain_counts: list[int]
     """
@@ -35245,15 +37112,15 @@ class BayesianVarFit(TypedDict):
     """
     prior: BayesianVarPrior
     """
-    Prior after any hyperparameter fitting.
+    Prior actually used for all chains, including any fitted hyperparameters.
     """
     sampler: BayesianVarSampler
     """
-    Method used for parameter simulation.
+    Direct sampling or Gibbs updates used for every chain.
     """
     seed: int
     """
-    Reproducibility seed.
+    PCG64 seed used for both parameter and prediction streams.
     """
     stable_only: bool
     """
@@ -35265,7 +37132,7 @@ class BayesianVarFit(TypedDict):
     """
     thin: int
     """
-    Iteration spacing between candidates.
+    Chain iterations between successive post-warm-up candidates.
     """
     unstable: int
     """
@@ -35283,11 +37150,12 @@ class BayesianVarSpec(TypedDict):
     """
     calibration: NotRequired[BayesianVarCalibration | None]
     """
-    Optional conjugate Minnesota calibration on the training sample.
+    Estimate conjugate Minnesota shrinkage from training rows. Omit to keep
+    hyperparameters fixed. Other prior families require omission.
     """
     chains: NotRequired[int]
     """
-    Independent chains, default one.
+    Positive count of independent parameter chains, default one.
     """
     draws: int
     """
@@ -35295,7 +37163,8 @@ class BayesianVarSpec(TypedDict):
     """
     identification: NotRequired[IdentificationMethod | None]
     """
-    Optional structural restrictions evaluated at each selected draw.
+    Identify each selected draw. Omit for reduced-form outputs only.
+    For rotation restrictions, request exactly one admissible impact.
     Historical dates start at zero for the first fitted observation.
     """
     model: VarSpec
@@ -35304,7 +37173,7 @@ class BayesianVarSpec(TypedDict):
     """
     prior: BayesianVarPrior
     """
-    Coefficient and innovation covariance prior.
+    Joint prior in model series order. A diffuse prior requires identifiable slopes.
     """
     retain_draws: NotRequired[bool]
     """
@@ -35324,7 +37193,8 @@ class BayesianVarSpec(TypedDict):
     """
     thin: NotRequired[int]
     """
-    Keep every thin-th iteration after burn-in, default one.
+    Positive interval between candidates after burn-in, default one.
+    The first candidate follows `burn_in + thin` chain transitions.
     """
     x: list[float]
     """
@@ -35362,7 +37232,7 @@ class CompetingRisksSpec(TypedDict):
     """
     sample: SurvivalSpec
     """
-    Training histories and outcome cutoff.
+    Training histories and inclusive outcome cutoff, with one predictor vector per interval.
     """
 
 class ComponentModelCustom(TypedDict):
@@ -35373,7 +37243,7 @@ class ComponentModelCustom(TypedDict):
     kind: Literal["custom"]
     names: list[str]
     """
-    Unique labels in state order.
+    One unique, nonblank label per state in the supplied system order.
     """
     spec: LinearStateSpec
     """
@@ -35384,6 +37254,10 @@ class ComponentModelCustom(TypedDict):
 ComponentModel: TypeAlias = ComponentModelLevel | ComponentModelTrend | ComponentModelDrifting | ComponentModelCustom
 """
 A built-in unobserved-component model or an explicitly parameterized linear system.
+
+Choose a level or trend for fixed observation loadings and a drifting
+regression for dated predictors. Custom systems can include several
+measurements and require explicit parameter targets.
 """
 
 class ComponentsFit(TypedDict):
@@ -35482,15 +37356,16 @@ class ConditionalVarianceFit(TypedDict):
     """
     distribution: VarianceLaw
     """
-    Estimated or fixed innovation density.
+    Final standardized innovation law, including fitted shape when requested.
     """
     forecasts: list[float | None]
     """
-    Expected variance at each future step, absent for divergent exponential moments.
+    Expected one-period variance in squared return units from horizon one.
+    Entries are absent from the first divergent exponential moment onward.
     """
     inference: NotRequired[VarianceInference | None]
     """
-    Joint likelihood inference when estimated with usable curvature.
+    Joint likelihood inference, absent for fixed parameters or unusable curvature.
     """
     initial_variance: float
     """
@@ -35506,11 +37381,11 @@ class ConditionalVarianceFit(TypedDict):
     """
     mean: float
     """
-    Mean return in input units.
+    Fixed or estimated constant mean on the input return scale.
     """
     model: VarianceModel
     """
-    Estimated or fixed variance dynamics.
+    Lag coefficients and equation used in the final filter, after any estimation.
     """
     news_impact: list[float]
     """
@@ -35557,7 +37432,7 @@ class DatasetData(TypedDict):
 
     accounts: NotRequired[IoSpec | None]
     """
-    Checked national accounts for the two-sector example.
+    Validated input-output accounts only for [`DatasetKey::Wiot`].
     """
     axes: list[list[str]]
     """
@@ -35565,11 +37440,11 @@ class DatasetData(TypedDict):
     """
     licence: str
     """
-    Declared file licence.
+    File licence copied from the caller without independent verification.
     """
     permitted_uses: str
     """
-    Caller-declared usage rights.
+    Caller-declared usage rights for these exact bytes.
     """
     reference_match: bool
     """
@@ -35593,7 +37468,8 @@ class DatasetData(TypedDict):
     """
     values: list[list[float | None]]
     """
-    Row-major numerical observations. Blank cells remain absent.
+    One row per observation, one cell per variable in codebook order.
+    Permitted blank cells remain absent. No stationarity codes are applied.
     """
     variables: list[DatasetVariable]
     """
@@ -35622,6 +37498,7 @@ class DccSpec(TypedDict):
     constant: NotRequired[bool]
     """
     Set true for constant correlation (both dynamic coefficients fixed to zero).
+    Defaults to false. Constant correlation still permits changing marginal variances.
     """
     corrected: NotRequired[bool]
     """
@@ -35634,7 +37511,8 @@ class DccSpec(TypedDict):
     """
     forecast: VolatilitySpec
     """
-    Positive horizon, path count and PCG seed. Use Gaussian margins beyond one period.
+    Positive horizon and at least two requested paths. A zero PCG seed is valid.
+    One step uses zero paths. Longer horizons require Gaussian margins.
     """
     frequency: str
     """
@@ -35681,7 +37559,7 @@ class DecompositionSpec(TypedDict):
     """
     method: NotRequired[OutputDecomposition]
     """
-    Defaults to additive changes.
+    Additive by default. Ratios require exactly technology and unsplit demand.
     """
 
 class DiagnosticSpec(TypedDict):
@@ -35691,11 +37569,13 @@ class DiagnosticSpec(TypedDict):
 
     additions: NotRequired[list[list[float]] | None]
     """
-    Extra aligned columns for the unrestricted likelihood ratio or score regression.
+    Additional predictors by observation, required only for LikelihoodRatio
+    and Score. Omit for other tests. Do not repeat the restricted design.
     """
     epsilon: NotRequired[float | None]
     """
-    Strictly positive BDS proximity threshold in innovation units.
+    Finite positive proximity threshold in innovation units for Bds.
+    Required for Bds and absent for every other test.
     """
     fit_df: NotRequired[int | None]
     """
@@ -35703,7 +37583,10 @@ class DiagnosticSpec(TypedDict):
     """
     order: NotRequired[int | None]
     """
-    Serial lag count, maximum RESET power or BDS embedding dimension.
+    Positive lag count for Arch, BreuschGodfrey, BoxPierce or LjungBox.
+    For Reset supply the maximum power (at least two), for Bds the
+    embedding dimension (at least two, leaving at least three embedded
+    rows). Omit for every other test.
     """
     test: DiagnosticTest
     """
@@ -35754,7 +37637,7 @@ class EncompassingFit(TypedDict):
 
     groups: list[EncompassingGroup]
     """
-    Each group uses one issuer and reporting calendar.
+    One entry per scheduled series through the cutoff, including unmatched groups.
     """
 
 class EncompassingSpec(TypedDict):
@@ -35764,7 +37647,9 @@ class EncompassingSpec(TypedDict):
 
     evaluation: ForecastEvaluationSpec
     """
-    Frozen forecast schedule, at least two named models and dated outcomes.
+    Archive with a nonempty forecast schedule, at least two named models
+    and dated actuals. The order of the names fixes the test order.
+    A missing model excludes the comparison from every regression.
     """
 
 class EstimationFit(TypedDict):
@@ -35808,11 +37693,12 @@ class EstimationFit(TypedDict):
     """
     iterations: int
     """
-    Accepted quasi-Newton updates.
+    Accepted quasi-Newton updates, zero for a supplied calibration.
     """
     laplace: NotRequired[float | None]
     """
-    Log marginal density by Laplace approximation at an interior posterior mode.
+    Log marginal density by Laplace approximation for a posterior mode.
+    Absent for fixed evaluation and maximum likelihood.
     """
     log_jacobian: float
     """
@@ -35828,19 +37714,19 @@ class EstimationFit(TypedDict):
     """
     observables: list[str]
     """
-    Measurement axis.
+    Measurement labels in data-column order for innovations and centers.
     """
     parameters: list[str]
     """
-    Free coefficient axis.
+    Selected coefficient names in input order, empty for a fully fixed model.
     """
     posterior: NotRequired[ModelPosterior | None]
     """
-    Optional simulation report.
+    Chain summaries and evidence diagnostics when a sampler was requested.
     """
     score: list[float]
     """
-    Likelihood derivative in natural coordinates.
+    One likelihood derivative per free parameter, excluding prior and Jacobian terms.
     """
     sensitivity: list[PolicySensitivity]
     """
@@ -35848,7 +37734,7 @@ class EstimationFit(TypedDict):
     """
     shocks: list[str]
     """
-    Standardized shock axis.
+    Shock names in model order for smoothed innovations and contributions.
     """
     singular_values: list[float]
     """
@@ -35864,15 +37750,15 @@ class EstimationFit(TypedDict):
     """
     tempered: NotRequired[TemperedEstimate | None]
     """
-    Optional tempered posterior population and log marginal density.
+    Posterior population and log marginal density only when tempering was requested.
     """
     values: list[float]
     """
-    Selected natural parameter values.
+    One natural value per free parameter at the evaluation point or fitted optimum.
     """
     variables: list[str]
     """
-    Structural variable axis.
+    Variable names in declaration order for levels and historical effects.
     """
 
 class EvaluateSignalsSpec(TypedDict):
@@ -35882,7 +37768,8 @@ class EvaluateSignalsSpec(TypedDict):
 
     as_of: int
     """
-    Last inclusive scoring period for returns and events.
+    Inclusive cutoff for observing returns, revisions and exits. A later
+    cutoff can change outcomes while leaving a past decision fixed.
     """
     benchmark: str
     """
@@ -35894,15 +37781,20 @@ class EvaluateSignalsSpec(TypedDict):
     """
     delays: list[int]
     """
-    Distinct waiting periods after each decision before investing. Zero enters immediately.
+    Nonempty list of distinct nonnegative waiting periods. Use `[0]`
+    for immediate entry after the decision. Each window end must fit
+    the signed 32-bit period grid.
     """
     exits: NotRequired[list[SignalExit]]
     """
-    At most one terminal event per security. Missing returns never imply an exit.
+    At most one terminal event per security. Defaults to no exits.
+    Only events observable by `as_of` affect the outcome. Missing
+    returns never imply an exit.
     """
     horizons: list[int]
     """
-    Distinct positive holding lengths, for example 1, 3, 6 and 12 on a monthly grid.
+    Nonempty list of distinct positive holding lengths in output order,
+    for example 1, 3, 6 and 12 on a monthly grid.
     """
     level: float
     """
@@ -35910,7 +37802,8 @@ class EvaluateSignalsSpec(TypedDict):
     """
     names: list[str]
     """
-    Column names for all predictors and controls in the cross-sectional regression.
+    One or more nonblank names, unique after trimming, in signal-value
+    order. The regression uses every column and reserves `intercept`.
     """
     quantiles: int
     """
@@ -35918,16 +37811,22 @@ class EvaluateSignalsSpec(TypedDict):
     """
     returns: list[ReturnRelease]
     """
-    Single-period simple decimal total returns for securities, benchmark and cash.
-    A terminal return must include the value of exit proceeds.
+    One-period [`crate::ReturnRelease`] history for securities, benchmark
+    and cash. Use simple decimal returns of at least −1, including exit
+    proceeds in the terminal return. The latest vintage available by
+    `as_of` wins for each entity and period. An explicit missing value
+    does not fall back to a previous vintage.
     """
     signal: str
     """
-    Exact name in names for correlations and sorted portfolios.
+    Exact column name from `names` for correlations and portfolio sorting.
     """
     signals: list[SignalRelease]
     """
-    Membership and characteristics available at each decision, including revisions.
+    Nonempty [`crate::SignalRelease`] history with one value or explicit
+    missing entry per name. Each entity and decision period uses the
+    latest release known then, including its membership flag. Revisions
+    must have distinct availability periods.
     """
 
 class EventEvaluation(TypedDict):
@@ -35937,7 +37836,7 @@ class EventEvaluation(TypedDict):
 
     as_of: DateWire
     """
-    Inclusive evaluation cutoff.
+    Inclusive date used to check window maturity and label availability.
     """
     capacity: int
     """
@@ -35989,7 +37888,7 @@ class BayesianVar(TypedDict):
     """
     units: list[str]
     """
-    Measurement units in model order.
+    One original measurement unit per forecast variable in model order.
     """
 
 class ExhibitDataBayesianVar(TypedDict):
@@ -36006,7 +37905,7 @@ class TvpVar(TypedDict):
     """
     units: list[str]
     """
-    Measurement units in model order.
+    One original measurement unit per forecast variable in model order.
     """
 
 class ExhibitDataTvpVar(TypedDict):
@@ -36023,7 +37922,7 @@ class Particle(TypedDict):
     """
     unit: str
     """
-    Observed scalar level unit.
+    Level unit for the scalar estimates. Effective sample size is a count.
     """
 
 class ExhibitDataParticle(TypedDict):
@@ -36040,7 +37939,7 @@ class Transition(TypedDict):
     """
     units: list[str]
     """
-    Level units in variable order.
+    One level unit per structural variable in the solution’s variable order.
     """
 
 class ExhibitDataTransition(TypedDict):
@@ -36088,7 +37987,7 @@ class ExhibitDataArdlSimulation(TypedDict):
 
     ardl_simulation: ArdlSimulation1
 
-class RiskReplayModel(TypedDict):
+class RiskReplay1(TypedDict):
     fit: RiskReplay
     """
     Signed tail forecasts including missing or failed submissions.
@@ -36103,7 +38002,7 @@ class ExhibitDataRiskReplay(TypedDict):
     Actual outcomes, VaR and available ES at scheduled target dates.
     """
 
-    risk_replay: RiskReplayModel
+    risk_replay: RiskReplay1
 
 class Shocks(TypedDict):
     fit: ShockFit
@@ -36133,7 +38032,8 @@ class Var(TypedDict):
     """
     units: list[str]
     """
-    Measurement units in response order.
+    One unit per response in fitted VAR series order. Variance
+    shares use fractions regardless of the response units.
     """
     view: ExhibitDynamicView
     """
@@ -36164,7 +38064,7 @@ class ExhibitDataConditionalVar(TypedDict):
 
     conditional_var: ConditionalVar
 
-class VolatilityForecastModel(TypedDict):
+class VolatilityForecast1(TypedDict):
     fit: VolatilityForecast
     """
     Forecast conditional on fitted coefficients.
@@ -36183,7 +38083,7 @@ class ExhibitDataVolatilityForecast(TypedDict):
     Expected variance and volatility at each future lead.
     """
 
-    volatility_forecast: VolatilityForecastModel
+    volatility_forecast: VolatilityForecast1
 
 class LinearState(TypedDict):
     fit: LinearStateFit
@@ -36196,7 +38096,7 @@ class LinearState(TypedDict):
     """
     units: list[str]
     """
-    One measurement unit per supplied name.
+    One unit per name, in state order for estimates or measurement order for forecasts.
     """
     view: ExhibitStateView
     """
@@ -36249,15 +38149,15 @@ class ExhibitDataProjection(TypedDict):
 class Linear(TypedDict):
     fit: LinearFit
     """
-    Fitted linear model.
+    Fitted equation with term labels and original observation indices.
     """
     unit: str
     """
-    Response or common coefficient unit. Influence measures use dimensionless units.
+    Response unit for residuals or common coefficient unit for estimates. Influence measures use dimensionless units.
     """
     view: ExhibitLinearView
     """
-    Selected diagnostic.
+    Coefficient series or observation-level diagnostic to extract.
     """
 
 class ExhibitDataLinear(TypedDict):
@@ -36328,15 +38228,15 @@ class ExhibitPanel(TypedDict):
     """
     unit: str
     """
-    Common unit of all ordinates.
+    Unit shared by all displayed estimates and bounds in the panel.
     """
     x_range: list[float]
     """
-    Actual horizontal extent, equal endpoints for a single coordinate.
+    Displayed horizontal minimum and maximum, using the union for a shared axis.
     """
     y_range: list[float]
     """
-    Extent of estimates and limits, equal endpoints for a constant panel.
+    Displayed extent including all nonmissing bounds and any shared vertical range.
     """
 
 class FacilityPathSpec(TypedDict):
@@ -36409,6 +38309,9 @@ class FactorPrediction(TypedDict):
 class FeFitDict(TypedDict):
     """
     Estimated within slopes and a record of the absorbed effects.
+
+    All row-level vectors follow `panel.rows`. Use those indices to rejoin
+    the input, or pass the intact fit to [`crate::panel_dependence()`].
     """
 
     entities: list[int]
@@ -36448,7 +38351,7 @@ class FootprintFit(TypedDict):
     """
     regions: list[str]
     """
-    Region order of regional totals.
+    Regional totals follow the first occurrence of each region among aggregated producers.
     """
     table: RegionalTable
     """
@@ -36470,7 +38373,8 @@ class ForecastComponent(TypedDict):
     """
     projection: NotRequired[FrozenProjection | None]
     """
-    Inputs for a Rust ARDL rerun. The original level must reconcile to forecast.
+    Optional ARDL rerun in place of an external realized level. Its
+    original projection must reconcile to the supplied forecast.
     """
     realized: NotRequired[float | None]
     """
@@ -36485,6 +38389,10 @@ class ForecastComponent(TypedDict):
 class ForecastEvaluationDict(TypedDict):
     """
     Dated evaluation with common support and traceable exclusions.
+
+    `matched` and `excluded` count scheduled comparisons. The fields of
+    `counts` instead count model attempts. A matched comparison contributes
+    one prediction for every requested model.
     """
 
     as_of: int
@@ -36493,7 +38401,7 @@ class ForecastEvaluationDict(TypedDict):
     """
     bootstrap: NotRequired[ForecastBootstrap | None]
     """
-    Seed, replications and fiscal block length requested for cohort intervals.
+    Requested cohort resampling settings, absent when no cohort intervals were requested.
     """
     cohorts: list[ForecastCohort]
     """
@@ -36525,11 +38433,12 @@ class ForecastEvaluationDict(TypedDict):
     """
     rows: list[ForecastMatch]
     """
-    All known candidate sets including superseded decisions and failed attempts.
+    All visible schedules in summary order, then by target period,
+    decision day and cutoff, including superseded and failed comparisons.
     """
     summaries: list[ForecastSummary]
     """
-    Comparisons in issuer, target, horizon, scenario and slot order.
+    Series ordered by issuer, target, horizon, scenario, slot, cohort and post-close flag.
     """
 
 class ForecastUpdate(TypedDict):
@@ -36681,7 +38590,8 @@ class HankFit(TypedDict):
     """
     counterfactual: NotRequired[HankPath | None]
     """
-    Independent solution with the same news under the requested alternative rule.
+    Second equilibrium under identical news and the alternative rule. Absent when
+    no comparison rule was supplied.
     """
     distribution: list[list[float]]
     """
@@ -36693,7 +38603,7 @@ class HankFit(TypedDict):
     """
     steady_deposits: float
     """
-    Stationary household savings.
+    Stationary household deposits per person before the first shock.
     """
     steady_loans: float
     """
@@ -36701,7 +38611,8 @@ class HankFit(TypedDict):
     """
     steady_net_worth: float
     """
-    Stationary bank equity.
+    Equity per person available to finance the initial loan book alongside
+    deposits.
     """
     steady_output: float
     """
@@ -36711,6 +38622,10 @@ class HankFit(TypedDict):
 class IdentificationFit(TypedDict):
     """
     Structural impact estimates. Square arrays are row-major, response by shock.
+
+    The reported impact and response path belong to the same candidate.
+    The lower and upper envelopes can switch candidates between cells.
+    Only the chosen method's optional diagnostics are populated.
     """
 
     a: NotRequired[list[float] | None]
@@ -36743,19 +38658,19 @@ class IdentificationFit(TypedDict):
     """
     names: list[str]
     """
-    Ordered response and shock labels.
+    One label per series in response-row and shock-column order.
     """
     penalties: list[float]
     """
-    Uhlig penalty per retained candidate when requested.
+    Penalty per retained candidate under soft signs, empty otherwise.
     """
     proxy: NotRequired[ProxyDiagnostics | None]
     """
-    Instrument relevance and identification-robust sets for a proxy fit.
+    Instrument relevance and identification-robust sets, absent outside proxy identification.
     """
     rejections: list[int]
     """
-    Counts by first failed restriction, in caller order.
+    Counts by first failed restriction in request order, empty outside rotations.
     """
     responses: list[float]
     """
@@ -36785,7 +38700,8 @@ class IncidenceSpec(TypedDict):
 
     full: bool
     """
-    Include derivatives for each primitive and the full log-output Hessian.
+    Request price and wage Jacobians, output gradient and two full Hessians.
+    False retains directional responses and their central checks.
     """
     network: NetworkSpec
     """
@@ -36793,11 +38709,12 @@ class IncidenceSpec(TypedDict):
     """
     scales: list[float]
     """
-    Finite scalar multiples of the shock vector, in requested order.
+    Nonempty list of finite multipliers in reporting order. Negative
+    multipliers reverse all log changes together.
     """
     step: float
     """
-    Positive scalar displacement for the central equilibrium check.
+    Positive central-difference displacement with finite square at least machine epsilon.
     """
 
 class InformationFitRevisions(TypedDict):
@@ -36832,7 +38749,7 @@ class IoCatalogueFit(TypedDict):
 
     manifest: list[IoManifest]
     """
-    Complete index, including unchanged files from other releases.
+    Complete index to pass as the next query’s cache, including untouched releases.
     """
     releases: list[IoRelease]
     """
@@ -36850,7 +38767,8 @@ class IoCatalogueSpec(TypedDict):
 
     cache: list[IoManifest]
     """
-    Existing entries keyed by provider, release, year and name.
+    Previous manifest, keyed by provider, edition, year and name.
+    Pass an empty vector for an initial query. Duplicate keys fail.
     """
     files: list[IoFile]
     """
@@ -36858,19 +38776,20 @@ class IoCatalogueSpec(TypedDict):
     """
     provider: NotRequired[IoProvider | None]
     """
-    Optional provider or product system.
+    Restrict results to one source and table system. Omit to search all sources.
     """
     release: NotRequired[str | None]
     """
-    Optional exact release identifier.
+    Match the exact edition string, such as "057". Omit for all editions.
     """
     replace: bool
     """
-    Allow overwriting changed content or provenance in a cache slot.
+    Allow a verified file to replace an existing entry with changed
+    content or provenance. Identical entries are reused with either setting.
     """
     year: NotRequired[int | None]
     """
-    Optional reference year within a release.
+    Keep releases covering this transaction year. Omit for unrestricted coverage.
     """
 
 class IoFit(TypedDict):
@@ -36892,7 +38811,7 @@ class IoFit(TypedDict):
     """
     extraction: NotRequired[ExtractionLoss | None]
     """
-    Counterfactual extraction losses if requested.
+    Baseline extraction losses, absent unless an extraction was specified.
     """
     ghosh_inverse: list[list[float]]
     """
@@ -36918,7 +38837,7 @@ class IoFit(TypedDict):
     """
     metadata: NotRequired[IoMetadata | None]
     """
-    Source and valuation units copied from the table.
+    Provenance copied from the input table, absent when none was supplied.
     """
     network: IoNetwork
     """
@@ -36976,7 +38895,7 @@ class IoReadFit(TypedDict):
     """
     replacements: list[IoReplacement]
     """
-    Substitutions in row-major order.
+    Cells replaced with zero in row-major order, empty when no substitutions occurred.
     """
     sales_rounding: list[float]
     """
@@ -36988,7 +38907,7 @@ class IoReadFit(TypedDict):
     """
     sheet: NotRequired[str | None]
     """
-    Selected worksheet name, if any.
+    Resolved worksheet name for a workbook, absent for delimited text.
     """
     table: RegionalTable
     """
@@ -37044,7 +38963,7 @@ class MidasFit(TypedDict):
     """
     intercept: float
     """
-    Constant in low-frequency outcome units.
+    Fitted intercept in the original low-frequency outcome units.
     """
     iterations: int
     """
@@ -37052,11 +38971,11 @@ class MidasFit(TypedDict):
     """
     lead: int
     """
-    First included low-frequency outcome lag.
+    First outcome lag in `autoregressive`, echoed even when the vector is empty.
     """
     level: float
     """
-    Requested pointwise prediction coverage.
+    Coverage probability of each individual Gaussian prediction interval.
     """
     lower: list[float]
     """
@@ -37068,7 +38987,7 @@ class MidasFit(TypedDict):
     """
     periods: list[int]
     """
-    Low-frequency estimation period ordinals.
+    Low-frequency estimation ordinals in residual order, excluding initial history.
     """
     rank: int
     """
@@ -37110,7 +39029,7 @@ class MixedVineFit(TypedDict):
     """
     training: int
     """
-    Number of formation rows.
+    Length of the frozen training prefix, also the zero-based index of the first scored row.
     """
 
 class ModelAgent(TypedDict):
@@ -37121,11 +39040,13 @@ class ModelAgent(TypedDict):
 
     controls: list[str]
     """
-    Endogenous symbols optimized by this agent.
+    Controls in first-order condition order. Each must be a declared variable
+    and may be optimized only once across all agents.
     """
     discount: NotRequired[float]
     """
-    Discount factor in (0, 1], default one.
+    Per-period discount factor in `(0, 1]`, default one. A control entering
+    a future flow as a lag contributes its discounted marginal payoff.
     """
     information: NotRequired[str | None]
     """
@@ -37133,19 +39054,21 @@ class ModelAgent(TypedDict):
     """
     information_cost: NotRequired[list[ModelOp]]
     """
-    Optional flow information cost subtracted before differentiation.
+    Optional postfix cost in payoff units subtracted before differentiation.
+    Leave empty for a zero information cost.
     """
     laws: NotRequired[list[ModelEquation]]
     """
-    Additional constraints or laws of motion, default empty.
+    Additional residuals appended after this agent’s optimality conditions,
+    default empty. They do not add multipliers to the objective automatically.
     """
     name: str
     """
-    Agent label used as a prefix on generated optimality conditions.
+    Unique agent label forming row names of the form `agent.foc.control`.
     """
     objective: list[ModelOp]
     """
-    Flow payoff in postfix order.
+    One period’s scalar payoff before information costs, in postfix order.
     """
 
 class ModelBlock(TypedDict):
@@ -37159,11 +39082,12 @@ class ModelBlock(TypedDict):
     """
     name: str
     """
-    Unique block name.
+    Nonblank name used by other blocks when declaring dependencies.
     """
     requires: NotRequired[list[str]]
     """
-    Other blocks that must precede this one. Defaults to none.
+    Names of blocks that must precede this one. Dependencies may be
+    declared later but cycles are invalid. Defaults to no dependencies.
     """
 
 class NardlFit(TypedDict):
@@ -37295,7 +39219,7 @@ class ReportModelSarima(TypedDict):
     kind: Literal["sarima"]
     response: str
     """
-    Label for the response equation.
+    Response name used as the equation key in both exported tables.
     """
     spec: SarimaSpec
     """
@@ -37323,7 +39247,7 @@ class ReportModelGarch(TypedDict):
 
 class ReportModelVar(TypedDict):
     """
-    Reduced-form vector autoregression.
+    Reduced-form vector autoregression with positive lags and forecast horizon.
     """
 
     fit: VarFit
@@ -37333,6 +39257,8 @@ class ReportModelVar(TypedDict):
     history: NotRequired[list[float] | None]
     """
     Optional replacement forecast origin, exactly p rows by series oldest first.
+    Omit to retain the fitted forecast. Replacement changes the means while
+    preserving the fitted parameters and forecast error covariance.
     """
     kind: Literal["var"]
     x: list[float]
@@ -37362,7 +39288,12 @@ ReportModel: TypeAlias = (
     | ReportModelBvar
 )
 """
-Fitted model and original inputs needed to reconstruct the estimation sample.
+Model-specific evidence for [`crate::report()`].
+
+When a variant takes a fit and observations, supply the same training
+rows, units and column order used for estimation. Variants taking a
+specification rerun the estimator. Only variants with an explicit
+prediction input accept new observations or conditioning histories.
 """
 
 class ReportSpec(TypedDict):
@@ -37376,11 +39307,12 @@ class ReportSpec(TypedDict):
     """
     options: NotRequired[ReportOptions | None]
     """
-    Base settings, which may be reused across calls.
+    Reusable base settings. An absent field inherits the model default.
     """
     scope: NotRequired[ReportOptions | None]
     """
-    Call-local overrides. Unspecified properties retain the base settings.
+    Call-local overrides. Omit to use the base settings unchanged.
+    Each unspecified field inherits its corresponding base value.
     """
 
 class RootFit(TypedDict):
@@ -37406,7 +39338,8 @@ class RootFit(TypedDict):
     """
     frequency: NotRequired[int | None]
     """
-    Selected or fixed Fourier frequency in cycles per sample.
+    Selected or fixed cycles per sample for the fitted sine–cosine pair, absent for
+    non-Fourier methods.
     """
     lag_scores: list[float]
     """
@@ -37435,7 +39368,7 @@ class RootFit(TypedDict):
     """
     method: RootMethod
     """
-    Selected test family.
+    Test family determining the reported statistics and the reference null.
     """
     n_obs: int
     """
@@ -37459,7 +39392,7 @@ class RootFit(TypedDict):
     """
     seed: int
     """
-    PCG seed, stream zero.
+    PCG64 seed used on stream zero to reproduce the null paths.
     """
     shift: NotRequired[RootShift | None]
     """
@@ -37478,7 +39411,7 @@ class RootFit(TypedDict):
     Effective trimming fraction, absent without a break search.
     """
 
-class SampleModel(TypedDict):
+class Sample(TypedDict):
     """
     Selected vintage, audit trail and exact-period transformations.
     All matrices are indexed by selected row, then by column.
@@ -37519,7 +39452,7 @@ class SampleModel(TypedDict):
     """
     lead: int
     """
-    Periods ahead for leads.
+    Distance in period ordinals used for every lead lookup.
     """
     lead_reasons: list[list[SampleReason | None]]
     """
@@ -37561,6 +39494,10 @@ class SampleModel(TypedDict):
 class SarimaFit(TypedDict):
     """
     Gaussian conditional or exact fit, including forecasts with known future regressors.
+
+    The `n_obs` scored observations start at input row `start`. Forecast
+    arrays start one period after the final input row. Bounds condition on
+    the selected order, parameters and the entire future regressor path.
     """
 
     aic: float
@@ -37569,7 +39506,8 @@ class SarimaFit(TypedDict):
     """
     aicc: NotRequired[float | None]
     """
-    Corrected Akaike criterion when its denominator is positive.
+    Corrected Akaike criterion, absent when the scored sample has at most
+    one more observation than the parameter count including variance.
     """
     ar: list[float]
     """
@@ -37590,7 +39528,8 @@ class SarimaFit(TypedDict):
     """
     candidates: list[SarimaCandidate]
     """
-    Visited candidates in evaluation order.
+    Visited candidates in evaluation order, including failures. Stepwise
+    search omits unvisited orders. Use each `index` to recover request order.
     """
     constant: float
     """
@@ -37598,15 +39537,18 @@ class SarimaFit(TypedDict):
     """
     expanded_ar: list[float]
     """
-    Stationary AR recursion including multiplicative cross-lags.
+    Stationary AR recursion by lag starting at one, including zero entries
+    for skipped lags and the multiplicative cross-lag coefficients.
     """
     expanded_ma: list[float]
     """
-    MA recursion including multiplicative cross-lags.
+    Positive-sign MA coefficients for lags one through `q + period × seasonal_q`,
+    including zero entries for skipped lags and multiplicative cross-lags.
     """
     fitted: list[float]
     """
-    One-step level predictions from start.
+    One-step predictions in original level units. Entry `i` predicts input
+    row `start + i` and shares its position with `innovations[i]`.
     """
     forecast_variance: list[float]
     """
@@ -37666,7 +39608,7 @@ class SarimaFit(TypedDict):
     """
     order: SarimaOrder
     """
-    Winning multiplicative order.
+    Winning order with the actual differences used for estimation.
     """
     ordinary_tests: list[KpssTest]
     """
@@ -37687,19 +39629,19 @@ class SarimaFit(TypedDict):
     """
     regression_std_errors: list[float]
     """
-    Square roots of conditional slope variances.
+    Conditional slope standard errors in regressor order, empty at fixed parameters.
     """
     seasonal_ar: list[float]
     """
-    Seasonal AR factor coefficients.
+    AR coefficients at consecutive multiples of the seasonal period.
     """
     seasonal_ma: list[float]
     """
-    Seasonal MA factor coefficients with positive signs.
+    Positive-sign MA coefficients at consecutive multiples of the seasonal period.
     """
     seasonal_test: NotRequired[RootFit | None]
     """
-    HEGY diagnostics before ordinary differencing. The seasonal difference
+    HEGY diagnostics, absent when seasonal testing was skipped. The seasonal difference
     is used when the joint f_seasonal test does not reject seasonal roots.
     """
     start: int
@@ -37718,6 +39660,10 @@ class SarimaFit(TypedDict):
 class SeasonalFit(TypedDict):
     """
     Regression, decomposition and endpoint revision evidence.
+
+    Check `components` before reading adjusted observations. A diagnostic can
+    also report a failed revision comparison while current components remain
+    available. The underlying model may extend further than the returned paths.
     """
 
     backcasts: list[float]
@@ -37726,7 +39672,9 @@ class SeasonalFit(TypedDict):
     """
     choices: list[SeasonalChoice]
     """
-    Candidate transformation likelihoods and failures.
+    Transformation trials before automatic intervention detection. `Auto`
+    records additive then log, including failed trials. An explicit
+    transform has one entry.
     """
     components: NotRequired[SeasonalComponents | None]
     """
@@ -37754,11 +39702,11 @@ class SeasonalFit(TypedDict):
     """
     n_obs: int
     """
-    Number of original levels.
+    Number of original observations, including dates lost to differencing.
     """
     period: int
     """
-    Observations per year.
+    Calendar frequency in months (12) or quarters (4) per year.
     """
     preadjusted: list[float]
     """
@@ -37766,7 +39714,8 @@ class SeasonalFit(TypedDict):
     """
     regressors: list[str]
     """
-    Regression labels in coefficient order.
+    Labels aligned with `model.regression`, with calendar columns before
+    intervention effects. Empty when there are no regressors.
     """
     requested: SeasonalMethod
     """
@@ -37790,7 +39739,7 @@ class SeasonalFit(TypedDict):
     """
     x11: NotRequired[X11Diagnostics | None]
     """
-    Actual X-11 filter spans, endpoint choice and irregular weights.
+    Actual X-11 spans, endpoint choice and weights, absent for SEATS or failed extraction.
     """
 
 class SignalHorizonDict(TypedDict):
@@ -37830,7 +39779,8 @@ class StabilityFit(TypedDict):
     """
     chow: NotRequired[ChowTest | None]
     """
-    Optional fixed-date classical Chow test.
+    Classical Chow test for the prespecified first period of a new regime, absent when no
+    known date was supplied.
     """
     confidence_breaks: int
     """
@@ -37851,7 +39801,9 @@ class StabilityFit(TypedDict):
     """
     factor_loadings: NotRequired[list[list[float]] | None]
     """
-    Estimated BIC-segment sensitivities to each smoothed factor in model order.
+    Sensitivities by BIC-selected segment and then by smoothed factor in
+    model order. Absent without a factor archive. The regression treats
+    the estimated scores as fixed, excluding first-stage uncertainty.
     """
     factor_scores: NotRequired[list[list[float]] | None]
     """
@@ -37912,7 +39864,8 @@ class StabilityFit(TypedDict):
     """
     seed: int
     """
-    PCG seed for reproducibility.
+    Seed used to repeat the fixed-design Gaussian simulation at the reported replication
+    count.
     """
     squared_path: list[float]
     """
@@ -37936,7 +39889,8 @@ class StabilityFit(TypedDict):
     """
     warnings: list[str]
     """
-    Conditional inference and calibration limitations.
+    Cautions on the assumed break count, calibration and treatment of any estimated factors
+    as fixed regressors.
     """
 
 class StaticFactorFit(TypedDict):
@@ -37950,7 +39904,7 @@ class StaticFactorFit(TypedDict):
     """
     common: list[list[float]]
     """
-    Reconstructed observations including training means.
+    Reconstructed observations by date then series, including training means.
     """
     loadings: list[list[float]]
     """
@@ -37958,7 +39912,7 @@ class StaticFactorFit(TypedDict):
     """
     means: list[float]
     """
-    Original-unit column means.
+    One training mean per series in its original units.
     """
     names: list[str]
     """
@@ -37966,7 +39920,7 @@ class StaticFactorFit(TypedDict):
     """
     prediction: NotRequired[FactorPrediction | None]
     """
-    Joint forecasts when requested.
+    Joint score dynamics and panel predictions, absent when `forecast` was omitted.
     """
     rank: int
     """
@@ -37974,7 +39928,7 @@ class StaticFactorFit(TypedDict):
     """
     residuals: list[list[float]]
     """
-    Observations less reconstructed values.
+    Original observations less reconstructed levels by date then series.
     """
     scales: list[float]
     """
@@ -37997,6 +39951,12 @@ class StructuralModelSpec(TypedDict):
     """
     A closed system of structural equations. Variable and shock order
     fixes every derivative column. Observations and priors are separate.
+
+    Supply one residual per endogenous unknown, counting generated agent
+    conditions and laws. Variables, parameters, shocks, grids and information
+    sets share a symbol table. Use unique names without surrounding whitespace.
+    [`Self::build`] checks the completed declaration. Call
+    [`crate::steady_state()`] to test numerical solvability or see a worked example.
     """
 
     agents: NotRequired[list[ModelAgent]]
@@ -38013,7 +39973,7 @@ class StructuralModelSpec(TypedDict):
     """
     grids: NotRequired[list[ModelGrid]]
     """
-    Custom quadrature declarations, default empty.
+    Probability grids available to point and integration operators, default empty.
     """
     information: NotRequired[list[ModelInformation]]
     """
@@ -38025,7 +39985,7 @@ class StructuralModelSpec(TypedDict):
     """
     parameters: NotRequired[list[ModelParameter]]
     """
-    Fixed coefficients, default empty.
+    Fixed coefficients referenced by name in residuals and objectives, default empty.
     """
     shocks: NotRequired[list[str]]
     """
@@ -38033,7 +39993,7 @@ class StructuralModelSpec(TypedDict):
     """
     solver: NotRequired[SteadySolver]
     """
-    Solution method, default scaled Newton.
+    Strategy for solving the constant-level equations, default scaled Newton.
     """
     tolerance: NotRequired[float]
     """
@@ -38041,7 +40001,7 @@ class StructuralModelSpec(TypedDict):
     """
     variables: list[ModelVariable]
     """
-    Endogenous axis, including calibrated unknowns.
+    Nonempty endogenous axis in derivative column order, including calibrated unknowns.
     """
 
 class StudyInputReport(TypedDict):
@@ -38062,7 +40022,7 @@ class StudyManifest(TypedDict):
     """
     dependencies: list[StudyDependency]
     """
-    External dependencies and function identities.
+    Pinned dependency versions and external function identities in declaration order.
     """
     members: list[StudyMember]
     """
@@ -38074,19 +40034,20 @@ class StudyManifest(TypedDict):
     """
     quant_version: str
     """
-    Exact econometrics crate release required for replay.
+    Exact econometrics crate release required to open or validate the
+    archive, including inspection, comparison, verification and replay.
     """
     sources: list[StudyFingerprint]
     """
-    Fingerprints of external source files.
+    Source names and digests in declaration order, empty without external files.
     """
     timestamp: NotRequired[str | None]
     """
-    Optional user-supplied timestamp.
+    Caller-supplied timestamp label, absent when omitted at pack time.
     """
     version: int
     """
-    Native Quant archive version.
+    FQS1 archive format version. Only version 1 is accepted.
     """
 
 class Garch2(TypedDict):
@@ -38096,7 +40057,8 @@ class Garch2(TypedDict):
     """
     forecast: NotRequired[VolatilityForecast | None]
     """
-    Future one-period variances and volatilities by horizon.
+    One-period variances in squared return units and volatilities in
+    return units by horizon. Absent when `forecast` was omitted.
     """
 
 class StudyResultGarch(TypedDict):
@@ -38164,7 +40126,8 @@ class TransitionSpec(TypedDict):
     """
     guess: NotRequired[list[list[float]] | None]
     """
-    Optional nonlinear starting levels, by date then variable. Defaults to steady state.
+    One row of starting levels per date in variable order for nonlinear methods.
+    Omit to start at steady state. OccBin rejects an explicit guess.
     """
     horizon: int
     """
@@ -38172,7 +40135,8 @@ class TransitionSpec(TypedDict):
     """
     initial: NotRequired[list[float] | None]
     """
-    Lag immediately before date zero, in model levels. Defaults to steady state.
+    Levels one date before the first decision, one entry per model variable in
+    declaration order. Omit to start at steady state.
     """
     max_iterations: NotRequired[int]
     """
@@ -38197,12 +40161,13 @@ class TransitionSpec(TypedDict):
     """
     terminal: NotRequired[list[float] | None]
     """
-    Fixed lead after the last date. Omission uses the stable slack policy
-    under OccBin and the steady state under nonlinear methods.
+    Fixed lead levels in variable order after the final solved date. Omit to use
+    the stable slack policy under OccBin or the steady state under nonlinear methods.
     """
     tolerance: NotRequired[float]
     """
-    Absolute tolerance on equation, feasibility and complementarity errors.
+    Absolute tolerance in (0, 1) on equation, feasibility and complementarity
+    errors. Defaults to 1e-8.
     """
 
 class VarAnalysisFit(TypedDict):
@@ -38212,11 +40177,13 @@ class VarAnalysisFit(TypedDict):
 
     bootstrap: NotRequired[VarBootstrap | None]
     """
-    Requested residual-bootstrap predictions with parameter uncertainty.
+    Bias-corrected prediction intervals from residual resampling, absent when no
+    bootstrap was requested.
     """
     candidate_log_likelihoods: list[float]
     """
-    One system Gaussian log likelihood per candidate order on the common sample.
+    System Gaussian log likelihoods in `selection.scores` order, evaluated after the
+    same initial lag loss for every candidate.
     """
     companion: list[float]
     """
@@ -38224,7 +40191,8 @@ class VarAnalysisFit(TypedDict):
     """
     conditional: NotRequired[VarConditionalPath | None]
     """
-    Requested conditional forecast with fixed coefficients.
+    Fixed-parameter Gaussian forecasts under the supplied path restrictions. Absent
+    when no conditions were supplied.
     """
     corrected_covariance: list[float]
     """
@@ -38244,7 +40212,8 @@ class VarAnalysisFit(TypedDict):
     """
     long_run_multiplier: NotRequired[list[float] | None]
     """
-    Sum of reduced-form responses, response by innovation, absent for unstable systems.
+    Square matrix of cumulative responses in original units. Rows index response
+    series, columns index reduced-form innovations. Absent for unstable systems.
     """
     normality: VarDiagnostic
     """
@@ -38278,11 +40247,14 @@ class VarAnalysisSpec(TypedDict):
 
     bootstrap: NotRequired[VarBootstrapSpec | None]
     """
-    Optional bias-corrected prediction intervals from refitting the VAR.
+    Supply [`crate::VarBootstrapSpec`] for bias-corrected prediction intervals from a
+    stable system. Omit to skip residual resampling.
     """
     conditions: NotRequired[VarConditions | None]
     """
-    Optional restrictions on the fixed-parameter Gaussian forecast, separate from the bootstrap.
+    Supply [`crate::VarConditions`] to constrain the joint forecast under fixed
+    parameters. Omit for unrestricted forecasts only. The restrictions leave the
+    bootstrap paths unchanged.
     """
     diagnostic_lags: int
     """
@@ -38290,7 +40262,8 @@ class VarAnalysisSpec(TypedDict):
     """
     model: VarSpec
     """
-    Column labels, lag order, intercept choice and forecast horizon.
+    Use [`crate::VarSpec`] to set column order, a positive lag count, equation
+    constants and the forecast horizon in grid periods.
     """
     x: list[float]
     """
@@ -38299,7 +40272,7 @@ class VarAnalysisSpec(TypedDict):
 
 class VarianceHorizon(TypedDict):
     """
-    Variance-scaling evidence for one horizon.
+    Variance ratios and rank and sign tests at one overlapping holding horizon.
     """
 
     first_response: int
@@ -38308,7 +40281,7 @@ class VarianceHorizon(TypedDict):
     """
     horizon: int
     """
-    Periods per overlapping difference.
+    Number of one-step increments in each overlapping change at this horizon.
     """
     p_value: float
     """
@@ -38324,11 +40297,12 @@ class VarianceHorizon(TypedDict):
     """
     robust_statistic: float
     """
-    Heteroskedasticity-robust Lo–MacKinlay statistic.
+    Signed deviation from a ratio of one, standardized allowing time-varying increment
+    variance.
     """
     statistic: float
     """
-    Homoskedastic Lo–MacKinlay statistic.
+    Signed deviation from a ratio of one, standardized under constant increment variance.
     """
     wild_test: NotRequired[SimulatedTail | None]
     """
@@ -38358,11 +40332,11 @@ class VarianceTestsFit(TypedDict):
     """
     deterministic: str
     """
-    Drift convention for variance ratios.
+    Constant drift estimated from the one-period increments for the variance ratios.
     """
     first: int
     """
-    Date of the first level.
+    Integer period of the initial level, before the first usable difference at any horizon.
     """
     joint_critical: float
     """
@@ -38374,7 +40348,7 @@ class VarianceTestsFit(TypedDict):
     """
     lag_selection: str
     """
-    Horizon selection convention.
+    Fixed caller-specified horizons, shared across null draws and the observed sample.
     """
     last: int
     """
@@ -38418,11 +40392,12 @@ class VarianceTestsFit(TypedDict):
     """
     tests: list[VarianceHorizon]
     """
-    Horizon results in supplied order.
+    One set of ratio, rank and sign tests per supplied horizon, in input order.
     """
     wild: NotRequired[VarianceWild | None]
     """
-    Optional Kim multiplier distribution.
+    Kim multiplier law, absent when no wild tests were requested. Wright tests still use
+    simulation.
     """
 
 class AccuracyFit(TypedDict):
@@ -38488,7 +40463,7 @@ class CalendarFit(TypedDict):
     """
     frequency: int
     """
-    Observations per fiscal year.
+    Requested observation frequency per fiscal year, without resampling.
     """
     lag: list[ShiftLoss]
     """
@@ -38500,23 +40475,23 @@ class CalendarFit(TypedDict):
     """
     origin: int
     """
-    Last eligible fiscal period.
+    Inclusive origin ordinal supplied by the caller, even if no row closes there.
     """
-    sample: SampleModel
+    sample: Sample
     """
     Selected vintages with original input positions, present mask and shifted values.
     """
 
 class CitationSourceUnitRoot(TypedDict):
     """
-    Simulated reference, including search settings.
+    Simulation-calibrated test including its statistic family and search settings.
     """
 
     unit_root: RootFit
 
 class CitationSourceIdentify(TypedDict):
     """
-    Fitted VAR shock identification.
+    Identified VAR shocks with the chosen identification method.
     """
 
     identify: IdentificationFit
@@ -38543,19 +40518,24 @@ class CitationSpec(TypedDict):
 
     data: NotRequired[list[str]]
     """
-    Plain-text dataset credits from the caller, including provider, vintage and link.
+    Plain-text credits, typically provider, vintage and link. Give each
+    credit as one nonblank line. Identical credits are rendered once,
+    after the publication list.
     """
     fit: NotRequired[CitationSource | None]
     """
-    Fitted result tagged by method. Mutually exclusive with method.
+    Fitted result supplying the method and its options. Omit when giving
+    a method directly or resolving explicit keys and credits alone.
     """
     format: NotRequired[CitationFormat]
     """
-    Bibliographic presentation, default AEA.
+    Rendering for the text field, defaulting to AEA author-year text.
     """
     keys: NotRequired[list[str]]
     """
-    Additional case-sensitive publication keys, in first-use order.
+    Additional case-sensitive keys appended after the method references.
+    Repeated keys retain their first position and unknown keys are
+    reported in [`crate::CitationFit::unknown`].
     """
     method: NotRequired[CitationMethod | None]
     """
@@ -38569,7 +40549,8 @@ class CounterfactualSpec(TypedDict):
 
     bank: NotRequired[ModelBank | None]
     """
-    Finite-support alternatives in place of ordinary posterior draws.
+    Optional finite-support alternatives. When supplied, leave `draws` empty.
+    Without either source the projection uses the reference point alone.
     """
     baseline: list[float]
     """
@@ -38577,7 +40558,8 @@ class CounterfactualSpec(TypedDict):
     """
     comparison: NotRequired[list[list[float]] | None]
     """
-    Comparison policy directions to test against the response span, in path rows.
+    One column per comparison direction, with rows stacked by date then outcome as
+    in the baseline. Omit to skip the spanning test.
     """
     dates: list[int]
     """
@@ -38593,11 +40575,13 @@ class CounterfactualSpec(TypedDict):
     """
     implementation: NotRequired[list[int] | None]
     """
-    Implementation periods in instrument order, default the first forecast date.
+    One forecast date per instrument. Defaults to `decision + 1` even if
+    the caller permutes the date blocks.
     """
     information: NotRequired[PolicyInformation | None]
     """
-    Anticipation operators for a full date-by-date news menu.
+    Optional anticipation transformation. Requires exactly one instrument
+    per implementation date with matching units. Omit to retain raw responses.
     """
     instruments: list[str]
     """
@@ -38605,11 +40589,12 @@ class CounterfactualSpec(TypedDict):
     """
     interval: NotRequired[ShockInterval | None]
     """
-    Response confidence endpoints for sign-aware propagation of the chosen shifts.
+    Optional response box in final policy units. Endpoints propagate signed
+    shifts from the common baseline without reoptimizing the policy.
     """
     loss: NotRequired[PolicyLoss | None]
     """
-    Discounted quadratic objective. Default sum of squared outcome levels.
+    Discounted quadratic objective. Default sum of squared baseline or intervention path entries.
     """
     lower: NotRequired[list[float] | None]
     """
@@ -38629,19 +40614,23 @@ class CounterfactualSpec(TypedDict):
     """
     rule: NotRequired[PolicyRule | None]
     """
-    Alternative rule. Omit to minimize expected loss.
+    Optional linear equations determining the choice instead of minimizing
+    expected loss. Losses are still reported at the rule-implied choice.
     """
     source: NotRequired[PolicySource | None]
     """
-    Model or empirical adapter in place of explicit responses.
+    Model or empirical adapter supplying the unit responses. Omit when providing
+    the response matrix directly.
     """
     units: list[str]
     """
-    Physical unit of a unit shift in each instrument.
+    Nonblank unit label per instrument. Use the same scaling for responses
+    and shift bounds, for example one percentage point per rate shift.
     """
     upper: NotRequired[list[float] | None]
     """
-    Instrument caps. Identical floors and caps impose fixed choices.
+    One cap per instrument in shift units. Omit for no upper bounds.
+    Identical floors and caps impose fixed choices.
     """
     vintage: int
     """
@@ -38649,7 +40638,8 @@ class CounterfactualSpec(TypedDict):
     """
     wold: NotRequired[WoldSpec | None]
     """
-    Innovation histories, second moments and observable forecast information.
+    Optional innovation histories, moments and forecast signals. Requires
+    an unbounded policy, so omit both `lower` and `upper`.
     """
 
 class DccFit(TypedDict):
@@ -38679,11 +40669,12 @@ class DccFit(TypedDict):
     """
     frequency: str
     """
-    Frequency label of each return.
+    Input frequency label shared by training, forecast and holdout periods.
     """
     history: list[DccForecast]
     """
-    Dated covariances and correlations before each training return, excluding holdout.
+    Covariances and correlations before each training return's update. Fitted
+    parameters and the target use the full training prefix. Holdout rows are excluded.
     """
     iterations: int
     """
@@ -38730,7 +40721,7 @@ class DsgeVarSpec(TypedDict):
     """
     horizons: int
     """
-    Last response horizon, including impact at zero.
+    Last included response horizon in model periods. Set to zero for impact only.
     """
     intercept: NotRequired[bool]
     """
@@ -38738,7 +40729,8 @@ class DsgeVarSpec(TypedDict):
     """
     lags: int
     """
-    Positive lag order. Initial lag observations condition the likelihood.
+    Positive lag count strictly below the number of rows in `data`. The initial lag
+    observations condition the likelihood.
     """
     model: StructuralModelSpec
     """
@@ -38750,7 +40742,8 @@ class DsgeVarSpec(TypedDict):
     """
     variables: list[str]
     """
-    Observed endogenous variables in VAR order, one per structural shock.
+    Distinct endogenous variable names in VAR order. Their number must equal the
+    number of structural shocks.
     """
 
 class EstimationSpec(TypedDict):
@@ -38760,7 +40753,9 @@ class EstimationSpec(TypedDict):
 
     data: list[list[float | None]]
     """
-    Consecutive dates × observables in measurement units. Null marks a missing cell.
+    Nonempty rectangular dates × observables in measurement units.
+    `None` masks a cell. A whole row may be missing, but each column
+    needs at least one finite observation.
     """
     method: NotRequired[EstimationMethod]
     """
@@ -38773,11 +40768,12 @@ class EstimationSpec(TypedDict):
     """
     observables: list[ModelObservation]
     """
-    Unique labels in data-column order.
+    One uniquely named measurement equation per data column in the same order.
     """
     parameters: NotRequired[list[EstimatedParameter]]
     """
-    Free parameters in output order. May be empty for a fixed evaluation.
+    One to 32 distinct free coefficient names in output order. May be empty
+    only for `Evaluate` without a sampler or tempering.
     """
     sampler: NotRequired[ModelSampler | None]
     """
@@ -38789,7 +40785,8 @@ class EstimationSpec(TypedDict):
     """
     tempering: NotRequired[ModelTempering | None]
     """
-    Optional adaptive tempered SMC with a continuous parameter prior.
+    Optional adaptive tempered SMC from a continuous prior, independent
+    of the MCMC request. For finite calibrations see [`crate::tempered_smc()`].
     """
 
 class EvaluateSignalsFitDict(TypedDict):
@@ -38803,7 +40800,7 @@ class EvaluateSignalsFitDict(TypedDict):
     """
     benchmark: str
     """
-    Benchmark series used throughout.
+    Identifier of the benchmark compounded separately for each holding window.
     """
     cash: str
     """
@@ -38821,15 +40818,16 @@ class EvaluateSignalsFitDict(TypedDict):
 class Iv(TypedDict):
     fit: IvFit
     """
-    Second stage fit.
+    Instrumental variables fit with the retained second-stage equation.
     """
     unit: str
     """
-    Response or common coefficient unit.
+    Response unit for residuals or common coefficient unit for estimates.
     """
     view: ExhibitLinearView
     """
-    Selected diagnostic, subject to availability in the fit.
+    Requested coefficient or observation view. Diagnostics missing from
+    the fit cause a validation error.
     """
 
 class ExhibitDataIv(TypedDict):
@@ -38846,11 +40844,12 @@ class FixedEffects(TypedDict):
     """
     unit: str
     """
-    Response or common coefficient unit.
+    Response unit for residuals or common coefficient unit for estimates.
     """
     view: ExhibitLinearView
     """
-    Selected diagnostic, subject to availability in the fit.
+    Requested coefficient or observation view. Diagnostics missing from
+    the fit cause a validation error.
     """
 
 class ExhibitDataFixedEffects(TypedDict):
@@ -38901,7 +40900,8 @@ class StaticFactor(TypedDict):
     """
     units: list[str]
     """
-    Measurement units in series order.
+    One original unit per observed series in fitted column order,
+    shared by its reconstruction and residual path.
     """
 
 class ExhibitDataStaticFactor(TypedDict):
@@ -39026,11 +41026,11 @@ class ExhibitFitDict(TypedDict):
     """
     x_label: str
     """
-    Horizontal quantity.
+    Quantity named on the horizontal axis, copied from the request.
     """
     x_unit: str
     """
-    Common horizontal unit.
+    Unit shared by every panel’s horizontal coordinates.
     """
 
 class ExhibitSpec(TypedDict):
@@ -39040,7 +41040,9 @@ class ExhibitSpec(TypedDict):
 
     annotations: NotRequired[list[ExhibitAnnotation]]
     """
-    Optional text anchors. Variable-specific annotations follow their selected series.
+    Text anchors in display order, empty by default. A variable-specific
+    annotation follows that variable into each selected panel. An
+    unscoped annotation must fall inside every displayed horizontal range.
     """
     data: ExhibitData
     """
@@ -39048,27 +41050,30 @@ class ExhibitSpec(TypedDict):
     """
     groups: NotRequired[list[str] | None]
     """
-    Distinct group labels in requested display order, omitted for all groups.
+    Group labels in requested order. An explicit list excludes paths
+    with no group. Omit to include grouped and ungrouped paths.
     """
     level: NotRequired[float | None]
     """
-    Optional requested coverage. Every selected series must already have this level.
+    Optional coverage probability strictly between zero and one. Every selected
+    band must already have exactly this level. Omit to preserve mixed coverage.
     """
     panels: NotRequired[ExhibitGrouping]
     """
-    Panel partition, default variable.
+    Partition after selection. Omission groups paths by variable.
     """
     shared_x: NotRequired[bool]
     """
-    Share the union of x domains, default false.
+    Share the union of horizontal ranges across compatible category axes, default false.
     """
     shared_y: NotRequired[bool]
     """
-    Share the union of y domains across like units, default false.
+    Share one vertical range across all panels, default false. Requires identical units.
     """
     shocks: NotRequired[list[str] | None]
     """
-    Distinct shock labels in requested display order, omitted for all shocks.
+    Shock labels in requested order. An explicit list excludes paths
+    with no shock. Omit to include named and unlabelled paths.
     """
     source: str
     """
@@ -39081,6 +41086,8 @@ class ExhibitSpec(TypedDict):
     variables: NotRequired[list[str] | None]
     """
     Distinct variable labels in requested display order, omitted for source order.
+    An explicit selector must be nonempty. Every requested label must
+    occur in the intersection of the variable, shock and group selections.
     """
     x_label: str
     """
@@ -39128,7 +41135,9 @@ class MatchSpec(TypedDict):
 
     burn: NotRequired[int]
     """
-    Number of simulated observations discarded at the start. Defaults to zero.
+    Initial draw rows discarded from sample moments, default zero. Use zero without
+    simulation. Leave at least one row after burn-in and two overlapping rows for
+    every simulated covariance.
     """
     draws: NotRequired[list[list[float]] | None]
     """
@@ -39145,7 +41154,8 @@ class MatchSpec(TypedDict):
     """
     targets: list[MatchTarget]
     """
-    Ordered response, autocovariance or simulation targets.
+    Ordered response, covariance or simulation targets. Supply at least as many
+    targets as parameters with independent local sensitivity to each coefficient.
     """
     weight: list[list[float]]
     """
@@ -39155,28 +41165,37 @@ class MatchSpec(TypedDict):
 class PolicySpec(TypedDict):
     """
     Linearization, timing and numerical controls for a policy solve.
+
+    Start with [`crate::PolicySpec::new()`] and pass the request to
+    [`crate::solve_policy()`]. Changing the lag ordering affects the internal pencil
+    and reported state indices. Output matrices retain the model's variable order.
     """
 
     boundary: NotRequired[float]
     """
-    Positive half-width below one for flagging near-unit roots. Default 1e-8.
+    Half-width in (0, 1) around unit modulus for flagging sensitive finite roots.
+    Default 1e-8.
     The flag does not move the stability cutoff.
     """
     method: NotRequired[PolicyMethod]
     """
-    Graph construction method. Defaults to Klein.
+    Method for deriving the policy graph from the generalized eigenvalue problem.
+    Defaults to the Klein right-subspace construction.
     """
     model: StructuralModelSpec
     """
-    Validated model declarations and equilibrium controls.
+    Variables, innovations and dated equilibrium equations to linearize. The
+    steady-state controls in the model govern the expansion point.
     """
     reduce: NotRequired[bool]
     """
-    Drop unused lag coordinates before solving. Defaults to true.
+    Drop unused lag coordinates from the pencil before solving. Defaults to true.
+    The reported transition always restores all variable columns.
     """
     state_order: NotRequired[list[str] | None]
     """
-    Permutation of the variables with nonzero lag columns. Defaults to model order.
+    Each variable with a nonzero lag derivative exactly once, in the order used for
+    lifted state coordinates. Omit for declaration order.
     """
     tolerance: NotRequired[float]
     """
@@ -39218,19 +41237,22 @@ class PreparationFit(TypedDict):
     """
     repairs: list[PreparationRepair]
     """
-    Cell changes in original units.
+    Filled cells with their donor timing, empty when no repair was made.
     """
     retained: list[int]
     """
-    Selected row indices kept in the requested matrix view.
+    Zero-based calendar indices in dense row order. Includes all rows
+    unless common-sample deletion was requested.
     """
     usable: list[list[int | None]]
     """
-    Earliest release day for each transformed cell, null for absent values.
+    Earliest usable day since 1970-01-01 for each cell of `matrix`,
+    including required anchors and repair donors. Null for missing values.
     """
     uses_future: bool
     """
-    Whether any repair or historical decomposition can require future periods.
+    True if a repair used a later period or any HP decomposition was
+    requested. All inputs are still subject to the vintage cutoff.
     """
     variables: list[PreparedVariable]
     """
@@ -39244,7 +41266,8 @@ class ShockRecoverySpec(TypedDict):
 
     differences: NotRequired[bool]
     """
-    Measure first differences of levels, with measurement noise added after differencing.
+    Set to true for first differences of levels, with measurement noise added
+    afterward. Defaults to level observations.
     """
     horizon: int
     """
@@ -39252,11 +41275,13 @@ class ShockRecoverySpec(TypedDict):
     """
     lags: int
     """
-    Positive finite population VAR lag count.
+    Positive number of past observation blocks used in the finite population VAR
+    projection.
     """
     measurement_variance: NotRequired[list[float] | None]
     """
-    Independent observation noise variances in squared measurement units. Default zero.
+    One finite nonnegative independent noise variance per observable in squared
+    measurement units. Omit for noiseless measurements.
     """
     observables: list[str]
     """
@@ -39268,7 +41293,8 @@ class ShockRecoverySpec(TypedDict):
     """
     subset_size: NotRequired[int | None]
     """
-    Optionally rank all subsets of this cardinality. Excessive searches are rejected.
+    Rank subsets of this positive size drawn from `observables`. At most 2,048
+    subsets are allowed. Omit to skip ranking.
     """
 
 class StudyResultData(TypedDict):
@@ -39297,6 +41323,8 @@ StudyResult: TypeAlias = (
 )
 """
 Typed results reconstructed by the corresponding production operations.
+Optional predictions and projections are present only when the matching
+[`StudyInput`] requested them. A replay failure aborts the read.
 """
 
 class DynamicsSpec(TypedDict):
@@ -39306,7 +41334,8 @@ class DynamicsSpec(TypedDict):
 
     dates: NotRequired[list[int] | None]
     """
-    Strictly increasing integer period labels. Omit for zero-based indices.
+    Strictly increasing integer labels, one per innovation row. Gaps affect labels
+    only. Omit for zero-based indices.
     """
     horizon: int
     """
@@ -39322,7 +41351,8 @@ class DynamicsSpec(TypedDict):
     """
     policy: PolicySpec
     """
-    Declared equilibrium and solution method. The policy must be unique.
+    Declared equilibrium and solution method. The policy must be unique and have at
+    least one named innovation. A unit root precludes unconditional covariance.
     """
 
 class Parameters6(TypedDict):
@@ -39332,11 +41362,11 @@ class Parameters6(TypedDict):
     """
     measurement_std: list[float]
     """
-    Independent nonnegative observation error standard deviations.
+    One nonnegative noise standard deviation per observable, in its level units.
     """
     observables: list[str]
     """
-    Observable variable names in output order.
+    Nonempty list of policy model variable names in observation-column order.
     """
     order: int
     """
@@ -39378,24 +41408,31 @@ GeneratorDesign: TypeAlias = (
 )
 """
 Economic law and the parameters defining its population and latent quantities.
+Cross, propensity, panel and staggered designs require zero burn-in.
+A wide panel VAR or pooled mean group design uses dates as rows instead.
 """
 
 class GeneratorSpec(TypedDict):
     """
     One indexed study. Burn-in and masking never change the primitive draw sequence.
+    Use [`crate::generate_sample()`] to retain a single path or embed the
+    same seeded request in [`GeneratorBatchSpec`] to vary the stream index.
     """
 
     burn_in: NotRequired[int]
     """
-    Additional initial rows to generate before retaining observations.
+    Additional initial rows to simulate and discard from observed values.
+    Defaults to zero. Cross, propensity, panel and staggered designs require zero.
     """
     design: GeneratorDesign
     """
-    Model, coefficients, scales and initial conditions.
+    Observation law determining the required driver width and order, returned
+    column labels and population targets.
     """
     mask: NotRequired[list[list[bool]] | None]
     """
-    Optional retained-row by output-column availability, true for observed entries.
+    Optional retained-row by output-column mask. False hides a cell.
+    True or no mask preserves the design’s selection and frequency rules.
     """
     observations: int
     """
@@ -39418,7 +41455,7 @@ class ParticleModel(TypedDict):
     """
     prior: float
     """
-    Strictly positive prior probability. The supplied masses must sum to one.
+    Positive finite prior probability. Masses over calibrations must sum to one within `1e-12`.
     """
 
 class ParticleSpec(TypedDict):
@@ -39433,7 +41470,8 @@ class ParticleSpec(TypedDict):
     """
     initial: list[float]
     """
-    Pre-sample deviations from each model's deterministic steady state in variable order.
+    One finite pre-sample deviation per variable in model order. Adding it
+    to each calibration’s own steady state must leave every level feasible.
     """
     max_particles: int
     """
@@ -39453,7 +41491,8 @@ class ParticleSpec(TypedDict):
     """
     observations: list[float | None]
     """
-    Consecutive scalar levels. Missing dates propagate without a measurement update.
+    One entry per date in chronological order. At least one finite level is
+    required. `None` propagates the state without a measurement update.
     """
     order: int
     """
@@ -39465,11 +41504,15 @@ class ParticleSpec(TypedDict):
     """
     replicates: int
     """
-    Independent outer replicas per prior point. Use one for the ordinary filter.
+    Positive number of independent filters initialized per prior point.
+    Each receives an equal share of that point’s mass. Use one for the ordinary filter.
     """
     resample_fraction: float
     """
-    Resample when relative effective sample size falls below this fraction in (0,1].
+    Fraction in `(0, 1]` applied separately to state and outer counts.
+    Low state ESS triggers resampling before propagation and can trigger
+    count adaptation in SMC². Low outer ESS triggers a resampling and
+    proposal sweep only when another stage remains.
     """
     scale: float
     """
@@ -39481,7 +41524,7 @@ class ParticleSpec(TypedDict):
     """
     temperatures: list[float]
     """
-    Increasing positive likelihood powers ending at one. Use `[1]` for date sequencing.
+    Strictly increasing likelihood powers in `(0, 1]` ending at one. Use `[1]` for date sequencing.
     """
 
 class PerturbationSpec(TypedDict):
@@ -39503,7 +41546,9 @@ class PerturbationSpec(TypedDict):
     """
     innovations: NotRequired[list[float] | None]
     """
-    Optional standard draws in flat path, date, shock order replacing generated draws.
+    Optional finite standard draws in path, date, shock order.
+    Supply `paths × horizon × shock_count` entries or omit to generate
+    independent normals from `seed`.
     """
     order: int
     """
@@ -39523,7 +41568,8 @@ class PerturbationSpec(TypedDict):
     """
     seed: int
     """
-    Reproducible seed for the independent PCG stream of each path.
+    Seed for per-path PCG streams. When `innovations` is supplied all draws come
+    from that array instead.
     """
 
 class StudyInputStructural(TypedDict):
@@ -39559,6 +41605,11 @@ StudyInput: TypeAlias = (
 )
 """
 A reproducible, closed request. No variant contains executable code.
+
+Include the original estimation data and the exact model settings.
+[`crate::study_archive()`] executes each member during packing and
+reconstructs selected results on read. Optional new rows must follow
+the same variable order and scale as the training design.
 """
 
 class GeneratorBatchSpec(TypedDict):
@@ -39596,7 +41647,8 @@ class StudyEntry(TypedDict):
     """
     key: str
     """
-    Unique ASCII identifier up to 128 bytes using letters, digits, underscore, hyphen and dot.
+    Unique nonempty ASCII identifier up to 128 bytes using letters, digits,
+    underscore, hyphen and dot. The keys `.` and `..` are reserved.
     """
 
 class StudyRecord(TypedDict):
@@ -39624,7 +41676,8 @@ class StudyArchiveFit(TypedDict):
     """
     differences: list[StudyDifference]
     """
-    Changed or unexpected inputs.
+    Field differences and unexpected inputs. An empty list alone cannot
+    establish a match when [`Self::missing`] is nonempty.
     """
     examples: StudyRecipes
     """
@@ -39636,7 +41689,7 @@ class StudyArchiveFit(TypedDict):
     """
     keys: list[str]
     """
-    Directory keys in stored order.
+    All directory keys in stored order, even for a partial read.
     """
     manifest: StudyManifest
     """
@@ -39644,7 +41697,7 @@ class StudyArchiveFit(TypedDict):
     """
     missing: list[str]
     """
-    Missing input locations, reported separately from unequal values.
+    Required keys or `source/<name>` locations omitted during verification.
     """
     records: list[StudyRecord]
     """
@@ -39666,19 +41719,22 @@ class Pack(TypedDict):
     """
     entries: list[StudyEntry]
     """
-    Ordered study members, one to 256.
+    One to 256 members with unique keys. Entry order fixes the
+    directory order and default replay sequence.
     """
     name: str
     """
-    Short nonempty study name.
+    Nonblank study label of at most 256 bytes without control characters.
     """
     sources: NotRequired[list[StudySource]]
     """
-    Optional source bytes to fingerprint.
+    Source files to fingerprint in order, empty by default. Only their
+    names and hashes enter the manifest.
     """
     timestamp: NotRequired[str | None]
     """
-    Caller timestamp, omitted for byte-reproducible studies.
+    Optional timestamp label, at most 256 bytes, nonblank and free of
+    control characters. Omit to avoid run-specific timestamps.
     """
 
 class StudyArchiveSpecPack(TypedDict):
@@ -39691,15 +41747,18 @@ class StudyArchiveSpecPack(TypedDict):
 class Verify(TypedDict):
     bytes: list[int]
     """
-    Archive to check.
+    FQS1 archive whose descriptors and source hashes supply the expected values.
     """
     entries: NotRequired[list[StudyEntry]]
     """
-    Inputs available to the verifier. Omitted keys are reported separately.
+    Available requests keyed as in the reference study. The default
+    empty list marks every original key missing. When all keys are
+    supplied, verification also compares their order.
     """
     sources: NotRequired[list[StudySource]]
     """
-    External sources available to the verifier.
+    External sources matched by name and hashed over the exact bytes.
+    Defaults to empty. Any omitted source appears in `missing`.
     """
 
 class StudyArchiveSpecVerify(TypedDict):
@@ -39748,9 +41807,13 @@ KalmanFit: TypeAlias = _host_KalmanFit | KalmanFitDict
 
 LinearFit: TypeAlias = _host_LinearFit | LinearFitDict
 
+LogitFit: TypeAlias = _host_LogitFit | LogitFitDict
+
 PcaFit: TypeAlias = _host_PcaFit | PcaFitDict
 
 PredictiveDistribution: TypeAlias = _host_PredictiveDistribution | PredictiveDistributionDict
+
+QuantileFit: TypeAlias = _host_QuantileFit | QuantileFitDict
 
 RegimeFit: TypeAlias = _host_RegimeFit | RegimeFitDict
 
@@ -39759,6 +41822,8 @@ ReportFit: TypeAlias = _host_ReportFit | ReportFitDict
 ResidualDependence: TypeAlias = _host_ResidualDependence | ResidualDependenceDict
 
 RiskReplay: TypeAlias = _host_RiskReplay | RiskReplayDict
+
+RobustFit: TypeAlias = _host_RobustFit | RobustFitDict
 
 RollingFit: TypeAlias = _host_RollingFit | RollingFitDict
 

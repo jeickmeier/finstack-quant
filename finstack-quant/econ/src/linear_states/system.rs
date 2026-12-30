@@ -1,4 +1,6 @@
 //! State initialization and reduction of contemporaneously correlated disturbances.
+//! Validate the original joint noise covariance before any diagonal adjustment.
+//! Augmentation must also extend the forecast blocks of dated loadings.
 use crate::{KalmanSpec, check_finite, check_work, check_workspace};
 use finstack_quant_core::{Error, Result, math::linalg::validate_covariance_matrix};
 use nalgebra::{DMatrix, DVector};

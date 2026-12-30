@@ -72,7 +72,7 @@
       "type": "array"
     },
     "grid": {
-      "description": "Original predictor grid.",
+      "description": "Supplied evaluation points in the original grid order.",
       "items": {
         "format": "double",
         "type": "number"

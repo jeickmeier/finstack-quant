@@ -87,7 +87,7 @@
       ]
     },
     "coefficients": {
-      "description": "Log-rate coefficients in name order.",
+      "description": "Log-rate coefficients excluding the known log exposure and fixed offset.",
       "items": {
         "format": "double",
         "type": "number"
@@ -95,7 +95,7 @@
       "type": "array"
     },
     "covariance": {
-      "description": "Model-based covariance for the coefficients.",
+      "description": "Model-based covariance of the log-rate coefficients, with `names` on\nboth axes. The NB2 dispersion estimate has no row or column here.",
       "items": {
         "items": {
           "format": "double",
@@ -145,10 +145,10 @@
     },
     "model": {
       "$ref": "#/$defs/CountModel",
-      "description": "Fitted count distribution."
+      "description": "Fitted family defining the variance and overdispersion test."
     },
     "names": {
-      "description": "Intercept and slope labels.",
+      "description": "Intercept then slope labels indexing both covariance matrices.",
       "items": {
         "type": "string"
       },

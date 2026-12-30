@@ -2,10 +2,10 @@
   "$defs": {
     "BootstrapSpec": {
       "additionalProperties": false,
-      "description": "Pointwise percentile intervals from resampling observations or independent groups.",
+      "description": "Pointwise percentile intervals from resampling observations or independent groups.\n\nEach draw resamples responses together with their predictors. All requested terms and\nquantiles share that draw. For clustered sampling the number of sampled groups stays\nfixed while the number of rows can change.\n\n# References\n\n* Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust\n  Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). Cluster\n  pairs draws resample whole groups. The failed-draw threshold is an Econ convention.",
       "properties": {
         "clusters": {
-          "description": "One group code per input row. Draw whole groups with replacement, or omit for independent rows.",
+          "description": "Optional group code per input row. Supply at least two distinct groups for\nwhole-group resampling with replacement. Omit to resample individual rows.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -95,7 +95,7 @@
     },
     "tuning": {
       "default": 1.345,
-      "description": "Positive clipping threshold in residual scale units. Defaults to 1.345.",
+      "description": "Positive cutoff in residual scale units. Residuals above this absolute threshold\nreceive reduced weight. Defaults to 1.345.",
       "format": "double",
       "type": "number"
     }

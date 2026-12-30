@@ -1,4 +1,6 @@
 //! Common-trend impact matrices and structural error-correction responses.
+//! Order the permanent block first. Its dimension is the series count
+//! less the fitted rank. Transitory columns vanish in the long run.
 
 use super::{
     estimate::{deterministic, vecm_system},
@@ -111,10 +113,30 @@ fn custom(
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete reduced-form data, rank and horizon plus a structural
-///   identification rule. Short-run zeros constrain impact. Long-run zeros
-///   constrain the limiting level response, including automatic zeros for
-///   all transitory shocks.
+/// * `spec` - [`crate::SvecSpec`] combines the levels and rank policy for
+///   [`crate::vecm_system()`] with an identification method. For k series
+///   and rank r, the first k − r shocks are permanent. Order the variables
+///   to set recursive anchors, or supply distinct zero-based equation and
+///   shock indices for custom exclusions. Each exclusion applies on impact
+///   or to the limiting response. All transitory shocks already have zero
+///   long-run effects. The system horizon counts dates after impact.
+///
+/// # Returns
+///
+/// An [`SvecFit`] containing the underlying system, recovered shocks,
+/// historical contributions and responses from impact through horizon H.
+/// Variance shares start at horizon one, so horizon zero returns the impact
+/// response and an empty share array. See [`crate::vecm_system()`] for a
+/// worked example of both calls.
+///
+/// # References
+///
+/// * King, Plosser, Stock and Watson (1987), [Stochastic Trends and Economic
+///   Fluctuations](https://www.nber.org/papers/w2229). The recursive variant
+///   here selects independent anchor rows in series order.
+/// * Gonzalo and Ng (2001), [A Systematic Framework for Analyzing the Dynamic
+///   Effects of Permanent and Transitory Shocks](https://www.columbia.edu/~sn2294/pub/jedc01.pdf),
+///   for orthogonalizing the two transformed innovation blocks.
 ///
 /// # Errors
 ///

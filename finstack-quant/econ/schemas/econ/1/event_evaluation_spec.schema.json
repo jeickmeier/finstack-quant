@@ -11,7 +11,7 @@
       "properties": {
         "censored": {
           "default": false,
-          "description": "True if observation ended before the event window was resolved.",
+          "description": "Set to true when observation ended before the window was resolved.\nCensored trials cannot carry an event date or enter the scores.\nDefaults to false.",
           "type": "boolean"
         },
         "decision": {
@@ -34,7 +34,7 @@
           "description": "First event in (decision, maturity]. An absent event means no event\nonly once a complete, uncensored outcome window is available."
         },
         "grade": {
-          "description": "Optional incumbent risk grade known at the decision.",
+          "description": "Optional nonblank incumbent grade known at decision time. An\nungraded trial remains eligible for overall, segment and vintage scores.",
           "type": [
             "string",
             "null"
@@ -53,10 +53,10 @@
               "type": "null"
             }
           ],
-          "description": "Outcome release date. Defaults to maturity. A late release delays evaluation."
+          "description": "Earliest date the label was available, defaulting to maturity. Must\nbe on or after the event, or on or after maturity for a negative label.\nEven an early event is held out until the whole window matures."
         },
         "override_flag": {
-          "description": "Optional replacement policy signal, evaluated in a separate queue.",
+          "description": "Optional replacement for `policy_flag` in the override queue only.\nOmit to carry forward the original policy flag in that queue.",
           "type": [
             "boolean",
             "null"
@@ -79,7 +79,7 @@
           "type": "number"
         },
         "segment": {
-          "description": "Segment membership known at the decision.",
+          "description": "Nonblank segment known at the decision. Review capacity is shared\nacross segments, so each segment's results use the overall ranking.",
           "type": "string"
         },
         "trained_through": {
@@ -94,7 +94,7 @@
           "description": "Last training observation date, when applicable. Must precede the decision."
         },
         "vintage": {
-          "description": "Vintage identifier known at the decision.",
+          "description": "Nonblank vintage label known at decision time, used to group scores.",
           "type": "string"
         }
       },
@@ -150,7 +150,7 @@
       "description": "Inclusive date when outcomes must be mature and available."
     },
     "capacity": {
-      "description": "Maximum number of reviews available on each decision date, across segments.",
+      "description": "Positive limit per queue on each decision date, shared across segments.\nA pending or censored review occupies a slot even when excluded from scoring.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
@@ -160,7 +160,7 @@
       "type": "string"
     },
     "rows": {
-      "description": "One forecast per entity and decision date in original input order.",
+      "description": "Nonempty list of forecasts, at most one per entity and decision\ndate. Preserve source order for the returned allocation records.",
       "items": {
         "$ref": "#/$defs/EventObservation"
       },

@@ -1,3 +1,5 @@
+//! Frequency-domain checks cover complex transfer responses and undefined phase at zero
+//! gain.
 //! Independent R controls and analytic references in golden/frequency.md.
 use finstack_quant_core::Error;
 use finstack_quant_econ::{

@@ -410,7 +410,7 @@
       "type": "array"
     },
     "idiosyncratic_ar": {
-      "description": "Optional AR(1) coefficients by measured series.",
+      "description": "AR(1) coefficients by series, absent for series without a latent error state.",
       "items": {
         "format": "double",
         "type": [
@@ -493,7 +493,7 @@
       "type": "array"
     },
     "means": {
-      "description": "Original training means by series.",
+      "description": "Training means in original units, one per observed series.",
       "items": {
         "format": "double",
         "type": "number"
@@ -505,7 +505,7 @@
       "description": "Estimation method applied to the training panel."
     },
     "names": {
-      "description": "Ordered observation labels.",
+      "description": "Observation labels in the input series order shared by the measurement arrays.",
       "items": {
         "type": "string"
       },
@@ -556,7 +556,7 @@
       "type": "array"
     },
     "scales": {
-      "description": "Original training sample standard deviations.",
+      "description": "Training sample standard deviations in the same order and units as `means`.",
       "items": {
         "format": "double",
         "type": "number"
@@ -588,7 +588,7 @@
       "type": "array"
     },
     "spectral_radius": {
-      "description": "Maximum absolute factor companion root.",
+      "description": "Largest absolute factor companion root, evaluated at the fitted transition.",
       "format": "double",
       "type": "number"
     },

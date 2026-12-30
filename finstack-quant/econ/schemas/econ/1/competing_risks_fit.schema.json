@@ -10,12 +10,12 @@
         },
         {
           "const": "maturity",
-          "description": "Scheduled payoff of a loan.",
+          "description": "Scheduled loan payoff at the contractual term, applicable only to facilities.",
           "type": "string"
         },
         {
           "const": "prepayment",
-          "description": "Early retirement without refinancing.",
+          "description": "Facility repaid before maturity without a replacement loan.",
           "type": "string"
         },
         {
@@ -30,7 +30,7 @@
       "oneOf": [
         {
           "const": "borrower",
-          "description": "One record per borrower, followed across refinancings.",
+          "description": "One history per borrower, followed across refinancings. Only default ends exposure.",
           "type": "string"
         },
         {
@@ -76,12 +76,12 @@
   ],
   "properties": {
     "as_of": {
-      "description": "Training cutoff in calendar quarters.",
+      "description": "Last calendar quarter permitted for training information, inclusive.",
       "format": "int32",
       "type": "integer"
     },
     "causes": {
-      "description": "Outcome order excluding continued exposure.",
+      "description": "Probability column order for exits, excluding the continued-exposure reference.",
       "items": {
         "$ref": "#/$defs/ExitCause"
       },
@@ -112,7 +112,7 @@
       "type": "boolean"
     },
     "iterations": {
-      "description": "Number of optimizer iterations.",
+      "description": "Number of optimizer iterations used to fit the hazard coefficients.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -140,7 +140,7 @@
     },
     "population": {
       "$ref": "#/$defs/RiskPopulation",
-      "description": "Population of the training sample."
+      "description": "Borrowers or facilities, determining the admissible exit causes at prediction."
     },
     "ridge": {
       "description": "Nonnegative slope penalty used in training.",

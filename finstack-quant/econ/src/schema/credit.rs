@@ -1,4 +1,5 @@
-//! Small credit survival and rating-migration fixtures for the schema registry.
+//! Survival and rating migration examples. Quarterly facility histories distinguish default
+//! and refinancing from censoring and record when each predictor was known.
 
 use crate::{
     CompetingRisksFit, CompetingRisksSpec, EvaluateMigrationSpec, EvaluateSurvivalSpec, ExitCause,

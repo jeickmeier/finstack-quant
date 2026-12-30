@@ -2,10 +2,10 @@
   "$defs": {
     "VecmGrangerTest": {
       "additionalProperties": false,
-      "description": "Conditional predictive exclusion in an error-correction equation.",
+      "description": "Conditional predictive exclusion in an error-correction equation.\nThe test holds beta fixed, freeing adjustment coefficients even when\nthe fitted system imposes an adjustment basis.",
       "properties": {
         "cause": {
-          "description": "Zero-based predictor index.",
+          "description": "Zero-based predictor column in the input series order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -17,7 +17,7 @@
           "type": "integer"
         },
         "df_num": {
-          "description": "Number of independent exclusions.",
+          "description": "Numerator degrees of freedom counting independent exclusions.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -27,12 +27,12 @@
           "type": "boolean"
         },
         "p_value": {
-          "description": "Upper-tail F reference probability.",
+          "description": "Upper-tail probability from the F distribution with the reported degrees of freedom.",
           "format": "double",
           "type": "number"
         },
         "response": {
-          "description": "Zero-based response equation index.",
+          "description": "Zero-based response equation in the input series order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -56,7 +56,7 @@
     },
     "VecmRankTest": {
       "additionalProperties": false,
-      "description": "Sequential evidence against one null rank in an unrestricted Gaussian system.",
+      "description": "Sequential evidence against one null rank in an unrestricted Gaussian system.\nA statistic must strictly exceed its own critical value to reject.",
       "properties": {
         "max_eigen": {
           "description": "Likelihood ratio against the next higher rank.",
@@ -75,12 +75,12 @@
           "type": "integer"
         },
         "trace": {
-          "description": "Likelihood ratio against full rank.",
+          "description": "Trace likelihood ratio combining all remaining roots against full rank.",
           "format": "double",
           "type": "number"
         },
         "trace_critical": {
-          "description": "Upper five-percent trace critical value.",
+          "description": "Five-percent upper critical value for this deterministic case and null rank.",
           "format": "double",
           "type": "number"
         }
@@ -96,10 +96,10 @@
     },
     "VecmRestrictionTest": {
       "additionalProperties": false,
-      "description": "Likelihood ratio for homogeneous adjustment or relation restrictions.",
+      "description": "Likelihood ratio for homogeneous adjustment or relation restrictions.\nThe comparison holds the rank fixed at the selected value.",
       "properties": {
         "df": {
-          "description": "Number of independent excluded parameters.",
+          "description": "Number of independent exclusions used as chi-square degrees of freedom.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -343,7 +343,7 @@
   ],
   "properties": {
     "alpha": {
-      "description": "Adjustment columns by response equation.",
+      "description": "One row per response equation and one column per normalized equilibrium relation.",
       "items": {
         "items": {
           "format": "double",
@@ -376,7 +376,7 @@
       "type": "array"
     },
     "eigenvalues": {
-      "description": "Descending unrestricted squared canonical correlations.",
+      "description": "Unrestricted squared canonical correlations in descending order, one per series.",
       "items": {
         "format": "double",
         "type": "number"
@@ -384,7 +384,7 @@
       "type": "array"
     },
     "forecasts": {
-      "description": "Forecast levels by future date from the converted level system, absent if unstable.",
+      "description": "One row per future date in series order. A stable system at horizon zero\nreturns an empty matrix. Unstable transitory dynamics leave this absent.",
       "items": {
         "items": {
           "format": "double",
@@ -424,7 +424,7 @@
       "type": "array"
     },
     "max_eigen_rank": {
-      "description": "Sequential five-percent maximum eigenvalue decision.",
+      "description": "Number of consecutive five-percent largest-root rejections starting at zero.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -490,7 +490,7 @@
           "type": "null"
         }
       ],
-      "description": "Joint likelihood ratio against the unrestricted model at the same rank."
+      "description": "Joint likelihood ratio against the unrestricted model at the same rank.\nAbsent when the supplied bases impose no independent exclusions."
     },
     "short_run": {
       "description": "One row per response, then lag-major changes starting at lag one.",
@@ -511,7 +511,7 @@
       "type": "array"
     },
     "trace_rank": {
-      "description": "Sequential five-percent trace decision.",
+      "description": "Number of consecutive five-percent trace rejections starting at zero.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -530,7 +530,7 @@
       "type": "array"
     },
     "unavailable": {
-      "description": "Reason forecasts could not be produced.",
+      "description": "Stability explanation when forecasts are withheld, absent when a path is returned.",
       "type": [
         "string",
         "null"

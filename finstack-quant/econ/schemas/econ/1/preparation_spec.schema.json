@@ -6,7 +6,7 @@
       "properties": {
         "code": {
           "default": 1,
-          "description": "FRED code 1 through 7. Defaults to unchanged levels.",
+          "description": "FRED code for [`crate::transform()`]. Default 1 keeps levels. Codes 2–3\ndifference levels once or twice, 4 takes logs, 5–6 difference logs\nonce or twice, and 7 differences decimal growth. Codes 4–7 require\nstrictly positive levels and gaps restart the transformation.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
@@ -20,7 +20,7 @@
           ]
         },
         "hp_lambda": {
-          "description": "Optional nonnegative HP penalty for two-sided decomposition of each regular level spell.",
+          "description": "Optional finite, nonnegative HP penalty. A two-sided decomposition\nruns on each uninterrupted level spell of at least three observations.\nIt produces separate components and leaves the transformed matrix intact.",
           "format": "double",
           "type": [
             "number",
@@ -28,7 +28,7 @@
           ]
         },
         "present": {
-          "description": "Optional row mask. False also marks a supplied placeholder missing.",
+          "description": "Optional flag per input row. False masks a placeholder. Without a mask,\nonly explicit nulls are missing. A true flag on a null is invalid.",
           "items": {
             "type": "boolean"
           },
@@ -38,7 +38,7 @@
           ]
         },
         "rename": {
-          "description": "Optional output column name applied after selection.",
+          "description": "Output name after selection, defaulting to the source name. It must\nbe distinct and avoid row keys listed by [`crate::prepared_table()`].",
           "type": [
             "string",
             "null"
@@ -85,7 +85,7 @@
               "additionalProperties": false,
               "properties": {
                 "rank": {
-                  "description": "Positive number of common factors, below the number of selected variables.",
+                  "description": "Positive common factor count below the selected column count.\nWithin each entity needing a repair, each variable must have\nmore observed values than `rank` and each date at least `rank`\nobserved variables.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -114,7 +114,7 @@
           "type": "integer"
         },
         "entity": {
-          "description": "Exact, nonblank group key.",
+          "description": "Nonblank peer identifier shared by all releases of this entity.",
           "type": "string"
         },
         "id": {
@@ -122,7 +122,7 @@
           "type": "string"
         },
         "label": {
-          "description": "Optional nonblank human-readable observation label.",
+          "description": "Optional nonblank display label carried into the chosen vintage.",
           "type": [
             "string",
             "null"
@@ -140,7 +140,7 @@
         },
         "revision": {
           "default": 0,
-          "description": "Revision within an entity and period, increasing by release day. Defaults to zero.",
+          "description": "Revision within an entity and period, default zero. All revisions\nshare one period end and have distinct publication days. Revision\nnumbers must strictly increase with those days.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -160,7 +160,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Finite real values.",
+          "description": "Finite measurements in the declared units, with explicit nulls.",
           "properties": {
             "float": {
               "items": {
@@ -296,7 +296,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/PreparationColumn"
       },
-      "description": "Source names mapped to equally long typed columns. A series uses a single entity.",
+      "description": "At least one source column, with one cell per release in `rows` order.\nNames must be nonblank and unique after trimming. Every column is\nvalidated, including columns omitted by `select`.",
       "type": "object"
     },
     "common_sample": {
@@ -310,7 +310,7 @@
       "type": "integer"
     },
     "frequency": {
-      "description": "Observations per year on a regular ordinal grid.",
+      "description": "Positive periods per year on the supplied grid, such as 12 for monthly.\nThe calendar preserves gaps and does not resample releases.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
@@ -335,19 +335,19 @@
       "description": "Within-entity repair before transformations, default keep."
     },
     "origin": {
-      "description": "Last admissible period ordinal.",
+      "description": "Last admissible period ordinal on the common grid, independent of release day.",
       "format": "int32",
       "type": "integer"
     },
     "peers": {
-      "description": "Frozen nonempty cohort, including peers with no eligible releases.",
+      "description": "Nonempty list of distinct entity names in group-summary order.\nReleases outside the cohort are excluded. Peers with no eligible\nreleases remain in the summaries with a zero count.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "rows": {
-      "description": "Keys in original order. For a cross section use one common period and distinct entities.",
+      "description": "Nonempty release list in source order, which may be unsorted. For a\ncross section use one common period and distinct entities.",
       "items": {
         "$ref": "#/$defs/PreparationRow"
       },

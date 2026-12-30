@@ -332,7 +332,7 @@
       "description": "Null path generator for all critical values."
     },
     "duration": {
-      "description": "Minimum episode length in periods.",
+      "description": "Minimum run of consecutive pointwise rejections required to report an episode.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -345,7 +345,7 @@
       "type": "array"
     },
     "first": {
-      "description": "Starting period of the levels.",
+      "description": "Period code of the first supplied level, used as the fixed start in every expanding\nwindow.",
       "format": "int32",
       "type": "integer"
     },
@@ -365,7 +365,7 @@
       "type": "integer"
     },
     "last": {
-      "description": "Ending period of the levels.",
+      "description": "Inclusive final level date and last endpoint in the recursive path.",
       "format": "int32",
       "type": "integer"
     },
@@ -381,7 +381,7 @@
       "type": "integer"
     },
     "n_obs": {
-      "description": "Number of original levels.",
+      "description": "Count of consecutive input levels before lagging, including the initial condition.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -399,16 +399,16 @@
     },
     "regression": {
       "$ref": "#/$defs/AdfRegression",
-      "description": "Deterministic specification, always an intercept."
+      "description": "Intercept-only deterministic specification shared by observed and simulated ADF\nregressions."
     },
     "replications": {
-      "description": "Number of independent simulated paths.",
+      "description": "Number of independent null paths reused across all endpoints and both global maxima.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "sadf": {
-      "description": "Maximum expanding-window statistic.",
+      "description": "Largest expanding-window ADF statistic over endpoints, with the first input level fixed\nas the start.",
       "format": "double",
       "type": "number"
     },
@@ -430,7 +430,7 @@
       "type": "integer"
     },
     "tail": {
-      "description": "Rejection direction, always right.",
+      "description": "Right tail, where unusually large ADF statistics indicate evidence of explosiveness.",
       "type": "string"
     }
   },

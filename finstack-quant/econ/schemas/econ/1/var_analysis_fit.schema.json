@@ -88,7 +88,7 @@
       "description": "Lag orders minimizing each criterion. Exact ties favour the lower order.",
       "properties": {
         "aic": {
-          "description": "Order with minimum Akaike criterion.",
+          "description": "Number of lags minimizing the Akaike criterion on the common sample.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -158,7 +158,7 @@
     },
     "VarBootstrap": {
       "additionalProperties": false,
-      "description": "Pointwise forecast intervals with parameter and future innovation uncertainty.",
+      "description": "Pointwise forecast intervals with parameter and future innovation uncertainty.\n\n`point` uses corrected coefficients and zero shocks. `mean` averages the accepted\nsimulated forecasts. Check the accepted counts against the attempted budgets before\ninterpreting the tails.",
       "properties": {
         "accepted": {
           "description": "Number of complete paths used for the summaries.",
@@ -261,7 +261,7 @@
     },
     "VarBootstrapSpec": {
       "additionalProperties": false,
-      "description": "Controls for two-stage predictive residual resampling.",
+      "description": "Controls for two-stage predictive residual resampling.\n\nRequires a stable starting system and at least two usable results in each stage. A\nrequested path count is a budget of attempts.",
       "properties": {
         "level": {
           "description": "Central interval coverage as a fraction strictly between zero and one.",
@@ -288,7 +288,7 @@
     },
     "VarConditionalPath": {
       "additionalProperties": false,
-      "description": "Gaussian conditioning results, with simulation moments for range constraints.",
+      "description": "Gaussian conditioning results, with simulation moments for range constraints.\n\nFor `H` steps and `k` series, the mean has `H * k` entries and the covariance has `(H\n* k)²` entries. Values and residuals instead follow the supplied restrictions.",
       "properties": {
         "accepted": {
           "description": "Proposals satisfying every restriction.",
@@ -373,7 +373,7 @@
     },
     "VarDiagnostic": {
       "additionalProperties": false,
-      "description": "Upper-tail chi-squared diagnostic for the full system.",
+      "description": "Upper-tail chi-squared diagnostic for the full system.\n\nInterpret `p_value` under the relevant system null, either no residual\nautocorrelation through the requested lag or joint normality after Cholesky\nwhitening.",
       "properties": {
         "df": {
           "description": "Reference degrees of freedom.",
@@ -549,7 +549,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -562,7 +562,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -755,10 +755,10 @@
           "type": "null"
         }
       ],
-      "description": "Requested residual-bootstrap predictions with parameter uncertainty."
+      "description": "Bias-corrected prediction intervals from residual resampling, absent when no\nbootstrap was requested."
     },
     "candidate_log_likelihoods": {
-      "description": "One system Gaussian log likelihood per candidate order on the common sample.",
+      "description": "System Gaussian log likelihoods in `selection.scores` order, evaluated after the\nsame initial lag loss for every candidate.",
       "items": {
         "format": "double",
         "type": "number"
@@ -782,7 +782,7 @@
           "type": "null"
         }
       ],
-      "description": "Requested conditional forecast with fixed coefficients."
+      "description": "Fixed-parameter Gaussian forecasts under the supplied path restrictions. Absent\nwhen no conditions were supplied."
     },
     "corrected_covariance": {
       "description": "Innovation cross-products divided by residual degrees of freedom, in squared series units.",
@@ -811,7 +811,7 @@
       "description": "Fixed-order equations, innovations, ML covariance, forecasts, stability and Granger tests."
     },
     "long_run_multiplier": {
-      "description": "Sum of reduced-form responses, response by innovation, absent for unstable systems.",
+      "description": "Square matrix of cumulative responses in original units. Rows index response\nseries, columns index reduced-form innovations. Absent for unstable systems.",
       "items": {
         "format": "double",
         "type": "number"

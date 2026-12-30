@@ -1,3 +1,7 @@
+//! Monthly factors support measurements at several frequencies. A series'
+//! aggregation rule maps latent months to a reference cell. A publication
+//! day then determines whether that cell is visible to a decision maker.
+
 use super::em;
 use crate::{check_names, check_workspace};
 use finstack_quant_core::{Error, Result};
@@ -6,6 +10,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How a series measures the monthly common factors, newest month first.
+///
+/// Every rule except `Monthly` is eligible only in reference months `3q + 2`
+/// for fiscal quarter ordinal q. The release can arrive on a later date.
+/// Use the same rule for all vintages of a series.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FactorAggregation {
@@ -13,9 +21,9 @@ pub enum FactorAggregation {
     Monthly,
     /// Quarter-end stock, loading on the closing month only.
     Stock,
-    /// Quarterly flow, summing three months.
+    /// Quarterly flow, summing the closing month and the two preceding monthly flows.
     Sum,
-    /// Quarterly level, averaging three months.
+    /// Quarterly level, equally weighting the closing month and the preceding two levels.
     Average,
     /// Quarter-on-quarter log growth from monthly log changes with weights
     /// (1, 2, 3, 2, 1) / 3. Supply decimal log changes without annualizing.
@@ -72,7 +80,7 @@ pub struct DynamicFactorSpec {
     pub series: Vec<FactorSeries>,
     /// Unsorted archive. Latest available publication per series and month wins.
     pub releases: Vec<FactorRelease>,
-    /// First inclusive monthly ordinal in the estimation grid.
+    /// First inclusive monthly ordinal of a grid spanning at least three months.
     pub first_month: i32,
     /// Last inclusive monthly ordinal. Keep pending months on the grid.
     pub last_month: i32,
@@ -81,7 +89,8 @@ pub struct DynamicFactorSpec {
     /// Positive rank supported by the monthly indicators. Each series needs
     /// at least this many observations plus two at the selected cutoff.
     pub factors: usize,
-    /// Positive limit on expectation-maximization updates.
+    /// Positive EM update budget per estimation cutoff. Exhaustion before
+    /// convergence fails the fit.
     pub max_iterations: usize,
     /// Positive convergence tolerance below one on the likelihood change
     /// divided by one plus the absolute previous standardized likelihood.
@@ -89,6 +98,10 @@ pub struct DynamicFactorSpec {
 }
 
 /// Estimated AR(1) factors and loadings from one information vintage.
+///
+/// Use `source_ids` to distinguish released observations from missing cells.
+/// Both state paths use parameters fitted across the selected vintage.
+/// Only the smoothed path also conditions earlier states on later measurements.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicFactorFit {
@@ -288,13 +301,33 @@ impl<'a> Vintage<'a> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Series order, aggregation rules, release archive, inclusive monthly
-///   grid and publication cutoff, retained rank and convergence controls.
+/// * `spec` - [`crate::DynamicFactorSpec`] defines an inclusive grid of at least three
+///   months. Match every release to its declared series and reference month and give
+///   its publication day since 1970-01-01. At the inclusive cutoff each series needs at
+///   least `factors + 2` visible cells. Choose a positive rank below the monthly
+///   indicator count, a positive EM iteration limit and a relative tolerance in `(0,
+///   1)`.
+///
+/// # Returns
+///
+/// Loadings and observation noise in series units and squared series units,
+/// plus monthly filtered and smoothed factor paths. `source_ids` records the
+/// winning version of each visible cell. For a target in observation units,
+/// use [`crate::factor_nowcast()`].
 ///
 /// # Errors
 ///
 /// Rejects invalid or ambiguous vintages, insufficient support, constant
 /// series, numerical rank failures, excessive workspace and failed convergence.
+///
+/// # References
+///
+/// Bańbura and Modugno (2014), [Maximum likelihood estimation of factor models
+/// on datasets with arbitrary pattern of missing data](https://doi.org/10.1002/jae.2306),
+/// give the missing-data EM framework. This specification uses independent
+/// factor AR(1) transitions and white measurement errors. The growth rule
+/// uses the log-linear approximation of Mariano and Murasawa (2003),
+/// [A new coincident index of business cycles based on monthly and quarterly series](https://doi.org/10.1002/jae.695).
 pub fn dynamic_factor(spec: &DynamicFactorSpec) -> Result<DynamicFactorFit> {
     let vintage = Vintage::new(spec, spec.cutoff)?;
     let estimated = em::estimate(spec, &vintage)?;
@@ -305,13 +338,30 @@ pub fn dynamic_factor(spec: &DynamicFactorSpec) -> Result<DynamicFactorFit> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Target series and month within the model's grid. Its cutoff
-///   selects the usable publications, including late revisions.
+/// * `spec` - [`crate::FactorNowcastSpec`] combines the full model archive with one
+///   exact series label and a reference month on its grid. Quarterly targets use
+///   closing months `3q + 2`. The model cutoff selects available versions across the
+///   whole grid. Keep a pending target month on the grid even if the corresponding
+///   release is absent.
+///
+/// # Returns
+///
+/// The target in published units and its conditional observation variance
+/// at fixed parameters. A known target returns its selected release ID,
+/// exact published value and zero variance. For an unreleased target the
+/// ID is absent and variance includes measurement noise.
 ///
 /// # Errors
 ///
-/// Reports the estimation errors of [`dynamic_factor`] and rejects unknown
+/// Reports the estimation errors of [`crate::dynamic_factor()`] and rejects unknown
 /// targets, invalid months and unrepresentable conditional moments.
+///
+/// # References
+///
+/// Giannone, Reichlin and Small (2008), [Nowcasting: The real-time informational
+/// content of macroeconomic data](https://doi.org/10.1016/j.jmoneco.2008.05.010),
+/// motivate conditioning on releases with different publication delays.
+/// This function returns model-based observation uncertainty at one cutoff.
 pub fn factor_nowcast(spec: &FactorNowcastSpec) -> Result<FactorNowcastFit> {
     let vintage = Vintage::new(&spec.model, spec.model.cutoff)?;
     let index = vintage.target(spec)?;

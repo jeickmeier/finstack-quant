@@ -2,10 +2,10 @@
   "$defs": {
     "ForecastBootstrap": {
       "additionalProperties": false,
-      "description": "Moving-block uncertainty for common-date cohort loss differences.",
+      "description": "Block resampling settings shared by forecast and projection studies.\n\nCohort inference samples whole issuer panels by date. Projection bands\nuse circular date blocks. Each caller imposes additional support rules.",
       "properties": {
         "block_length": {
-          "description": "Positive number of consecutive fiscal periods in one block.",
+          "description": "Positive number of consecutive dates per draw, measured in fiscal\nperiods for forecasts or on the observation grid for projections.\nForecast contrasts need blocks at least as long as verified depth.\nProjection bands need blocks longer than every requested horizon.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -17,7 +17,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "Seed for deterministic resampling of aligned issuer panels.",
+          "description": "Seed for drawing the same block sequence across the columns of\na joint sample. Fix this and the data order for reproducible draws.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -35,12 +35,12 @@
       "description": "Two-sided interval in outcome units per unit of shock.",
       "properties": {
         "lower": {
-          "description": "Lower bound.",
+          "description": "Lower confidence limit at the requested fractional coverage.",
           "format": "double",
           "type": "number"
         },
         "upper": {
-          "description": "Upper bound.",
+          "description": "Upper confidence limit at the same coverage as the lower limit.",
           "format": "double",
           "type": "number"
         }
@@ -53,10 +53,10 @@
     },
     "ProjectionResponse": {
       "additionalProperties": false,
-      "description": "One response conditional on a horizon and optional pre-shock state.",
+      "description": "One response conditional on a horizon and optional pre-shock state.\n\nA reported effect may lack conventional inference. Inspect\n`unavailable` before using its standard error. Weak identification may\nleave the Anderson–Rubin test available even without pointwise bands.",
       "properties": {
         "ar_p_value": {
-          "description": "Two-sided HAC Anderson–Rubin p-value for a zero response in the IV design.",
+          "description": "Two-sided HAC Anderson–Rubin p-value for a zero response, absent outside supported IV tests.",
           "format": "double",
           "type": [
             "number",
@@ -64,13 +64,13 @@
           ]
         },
         "bandwidth": {
-          "description": "Effective Bartlett lag in periods.",
+          "description": "Effective Bartlett lag, the larger of horizon and requested bandwidth.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "dates": {
-          "description": "Distinct retained shock dates.",
+          "description": "Number of distinct shock dates, counting a shared panel date once.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -84,7 +84,7 @@
           ]
         },
         "first_stage_wald": {
-          "description": "HAC Wald statistic for a zero first-stage instrument slope in the IV design.",
+          "description": "HAC Wald statistic for the zero instrument slope, absent outside IV or without support.",
           "format": "double",
           "type": [
             "number",
@@ -106,7 +106,7 @@
               "type": "null"
             }
           ],
-          "description": "Asymptotic normal interval for this response."
+          "description": "Pointwise normal interval, absent when the standard error is withheld."
         },
         "rows": {
           "description": "Zero-based shock-row indices retained after lag, lead and fixed-effect exclusions.",
@@ -161,10 +161,10 @@
     },
     "ProjectionSpec": {
       "additionalProperties": false,
-      "description": "Horizon grid, conditioning and uncertainty for a local projection.",
+      "description": "Horizon grid, conditioning and uncertainty for a local projection.\n\nSupply at least one horizon. For a response at h the estimator pairs\nthe shock at t with the outcome at t + h. Cumulative responses also\nneed every intervening date within the same series or entity.",
       "properties": {
         "bandwidth": {
-          "description": "Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.",
+          "description": "Minimum Bartlett HAC lag, below the input row count. Each horizon h\nuses at least h to cover possible overlap.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -178,7 +178,7 @@
               "type": "null"
             }
           ],
-          "description": "Circular blocks of calendar dates for simultaneous bands. Use more than the largest\nhorizon and at most half the date range as the block length."
+          "description": "Circular blocks of calendar dates for simultaneous bands. Use more than the largest\nhorizon and at most half the date range as the block length. Request\nat least two replications B and a level no greater than B / (B + 1).\nOmit to request pointwise inference only."
         },
         "cumulative": {
           "description": "Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.",
@@ -194,14 +194,14 @@
           "type": "array"
         },
         "identification": {
-          "description": "Caller-supplied justification for external identification. Omit for associations.",
+          "description": "Optional nonblank explanation of external identification. It is\nrecorded with the settings and does not change the fitted model.\nOmit when reporting conditional associations.",
           "type": [
             "string",
             "null"
           ]
         },
         "lags": {
-          "description": "Number of consecutive past periods of the outcome and shock to control for.",
+          "description": "Number of consecutive past periods of the outcome and shock to\ncontrol for. Use zero for no automatic lags. Origins without all\nrequested lags on the entity's calendar are excluded.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -423,7 +423,7 @@
   ],
   "properties": {
     "band_unavailable": {
-      "description": "Reason requested simultaneous bands could not be estimated on common origins.",
+      "description": "Reason requested simultaneous bands could not be estimated on common origins.\nAbsent on success and when no bootstrap was requested.",
       "type": [
         "string",
         "null"

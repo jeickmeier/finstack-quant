@@ -2,7 +2,7 @@
   "$defs": {
     "CovarianceInput": {
       "additionalProperties": false,
-      "description": "Information passed by reference to a fit-local covariance estimator.",
+      "description": "Information passed by reference to a fit-local covariance estimator.\n\nThe score rows already incorporate the inverse normal matrix. A covariance routine\nexpecting raw regressors times residuals needs a different input.",
       "properties": {
         "groups": {
           "description": "Group labels by dimension then observation, unchanged from the specification.",
@@ -40,7 +40,7 @@
           "type": "integer"
         },
         "score_bounds": {
-          "description": "Absolute numerical resolution bounds on the matching score entries.",
+          "description": "Absolute numerical resolution bounds in the same observation-by-coefficient\nlayout and units as `scores`.",
           "items": {
             "items": {
               "format": "double",
@@ -84,7 +84,7 @@
     },
     "CovarianceOutput": {
       "additionalProperties": false,
-      "description": "Sampling covariance returned by a custom estimator.",
+      "description": "Sampling covariance returned by a custom estimator.\n\nReturn one square matrix indexed by `names`. The estimator supplies all corrections\nand scaling before the matrix is validated.",
       "properties": {
         "matrix": {
           "description": "Finite, symmetric positive semidefinite matrix in product coefficient units.",

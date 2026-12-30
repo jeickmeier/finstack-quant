@@ -1,4 +1,9 @@
 //! Date-major impulse, forecast and event-time result adapters.
+//!
+//! Impulse paths start on impact. Forecast levels and variance shares
+//! start one step ahead. The adapter keeps shock and response indices
+//! separate when unpacking the stored arrays.
+
 use super::{
     adapters::{Coordinates, axis, row},
     layout::{budget, bytes, invalid},

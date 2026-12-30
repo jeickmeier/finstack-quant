@@ -32,7 +32,7 @@
       "type": "number"
     },
     "n_obs": {
-      "description": "Number of one-step transitions.",
+      "description": "Count of observed transitions used in the conditional likelihood, one less than the\nlevel count.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

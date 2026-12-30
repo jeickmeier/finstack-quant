@@ -10,12 +10,12 @@
         },
         {
           "const": "maturity",
-          "description": "Scheduled payoff of a loan.",
+          "description": "Scheduled loan payoff at the contractual term, applicable only to facilities.",
           "type": "string"
         },
         {
           "const": "prepayment",
-          "description": "Early retirement without refinancing.",
+          "description": "Facility repaid before maturity without a replacement loan.",
           "type": "string"
         },
         {
@@ -30,7 +30,7 @@
       "oneOf": [
         {
           "const": "borrower",
-          "description": "One record per borrower, followed across refinancings.",
+          "description": "One history per borrower, followed across refinancings. Only default ends exposure.",
           "type": "string"
         },
         {
@@ -125,7 +125,7 @@
     },
     "SurvivalSpec": {
       "additionalProperties": false,
-      "description": "Histories to reconstruct at one cutoff for a Kaplan–Meier or competing-exit curve.",
+      "description": "Histories to reconstruct at one cutoff for a Kaplan–Meier or competing-exit curve.\n\nEach spell contributes its consecutive prefix of outcomes released by\n`as_of`. The first unresolved outcome stops the prefix even if a later\nquarter is already available. A retained prefix ending without an exit\nis right censored at its final close. Use [`crate::survival()`] for\nempirical curves or [`crate::competing_risks()`] to fit predictor effects.",
       "properties": {
         "as_of": {
           "description": "Inclusive calendar quarter when training outcomes must already be known.",
@@ -315,7 +315,7 @@
     },
     "sample": {
       "$ref": "#/$defs/SurvivalSpec",
-      "description": "Training histories and outcome cutoff."
+      "description": "Training histories and inclusive outcome cutoff, with one predictor vector per interval."
     }
   },
   "required": [

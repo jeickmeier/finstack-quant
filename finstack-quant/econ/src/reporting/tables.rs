@@ -1,3 +1,9 @@
+//! Validate the complete report before exporting either long table.
+//!
+//! Equation and term key coefficients. One-based step and equation key
+//! predictions. Repeated attributes carry coverage through host conversions
+//! without parsing rendered sentences or rounding numeric measures.
+
 use super::{estimates::invalid, types::*};
 use finstack_quant_core::{
     Result,
@@ -23,6 +29,12 @@ impl ReportFit {
     ///
     /// The rendered strings are supplied by the original producer. Validation
     /// does not authenticate them or make untrusted markup safe to display.
+    ///
+    /// # Returns
+    ///
+    /// Unit if the stored arrays, axes, optional bounds and diagnostics
+    /// pass the structural checks. The original fit and formatted output
+    /// remain unchanged.
     ///
     /// # Errors
     ///
@@ -160,6 +172,17 @@ impl ReportFit {
 
     /// Export coefficient estimates, tests and intervals in equation and term order.
     ///
+    /// # Returns
+    ///
+    /// A long `TableEnvelope` with source `econ.report.coefficients`.
+    /// Each `equation` and `term` pair identifies one row in equation-major
+    /// order. `estimate` is in coefficient units. Nullable measures are
+    /// `std_error`, `statistic`, `p_value`, `lower` and `upper`. A null means
+    /// the corresponding inference is unavailable. The attributes `level`,
+    /// `band` and `simultaneous` repeat the table's coverage probability,
+    /// interval interpretation and within-table adjustment on each row.
+    /// See [`crate::report()`] for an example.
+    ///
     /// # Errors
     ///
     /// Rejects any inconsistency in the stored report detected by [Self::validate].
@@ -222,6 +245,16 @@ impl ReportFit {
     }
 
     /// Export forecast or new-row predictions in step and equation order.
+    ///
+    /// # Returns
+    ///
+    /// A long `TableEnvelope` with source `econ.report.predictions`.
+    /// Rows are keyed by one-based `step` (forecast lead or new predictor
+    /// row), then `equation`. Measures `estimate`, `std_error`, `lower` and
+    /// `upper` are nullable in response units. Missing quantities stay null.
+    /// The attributes `level`, `band` and `simultaneous` distinguish mean
+    /// confidence bounds from predictive intervals and record coverage.
+    /// Without predictions the table keeps its schema and has zero rows.
     ///
     /// # Errors
     ///

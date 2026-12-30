@@ -1,3 +1,5 @@
+//! Bayesian VAR checks compare the scalar recursion and structural accounting with direct
+//! posterior sampling controls.
 //! Independent fixed controls and simulation tolerances in golden/bayesian_var.md.
 use finstack_quant_core::Error;
 use finstack_quant_econ::{

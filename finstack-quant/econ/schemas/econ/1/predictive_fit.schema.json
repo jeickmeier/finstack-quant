@@ -286,7 +286,7 @@
       "type": "array"
     },
     "comparison_unavailable": {
-      "description": "Reason for withholding the forecast comparison.",
+      "description": "Reason relative out-of-sample R² is unavailable, independent of the IVX test status.\nAbsent when the benchmark resolves.",
       "type": [
         "string",
         "null"
@@ -354,7 +354,7 @@
       ]
     },
     "p_value": {
-      "description": "Asymptotic upper-tail chi-squared probability of the joint IVX statistic.",
+      "description": "Asymptotic upper-tail chi-squared probability for the joint IVX test, absent when the\nWald statistic is unavailable.",
       "format": "double",
       "type": [
         "number",
@@ -385,7 +385,7 @@
       ]
     },
     "wald": {
-      "description": "Joint Wald test of zero slopes with one degree of freedom per predictor.",
+      "description": "Joint Wald statistic for zero IVX slopes, absent when uncertainty cannot be estimated.\nEach predictor contributes one degree of freedom.",
       "format": "double",
       "type": [
         "number",

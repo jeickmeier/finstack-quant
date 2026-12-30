@@ -1,3 +1,7 @@
+//! Structural estimation example for an AR(1) with a uniform prior on persistence. A
+//! missing observation keeps its place in the time grid and the shock and measurement
+//! errors have distinct scales.
+
 use crate::{
     EstimatedParameter, EstimationSpec, InnovationScale, ModelEquation, ModelObservation, ModelOp,
     ModelParameter, ModelSpec, ModelVariable, ObservationTerm, StructuralPrior,

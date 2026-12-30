@@ -2,6 +2,10 @@
 //!
 //! See Hansen (1982), Hansen, Heaton & Yaron (1996), Andrews & Lu (2001)
 //! and Duffie & Singleton (1993). For linear IV designs see [`crate::gmm`].
+//!
+//! Each trial parameter vector produces a matrix of contributions. The criterion uses
+//! the mean discrepancy, while uncertainty retains variation across rows. Keep the same
+//! column definitions throughout optimization and numerical differentiation.
 
 use crate::{
     HacKernel, check_finite, check_names, check_work, check_workspace, ensure_finite_computation,
@@ -24,6 +28,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Weight applied to the mean discrepancy vector.
+///
+/// The identity and supplied choices fix the weight independently of the sample. The
+/// remaining choices estimate the inverse long-run covariance and can support the
+/// overidentification test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum MomentWeighting {
@@ -43,6 +51,9 @@ pub enum MomentWeighting {
 }
 
 /// Open interval for one parameter, in model units.
+///
+/// Use finite endpoints where specified and place the initial value strictly inside the
+/// interval. Omit both endpoints to leave this parameter unconstrained.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ParameterBound {
@@ -53,6 +64,10 @@ pub struct ParameterBound {
 }
 
 /// Observed contributions and estimation controls for smooth moment models.
+///
+/// For `p` parameters, `q` moments and `n` observations, use 1 to 32 parameters, `p` to
+/// 128 moments and more than `p` observations. Each row in `observed` has `q` entries.
+/// Apply the same units and ordering in the callback.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MomentSpec {
@@ -60,25 +75,32 @@ pub struct MomentSpec {
     pub parameters: Vec<String>,
     /// Unique discrepancy labels in column order.
     pub moments: Vec<String>,
-    /// Finite starting coefficients strictly inside any bounds.
+    /// One finite starting coefficient per parameter in model units, strictly inside its
+    /// bounds. Optimal weighting uses this vector as the consistent pilot.
     pub initial: Vec<f64>,
     /// One open interval per parameter, omitted for an unconstrained fit.
     pub bounds: Option<Vec<ParameterBound>>,
-    /// Finite observed contributions, one row per consecutive period, oldest first.
+    /// An `n` by `q` matrix of finite contributions in `moments` order, one row per
+    /// consecutive period, oldest first. Limit the matrix to one million entries.
     pub observed: Vec<Vec<f64>>,
     /// Criterion weight policy. Optimal requires a consistent initial estimate.
     pub weighting: MomentWeighting,
-    /// Square symmetric positive definite matrix, required only for supplied weighting.
+    /// Symmetric positive definite `q` by `q` matrix in moment order. Supply only for
+    /// `MomentWeighting::Supplied`, which requires it.
     pub weight: Option<Vec<Vec<f64>>>,
     /// Center scores for covariance estimation. Defaults to false. SMM always centers.
     #[serde(default)]
     pub center: bool,
-    /// Number of positive Bartlett lags, zero by default for independent observations.
+    /// Number of positive Bartlett lags, strictly below `n`. Zero uses only
+    /// contemporaneous products.
     #[serde(default)]
     pub bandwidth: usize,
 }
 
 /// A single simulation path reused across the entire optimization and inference.
+///
+/// Choose exactly one innovation source. The simulator sees the full path each time. The
+/// estimator discards the leading burn-in rows before computing simulated means.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SmmSpec {
@@ -86,11 +108,14 @@ pub struct SmmSpec {
     pub model: MomentSpec,
     /// Positive number of simulated periods retained after burn-in.
     pub simulation_length: usize,
-    /// Additional leading periods simulated and discarded before averaging.
+    /// Number of additional leading periods passed to the simulator and discarded before
+    /// averaging. Use zero to retain the whole path.
     pub burn_in: usize,
-    /// PCG64 stream-zero standard normal seed, mutually exclusive with innovations.
+    /// PCG64 stream-zero seed for standard normal innovations. Required when
+    /// `innovations` is absent and omitted for an explicit path.
     pub seed: Option<u32>,
-    /// Fixed finite innovations, one per period including burn-in, instead of a seed.
+    /// Fixed finite path in chronological order with `burn_in + simulation_length`
+    /// values. Omit when `seed` supplies the path.
     pub innovations: Option<Vec<f64>>,
 }
 
@@ -105,6 +130,13 @@ pub struct WeightUpdate {
 }
 
 /// Efficient overidentification test and Andrews–Lu model and moment selection criteria.
+///
+/// # References
+///
+/// * Andrews and Lu (2001), [Consistent Model and Moment Selection Procedures for GMM
+///   Estimation with Application to Dynamic Panel Data
+///   Models](https://doi.org/10.1016/S0304-4076(00)00077-4). The reported criteria use the
+///   number of excess moment conditions and a coefficient of 2.01 for HQIC.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MomentTest {
@@ -123,22 +155,30 @@ pub struct MomentTest {
 }
 
 /// Fitted structural coefficients, criterion and uncertainty on the original scale.
+///
+/// Structural parameters follow `parameters`, including both coefficient covariance
+/// axes. The criterion weight and moment covariance use `moments` on both axes.
+/// Simulation fields distinguish observed and retained path lengths.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MomentFit {
     /// Number of observed periods.
     pub nobs: usize,
-    /// Names in coefficient order.
+    /// Parameter labels shared by both coefficient vectors and both axes of the
+    /// coefficient covariance.
     pub parameters: Vec<String>,
-    /// Names in discrepancy order.
+    /// Discrepancy labels in callback column order, also indexing the rows of
+    /// `jacobian`.
     pub moments: Vec<String>,
-    /// Final parameters in model units.
+    /// Fitted structural values in model units, one per entry in `parameters`.
     pub coefficients: Vec<f64>,
-    /// Optimizer coordinates before imposing bounds.
+    /// Final optimizer coordinates in parameter order, before applying the bound
+    /// transforms.
     pub unconstrained: Vec<f64>,
     /// Diagonal of the derivative of coefficients with respect to optimizer coordinates.
     pub transform_jacobian: Vec<f64>,
-    /// Mean observed minus implied contributions.
+    /// One observed mean minus model-implied mean per moment, in that moment’s original
+    /// units.
     pub means: Vec<f64>,
     /// Derivatives of mean discrepancies by structural coefficient, moments by parameters.
     pub jacobian: Vec<Vec<f64>>,
@@ -150,7 +190,7 @@ pub struct MomentFit {
     pub moment_covariance: Vec<Vec<f64>>,
     /// Policy used to estimate the criterion weight.
     pub weighting: MomentWeighting,
-    /// Final weight in discrepancy order.
+    /// Final criterion weight matrix, square with both axes in `moments` order.
     pub weight: Vec<Vec<f64>>,
     /// Weight diagnostics in computation order, including the final weight.
     pub updates: Vec<WeightUpdate>,
@@ -158,7 +198,9 @@ pub struct MomentFit {
     pub objective: f64,
     /// Total optimizer iterations across fixed-weight stages.
     pub iterations: usize,
-    /// Available only for efficient weighting with more moments than coefficients.
+    /// Hansen J and moment selection criteria for more moments than parameters with
+    /// estimated efficient weights. Absent for exactly identified fits and fixed
+    /// identity or supplied weights.
     pub test: Option<MomentTest>,
     /// Retained simulated periods, absent for GMM.
     pub simulation_length: Option<usize>,
@@ -286,6 +328,10 @@ impl Weight {
     }
 }
 
+/// GMM stores observed minus implied values in each column. SMM stores the
+/// original observed columns, because the simulated mean shifts every observed
+/// row by the same amount and disappears under centering. Both retain the full
+/// discrepancy in `means` for evaluating the objective.
 struct Contributions {
     means: DVector<f64>,
     columns: Vec<Vec<f64>>,
@@ -353,15 +399,52 @@ fn validate(spec: &MomentSpec, batch: usize) -> Result<Vec<ParameterBound>> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Labelled observations, initial parameters, optional bounds and weights.
-/// * `model` - Deterministic function evaluated at the current structural parameters. Return
-///   one finite implied row per observation, in observed column order. Rust subtracts
-///   these rows from the observations. For arbitrary signed moments supply zero observed rows
-///   and return the negatives of the desired contributions. At most one million cells per batch.
+/// * `spec` - Use [`crate::MomentSpec`] with `p` named parameters and `q` named moments,
+///   where `1 ≤ p ≤ 32` and `p ≤ q ≤ 128`. Supply `n` chronological rows of `q` observed
+///   contributions with `n > p` and a Bartlett bandwidth below `n`. Give one initial value
+///   per parameter strictly inside any bounds. Provide a weight matrix exactly when choosing
+///   `MomentWeighting::Supplied`.
+/// * `model` - Deterministic callback receiving the current parameter vector in
+///   `spec.parameters` order and model units. Return one finite implied row per observation,
+///   in observed column order. The estimator subtracts these rows from `spec.observed`. For
+///   signed moments, use an `n` by `q` observed matrix filled with zeros and return the
+///   negative of each desired contribution. Each batch may contain at most one million
+///   cells.
+///
+/// # Returns
+///
+/// A [`crate::MomentFit`] with structural coefficients, the unscaled minimized
+/// objective, a moment-by-parameter derivative and sandwich uncertainty. The
+/// overidentification test requires excess moments and an estimated efficient weight.
 ///
 /// # Errors
 ///
 /// Rejects invalid designs, callback failures, singular weights or derivatives and failed convergence.
+///
+/// # References
+///
+/// * Hansen (1982), [Large Sample Properties of Generalized Method of Moments
+///   Estimators](https://larspeterhansen.org/wp-content/uploads/2016/11/Hansen-econometrica-GMM.pdf).
+///   Moment conditions, inference and the J statistic.
+/// * Hansen, Heaton and Yaron (1996), [Finite-Sample Properties of Some Alternative GMM
+///   Estimators](https://doi.org/10.1080/07350015.1996.10524656). Two-step, iterated and
+///   continuously updated criteria.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{MomentSpec, MomentWeighting, nonlinear_gmm};
+///
+/// let spec = MomentSpec {
+///     parameters: vec!["location".into()], moments: vec!["mean".into()],
+///     initial: vec![0.], bounds: None, observed: vec![vec![1.], vec![2.], vec![3.]],
+///     weighting: MomentWeighting::Identity, weight: None, center: true, bandwidth: 0,
+/// };
+/// let fit = nonlinear_gmm(&spec, |theta| Ok(vec![vec![theta[0]]; 3]))?;
+/// assert_eq!(fit.parameters, ["location"]);
+/// assert!(fit.test.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn nonlinear_gmm(
     spec: &MomentSpec,
     model: impl FnMut(&[f64]) -> Result<Vec<Vec<f64>>>,
@@ -373,15 +456,32 @@ pub fn nonlinear_gmm(
 ///
 /// # Arguments
 ///
-/// * `spec` - Observed rows and either a seed or an explicit innovation path.
-/// * `simulator` - Function receiving structural coefficients and one innovation per period, oldest first.
-///   Return a finite row of simulated contributions per innovation, including burn-in.
-///   The centered long-run covariance assumes independent observed and simulated paths
-///   of the same stationary process. Each batch is limited to one million cells.
+/// * `spec` - Use [`crate::SmmSpec`] with observed rows and parameter controls in
+///   [`crate::MomentSpec`]. Choose identity or two-step weighting, a positive retained
+///   length and a burn-in count. Provide either a seed for standard normal draws or a
+///   complete fixed path. Covariance is always centered and assumes independent observed and
+///   simulated histories of the same stationary process.
+/// * `simulator` - Callback receiving the current structural coefficients in parameter order
+///   and the same chronological innovations at every evaluation. Return one finite row per
+///   innovation, including burn-in, with columns in observed moment order and units. The
+///   estimator discards the leading burn-in rows. Each observed or simulated batch is
+///   limited to one million cells.
+///
+/// # Returns
+///
+/// A [`crate::MomentFit`] with the retained path length, simulation-to-observation ratio
+/// and variance multiplier. The coefficient covariance already includes the simulation
+/// adjustment. An overidentified two-step fit also reports the J test.
 ///
 /// # Errors
 ///
 /// Rejects unsupported weighting, inconsistent innovations, invalid batches and failed inference.
+///
+/// # References
+///
+/// * Duffie and Singleton (1993), [Simulated Moments Estimation of Markov Models of Asset
+///   Prices](https://doi.org/10.2307/2951768). The simulation adjustment here assumes
+///   independent observed and simulated histories from the same stationary process.
 pub fn smm(
     spec: &SmmSpec,
     mut simulator: impl FnMut(&[f64], &[f64]) -> Result<Vec<Vec<f64>>>,
@@ -685,7 +785,8 @@ fn fit(
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutocovarianceSpec {
-    /// Finite observations in chronological order.
+    /// At least two finite observations on a consecutive, equally spaced grid, oldest
+    /// first.
     pub values: Vec<f64>,
     /// Largest lag included, from zero to sample size minus one.
     pub max_lag: usize,
@@ -699,7 +800,8 @@ pub struct AutocovarianceSpec {
 pub struct AutocovarianceFit {
     /// Full sample mean in the original units.
     pub mean: f64,
-    /// Raw or variance-standardized values at lags zero through the maximum.
+    /// One estimate per lag starting at zero, in squared observation units or
+    /// dimensionless when standardized.
     pub values: Vec<f64>,
     /// Centered influence terms by observation and lag, before division by n.
     pub influence: Vec<Vec<f64>>,
@@ -712,12 +814,40 @@ pub struct AutocovarianceFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Chronological sample of at least two rows, lag order and scaling.
+/// * `spec` - Supply [`crate::AutocovarianceSpec`] with at least two finite, equally spaced
+///   observations in chronological order. Choose an inclusive maximum lag from zero through
+///   sample size minus one. Set `standardized` for autocorrelations, which require positive
+///   variance. Otherwise the outputs use squared observation units.
+///
+/// # Returns
+///
+/// An [`crate::AutocovarianceFit`] with the full-sample mean, one value per lag from
+/// zero through `max_lag` and an observation-by-lag influence matrix. Standardization
+/// returns autocorrelations and adjusts the influence rows accordingly.
 ///
 /// # Errors
 ///
 /// Rejects invalid lag orders, nonfinite values, excessive output or zero variance
 /// when standardization is requested.
+///
+/// # References
+///
+/// * Brockwell and Davis (2016), [Introduction to Time Series and Forecasting, 3rd
+///   ed.](https://doi.org/10.1007/978-3-319-29854-2). Every sample lag product uses the full
+///   observation count as its divisor.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{AutocovarianceSpec, autocovariances};
+///
+/// let fit = autocovariances(&AutocovarianceSpec {
+///     values: vec![1., 2., 3., 2.], max_lag: 1, standardized: true,
+/// })?;
+/// assert_eq!(fit.values, [1., 0.]);
+/// assert_eq!(fit.influence.len(), 4);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn autocovariances(spec: &AutocovarianceSpec) -> Result<AutocovarianceFit> {
     let n = spec.values.len();
     if n < 2 || spec.max_lag >= n {

@@ -1,4 +1,5 @@
-//! Contracts for basket formation, spread studies and conditional probabilities.
+//! Basket formation, spread and conditional probability schemas. The constrained search and
+//! clustering examples use the same three-leg panel in the same column order.
 
 use super::{finance, registry::econ_schema};
 use crate::{

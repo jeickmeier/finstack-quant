@@ -48,7 +48,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fundamentals::mixed_effects_table, &m)?)?;
     m.add_function(wrap_pyfunction!(dynamics::news_table, &m)?)?;
     m.add_function(wrap_pyfunction!(dynamics::dynamic_factor_table, &m)?)?;
-    m.add_function(wrap_pyfunction!(estimators::quantile_table, &m)?)?;
     m.add_function(wrap_pyfunction!(models::equilibrium_table, &m)?)?;
     m.add_function(wrap_pyfunction!(models::balance_table, &m)?)?;
     m.add_function(wrap_pyfunction!(dynamics::dcc_scores_table, &m)?)?;
@@ -347,6 +346,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dynamics::vecm, &m)?)?;
     m.add_function(wrap_pyfunction!(dynamics::vecm_table, &m)?)?;
     m.add_class::<results::PyLinearFit>()?;
+    m.add_class::<results::PyLogitFit>()?;
+    m.add_class::<results::PyQuantileFit>()?;
+    m.add_class::<results::PyRobustFit>()?;
     m.add_class::<results::PyIvFit>()?;
     m.add_class::<results::PyFeFit>()?;
     m.add_class::<results::PyRollingFit>()?;
@@ -487,6 +489,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "signal_study",
             "simulate_ardl",
             "LinearFit",
+            "LogitFit",
+            "QuantileFit",
+            "RobustFit",
             "IvFit",
             "FeFit",
             "RollingFit",
@@ -689,7 +694,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "mixed_effects_table",
             "news_table",
             "dynamic_factor_table",
-            "quantile_table",
             "equilibrium_table",
             "balance_table",
             "dcc_scores_table",

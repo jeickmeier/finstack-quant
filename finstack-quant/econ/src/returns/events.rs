@@ -1,3 +1,9 @@
+//! Announcement-window market models on an ordered trading calendar.
+//!
+//! Offsets count trading sessions. Each fit ends before the omitted gap and the entire
+//! event window. Coverage failures stay attached to their announcements, while inference on
+//! the equal-event mean has separate cluster requirements.
+
 use crate::{Covariance, LinearSpec, check_level, check_workspace, linear};
 use finstack_quant_core::{
     Error, Result,
@@ -19,9 +25,12 @@ const MAX_EVENT_STUDY_WORK: usize = 100_000_000;
 pub struct EventAsset {
     /// Unique nonempty issuer label, shared by all events on this series.
     pub issuer: String,
-    /// Simple decimal total returns on the market calendar. Null means unobserved.
+    /// One simple decimal total return per market session. Use finite values of at least −1 or
+    /// `None` for an unobserved return. Missing values invalidate affected estimation or event
+    /// windows.
     pub returns: Vec<Option<f64>>,
-    /// Distinct session IDs, one per announcement. Map after-close news to the next session.
+    /// Distinct IDs from the common trading calendar, one per announcement in the desired
+    /// output order. Map after-close news to the next trading session.
     pub announcements: Vec<i32>,
 }
 
@@ -33,7 +42,8 @@ pub struct EventStudySpec {
     pub sessions: Vec<i32>,
     /// Simple decimal total market returns, in session order, each at least −1.
     pub market: Vec<f64>,
-    /// Issuer panels using the same trading calendar, currency and distribution treatment.
+    /// Issuer panels sharing the market calendar, currency and distribution treatment. Use
+    /// distinct issuer labels and at least one announcement across the panels.
     pub assets: Vec<EventAsset>,
     /// Number of preceding sessions used to estimate each market model, at least three.
     pub estimation: usize,
@@ -51,7 +61,8 @@ pub struct EventStudySpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AnnouncementEffect {
-    /// Issuer supplied with the announcement.
+    /// Identifier shared with the source return series and used as the issuer cluster for
+    /// inference.
     pub issuer: String,
     /// First trading session affected by the news.
     pub session: i32,
@@ -61,11 +72,13 @@ pub struct AnnouncementEffect {
     pub estimation_sessions: Option<[i32; 2]>,
     /// Estimated daily intercept and market beta, absent if the window failed.
     pub coefficients: Option<[f64; 2]>,
-    /// Daily decimal return less fitted market-model return in event-window order.
+    /// Daily decimal return less fitted market-model return, earliest event session first.
+    /// Empty if any required session is missing.
     pub abnormal: Vec<f64>,
     /// Sum of daily abnormal returns in decimal units, absent for incomplete windows.
     pub car: Option<f64>,
-    /// Reason the event was excluded from the mean.
+    /// Reason a cumulative return could not be computed, absent for complete windows. An
+    /// overlap alone does not exclude an announcement.
     pub unavailable: Option<String>,
 }
 
@@ -77,7 +90,8 @@ pub struct EventStudyFit {
     pub events: Vec<AnnouncementEffect>,
     /// Number of complete event windows included in the mean.
     pub matched: usize,
-    /// Equal-event mean cumulative abnormal return, in decimal units.
+    /// Arithmetic mean in decimal units over all matched announcements, absent if none have
+    /// complete windows.
     pub mean_car: Option<f64>,
     /// Two-way CR1 standard error by issuer and announcement session, when supported.
     pub std_error: Option<f64>,
@@ -85,7 +99,8 @@ pub struct EventStudyFit {
     pub lower: Option<f64>,
     /// Pointwise Student-t upper bound for the mean, if supported.
     pub upper: Option<f64>,
-    /// Two-sided test probability for zero mean cumulative abnormal return.
+    /// Two-sided p-value for a zero mean cumulative abnormal return, absent when clustered
+    /// inference is unsupported.
     pub p_value: Option<f64>,
     /// Reason for withholding mean inference, including unresolved market-model arithmetic.
     pub unavailable: Option<String>,
@@ -181,13 +196,50 @@ fn measure_event(
 ///
 /// # Arguments
 ///
-/// * `spec` - Trading sessions, aligned market and issuer decimal returns,
-///   first affected sessions, estimation length, gap, window and coverage.
+/// * `spec` - [`crate::EventStudySpec`] aligns market and issuer simple decimal returns on
+///   one ordered trading calendar. Map each announcement to its first affected session.
+///   Offsets count sessions, so `before` and `after` extend the inclusive event window and
+///   `gap` separates it from the preceding estimation window. Set `level` to the two-sided
+///   coverage for the mean cumulative abnormal return.
+///
+/// # Returns
+///
+/// One row per announcement in input order, including reasons for missing cumulative
+/// returns. The mean uses complete events. Clustered inference needs at least two issuers
+/// and two announcement sessions among them, as well as resolved variance.
 ///
 /// # Errors
 ///
 /// Rejects invalid calendars, duplicate announcements, nonfinite or impossible
 /// returns, invalid lengths or coverage, and excessive work or arithmetic overflow.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{EventAsset, EventStudySpec, event_study};
+///
+/// let study = event_study(&EventStudySpec {
+///     sessions: vec![10, 11, 12, 13, 14],
+///     market: vec![0.01, -0.02, 0.005, 0.012, 0.003],
+///     assets: vec![EventAsset {
+///         issuer: "Issuer A".into(),
+///         returns: vec![Some(0.02), Some(-0.015), Some(0.01), Some(0.04), Some(0.)],
+///         announcements: vec![11, 13],
+///     }],
+///     estimation: 3, gap: 0, before: 0, after: 1, level: 0.95,
+/// })?;
+/// assert!(study.events[0].unavailable.is_some()); // Too little estimation history.
+/// assert_eq!(study.events[1].abnormal.len(), 2);
+/// assert!(study.mean_car.is_some());
+/// assert!(study.p_value.is_none()); // Only one issuer.
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * MacKinlay (1997). [Event Studies in Economics and
+///   Finance](https://ideas.repec.org/a/aea/jeclit/v35y1997i1p13-39.html). The market-model
+///   event window is combined here with issuer and session clustering.
 pub fn event_study(spec: &EventStudySpec) -> Result<EventStudyFit> {
     check_level(spec.level)?;
     let n = spec.sessions.len();

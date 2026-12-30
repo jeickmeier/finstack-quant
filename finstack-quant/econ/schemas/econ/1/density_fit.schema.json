@@ -1,7 +1,7 @@
 {
   "$defs": {
     "DensityKernel": {
-      "description": "Shape of a nonnegative kernel.",
+      "description": "Shape of a nonnegative kernel for density or local regression.\n\nFor density estimation, the compact support radii are √5, √6 and √3\ntimes the bandwidth for Epanechnikov, triangular and uniform shapes.\nFor local regression, compact kernels use the bandwidth itself as radius.",
       "oneOf": [
         {
           "const": "gaussian",
@@ -15,12 +15,12 @@
         },
         {
           "const": "triangular",
-          "description": "Linear taper with bounded support.",
+          "description": "Weight decreases linearly from the center to zero at either boundary.",
           "type": "string"
         },
         {
           "const": "uniform",
-          "description": "Constant weight through both endpoints.",
+          "description": "Equal weight on the closed support interval and zero outside.",
           "type": "string"
         }
       ]
@@ -81,7 +81,7 @@
       "description": "Kernel shape used in the mixture."
     },
     "n_obs": {
-      "description": "Number of equally weighted observations.",
+      "description": "Total number of equally weighted observations, counting duplicates.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

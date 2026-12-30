@@ -1,3 +1,5 @@
+//! Sparse input-output tests cover blocked solves and aggregation through the adjoint
+//! system.
 //! Frozen base R and analytic controls in tests/golden/sparse_io.md.
 use finstack_quant_econ::{IoSpec, SparseIoEdge, SparseIoSpec, leontief, sparse_io};
 

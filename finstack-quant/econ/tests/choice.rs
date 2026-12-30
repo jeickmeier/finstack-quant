@@ -1,3 +1,5 @@
+//! Discrete choice tests cover fitted probabilities, likelihoods and effects across binary
+//! and multicategory outcomes.
 //! Independent package estimates and hand-solvable choice designs.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{ChoiceEffects, ChoiceModel, ChoiceSpec, choice};

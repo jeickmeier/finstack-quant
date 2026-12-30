@@ -1,3 +1,12 @@
+//! Estimate error-correction models on each entity’s complete calendar
+//! windows.
+//!
+//! Mean group averages unit long-run ratios. Pooled mean group fits one
+//! equilibrium vector with unit-specific adjustment and short-run responses.
+//! Dynamic fixed effects also pools adjustment, short-run slopes and
+//! innovation variance. The unit records preserve residual order under all
+//! three restrictions.
+
 use super::profile;
 use crate::{
     ArdlOrder, Covariance, FeSpec, LinearSpec, PanelIndex, check_finite, check_names, check_work,
@@ -18,7 +27,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Restrictions imposed across entities.
+/// Restrictions determining which relationships are shared across entities.
+///
+/// Use MG for unrestricted heterogeneity, PMG for a common equilibrium
+/// with distinct transitions, or DFE for common dynamics as well. Unit
+/// intercepts remain separate whenever included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelArdlMethod {
@@ -36,13 +49,16 @@ pub enum PanelArdlMethod {
 pub enum PanelArdlTrend {
     /// No deterministic terms, including no unit effects.
     None,
-    /// Separate constant for each entity.
+    /// An entity-specific intercept outside the long-run relation.
     Constant,
     /// Unit constants and elapsed periods since the first input date for each entity.
     Linear,
 }
 
 /// A level observation, before any lags or differences.
+///
+/// Supply one row per observed entity–period pair. Omit missing dates so that
+/// windows spanning a gap can be excluded.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelArdlRow {
@@ -50,13 +66,18 @@ pub struct PanelArdlRow {
     pub entity: i32,
     /// Integer calendar ordinal, with unit spacing between consecutive observations.
     pub period: i32,
-    /// Outcome in level units.
+    /// Finite outcome level before differencing, in common units across entities.
     pub y: f64,
     /// Contemporaneous drivers in level units and specification order.
     pub x: Vec<f64>,
 }
 
 /// Common unit equation and pooling assumptions.
+///
+/// Each entity needs more complete windows than coefficients in its
+/// unrestricted equation, even for DFE. A window includes the current date
+/// and `max(p, q)` consecutive preceding dates. All methods validate the
+/// PMG iteration limit and tolerance.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelArdlSpec {
@@ -64,16 +85,21 @@ pub struct PanelArdlSpec {
     pub names: Vec<String>,
     /// Finite observations for at least two entities in any order. Unbalanced samples are allowed.
     pub rows: Vec<PanelArdlRow>,
-    /// Positive autoregressive order p and nonnegative common last driver lag q.
+    /// Positive autoregressive order p and common nonnegative last driver lag
+    /// q. At q = 0 the equation uses current driver levels without driver
+    /// differences.
     pub order: ArdlOrder,
-    /// Degree of pooling across entities.
+    /// Restrictions on equilibrium slopes, short-run dynamics and unit variances.
     pub method: PanelArdlMethod,
-    /// Deterministic terms to fit.
+    /// Deterministic terms included in the differenced equation outside equilibrium.
     pub trend: PanelArdlTrend,
-    /// Positive maximum count of PMG scoring steps. Defaults to 200.
+    /// Positive cap on accepted PMG updates, default 200 when omitted in
+    /// serialized input. Validated for all methods.
     #[serde(default = "iterations")]
     pub max_iter: usize,
-    /// Relative PMG slope-step tolerance strictly between zero and one. Defaults to 1e-8.
+    /// Relative PMG slope-step tolerance in (0, 1), default 1e-8 when omitted
+    /// in serialized input. Every long-run slope step must meet this
+    /// threshold.
     #[serde(default = "tolerance")]
     pub tolerance: f64,
 }
@@ -89,7 +115,7 @@ fn tolerance() -> f64 {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelArdlUnit {
-    /// Entity identifier.
+    /// Original entity code for these retained equation dates.
     pub entity: i32,
     /// Retained zero-based source row numbers in calendar order.
     pub rows: Vec<usize>,
@@ -119,13 +145,17 @@ pub struct PanelArdlHausman {
     pub mean_group: Vec<f64>,
     /// Quadratic form using mean group covariance less restricted covariance.
     pub statistic: f64,
-    /// Number of driver coefficients compared.
+    /// Chi-square degrees of freedom, one per long-run driver slope.
     pub df: usize,
     /// Asymptotic upper-tail chi-squared probability under the pooling restrictions.
     pub p_value: f64,
 }
 
 /// Dynamic panel estimates, sorted by entity.
+///
+/// `adjustment` and `short_run` weight each unit equally even in an
+/// unbalanced panel. `long_run` is a mean of unit ratios only for MG.
+/// Check `converged` and `warnings` before interpreting a pooled estimate.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelArdlFit {
@@ -133,7 +163,7 @@ pub struct PanelArdlFit {
     pub method: PanelArdlMethod,
     /// Fitted lag orders in calendar periods.
     pub order: ArdlOrder,
-    /// Fitted deterministic terms.
+    /// Deterministic specification applied to each differenced equation.
     pub trend: PanelArdlTrend,
     /// Labels for long-run slopes and both covariance axes.
     pub names: Vec<String>,
@@ -143,7 +173,7 @@ pub struct PanelArdlFit {
     pub short_run: Vec<f64>,
     /// Equal-weight mean adjustment in inverse periods.
     pub adjustment: f64,
-    /// Conditional equation estimates by entity.
+    /// One conditional equation per input entity in ascending code order.
     pub units: Vec<PanelArdlUnit>,
     /// Equal-weight average under MG, common vector otherwise. Absent for weak MG or DFE ratios.
     pub long_run: Option<Vec<f64>>,
@@ -645,14 +675,58 @@ fn fit(spec: &PanelArdlSpec) -> Result<PanelArdlFit> {
 ///
 /// # Arguments
 ///
-/// - `spec` — finite level data keyed by unit and integer period, common lag
-///   orders, deterministic terms, pooling restrictions and PMG controls.
+/// * `spec` - [`crate::PanelArdlSpec`] specifies at least two entities with
+///   unique integer dates and one finite level per named driver in each row. Set
+///   a positive outcome lag count and a common nonnegative last driver lag.
+///   Choose deterministic terms outside the long-run relation and which slopes
+///   to pool. Every unit needs enough uninterrupted windows to fit the
+///   unrestricted equation, even for common slopes.
+///
+/// # Returns
+///
+/// Unit equations with retained input indices and panel summaries. Weak MG or
+/// DFE adjustment can leave long-run slopes absent. A stalled PMG search
+/// retains provisional slopes with `converged = false` and no covariance. A
+/// Hausman comparison also requires an identified MG fit and a positive
+/// definite covariance difference.
 ///
 /// # Errors
 ///
 /// Returns a validation error for unsupported lags, duplicate observations,
 /// insufficient residual degrees of freedom, rank-deficient unit equations
-/// or degenerate innovation variance. Numerical failures return a computation error.
+/// or degenerate innovation variance. Uniformly weak adjustment prevents
+/// PMG identification. Numerical failures return a computation error.
+///
+/// # References
+///
+/// - Pesaran, Shin and Smith (1999). [Pooled Mean Group Estimation of Dynamic
+///   Heterogeneous Panels](https://doi.org/10.1080/01621459.1999.10474156). PMG
+///   shares long-run slopes while allowing heterogeneous short-run responses.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     ArdlOrder, PanelArdlMethod, PanelArdlRow, PanelArdlSpec, PanelArdlTrend, panel_ardl,
+/// };
+///
+/// let rows = [
+///     (1, 1, 2., 4.), (1, 2, 4., 3.), (1, 3, 1., 2.),
+///     (1, 4, 3., 5.), (1, 5, 2., 1.), (1, 6, 5., 3.),
+///     (2, 1, 3., 1.), (2, 2, 5., 4.), (2, 3, 2., 3.),
+///     (2, 4, 4., 2.), (2, 5, 1., 5.), (2, 6, 3., 4.),
+/// ].into_iter().map(|(entity, period, y, x)| PanelArdlRow {
+///     entity, period, y, x: vec![x],
+/// }).collect();
+/// let fit = panel_ardl(&PanelArdlSpec {
+///     names: vec!["volume".into()], rows, order: ArdlOrder { p: 1, q: 0 },
+///     method: PanelArdlMethod::Mg, trend: PanelArdlTrend::Constant,
+///     max_iter: 200, tolerance: 1e-8,
+/// })?;
+/// assert_eq!(fit.units[1].rows, [7, 8, 9, 10, 11]);
+/// assert!(fit.hausman.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn panel_ardl(spec: &PanelArdlSpec) -> Result<PanelArdlFit> {
     fit(spec).map_err(|error| map_core_numeric("panel ARDL", error))
 }

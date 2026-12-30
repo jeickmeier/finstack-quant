@@ -2,7 +2,7 @@
   "$defs": {
     "DynamicPanelSpec": {
       "additionalProperties": false,
-      "description": "One lagged dependent variable and contemporaneous strictly exogenous controls.",
+      "description": "One lagged dependent variable and contemporaneous strictly exogenous controls.\n\nSupply levels on a common integer calendar. At least one uninterrupted\nhistory must reach `max_lag`. More issuers must contribute equations than\nthere are retained instruments, including controls.",
       "properties": {
         "entities": {
           "description": "Issuer identifiers, one per level observation, in any input order.",
@@ -13,19 +13,19 @@
           "type": "array"
         },
         "max_lag": {
-          "description": "Last instrument lag, inclusive. Collapse pools instrument columns across dates.",
+          "description": "Last instrument lag, at least `min_lag` and strictly below the row count.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "min_lag": {
-          "description": "First instrument lag in periods, at least two. Every equation needs this much history.",
+          "description": "First instrument lag in periods, at least two. Retain an equation only\nafter this many consecutive prior observations of its issuer.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "names": {
-          "description": "Strictly exogenous control names in column order, excluding the lag and intercept.",
+          "description": "Strictly exogenous control labels, unique after trimming and in column\norder. Reserve `lag_y` for the automatic lag. Omit any intercept.",
           "items": {
             "type": "string"
           },
@@ -40,11 +40,11 @@
           "type": "array"
         },
         "two_step": {
-          "description": "Update the weight with one-step issuer moment products (corrected by default).",
+          "description": "Required weighting choice. In [`crate::dynamic_panel()`], true updates the\nweight from issuer moments and applies the Windmeijer correction. False\nuses one step without correction. In [`crate::system_gmm()`], this flag\nselects weighting alone and `windmeijer` controls correction.",
           "type": "boolean"
         },
         "x": {
-          "description": "Finite control levels, flat by row. Use an empty array for no controls.",
+          "description": "Finite level controls as a flat `y.len() × names.len()` row-major\ndesign. Use an empty array for no controls.",
           "items": {
             "format": "double",
             "type": "number"
@@ -280,11 +280,11 @@
   ],
   "properties": {
     "collapse": {
-      "description": "Pool dates by lag within each equation instead of using date-specific moments.",
+      "description": "Pool dates by lag separately for the difference and level blocks. False\nallocates separate moments per eligible date. Controls remain pooled.",
       "type": "boolean"
     },
     "components": {
-      "description": "Number of leading uncentered principal components of unit-norm lag columns\nto retain after pooling. Null keeps every moment. Controls remain separate.",
+      "description": "Number of leading uncentered principal components of unit-norm lag columns\nto retain after pooling. If supplied, use one through the raw lag column\ncount. Null keeps every moment. Controls remain separate.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -297,7 +297,7 @@
       "description": "Level observations, lag window and one- or two-step estimation choice."
     },
     "system": {
-      "description": "Add levels instrumented by the lagged first difference on each retained date.",
+      "description": "Add one level equation per retained date, instrumented by the previous\noutcome change. Requires mean stationarity and level instruments\northogonal to issuer effects.",
       "type": "boolean"
     },
     "windmeijer": {

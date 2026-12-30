@@ -1,4 +1,8 @@
 //! Gaussian regressions conditional on a joint innovation covariance.
+//!
+//! Conjugate coefficients share an equation covariance factor. An independent
+//! Minnesota prior instead needs the joint coefficient update conditional on
+//! the previous covariance. These are different posterior laws.
 //! The dummies are prior observations. Evidence divides out their probability.
 use super::model::{BayesianVarPrior, MinnesotaPrior};
 use crate::{

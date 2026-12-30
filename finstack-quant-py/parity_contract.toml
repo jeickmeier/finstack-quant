@@ -1830,6 +1830,9 @@ public = [
     "splice_drivers",
     "nowcast_table",
     "LinearFit",
+    "LogitFit",
+    "QuantileFit",
+    "RobustFit",
     "IvFit",
     "FeFit",
     "RollingFit",
@@ -1868,7 +1871,6 @@ public = [
     "mixed_effects_table",
     "news_table",
     "dynamic_factor_table",
-    "quantile_table",
     "equilibrium_table",
     "balance_table",
     "dcc_scores_table",
@@ -2300,6 +2302,7 @@ public = [
 note = "Pure-Python notebook presentation of engine results as charts and styled tables."
 
 [crates.reporting.modules]
+credit = { python = "finstack_quant.reporting.credit", status = "exists", note = "Labelled credit path and transition tables." }
 accessors = { python = "finstack_quant.reporting.accessors", status = "exists", note = "Helper classes behind `obj.plot`: the Matplotlib charts one engine object draws of itself." }
 plots = { python = "finstack_quant.reporting.plots", status = "exists", note = "Composable Matplotlib views of engine results." }
 tables = { python = "finstack_quant.reporting.tables", status = "exists", note = "Composable pandas Styler views of DataFrames." }
@@ -2376,6 +2379,9 @@ public = [
     "KalmanFitPlots",
     "LboResultPlots",
     "LinearFitPlots",
+    "LogitFitPlots",
+    "QuantileFitPlots",
+    "RobustFitPlots",
     "LookbackReturnsPlots",
     "LsmcResultPlots",
     "MarginCallSchedulePlots",
@@ -2467,8 +2473,11 @@ public = [
     "spread_duration",
 ]
 
+[crates.reporting.module_symbols.credit]
+public = ["grade_transitions", "survival_path"]
+
 [crates.reporting.module_symbols.tables]
-public = ["heatmap", "show", "style"]
+public = ["forecast_grid", "heatmap", "predictions", "show", "style"]
 
 # ---------------------------------------------------------------------------
 # finstack-quant-scenarios  →  finstack_quant.scenarios
@@ -2634,7 +2643,6 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 "finstack_quant.econ.mixed_effects_table" = "Python econ results are plain dicts; the free function converts the dict to Rust MixedEffectsFit and calls MixedEffectsFit::to_table."
 "finstack_quant.econ.news_table" = "Python econ results are plain dicts; the free function converts the dict to Rust NewsFit and calls NewsFit::to_table."
 "finstack_quant.econ.dynamic_factor_table" = "Python econ results are plain dicts; the free function converts the dict to Rust DynamicFactorFit and calls DynamicFactorFit::to_table."
-"finstack_quant.econ.quantile_table" = "Python econ results are plain dicts; the free function converts the dict to Rust QuantileFit and calls QuantileFit::to_table."
 "finstack_quant.econ.equilibrium_table" = "Python econ results are plain dicts; the free function converts the dict to Rust EquilibriumFit and calls EquilibriumFit::to_table."
 "finstack_quant.econ.balance_table" = "Python econ results are plain dicts; the free function converts the dict to Rust BalanceFit and calls BalanceFit::to_table."
 "finstack_quant.econ.dcc_scores_table" = "Python econ results are plain dicts; the free function converts the dict to Rust DccFit and calls DccFit::to_scores_table."
@@ -2872,7 +2880,7 @@ renames = { get_cohort_rows = { js = "curve_fit.diagnosticsCohortRows", reason =
 
 [parity.modules."finstack_quant.econ"]
 js = "econ"
-types = { LinearFit = "LinearFit", IvFit = "IvFit", FeFit = "FeFit", RollingFit = "RollingFit", CorrelogramFit = "CorrelogramFit", DidFit = "DidFit", GarchFit = "GarchFit", RegimeFit = "RegimeFit", PcaFit = "PcaFit", KalmanFit = "KalmanFit", ArimaFit = "ArimaFit", VarFit = "VarFit", ForecastEvaluation = "ForecastEvaluation", ForecastExplanation = "ForecastExplanation", ExhibitFit = "ExhibitFit", ReportFit = "ReportFit", DecompositionFit = "DecompositionFit", SignalStudy = "SignalStudy", SpreadStudy = "SpreadStudy", RiskReplay = "RiskReplay", ForecastSummary = "ForecastSummary", SignalHorizon = "SignalHorizon", EvaluateSignalsFit = "EvaluateSignalsFit", ArdlSimulation = "ArdlSimulation", ArdlSimulationStep = "ArdlSimulationStep", PredictiveDistribution = "PredictiveDistribution", ResidualDependence = "ResidualDependence" }
+types = { LinearFit = "LinearFit", LogitFit = "LogitFit", QuantileFit = "QuantileFit", RobustFit = "RobustFit", IvFit = "IvFit", FeFit = "FeFit", RollingFit = "RollingFit", CorrelogramFit = "CorrelogramFit", DidFit = "DidFit", GarchFit = "GarchFit", RegimeFit = "RegimeFit", PcaFit = "PcaFit", KalmanFit = "KalmanFit", ArimaFit = "ArimaFit", VarFit = "VarFit", ForecastEvaluation = "ForecastEvaluation", ForecastExplanation = "ForecastExplanation", ExhibitFit = "ExhibitFit", ReportFit = "ReportFit", DecompositionFit = "DecompositionFit", SignalStudy = "SignalStudy", SpreadStudy = "SpreadStudy", RiskReplay = "RiskReplay", ForecastSummary = "ForecastSummary", SignalHorizon = "SignalHorizon", EvaluateSignalsFit = "EvaluateSignalsFit", ArdlSimulation = "ArdlSimulation", ArdlSimulationStep = "ArdlSimulationStep", PredictiveDistribution = "PredictiveDistribution", ResidualDependence = "ResidualDependence" }
 
 [parity.js."econ".wasm_only]
 rollingLinearTable = "Native table exported by RollingFit.to_arrow in Python"
@@ -2889,6 +2897,9 @@ riskReplayTable = "Native table exported by RiskReplay.to_arrow in Python"
 signalsTable = "Native table exported by EvaluateSignalsFit.to_arrow in Python"
 reportTable = "Native table exported by ReportFit.to_arrow in Python"
 coefficientTable = "Native table exported by LinearFit.to_arrow in Python"
+logitTable = "Native table exported by LogitFit.to_arrow in Python"
+quantileTable = "Native table exported by QuantileFit.to_arrow in Python"
+robustTable = "Native table exported by RobustFit.to_arrow in Python"
 pcaTable = "Native table exported by PcaFit.to_arrow in Python"
 varFevdTable = "Native table exported by VarFit.to_arrow in Python"
 forecastScoresTable = "Native table exported by ForecastEvaluation.to_arrow in Python"
@@ -3126,6 +3137,9 @@ InstrumentCashflowEnvelopePlots = "pure-python"
 KalmanFitPlots = "pure-python"
 LboResultPlots = "pure-python"
 LinearFitPlots = "pure-python"
+LogitFitPlots = "pure-python"
+QuantileFitPlots = "pure-python"
+RobustFitPlots = "pure-python"
 LookbackReturnsPlots = "pure-python"
 LsmcResultPlots = "pure-python"
 MarginCallSchedulePlots = "pure-python"
@@ -3214,7 +3228,13 @@ property_coverage = "pure-python"
 scenario_comparison = "pure-python"
 spread_duration = "pure-python"
 
+[parity.modules."finstack_quant.reporting.credit".excluded]
+grade_transitions = "pure-python"
+survival_path = "pure-python"
+
 [parity.modules."finstack_quant.reporting.tables".excluded]
+forecast_grid = "pure-python"
+predictions = "pure-python"
 heatmap = "pure-python"
 show = "pure-python"
 style = "pure-python"

@@ -1,4 +1,8 @@
 //! Validate reduced forms before forming impulse and rotation operators.
+//!
+//! Each accepted factor must reproduce the input covariance. Compute
+//! responses from that factor before updating the extrema, preserving one
+//! whole candidate as the reported path even under set identification.
 
 use super::{
     IdentificationFit, IdentificationMethod, IdentificationSpec, proxy, restrictions, system,
@@ -176,11 +180,59 @@ impl<'a> Model<'a> {
 /// the target column of a proxy or maximum-share fit has identifying content.
 /// The other orthogonal directions complete the factor for variance accounting.
 ///
+/// Choose Cholesky when variables earlier in the ordering cannot react
+/// within the period to later shocks. Long-run restrictions instead
+/// constrain cumulative responses in a stable system. Use rotations for
+/// joint signs and exclusions, or a proxy when an instrument is relevant
+/// for one shock and excluded from the others. Variance maximization
+/// selects a direction by objective alone.
+///
 /// # Arguments
 ///
-/// * `spec` - Ordered VAR labels, unrestricted lag blocks, positive definite
-///   covariance and identifying restrictions. Supply aligned innovations for
-///   dated restrictions and proxies. A zero horizon requests only the impact.
+/// * `spec` - [`crate::IdentificationSpec`] combines a reduced form with the
+///   assumption used to choose its structural factor. For k ordered series
+///   and p positive lags, supply k equation rows, each containing the optional
+///   intercept followed by p blocks of k slopes, most recent lag first.
+///   Flatten the positive definite k × k innovation covariance by row in
+///   the same units and series order. Use horizon zero for impact alone.
+///   A proxy or historical restriction requires complete innovation rows
+///   after lag conditioning. Match dates to `periods` when supplied, otherwise
+///   use zero-based innovation row indices.
+///
+/// # Returns
+///
+/// [`crate::IdentificationFit`] stores the first retained factor and its
+/// complete path, plus all candidate factors and coordinatewise extrema.
+/// Under soft signs the first factor minimizes the retained penalty.
+/// Extrema describe sampled rotations and have no coverage probability.
+///
+/// # References
+///
+/// - Arias, Rubio-Ramírez and Waggoner (2014), [Inference Based on SVARs Identified with Sign and Zero Restrictions: Theory and Applications](https://www.federalreserve.gov/pubs/ifdp/2014/1100/default.htm),
+///   for the sequential nullspace construction. The soft-sign option ranks proposals.
+/// - Montiel Olea, Stock and Watson (2021), [Inference in Structural Vector Autoregressions identified with an external instrument](https://doi.org/10.1016/j.jeconom.2020.05.014),
+///   for weak-proxy inversion. Here the lag coefficients are held fixed.
+///
+/// # Examples
+///
+/// Identify a recursively ordered output and rate system. Placing output
+/// first excludes an immediate output effect of the rate shock.
+///
+/// ```
+/// use finstack_quant_econ::{IdentificationMethod, IdentificationSpec, VarSpec, identify};
+///
+/// let fit = identify(&IdentificationSpec {
+///     spec: VarSpec {
+///         names: vec!["output".into(), "rate".into()], lags: 1, intercept: false, horizon: 1,
+///     },
+///     coefficients: vec![0.4, 0.2, 0., 0.5],
+///     covariance: vec![4., 2., 2., 2.],
+///     innovations: None, periods: None, method: IdentificationMethod::Cholesky,
+/// })?;
+/// assert_eq!(fit.impacts.len(), 1);
+/// assert_eq!(fit.responses.len(), 8);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///

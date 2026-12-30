@@ -55,12 +55,12 @@
           "type": "number"
         },
         "inflation": {
-          "description": "Independent standard-normal inflation innovation.",
+          "description": "Independent standard normal inflation draw before scaling by inflation\nvolatility.",
           "format": "double",
           "type": "number"
         },
         "news": {
-          "description": "Standard-normal innovation to expected growth.",
+          "description": "Standard normal draw moving the next period's expected growth state.",
           "format": "double",
           "type": "number"
         },
@@ -70,7 +70,7 @@
           "type": "number"
         },
         "real": {
-          "description": "Real one-period stochastic discount factor.",
+          "description": "Real discount factor for a one-period consumption payoff at this quadrature\noutcome.",
           "format": "double",
           "type": "number"
         },
@@ -131,7 +131,7 @@
           "type": "number"
         },
         "sdf_mean": {
-          "description": "Expected real stochastic discount factor.",
+          "description": "Conditional mean of the one-period real discount factor under physical\nprobabilities.",
           "format": "double",
           "type": "number"
         },

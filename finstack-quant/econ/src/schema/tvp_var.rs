@@ -1,3 +1,6 @@
+//! Time-varying VAR example with one growth series. Four rows initialize estimation and
+//! responses are requested at two dates. The seeded run discards individual draws.
+
 pub(super) fn tvp_var() -> crate::TvpVarSpec {
     crate::TvpVarSpec {
         model: crate::VarSpec {

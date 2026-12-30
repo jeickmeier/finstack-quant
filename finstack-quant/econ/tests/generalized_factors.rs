@@ -1,3 +1,5 @@
+//! Generalized factor tests compare spectral reconstruction with time-domain recovery and
+//! check missing release blocks.
 //! R/LAPACK controls and exact subspace examples in golden/generalized_factors.md.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{DynamicRankSpec, GeneralizedFactorsSpec, generalized_factors};

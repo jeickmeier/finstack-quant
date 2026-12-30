@@ -1,4 +1,8 @@
 //! Nonparametric dynamic factor extraction, filtering and nowcasts.
+//!
+//! Estimate spectral projections on the selected window, then recover common
+//! levels from observed cells and their lags. Two-sided filters use the
+//! completed window, so they can incorporate later observations.
 mod choice;
 mod estimation;
 mod projection;

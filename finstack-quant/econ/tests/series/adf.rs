@@ -1,3 +1,6 @@
+//! Augmented Dickey–Fuller checks at fixed lag orders across deterministic terms.
+//! Translation and unit changes exercise the regression with a constant.
+
 use finstack_quant_econ::{AdfRegression, AdfSpec, adf};
 
 const LEVELS: [f64; 32] = [

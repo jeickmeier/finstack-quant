@@ -1,4 +1,6 @@
 //! Kalman inference with explicit masks, dated loadings and joint disturbance laws.
+//! Availability controls the measurement update, never the passage of time.
+//! Future loading blocks must be present for every requested forecast date.
 
 use super::{
     diffuse,
@@ -14,6 +16,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Prior at the first date, before conditioning on any measurements.
+///
+/// Explicit, stationary and large-variance starts are proper distributions
+/// and count the first observed density. Diffuse initialization integrates
+/// unrestricted effects and changes the likelihood normalization.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum StateInitialization {
@@ -28,12 +34,19 @@ pub enum StateInitialization {
     },
     /// Integrate unknown initial coordinates with respect to flat Lebesgue measure.
     Diffuse {
-        /// Unique zero-based indices of initial coordinates with improper priors.
+        /// Nonempty list of unique zero-based initial coordinates with improper priors.
+        /// Their prior covariance rows and columns are replaced. All must be identified
+        /// by the observed sample.
         states: Vec<usize>,
     },
 }
 
 /// Linear state system with separate availability and correlated noises.
+///
+/// Supply one mask entry per measurement, including fully missing dates.
+/// On date t the measurement innovation can inform the transition to t + 1
+/// via `cross`. The combined shock covariance must be positive semidefinite
+/// before regularization.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinearStateSpec {
@@ -42,20 +55,28 @@ pub struct LinearStateSpec {
     pub system: KalmanSpec,
     /// Finite measurements in complete date-major blocks of m, including finite placeholders.
     pub y: Vec<f64>,
-    /// True to observe a cell, false to ignore it. Same order and length as y.
+    /// One flag per cell in the same order as `y`. True includes the measurement
+    /// in the update. An all-false date still advances the state by one period.
     pub observed: Vec<bool>,
     /// Initial moments or flat initial effects before the first measurement update.
     pub initialization: StateInitialization,
     /// Row-major k × m covariance of w and v on the same date. Omit for zero.
     pub cross: Option<Vec<f64>>,
     /// Optional date-major m × k row-major loadings replacing the fixed observation
-    /// matrix on all in-sample and forecast dates. Offsets remain fixed.
+    /// matrix on all in-sample and forecast dates. Supply exactly
+    /// `(periods + horizon) * m * k` values or omit for fixed loadings.
+    /// Offsets remain fixed.
     pub observation_path: Option<Vec<f64>>,
     /// Nonnegative variance added to each measurement diagonal after validating inputs.
     pub regularization: f64,
 }
 
 /// Conditional state paths, Gaussian likelihood and initialization diagnostics.
+///
+/// State moments and diagnostics retain all calendar dates. Compare
+/// `likelihood_terms` with the observed scalar count, especially after
+/// integrating flat initial effects. Only full-sample estimates use later
+/// measurements at a given date when the model parameters are fixed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinearStateFit {
@@ -105,15 +126,58 @@ pub struct LinearStateFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Regularly sampled row-major system, finite observations and availability
-///   mask, initial law, optional process-measurement covariance, optional dated
-///   loadings through the forecast horizon and measurement variance adjustment.
+/// * `spec` - Set the equations and initial law in [`crate::LinearStateSpec`]. For m
+///   measurement rows, flatten observations into date blocks of m finite cells. Mark
+///   ignored cells false in the matching mask. Omit `cross` for independent
+///   disturbances. Dated loadings must cover all observed, missing and forecast
+///   dates. Regularization adds variance to the measurement diagonal.
+///
+/// # Returns
+///
+/// A [`crate::LinearStateFit`] with one diagnostic row per calendar date,
+/// including gaps. On dates with no observed cells or unresolved prior
+/// directions the gain row is empty and the innovation condition is absent.
+/// The smoothed signal uses all dates, including later observations, and
+/// excludes measurement noise. Forecasts include that noise.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{KalmanSpec, LinearStateSpec, StateInitialization, linear_states};
+///
+/// let fit = linear_states(&LinearStateSpec {
+///     system: KalmanSpec {
+///         initial_mean: vec![0.], initial_covariance: vec![1.],
+///         transition: vec![1.], state_offset: vec![0.], process_covariance: vec![0.25],
+///         observation: vec![1.], observation_offset: vec![0.],
+///         measurement_covariance: vec![3.], horizon: 1,
+///     },
+///     y: vec![4., 0.], observed: vec![true, false],
+///     initialization: StateInitialization::Explicit, cross: None,
+///     observation_path: None, regularization: 0.,
+/// })?;
+/// assert_eq!(fit.observed_per_date, [1, 0]);
+/// assert!(fit.gain[1].is_empty());
+/// assert_eq!(fit.states.forecast_mean.len(), 1);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid dimensions, indefinite covariances, singular observed
 /// innovations, unstable stationary starts, unresolved diffuse coordinates,
 /// excessive work or storage and unrepresentable numerical results.
+///
+/// # References
+///
+/// - Kalman (1960),
+///   [A New Approach to Linear Filtering and Prediction Problems](https://doi.org/10.1115/1.3662552).
+/// - Rauch, Tung and Striebel (1965),
+///   [Maximum likelihood estimates of linear dynamic systems](https://doi.org/10.2514/3.3166).
+///   The backward pass smooths states using the entire sample.
+/// - Francke, Koopman and de Vos (2008),
+///   [Likelihood Functions for State Space Models with Diffuse Initial Conditions](https://www.econstor.eu/bitstream/10419/86977/1/08-040.pdf).
+///   See the treatment of diffuse initial effects and likelihood normalization.
 pub fn linear_states(spec: &LinearStateSpec) -> Result<LinearStateFit> {
     run(spec, true)
 }

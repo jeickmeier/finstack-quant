@@ -1,4 +1,6 @@
 //! Common regional axes, checked flows and conversion to the sector model.
+//! Producer keys identify both intermediate axes. Final-use columns identify
+//! the destination and expenditure category independently of the supplier.
 
 use super::input_output::{accounts, check_row};
 use crate::{IoMetadata, IoSpec};
@@ -13,13 +15,13 @@ use std::collections::BTreeSet;
 )]
 #[serde(deny_unknown_fields)]
 pub struct IoSector {
-    /// Producing economy or subnational area.
+    /// Producing region. The pair of region and industry must be unique.
     pub region: String,
     /// Industry code within the producing region.
     pub industry: String,
 }
 
-/// A final-use column, distinct from intermediate purchases.
+/// A final-use column keyed by destination and category. Categories can recur across regions.
 #[derive(
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]
@@ -32,6 +34,9 @@ pub struct FinalUse {
 }
 
 /// Multi-region transactions and final uses in a single monetary unit and valuation basis.
+/// With n producer pairs and m final uses, supply n × n intermediate flows
+/// and n × m final sales. Labels must be nonempty and free of surrounding
+/// whitespace. Every destination must also occur as a producer region.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegionalTable {
@@ -57,6 +62,11 @@ fn label(s: &str) -> bool {
 
 impl RegionalTable {
     /// Return producers' regions once each, ordered by first occurrence.
+    ///
+    /// # Returns
+    ///
+    /// Distinct producer labels in sector order, without sorting or
+    /// validating the table. A destination alone cannot add a region.
     pub fn regions(&self) -> Vec<String> {
         let mut seen = BTreeSet::new();
         self.sectors
@@ -71,6 +81,18 @@ impl RegionalTable {
     /// The national solver keeps every interregional flow. Flat names join region
     /// and industry with a slash, escaping embedded tildes and slashes as in
     /// JSON Pointer. Both margins are checked before any sector can be merged.
+    ///
+    /// # Returns
+    ///
+    /// An [`IoSpec`] with checked output and value added, total final sales
+    /// per supplier, and unchanged intermediate flows and metadata. Scenario
+    /// fields are unset. Use [`crate::regional()`] to retain destination detail.
+    ///
+    /// # References
+    ///
+    /// United Nations (2018), [Handbook on Supply, Use and Input-Output Tables
+    /// with Extensions and Applications](https://unstats.un.org/unsd/nationalaccount/capdev/resources/details?resourceid=36&resourcetype=handbook),
+    /// for aggregating final uses at a common valuation basis.
     ///
     /// # Errors
     ///

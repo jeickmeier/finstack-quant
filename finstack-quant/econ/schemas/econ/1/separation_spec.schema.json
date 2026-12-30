@@ -1,7 +1,7 @@
 {
   "$defs": {
     "MomentWeighting": {
-      "description": "Weight applied to the mean discrepancy vector.",
+      "description": "Weight applied to the mean discrepancy vector.\n\nThe identity and supplied choices fix the weight independently of the sample. The\nremaining choices estimate the inverse long-run covariance and can support the\noveridentification test.",
       "oneOf": [
         {
           "const": "identity",
@@ -36,7 +36,7 @@
       ]
     },
     "SeparationCovariance": {
-      "description": "Sampling covariance for the likelihood parameters in optimizer coordinates.",
+      "description": "Sampling covariance for the likelihood parameters in optimizer coordinates.\n\nApplies to fitted linear forms and any free marginal shape coordinates\nin [`crate::SeparationFit`]. Moment estimators report their own covariance\ninside the GMM result.",
       "oneOf": [
         {
           "const": "hessian",
@@ -56,7 +56,7 @@
       ]
     },
     "SeparationMethod": {
-      "description": "Identification objective for independent or temporally distinct structural components.",
+      "description": "Identification objective for independent or temporally distinct structural components.\n\nUse SOBI for distinct serial covariance patterns, JADE for fourth\ncumulants and a likelihood when marginal families are defensible.\nDiscrepancy minimization uses empirical dependence directly. Objective\nvalues from different criteria have different scales.",
       "oneOf": [
         {
           "const": "fast_ica",
@@ -76,7 +76,7 @@
               "additionalProperties": false,
               "properties": {
                 "lags": {
-                  "description": "Distinct positive lags in observation periods.",
+                  "description": "Nonempty list of distinct positive lags in observation periods. Each lag\nmust leave at least two aligned pairs.",
                   "items": {
                     "format": "uint",
                     "minimum": 0,
@@ -156,7 +156,7 @@
                   "type": "boolean"
                 },
                 "shapes": {
-                  "description": "Finite shape per shock, zero denotes a Gaussian.",
+                  "description": "One finite shape per shock. At most one may be zero, denoting a Gaussian.",
                   "items": {
                     "format": "double",
                     "type": "number"
@@ -236,7 +236,7 @@
                 },
                 "weighting": {
                   "$ref": "#/$defs/MomentWeighting",
-                  "description": "Identity or efficient two-step weighting."
+                  "description": "Use identity weighting or estimate an efficient second-step moment weight."
                 }
               },
               "required": [
@@ -260,7 +260,7 @@
               "properties": {
                 "weighting": {
                   "$ref": "#/$defs/MomentWeighting",
-                  "description": "Identity or efficient two-step weighting."
+                  "description": "Use identity weighting or estimate an efficient second-step moment weight."
                 }
               },
               "required": [
@@ -320,7 +320,7 @@
           "type": "null"
         }
       ],
-      "description": "Likelihood covariance only. Defaults to Hessian or sandwich for logistic pseudo-likelihood."
+      "description": "Likelihood inference only. Omit for the inverse Hessian in parametric fits\nor sandwich covariance in logistic pseudo-likelihood. Other methods require omission."
     },
     "innovations": {
       "description": "Flat date-major innovations from a fitted VAR, at least eight rows and two to five columns.",
@@ -335,7 +335,7 @@
       "description": "Distributional, higher-moment or lagged covariance objective."
     },
     "names": {
-      "description": "Reduced-form labels in column order.",
+      "description": "One reduced-form series label per innovation column in input order.",
       "items": {
         "type": "string"
       },

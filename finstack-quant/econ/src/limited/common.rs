@@ -1,3 +1,9 @@
+//! Shared design and scale conversions for limited-outcome likelihoods.
+//!
+//! The solver works on centered, standardized slopes with a leading constant.
+//! Original-unit reporting must transform both the coefficient vector and
+//! its covariance, including the change in the intercept from centering.
+
 use crate::{
     check_finite, check_names, check_work, check_workspace, optimize::MAX_PARAMETERS,
     scale::Standardized,

@@ -1,4 +1,8 @@
 //! System likelihood and residual diagnostics on one common lag design.
+//!
+//! The requested order fixes the initial lag loss for every likelihood comparison. The
+//! estimation sample and its mapping to input rows remain visible when diagnostics and
+//! optional forecast analyses are computed.
 use super::{
     VarBootstrap, VarBootstrapSpec, VarConditionalPath, VarConditions, bootstrap, conditions,
 };
@@ -20,22 +24,33 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// A consecutive multivariate history and a fixed order to estimate.
+///
+/// The lag order fixes the estimated equations. Lower-order candidates are evaluated for
+/// comparison only. Bootstrap and conditional forecasts can be requested independently.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarAnalysisSpec {
     /// Complete equally spaced rows, oldest first, flattened by date then series.
     pub x: Vec<f64>,
-    /// Column labels, lag order, intercept choice and forecast horizon.
+    /// Use [`crate::VarSpec`] to set column order, a positive lag count, equation
+    /// constants and the forecast horizon in grid periods.
     pub model: VarSpec,
     /// Last portmanteau lag, greater than the fitted lag order and below the innovation count.
     pub diagnostic_lags: usize,
-    /// Optional bias-corrected prediction intervals from refitting the VAR.
+    /// Supply [`crate::VarBootstrapSpec`] for bias-corrected prediction intervals from a
+    /// stable system. Omit to skip residual resampling.
     pub bootstrap: Option<VarBootstrapSpec>,
-    /// Optional restrictions on the fixed-parameter Gaussian forecast, separate from the bootstrap.
+    /// Supply [`crate::VarConditions`] to constrain the joint forecast under fixed
+    /// parameters. Omit for unrestricted forecasts only. The restrictions leave the
+    /// bootstrap paths unchanged.
     pub conditions: Option<VarConditions>,
 }
 
 /// Upper-tail chi-squared diagnostic for the full system.
+///
+/// Interpret `p_value` under the relevant system null, either no residual
+/// autocorrelation through the requested lag or joint normality after Cholesky
+/// whitening.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarDiagnostic {
@@ -48,6 +63,10 @@ pub struct VarDiagnostic {
 }
 
 /// Reduced-form analysis in input units. Flat matrices are row-major.
+///
+/// The fixed-order fit uses maximum-likelihood covariance. Use `corrected_covariance`
+/// for a residual degrees-of-freedom divisor. The optional forecast analyses leave the
+/// fitted coefficients and baseline forecasts unchanged.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarAnalysisFit {
@@ -55,7 +74,8 @@ pub struct VarAnalysisFit {
     pub fit: VarFit,
     /// Common-window information criteria up to the fixed fitted order.
     pub selection: LagSelection,
-    /// One system Gaussian log likelihood per candidate order on the common sample.
+    /// System Gaussian log likelihoods in `selection.scores` order, evaluated after the
+    /// same initial lag loss for every candidate.
     pub candidate_log_likelihoods: Vec<f64>,
     /// Per-equation observations less regressors, including any constant.
     pub residual_df: usize,
@@ -69,7 +89,8 @@ pub struct VarAnalysisFit {
     pub companion: Vec<f64>,
     /// Real and imaginary parts of each companion eigenvalue, descending by modulus.
     pub roots: Vec<[f64; 2]>,
-    /// Sum of reduced-form responses, response by innovation, absent for unstable systems.
+    /// Square matrix of cumulative responses in original units. Rows index response
+    /// series, columns index reduced-form innovations. Absent for unstable systems.
     pub long_run_multiplier: Option<Vec<f64>>,
     /// Last innovation lag included in the dependence test.
     pub diagnostic_lags: usize,
@@ -77,9 +98,11 @@ pub struct VarAnalysisFit {
     pub portmanteau: VarDiagnostic,
     /// Joint Jarque–Bera test of Gaussian shocks in the specified Cholesky order.
     pub normality: VarDiagnostic,
-    /// Requested residual-bootstrap predictions with parameter uncertainty.
+    /// Bias-corrected prediction intervals from residual resampling, absent when no
+    /// bootstrap was requested.
     pub bootstrap: Option<VarBootstrap>,
-    /// Requested conditional forecast with fixed coefficients.
+    /// Fixed-parameter Gaussian forecasts under the supplied path restrictions. Absent
+    /// when no conditions were supplied.
     pub conditional: Option<VarConditionalPath>,
 }
 
@@ -152,13 +175,51 @@ fn multiplier(fit: &VarFit) -> Result<Option<Vec<f64>>> {
 /// Estimate a fixed-order VAR, report diagnostics, and optionally simulate future paths.
 ///
 /// # Arguments
-/// * `spec` - Chronological series and labels, positive fixed lag order and horizon,
-///   constant choice, diagnostic lag and optional resampling or path constraints.
-///   The order is also the upper bound for common-window information criteria.
+///
+/// * `spec` - In [`crate::VarAnalysisSpec`], flatten complete equally spaced observations by
+///   date then series, oldest first, matching the model’s labels. The positive lag order
+///   also bounds the common-window order comparison. Set a positive forecast horizon and a
+///   diagnostic lag above the fitted order but below the innovation count. Choose optional
+///   bootstrap intervals, fixed-parameter forecast restrictions or both.
+///
+/// # Returns
+///
+/// A [`crate::VarAnalysisFit`] with the requested lag order, common-window candidate
+/// scores, retained row indices, stability roots and system diagnostics. The long-run
+/// multiplier requires stability. Bootstrap predictions and conditional forecasts are
+/// reported separately when requested.
 ///
 /// # Errors
+///
 /// Rejects inconsistent or singular samples, invalid diagnostic lags, infeasible
 /// restrictions, unstable bootstrap inputs and excessive work or memory.
+///
+/// # References
+///
+/// * Lütkepohl (2005), [New Introduction to Multiple Time Series
+///   Analysis](https://doi.org/10.1007/978-3-540-27752-1). Reduced-form dynamics and
+///   multivariate residual diagnostics.
+/// * Kilian (1998), [Small-Sample Confidence Intervals for Impulse Response
+///   Functions](https://doi.org/10.1162/003465398557465). The bootstrap adapts the stability
+///   adjustment to predictive paths and reuses a common pilot bias estimate.
+/// * Waggoner and Zha (1999), [Conditional Forecasts in Dynamic Multivariate
+///   Models](https://doi.org/10.1162/003465399558508). Conditional paths here hold fitted
+///   coefficients fixed.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{VarAnalysisSpec, VarSpec, var_analysis};
+///
+/// let result = var_analysis(&VarAnalysisSpec {
+///     x: vec![1., 1., 0., 0., 1.],
+///     model: VarSpec { names: vec!["y".into()], lags: 1, intercept: false, horizon: 2 },
+///     diagnostic_lags: 2, bootstrap: None, conditions: None,
+/// })?;
+/// assert_eq!(result.retained_rows, [1, 2, 3, 4]);
+/// assert_eq!(result.diagnostic_lags, 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn var_analysis(spec: &VarAnalysisSpec) -> Result<VarAnalysisFit> {
     let model = &spec.model;
     let k = model.names.len();

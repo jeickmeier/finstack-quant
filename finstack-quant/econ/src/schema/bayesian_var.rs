@@ -1,3 +1,6 @@
+//! Bayesian VAR request with one series, one lag and no intercept. The short seeded chain
+//! illustrates a two-step forecast with posterior summaries and no retained draws.
+
 pub(super) fn bayesian_var() -> crate::BayesianVarSpec {
     crate::BayesianVarSpec {
         x: vec![1., 1., 0., 0., 1.],

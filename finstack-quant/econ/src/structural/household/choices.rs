@@ -1,4 +1,9 @@
 //! A discrete-continuous Bellman envelope with a liquid account and lumpy illiquid investment.
+//!
+//! [`crate::household_choices()`] optimizes saving conditional on each stock and work
+//! alternative, then uses choice probabilities to transport the population across
+//! states.
+
 use super::{
     economy::{failed, invalid, probabilities},
     histogram,
@@ -17,11 +22,17 @@ use serde::{Deserialize, Serialize};
 pub struct Participation {
     /// Positive nonmarket income in goods for a nonworker.
     pub outside_income: f64,
-    /// Nonnegative utility cost of working.
+    /// Nonnegative utility deduction in each period of work, measured in felicity
+    /// units.
     pub work_cost: f64,
 }
 
 /// Choice over next-period illiquid positions, participation and continuous liquid saving.
+///
+/// [`crate::household_choices()`] compares feasible stock and work alternatives
+/// conditional on the inherited state. Each alternative has its own liquid saving
+/// decision. Positive taste dispersion allows several alternatives to receive mass at
+/// the same node.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HouseholdChoiceSpec {
@@ -31,9 +42,10 @@ pub struct HouseholdChoiceSpec {
     pub illiquid: Vec<f64>,
     /// Positive work income per productivity state in goods.
     pub income: Vec<f64>,
-    /// Row-stochastic current-to-next productivity law.
+    /// Productivity probabilities with current states in rows and next states in
+    /// columns, each row summing to one.
     pub transition: Vec<Vec<f64>>,
-    /// Discount factor in (0,1).
+    /// One-period weight on continuation utility, strictly between zero and one.
     pub beta: f64,
     /// Positive curvature of CRRA felicity, normalized to zero at unit consumption.
     pub risk_aversion: f64,
@@ -45,10 +57,13 @@ pub struct HouseholdChoiceSpec {
     pub adjustment_cost: f64,
     /// Optional work decision. Absent means everyone works.
     pub participation: Option<Participation>,
-    /// Scale of mean-zero independent type-I extreme-value tastes. Zero selects the first maximizer.
+    /// Nonnegative scale of independent mean-zero type-I extreme-value tastes in
+    /// utility units. Defaults to zero, selecting the first maximizing action.
     #[serde(default)]
     pub taste_scale: f64,
-    /// Optional unit mass in state, illiquid, liquid order for multiple recurrent classes.
+    /// One probability per joint state, summing to one across income, illiquid stock
+    /// and liquid assets with liquid assets varying fastest. Omit for a unique
+    /// invariant class.
     pub initial: Option<Vec<f64>>,
 }
 
@@ -62,9 +77,9 @@ pub struct HouseholdOption {
     pub works: bool,
     /// Choice probability, conditional on the current state.
     pub probability: f64,
-    /// Next-period liquid assets in goods.
+    /// Optimal liquid saving in goods conditional on this discrete action.
     pub saving: f64,
-    /// Current spending in goods.
+    /// Consumption in goods after saving and any stock adjustment cost.
     pub consumption: f64,
 }
 
@@ -78,15 +93,16 @@ pub struct HouseholdChoiceFit {
     pub value: Vec<f64>,
     /// Feasible alternatives in increasing stock order, working before nonworking.
     pub choices: Vec<Vec<HouseholdOption>>,
-    /// Stationary probability by joint state.
+    /// Invariant mass in the same flattened order as `value`, summing to one over all
+    /// joint states.
     pub distribution: Vec<f64>,
-    /// Average end-of-period liquid assets.
+    /// Population average liquid asset choice, in consumption goods.
     pub assets: f64,
-    /// Average end-of-period illiquid assets.
+    /// Population average illiquid position after current stock adjustments.
     pub illiquid_assets: f64,
-    /// Average consumption.
+    /// Mean spending on consumption in goods across states and chosen actions.
     pub consumption: f64,
-    /// Share working.
+    /// Population fraction choosing work, one when participation is fixed.
     pub employment: f64,
     /// Fraction changing the illiquid position.
     pub adjustment: f64,
@@ -94,11 +110,11 @@ pub struct HouseholdChoiceFit {
     pub resource_error: f64,
     /// Supremum one-step Bellman error at returned values.
     pub bellman_error: f64,
-    /// L1 stationarity error.
+    /// L1 discrepancy between the reported mass and one further policy update.
     pub distribution_error: f64,
-    /// Bellman evaluations.
+    /// Number of Bellman evaluations during value iteration.
     pub iterations: usize,
-    /// Histogram iterations.
+    /// Number of policy-induced updates used to find the invariant population.
     pub distribution_iterations: usize,
 }
 
@@ -407,13 +423,51 @@ impl<'a> Solver<'a> {
 ///
 /// # Arguments
 ///
-/// - `spec` — Bounded liquid account, discrete stock positions, adjustment costs,
-///   Markov labour income, preferences and optional nonworking alternative, in real goods.
+/// * `spec` - [`crate::HouseholdChoiceSpec`]. Specify at least two increasing liquid
+///   nodes and a nonempty increasing menu of nonnegative illiquid positions. Supply
+///   positive work incomes and a square current-to-next productivity matrix with unit
+///   row sums. Returns are net decimals above −1 and adjustment costs are in goods. Omit
+///   participation to require work. A zero taste scale selects the first maximizing
+///   action. If several invariant classes are reachable, supply initial probabilities in
+///   income, illiquid, liquid order.
+///
+/// # Returns
+///
+/// A [`crate::HouseholdChoiceFit`] with feasible actions and probabilities at each
+/// state, invariant mass and aggregate outcomes. Liquid assets vary fastest within
+/// each stock and productivity state.
 ///
 /// # Errors
 ///
 /// Rejects invalid choices, infeasible nodes, ambiguous invariant measures without a selection,
 /// excessive iteration work, numerical failure and missing convergence.
+///
+/// # References
+///
+/// - Iskhakov, Jørgensen, Rust and Schjerning (2017), [The endogenous grid method
+///   for discrete-continuous dynamic choice models with (or without) taste
+///   shocks](https://doi.org/10.3982/QE643). Discusses choice envelopes and taste
+///   shocks. This solver evaluates conditional saving over liquid grid intervals for
+///   each discrete action.
+///
+/// # Examples
+///
+/// Allow two illiquid positions while keeping the work decision fixed. The final axis
+/// indexes liquid assets.
+///
+/// ```
+/// use finstack_quant_econ::{HouseholdChoiceSpec, household_choices};
+///
+/// let fit = household_choices(&HouseholdChoiceSpec {
+///     grid: vec![0.0, 1.0, 2.0], illiquid: vec![0.0, 1.0],
+///     income: vec![1.0], transition: vec![vec![1.0]],
+///     beta: 0.5, risk_aversion: 1.0, rate: 0.0, illiquid_rate: 0.0,
+///     adjustment_cost: 0.0, participation: None, taste_scale: 0.0, initial: None,
+/// })?;
+/// assert_eq!(fit.shape, [1, 2, 3]);
+/// assert_eq!(fit.choices.len(), 6);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn household_choices(spec: &HouseholdChoiceSpec) -> Result<HouseholdChoiceFit> {
     Solver::new(spec)?.solve()
 }

@@ -1,4 +1,7 @@
 //! WIOD world accounts header and supplier axes.
+//! Keep the production and destination axes distinct. The source reports
+//! output separately from the final-use columns.
+
 use super::reader::{Axes, cell, check_width, invalid, is_output, is_primary, one, region, total};
 use crate::{FinalUse, IoSector};
 use finstack_quant_core::Result;

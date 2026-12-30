@@ -1,4 +1,7 @@
 //! Transfer functions and spectra of conditionally fitted autoregressions.
+//! Conditional least squares and Burg estimation share one response evaluator.
+//! It reports density per cycle per observation without folding negative
+//! frequencies into the positive half of the spectrum.
 
 use super::periodogram::regular_grid;
 use crate::{
@@ -15,6 +18,10 @@ use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
 
 /// Linear time-invariant filter driven by a scalar white-noise input.
+///
+/// The numerator starts at lag zero while autoregressive feedback starts at
+/// lag one. A single unit numerator with empty feedback passes the input
+/// through unchanged. Use [`crate::transfer()`] for direct evaluation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TransferSpec {
@@ -24,15 +31,19 @@ pub struct TransferSpec {
     pub ar: Vec<f64>,
     /// Positive finite input variance in squared input units per observation.
     pub variance: f64,
-    /// Strictly increasing Fourier frequencies in cycles per observation from zero through 0.5.
+    /// Nonempty, strictly increasing frequencies in cycles per observation from zero through 0.5.
     pub frequency: Vec<f64>,
 }
 
 /// Complex frequency response and implied power density, in frequency order.
+///
+/// The arrays share a common nonnegative frequency axis. The two-sided
+/// density is continuous in frequency. For one-sided empirical powers per
+/// bin see [`crate::spectrum()`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TransferFit {
-    /// Supplied cycles per observation.
+    /// Strictly increasing evaluation grid in cycles per observation.
     pub frequency: Vec<f64>,
     /// In-phase part of the transfer function, in output units per input unit.
     pub real: Vec<f64>,
@@ -49,6 +60,9 @@ pub struct TransferFit {
 }
 
 /// Conditional autoregressive spectrum on a caller-selected frequency grid.
+///
+/// The first `order` observations initialize the recursion. The fit uses
+/// the remaining rows and must be stationary to define a spectrum.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArSpectrumSpec {
@@ -60,7 +74,7 @@ pub struct ArSpectrumSpec {
     pub order: usize,
     /// Estimate a level equation constant if true. Otherwise constrain it to zero.
     pub intercept: bool,
-    /// Strictly increasing frequencies from zero to 0.5 cycles per observation.
+    /// Nonempty, strictly increasing frequencies from zero to 0.5 cycles per observation.
     pub frequency: Vec<f64>,
 }
 
@@ -68,7 +82,7 @@ pub struct ArSpectrumSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArSpectrumFit {
-    /// Number of equations after conditioning on the first order observations.
+    /// Number of scored response rows after conditioning on the initial AR lags.
     pub n_obs: usize,
     /// Estimated constant in response units. Absent if constrained to zero.
     pub intercept: Option<f64>,
@@ -99,12 +113,40 @@ pub(super) fn validate_grid(frequencies: &[f64]) -> Result<()> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Equally spaced observations, fixed lag count, intercept
-///   policy and nonnegative frequencies in cycles per observation.
+/// * `spec` - Use [`crate::ArSpectrumSpec`] for finite regular levels in time order.
+///   Choose a positive AR order and leave more rows after lagging than fitted slopes
+///   plus any intercept. Evaluate on a nonempty, strictly increasing grid in cycles
+///   per observation between zero and 0.5 inclusive.
+///
+/// # Returns
+///
+/// A [`crate::ArSpectrumFit`] with the estimated coefficients, conditional
+/// innovation variance and [`crate::TransferFit`] on the supplied grid. The
+/// variance divisor is the number of observations left after lag conditioning.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{ArSpectrumSpec, ar_spectrum};
+///
+/// let fit = ar_spectrum(&ArSpectrumSpec {
+///     y: vec![2., 4., 3., 5., 8., 7., 4., 3., 6.], periods: None,
+///     order: 1, intercept: true, frequency: vec![0., 0.125, 0.25, 0.5],
+/// })?;
+/// assert_eq!(fit.n_obs, 8);
+/// assert_eq!(fit.response.density.len(), 4);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects gaps, invalid grids, nonpositive orders and invalid, degenerate or unstable fits.
+///
+/// # References
+///
+/// - Brockwell and Davis (2016),
+///   [Introduction to Time Series and Forecasting](https://doi.org/10.1007/978-3-319-29854-2).
+///   Chapter 4 covers spectra and linear filtering.
 pub fn ar_spectrum(spec: &ArSpectrumSpec) -> Result<ArSpectrumFit> {
     regular_grid(&spec.y, spec.periods.as_deref())?;
     validate_grid(&spec.frequency)?;
@@ -142,14 +184,42 @@ pub fn ar_spectrum(spec: &ArSpectrumSpec) -> Result<ArSpectrumFit> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Input lag weights starting at impact, feedback coefficients
-///   starting at lag one, white-noise variance and increasing frequencies
-///   in cycles per observation through Nyquist.
+/// * `spec` - In [`crate::TransferSpec`], supply a nonempty list of finite input
+///   weights starting at lag zero. List stable feedback coefficients from lag one or
+///   leave them empty for a finite filter. A positive white-noise variance in
+///   squared input units scales the density. Frequencies must form a nonempty,
+///   strictly increasing grid in [0, 0.5] cycles per observation.
+///
+/// # Returns
+///
+/// A [`crate::TransferFit`] in the supplied frequency order, including gain,
+/// phase and two-sided density. Phase is absent at unresolved transfer
+/// zeros. The density remains in squared output units per cycle per observation.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{transfer, TransferSpec};
+///
+/// let response = transfer(&TransferSpec {
+///     numerator: vec![1.], ar: vec![0.5], variance: 2.,
+///     frequency: vec![0., 0.25, 0.5],
+/// })?;
+/// assert_eq!(response.gain.len(), 3);
+/// assert_eq!(response.density.len(), 3);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid grids, empty numerators, nonfinite parameters, nonpositive
 /// variance, unstable feedback, unresolved poles or excessive work.
+///
+/// # References
+///
+/// - Brockwell and Davis (2016),
+///   [Introduction to Time Series and Forecasting](https://doi.org/10.1007/978-3-319-29854-2).
+///   Chapter 4 covers spectra and linear filtering.
 pub fn transfer(spec: &TransferSpec) -> Result<TransferFit> {
     validate_grid(&spec.frequency)?;
     check_finite(&spec.ar)?;
@@ -249,6 +319,10 @@ fn evaluate(
 }
 
 /// Burg spectral estimation for a centered series.
+///
+/// Supply the original observations. The estimator centers the full sample
+/// before the forward and backward recursions. The evaluation grid may include
+/// frequencies between the sample Fourier bins.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BurgSpectrumSpec {
@@ -260,7 +334,7 @@ pub struct BurgSpectrumSpec {
     pub order: usize,
     /// Select minimum AIC among orders zero through order. False fits the fixed order.
     pub aic: bool,
-    /// Increasing cycles per observation between zero and 0.5 inclusive.
+    /// Nonempty, strictly increasing grid from zero through 0.5 cycles per observation.
     pub frequency: Vec<f64>,
 }
 
@@ -268,13 +342,14 @@ pub struct BurgSpectrumSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BurgSpectrumFit {
-    /// Selected lag count.
+    /// Number of retained AR slopes, possibly zero with AIC selection.
     pub order: usize,
     /// Feedback coefficients starting at lag one.
     pub ar: Vec<f64>,
     /// Recursively updated innovation variance in squared observation units.
     pub variance: f64,
-    /// AIC less the smallest AIC across all orders starting at zero.
+    /// AIC above the minimum for every order from zero through the requested
+    /// maximum, even when using a fixed order.
     pub aic_difference: Vec<f64>,
     /// Innovation response and two-sided spectral density.
     pub response: TransferFit,
@@ -282,15 +357,47 @@ pub struct BurgSpectrumFit {
 
 /// Estimate a Burg spectrum by minimizing forward and backward prediction error.
 ///
+/// The recursion subtracts the sample mean internally. AIC selection
+/// compares every candidate including white noise at order zero. For a
+/// conditional least-squares estimate use [`crate::ar_spectrum()`].
+///
 /// # Arguments
 ///
-/// * `spec` - Equally spaced series, positive order bound, AIC selection flag
-///   and frequency grid in cycles per observation. Center before all regressions.
+/// * `spec` - Provide [`crate::BurgSpectrumSpec`] with finite, nonconstant
+///   observations on a regular chronological grid. Set a positive order below the
+///   sample size. With AIC enabled this bounds the search starting at order zero.
+///   Otherwise the order is fixed. Supply at least one frequency in [0, 0.5] cycles
+///   per observation, in strictly increasing order.
+///
+/// # Returns
+///
+/// The selected or fixed [`crate::BurgSpectrumFit`] with feedback slopes,
+/// innovation variance and two-sided density. AIC differences use order
+/// as the zero-based index. Selection favors the first minimum.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{BurgSpectrumSpec, burg_spectrum};
+///
+/// let fit = burg_spectrum(&BurgSpectrumSpec {
+///     y: vec![2., 4., 3., 5., 8., 7., 4., 3., 6.], periods: None,
+///     order: 2, aic: false, frequency: vec![0., 0.125, 0.25, 0.5],
+/// })?;
+/// assert_eq!(fit.order, 2);
+/// assert_eq!(fit.ar.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects gaps, invalid grids, constant series, invalid orders and unresolved
 /// or unstable recursion steps. Bounds work and storage before estimation.
+///
+/// # References
+///
+/// - Burg (1975),
+///   [Maximum Entropy Spectral Analysis](https://sep.sites.stanford.edu/publications/theses/maximum-entropy-spectral-analysis-sep-6-1975).
 pub fn burg_spectrum(spec: &BurgSpectrumSpec) -> Result<BurgSpectrumFit> {
     regular_grid(&spec.y, spec.periods.as_deref())?;
     validate_grid(&spec.frequency)?;

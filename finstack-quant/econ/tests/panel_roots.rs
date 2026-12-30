@@ -1,3 +1,5 @@
+//! Panel unit root tests compare pooled and mean-group statistics while retaining the
+//! stationary null for Hadri.
 //! Independent controls and predeclared Monte Carlo size bands in golden/panel_roots.md.
 
 use finstack_quant_core::Result;

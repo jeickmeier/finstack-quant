@@ -70,7 +70,7 @@
       "type": "array"
     },
     "iterations": {
-      "description": "Accepted quasi-Newton updates.",
+      "description": "Number of accepted quasi-Newton updates before the fit converged.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -88,7 +88,7 @@
       "type": "array"
     },
     "ridge": {
-      "description": "Applied penalty on standardized slopes.",
+      "description": "Ridge multiplier applied to half the squared standardized slope norm on summed loss.",
       "format": "double",
       "type": "number"
     },

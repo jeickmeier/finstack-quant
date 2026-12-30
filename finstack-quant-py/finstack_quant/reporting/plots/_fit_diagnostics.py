@@ -18,17 +18,17 @@ from typing import TYPE_CHECKING
 
 from ._accessor import _ObjectPlots
 from ._econometrics import _forecast_title
-from ._style import _MUTED, _axes, _integer_ticks, _intervals, _legend, _percent
+from ._style import _INK, _MUTED, _axes, _integer_ticks, _intervals, _legend, _percent, _period_ticks
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from finstack_quant._wire.econ import FamaMacBethDelay
-    from finstack_quant.econ import EvaluateSignalsFit, ForecastEvaluation, SignalHorizon
+    from finstack_quant._wire.econ import FamaMacBethDelay, ForecastMatch
+    from finstack_quant.econ import EvaluateSignalsFit, ForecastEvaluation, ForecastSummary, SignalHorizon
 
 
 class ForecastEvaluationPlots(_ObjectPlots):
-    """Compare each model's scored errors over the reporting calendar.
+    """Compare scored errors or inspect submitted forecasts and selected releases.
 
     Examples:
     --------
@@ -45,11 +45,39 @@ class ForecastEvaluationPlots(_ObjectPlots):
     __slots__ = ()
     _obj: ForecastEvaluation
 
+    def _series(self, summary: int) -> tuple[ForecastSummary, str, list[ForecastMatch]]:
+        summaries = self._obj.summaries
+        if not 0 <= summary < len(summaries):
+            raise ValueError("Select a valid zero-based summary index.")
+        series = summaries[summary]
+        rows = []
+        for row in self._obj.rows:
+            schedule = row["schedule"]
+            if (
+                row["horizon"] == series.horizon
+                and row["post_close"] == series.post_close
+                and schedule["issuer"] == series.issuer
+                and schedule["target"] == series.target
+                and schedule["scenario"] == series.scenario
+                and schedule["slot"] == series.slot
+                and schedule["cohort"] == series.cohort
+                and schedule["unit"] == series.unit
+            ):
+                rows.append(row)
+        title = _forecast_title(series)
+        if len(summaries) > 1:
+            title += f"\n{series.scenario} · {series.slot} · {series.cohort}"
+        if series.post_close:
+            title += " · post-close"
+        return series, title, rows
+
     def __call__(self, *, summary: int = 0, ax: Axes | None = None) -> Axes:
         """Plot prediction minus actual by scheduled fiscal period for one series.
 
         Args:
-            summary: Zero-based index into the evaluation's summaries. Defaults to the first series.
+            summary: Zero-based index into ``evaluation.summaries``. Each entry selects
+                an issuer, target, horizon, unit, scenario, decision slot, cohort
+                and post-close status. Defaults to the first entry.
             ax: Existing Matplotlib panel. Omit to create a new figure.
 
         Returns:
@@ -70,43 +98,74 @@ class ForecastEvaluationPlots(_ObjectPlots):
             >>> fit.plot(ax=ax) is ax
             True
         """
-        summaries = self._obj.summaries
-        if not 0 <= summary < len(summaries):
-            raise ValueError("Select a valid zero-based summary index.")
-        series = summaries[summary]
+        series, title, rows = self._series(summary)
         points: dict[str, tuple[list[int], list[float]]] = {}
         models = self._obj.models
-        for row in self._obj.rows:
-            schedule = row["schedule"]
-            if (
-                row.get("exclusion") is not None
-                or row["horizon"] != series.horizon
-                or row["post_close"] != series.post_close
-                or schedule["issuer"] != series.issuer
-                or schedule["target"] != series.target
-                or schedule["scenario"] != series.scenario
-                or schedule["slot"] != series.slot
-                or schedule["cohort"] != series.cohort
-                or schedule["unit"] != series.unit
-            ):
+        for row in rows:
+            if row.get("exclusion") is not None:
                 continue
             for model, error in zip(models, row["errors"], strict=True):
                 if error is not None:
                     periods, errors = points.setdefault(model, ([], []))
-                    periods.append(schedule["period"])
+                    periods.append(row["schedule"]["period"])
                     errors.append(error)
         if not points:
             raise ValueError("No scored forecast errors for the selected series.")
-        title = _forecast_title(series)
-        if len(summaries) > 1:
-            title += f"\n{series.scenario} · {series.slot} · {series.cohort}"
-        if series.post_close:
-            title += " · post-close"
         ax = _axes(ax, title=title, xlabel="Fiscal period", ylabel=f"Forecast - actual ({series.unit})")
         ax.axhline(0, color=_MUTED, linewidth=0.9)
         for model, (periods, errors) in points.items():
             ax.plot(periods, errors, "o", label=model)
         _integer_ticks(ax)
+        _legend(ax)
+        return ax
+
+    def paths(self, *, summary: int = 0, ax: Axes | None = None) -> Axes:
+        """Compare submitted forecasts with the selected actual vintage by schedule ID.
+
+        Each visible decision has its own position in evaluation order, including
+        superseded and incomplete comparisons. Missing and failed attempts break
+        the model line. An unpublished actual leaves a gap in the actual line.
+        Inspect ``evaluation.to_errors_table()`` for issue days and release IDs.
+
+        Args:
+            summary: Zero-based index into ``evaluation.summaries``, defaulting to the
+                first issuer, target, horizon, scenario, slot, cohort and close status.
+            ax: Existing Matplotlib panel. Omit to create a new figure.
+
+        Returns:
+            Axes: Forecast levels in model order and the first or latest available
+                release, all in the selected target's units. Schedule spacing is categorical.
+
+        Raises:
+            ModuleNotFoundError: If Matplotlib is unavailable.
+            ValueError: If the summary is out of range, the model vectors are
+                misaligned, or neither forecasts nor actuals are available.
+
+        Examples:
+            >>> import json
+            >>> from matplotlib.figure import Figure
+            >>> from finstack_quant import econ
+            >>> spec = json.loads(econ.schema.get("forecast_evaluation_spec.schema.json"))["examples"][0]
+            >>> fit = econ.evaluate_forecasts(spec)
+            >>> ax = Figure().subplots()
+            >>> fit.plot.paths(summary=0, ax=ax) is ax
+            True
+        """
+        series, title, rows = self._series(summary)
+        models = self._obj.models
+        if any(len(row["predictions"]) != len(models) for row in rows):
+            raise ValueError("Forecast predictions must align with the model names.")
+        if not any(
+            row.get("actual_value") is not None or any(v is not None for v in row["predictions"]) for row in rows
+        ):
+            raise ValueError("No forecasts or actuals for the selected series.")
+        ax = _axes(ax, title=title, xlabel="Schedule ID", ylabel=series.unit)
+        for index, model in enumerate(models):
+            values = [v if (v := row["predictions"][index]) is not None else float("nan") for row in rows]
+            ax.plot(values, "o--", markersize=3, label=model)
+        actuals = [v if (v := row.get("actual_value")) is not None else float("nan") for row in rows]
+        ax.plot(actuals, "o-", color=_INK, markersize=4, label=f"Actual ({series.policy} release)")
+        _period_ticks(ax, [row["schedule"]["id"] for row in rows])
         _legend(ax)
         return ax
 
@@ -147,11 +206,13 @@ class SignalHorizonPlots(_ObjectPlots):
 
         Args:
             term: Exact coefficient name including "intercept". Omit for the study signal.
-            delay: Entry delay in periods. Defaults to immediate entry.
+            delay: Delay from decision to entry in periods. Choose a delay in
+                the fitted horizon. Defaults to zero for immediate entry.
             ax: Existing Matplotlib panel. Omit to create a new figure.
 
         Returns:
-            Axes: Decimal excess returns per predictor unit with percentage ticks.
+            Axes: Slopes in decimal excess return per predictor unit, or the
+                intercept in decimal excess return. Ticks show percentages.
                 Dates without supported estimates remain blank.
 
         Raises:
@@ -214,12 +275,15 @@ class EvaluateSignalsFitPlots(_ObjectPlots):
 
         Args:
             term: Exact coefficient name including "intercept". Omit for the study signal.
-            delay: Entry delay in periods. Defaults to immediate entry.
+            delay: Delay from decision to entry in periods. Choose a delay
+                present at every horizon. Defaults to zero for immediate entry.
             ax: Existing Matplotlib panel. Omit to create a new figure.
 
         Returns:
-            Axes: Decimal excess returns per predictor unit with percentage ticks.
-                Crosses mark means lacking intervals. Missing means leave gaps.
+            Axes: Date-weighted slopes in decimal excess return per predictor
+                unit, or mean intercepts in decimal excess return. Ticks show
+                percentages. Crosses mark means lacking pointwise HAC intervals.
+                Missing means leave gaps.
 
         Raises:
             ModuleNotFoundError: If Matplotlib is unavailable.

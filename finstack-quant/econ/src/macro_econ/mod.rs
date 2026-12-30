@@ -1,4 +1,7 @@
 //! Sector accounts, backward-looking linear systems and finite-state decisions.
+//! Use supplier rows and purchaser columns for industry flows. The
+//! simultaneous linear model, CES network and Bellman operator each
+//! use a separate state or price convention.
 
 pub(crate) mod accounts;
 pub(crate) mod balance;

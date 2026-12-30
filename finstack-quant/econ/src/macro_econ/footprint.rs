@@ -28,7 +28,7 @@ pub struct Satellite {
     pub direct: Vec<f64>,
 }
 
-/// Additional observation for structural decomposition.
+/// Later monetary accounts and physical indicators for the same production network.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FootprintPeriod {
@@ -48,34 +48,41 @@ pub enum FootprintFactor {
     Intensity,
     /// Leontief requirements per unit of final sales.
     Technology,
-    /// Complete final-demand matrix.
+    /// Switch total demand and its allocation across suppliers and uses together.
     FinalDemand,
     /// Total final expenditure, replacing final demand with mix and destination.
     Level,
-    /// Supplier composition within each use.
+    /// Switch suppliers’ expenditure shares within each final-use column.
     Mix,
     /// Allocation of total expenditure to final uses.
     Destination,
 }
 
-/// Jointly aggregate physical and monetary accounts, then recompute footprint coefficients.
+/// Monetary accounts and physical flows for a footprint study.
+/// Supply physical totals on the original axes. The solver aggregates
+/// both sets of flows before dividing by production or expenditure.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FootprintSpec {
-    /// Balanced regional accounts, with suppliers in rows and destinations in columns.
+    /// Base monetary accounts. Use the sector and final-use key order here
+    /// for all base indicators and for both axes of the optional demand shock.
     pub table: RegionalTable,
     /// One or more signed indicators, each measured in its own physical unit.
     pub satellites: Vec<Satellite>,
     /// Optional additive monetary changes by supplier and final use in original order.
     /// Final demand must remain nonnegative. Direct physical use stays fixed.
     pub demand_shock: Option<Vec<Vec<f64>>>,
-    /// Optional later year for additive polar decomposition.
+    /// Optional later year for additive polar decomposition. Use the same
+    /// geographic scope, monetary unit and valuation as in the base year.
     pub current: Option<FootprintPeriod>,
-    /// Original region to combined region on both axes. Unlisted labels stay unchanged.
+    /// Map producer and destination regions in both periods before computing
+    /// intensities. Omission and unlisted keys preserve original region labels.
     pub region_map: Option<BTreeMap<String, String>>,
-    /// Original industry to combined industry on both production axes.
+    /// Combine industries on both production axes and sum their physical
+    /// flows. Omission and unlisted keys preserve original industries.
     pub industry_map: Option<BTreeMap<String, String>>,
-    /// Ordered polar switches. Default intensity, technology, final demand.
+    /// Ordered polar switches for a period comparison only. The default order
+    /// is intensity, technology, final demand.
     /// Replace final demand with level, mix and destination for positive use totals.
     pub factors: Option<Vec<FootprintFactor>>,
 }
@@ -84,7 +91,7 @@ pub struct FootprintSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FootprintChange {
-    /// Year of the comparison account.
+    /// Calendar year of the later table used to compute this change.
     pub year: i32,
     /// Order of the forward path. The second path reverses it.
     pub factors: Vec<FootprintFactor>,
@@ -104,7 +111,7 @@ pub struct FootprintChange {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SatelliteFit {
-    /// Matched indicator name.
+    /// Indicator key used to match physical flows across the two periods.
     pub name: String,
     /// Physical unit for all flows, effects and totals.
     pub unit: String,
@@ -134,17 +141,17 @@ pub struct SatelliteFit {
     pub consumption: Vec<f64>,
     /// Worldwide indicator flows from production only.
     pub production_total: f64,
-    /// Worldwide direct final-use flows.
+    /// Worldwide direct final use, measured separately from production flows.
     pub direct_total: f64,
     /// Worldwide consumption including direct final use.
     pub consumption_total: f64,
-    /// Net indicator response to the demand experiment at fixed direct flows.
+    /// Net physical response at fixed direct use. Absent without a demand shock.
     pub impact: Option<f64>,
-    /// Demand experiment contributions by final use.
+    /// Physical contributions by final-use column, absent without a demand shock.
     pub impact_by_use: Option<Vec<f64>>,
-    /// Demand experiment contributions by producing sector.
+    /// Physical contributions by producing sector, absent without a demand shock.
     pub impact_by_sector: Option<Vec<f64>>,
-    /// Matched two-period decomposition when requested.
+    /// Two-period decomposition, absent when the later account is omitted.
     pub change: Option<FootprintChange>,
 }
 
@@ -154,7 +161,7 @@ pub struct SatelliteFit {
 pub struct FootprintFit {
     /// Aggregated table, including units and the sector and final-use axes.
     pub table: RegionalTable,
-    /// Region order of regional totals.
+    /// Regional totals follow the first occurrence of each region among aggregated producers.
     pub regions: Vec<String>,
     /// Distinct industries in first production appearance order.
     pub industries: Vec<String>,
@@ -675,10 +682,33 @@ fn account(
 ///
 /// # Arguments
 ///
-/// * `spec` - Monetary flows and physical satellite totals on matching supplier
-///   and use axes, optional monetary demand changes, aggregation maps and
-///   chronological comparison. Aggregation precedes coefficient calculation.
-///   Direct physical flows are added once and held fixed in demand experiments.
+/// * `spec` - [`crate::FootprintSpec`] pairs a balanced monetary table with one
+///   or more named physical indicators. For each indicator, give signed
+///   production totals in supplier order and direct physical use in
+///   final-use column order, both in the same physical unit. Optional
+///   label maps aggregate flows before intensities are computed. Express
+///   any demand shock as monetary changes in the original supplier-by-use
+///   matrix. This leaves direct flows fixed. For attribution, supply a
+///   later period with matching indicators and units, plus an optional
+///   order for switching factors.
+///
+/// # Returns
+///
+/// A [`FootprintFit`] with the aggregated monetary table and one account
+/// per satellite in request order. Each indicator keeps its own physical
+/// unit. Demand impacts appear only for a supplied shock. Changes between
+/// years require a later account and include a separate direct-use term.
+///
+/// # References
+///
+/// * Stadler (2021), [Pymrio – A Python Based Multi-Regional Input-Output
+///   Analysis Toolbox](https://doi.org/10.5334/jors.251). See the
+///   [account equations](https://pymrio.readthedocs.io/en/latest/math.html)
+///   for production and consumption perspectives.
+/// * Dietzenbacher and Los (1998), [Structural Decomposition Techniques:
+///   Sense and Sensitivity](https://doi.org/10.1080/09535319800000023).
+///   This application switches embodied factors in opposite orders and
+///   records direct final-use changes separately.
 ///
 /// # Errors
 ///

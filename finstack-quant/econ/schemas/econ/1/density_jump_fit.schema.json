@@ -19,7 +19,7 @@
       "type": "number"
     },
     "left": {
-      "description": "Left-hand density per score unit.",
+      "description": "Estimated CDF slope just below the cutoff, per score unit.",
       "format": "double",
       "type": "number"
     },
@@ -32,7 +32,7 @@
       ]
     },
     "right": {
-      "description": "Right-hand density per score unit.",
+      "description": "Estimated CDF slope on the side including the cutoff, per score unit.",
       "format": "double",
       "type": "number"
     },

@@ -1,3 +1,9 @@
+//! Build the stationary measurement system and recover dated contributions.
+//!
+//! The augmented state carries enough past shocks for the oldest loading.
+//! Positive shifts use conditional forecasts. Masks preserve elapsed dates
+//! and exclude missing cells from both demeaning and measurement updates.
+
 use super::{density::invalid, types::*};
 use crate::structural::dynamics::flat;
 use crate::{

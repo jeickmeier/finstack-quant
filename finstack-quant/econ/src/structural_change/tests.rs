@@ -1,3 +1,9 @@
+//! Reference checks for segmented regression and asymmetric quarterly responses.
+//!
+//! The break fixtures distinguish retrospective dating from the first alert available in
+//! real time. The dynamic tests exercise signed multiplier conventions and gaps in the
+//! outcome history.
+
 use super::*;
 use crate::schema::series::{breaks_example, nardl_example};
 use finstack_quant_core::math::random::Pcg64Rng;

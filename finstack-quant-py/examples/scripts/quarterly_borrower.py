@@ -2,8 +2,9 @@
 
 Run `uv run --no-sync python finstack-quant-py/examples/scripts/quarterly_borrower.py`
 from the checkout for the decisions from 2023 with 49 simulations. Add `--full`
-for every decision from 2018 with 199 simulations, or `--json` for the issued
-forecasts and their scores as JSON.
+for every decision from 2018 with 199 simulations. Use `--json` for the target
+schedule, every forecast attempt and the scores. Join each `schedule_id` to
+its schedule's `id`. A missing value retains the reason for the failed attempt.
 Input and output amounts are USD. Display amounts are USD millions.
 """
 
@@ -426,7 +427,9 @@ def main():
     """Replay the schedule, then study the September 2025 review."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true", help="run the complete decision schedule and 199 draws")
-    parser.add_argument("--json", action="store_true", help="print only the issued forecasts and their scores")
+    parser.add_argument(
+        "--json", action="store_true", help="print the schedule, all forecast attempts and scores as JSON"
+    )
     args = parser.parse_args()
 
     fx = json.loads(FIXTURE.read_text(encoding="utf-8"))

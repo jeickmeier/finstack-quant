@@ -1,4 +1,8 @@
 //! Lag projection by a block Cholesky decomposition of the joint moments.
+//!
+//! Keep the lag block in regressor order so that coefficients and the residual
+//! covariance refer to the same finite-history prediction problem.
+
 use super::common::{Mat, invalid};
 use finstack_quant_core::Result;
 

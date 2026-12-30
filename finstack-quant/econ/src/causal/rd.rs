@@ -50,11 +50,11 @@ pub struct RdFit {
     pub treatment_std_error: Option<f64>,
     /// True when the fuzzy first-stage normal interval includes zero.
     pub weak_treatment: bool,
-    /// Score at the discontinuity.
+    /// Running-variable cutoff, assigned to the right side on equality.
     pub cutoff: f64,
-    /// Estimation half-width in score units.
+    /// Local-linear estimation half-width in the original running-variable units.
     pub bandwidth: f64,
-    /// Pilot half-width in score units.
+    /// Local-quadratic bias estimation half-width in the original running-variable units.
     pub bias_bandwidth: f64,
     /// Two-sided coverage probability for both intervals.
     pub level: f64,
@@ -91,18 +91,52 @@ pub struct RdFit {
 ///
 /// # Arguments
 ///
-/// * `score` - Finite running variable in cutoff units, one value per observation.
-/// * `y` - Finite outcomes in the same row order as `score`.
-/// * `treatment` - Aligned finite treatment receipts for a fuzzy design,
-///   or `None` for a sharp design.
-/// * `spec` - Cutoff, estimation and pilot half-widths, and interval coverage.
-///   Each window excludes its zero-weight boundaries.
+/// * `score` - Finite running-variable values in the same units as the cutoff and
+///   both bandwidths. Give one value per observation. Values equal to the cutoff
+///   belong to the right side.
+/// * `y` - One finite outcome in common units per score, in matching row order. The
+///   sharp effect is the right-side minus left-side outcome jump.
+/// * `treatment` - Use `None` for sharp assignment at the cutoff. For a fuzzy design
+///   give one finite realized treatment receipt per score. The effect is expressed in
+///   outcome units per unit of treatment received.
+/// * `spec` - [`crate::RdSpec`] fixes the assignment cutoff, positive local-linear
+///   and quadratic pilot half-widths in score units, and two-sided interval coverage
+///   as a fraction in (0, 1). Each window excludes its zero-weight boundaries and
+///   needs distinct score values on both sides.
+///
+/// # Returns
+///
+/// Conventional and bias-corrected effects with separate uncertainty and
+/// row indices for the two bandwidths. In fuzzy designs, inspect the
+/// first-stage jump and `weak_treatment` before interpreting the ratio.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{rd, RdSpec};
+///
+/// let design = RdSpec { cutoff: 0., bandwidth: 6., bias_bandwidth: 6., level: 0.95 };
+/// let fit = rd(
+///     &[-5., -4., -3., -2., -1., 0., 1., 2., 3., 4.],
+///     &[-3., -2., -2., -0.5, 1., 4., 5., 5.5, 7., 7.5],
+///     None, &design,
+/// )?;
+/// assert!(fit.treatment_jump.is_none());
+/// assert_eq!(fit.n_right, 5);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Returns a validation error for invalid inputs, insufficient local support,
 /// excessive workspace or a numerically unidentified treatment jump. Returns
 /// a computation error if a finite result cannot be represented.
+///
+/// # References
+///
+/// Calonico, Cattaneo and Titiunik (2014), [Robust Nonparametric Confidence
+/// Intervals for Regression-Discontinuity Designs](https://rdpackages.github.io/references/Calonico-Cattaneo-Titiunik_2014_ECMA.pdf).
+/// The local-linear and quadratic pilot bandwidths are supplied by the caller.
 pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) -> Result<RdFit> {
     polynomial_rd(
         score,

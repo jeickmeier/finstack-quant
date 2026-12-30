@@ -2,7 +2,7 @@
   "$defs": {
     "DidSpec": {
       "additionalProperties": false,
-      "description": "Observation keys and interval coverage for an unadjusted adoption study.",
+      "description": "Observation keys and interval coverage for an unadjusted adoption study.\n\nBoth key vectors must have the same length as the observation vectors.\nUse the same calendar scale across entities. For [`crate::did()`], gaps\npreserve calendar distance and each cohort needs the date immediately\nbefore onset. [`crate::adoption()`] and [`crate::bacon()`] require a\nconsecutive calendar.",
       "properties": {
         "entities": {
           "description": "Entity codes in outcome row order. Each entity must have the same dates.",

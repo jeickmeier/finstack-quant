@@ -2,7 +2,7 @@
   "$defs": {
     "ShockAccounting": {
       "additionalProperties": false,
-      "description": "Historical paths after conditioning on the initial lag window.",
+      "description": "Historical paths after conditioning on the initial lag window.\n\nThe reconstructed levels combine initial conditions, deterministic\nterms and cumulative effects of successive innovation dates. Event\npaths isolate parts of those effects and must not be added a second time.",
       "properties": {
         "contributions": {
           "description": "Contributions of all past and current shocks, date by response by shock.",
@@ -44,7 +44,7 @@
           "type": "array"
         },
         "periods": {
-          "description": "Response dates in chronological order.",
+          "description": "Consecutive innovation period ordinals after the initial lag window.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -82,7 +82,7 @@
     },
     "ShockEvent": {
       "additionalProperties": false,
-      "description": "Contributions at all response dates from one date's structural innovations.",
+      "description": "Contributions at all response dates from one date's structural innovations.\n\nA single event isolates the propagation of one innovation row. Its\ncontributions span the full history even if the impulse report uses\na shorter horizon.",
       "properties": {
         "contributions": {
           "description": "Date by response by shock, zero before the event.",
@@ -105,7 +105,7 @@
       "type": "object"
     },
     "SvecMethod": {
-      "description": "Identification inside the permanent and transitory shock spaces.",
+      "description": "Identification inside the permanent and transitory shock spaces.\nSelect a recursive convention or supply simultaneous exclusions.\nA seeded rotation may be one of several admissible solutions.",
       "oneOf": [
         {
           "const": "kpsw",
@@ -125,13 +125,13 @@
               "additionalProperties": false,
               "properties": {
                 "seed": {
-                  "description": "Unsigned seed for drawing otherwise unidentified directions.",
+                  "description": "Seed for selecting free rotation directions. Reuse the seed and\nrestriction order to reproduce a partially identified solution.",
                   "format": "uint32",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "zeros": {
-                  "description": "Nonempty list of simultaneous short-run and long-run exclusions.",
+                  "description": "Distinct (equation, shock, horizon) exclusions applied simultaneously.\nProvide at least one. Both indices are zero-based and below the series count.",
                   "items": {
                     "$ref": "#/$defs/SvecZero"
                   },
@@ -154,10 +154,10 @@
     },
     "SvecZero": {
       "additionalProperties": false,
-      "description": "A structural zero on impact or in the long-run level response.",
+      "description": "A structural zero on impact or in the long-run level response.\nUse response indices on the data axis and shock indices on the\npermanent-first axis of [`SvecFit`].",
       "properties": {
         "equation": {
-          "description": "Zero-based response index.",
+          "description": "Zero-based response row in the declared series order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -182,10 +182,10 @@
     },
     "VecmGrangerTest": {
       "additionalProperties": false,
-      "description": "Conditional predictive exclusion in an error-correction equation.",
+      "description": "Conditional predictive exclusion in an error-correction equation.\nThe test holds beta fixed, freeing adjustment coefficients even when\nthe fitted system imposes an adjustment basis.",
       "properties": {
         "cause": {
-          "description": "Zero-based predictor index.",
+          "description": "Zero-based predictor column in the input series order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -197,7 +197,7 @@
           "type": "integer"
         },
         "df_num": {
-          "description": "Number of independent exclusions.",
+          "description": "Numerator degrees of freedom counting independent exclusions.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -207,12 +207,12 @@
           "type": "boolean"
         },
         "p_value": {
-          "description": "Upper-tail F reference probability.",
+          "description": "Upper-tail probability from the F distribution with the reported degrees of freedom.",
           "format": "double",
           "type": "number"
         },
         "response": {
-          "description": "Zero-based response equation index.",
+          "description": "Zero-based response equation in the input series order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -236,7 +236,7 @@
     },
     "VecmRankTest": {
       "additionalProperties": false,
-      "description": "Sequential evidence against one null rank in an unrestricted Gaussian system.",
+      "description": "Sequential evidence against one null rank in an unrestricted Gaussian system.\nA statistic must strictly exceed its own critical value to reject.",
       "properties": {
         "max_eigen": {
           "description": "Likelihood ratio against the next higher rank.",
@@ -255,12 +255,12 @@
           "type": "integer"
         },
         "trace": {
-          "description": "Likelihood ratio against full rank.",
+          "description": "Trace likelihood ratio combining all remaining roots against full rank.",
           "format": "double",
           "type": "number"
         },
         "trace_critical": {
-          "description": "Upper five-percent trace critical value.",
+          "description": "Five-percent upper critical value for this deterministic case and null rank.",
           "format": "double",
           "type": "number"
         }
@@ -276,10 +276,10 @@
     },
     "VecmRestrictionTest": {
       "additionalProperties": false,
-      "description": "Likelihood ratio for homogeneous adjustment or relation restrictions.",
+      "description": "Likelihood ratio for homogeneous adjustment or relation restrictions.\nThe comparison holds the rank fixed at the selected value.",
       "properties": {
         "df": {
-          "description": "Number of independent excluded parameters.",
+          "description": "Number of independent exclusions used as chi-square degrees of freedom.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -304,10 +304,10 @@
     },
     "VecmSystemFit": {
       "additionalProperties": false,
-      "description": "Estimation, tests and level conversion under the selected rank.",
+      "description": "Estimation, tests and level conversion under the selected rank.\nCompare the projector for the relation space across normalizations.\nOnly the stochastic levels enter `pi`. Contributions from restricted\ndeterministic rows move to the level intercept or trend.",
       "properties": {
         "alpha": {
-          "description": "Adjustment columns by response equation.",
+          "description": "One row per response equation and one column per normalized equilibrium relation.",
           "items": {
             "items": {
               "format": "double",
@@ -340,7 +340,7 @@
           "type": "array"
         },
         "eigenvalues": {
-          "description": "Descending unrestricted squared canonical correlations.",
+          "description": "Unrestricted squared canonical correlations in descending order, one per series.",
           "items": {
             "format": "double",
             "type": "number"
@@ -348,7 +348,7 @@
           "type": "array"
         },
         "forecasts": {
-          "description": "Forecast levels by future date from the converted level system, absent if unstable.",
+          "description": "One row per future date in series order. A stable system at horizon zero\nreturns an empty matrix. Unstable transitory dynamics leave this absent.",
           "items": {
             "items": {
               "format": "double",
@@ -388,7 +388,7 @@
           "type": "array"
         },
         "max_eigen_rank": {
-          "description": "Sequential five-percent maximum eigenvalue decision.",
+          "description": "Number of consecutive five-percent largest-root rejections starting at zero.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -454,7 +454,7 @@
               "type": "null"
             }
           ],
-          "description": "Joint likelihood ratio against the unrestricted model at the same rank."
+          "description": "Joint likelihood ratio against the unrestricted model at the same rank.\nAbsent when the supplied bases impose no independent exclusions."
         },
         "short_run": {
           "description": "One row per response, then lag-major changes starting at lag one.",
@@ -475,7 +475,7 @@
           "type": "array"
         },
         "trace_rank": {
-          "description": "Sequential five-percent trace decision.",
+          "description": "Number of consecutive five-percent trace rejections starting at zero.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -494,7 +494,7 @@
           "type": "array"
         },
         "unavailable": {
-          "description": "Reason forecasts could not be produced.",
+          "description": "Stability explanation when forecasts are withheld, absent when a path is returned.",
           "type": [
             "string",
             "null"

@@ -5,7 +5,7 @@
       "description": "Residual correlation for two distinct entities over exactly shared periods.",
       "properties": {
         "correlation": {
-          "description": "Pearson correlation after centring each residual series on the shared dates.",
+          "description": "Pearson correlation centred on shared dates, absent when `reason` is set.",
           "format": "double",
           "type": [
             "number",
@@ -24,7 +24,7 @@
           "type": "integer"
         },
         "reason": {
-          "description": "`insufficient_overlap` for fewer than two dates or `constant_residuals` for\nzero variation, including residuals indistinguishable from numerical noise.",
+          "description": "`insufficient_overlap` for fewer than two dates or `constant_residuals` for\nzero variation, including residuals indistinguishable from numerical noise.\nAbsent when the shared dates support a correlation.",
           "type": [
             "string",
             "null"
@@ -126,7 +126,7 @@
       "type": "integer"
     },
     "mean_absolute_correlation": {
-      "description": "Unweighted mean absolute correlation over the same valid pairs.",
+      "description": "Unweighted mean absolute correlation, absent when `valid_pairs` is zero.",
       "format": "double",
       "type": [
         "number",
@@ -142,7 +142,7 @@
       ]
     },
     "p_value": {
-      "description": "Two-sided asymptotic standard normal probability for the null of independence.",
+      "description": "Two-sided normal probability under independence, absent whenever `cd` is absent.",
       "format": "double",
       "type": [
         "number",

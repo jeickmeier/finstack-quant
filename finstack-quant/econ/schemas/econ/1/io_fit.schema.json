@@ -23,7 +23,7 @@
           "type": "array"
         },
         "total_loss": {
-          "description": "Sum of displaced gross output.",
+          "description": "Total gross output displaced across sectors, in table units.",
           "format": "double",
           "type": "number"
         }
@@ -38,22 +38,22 @@
     },
     "IoMetadata": {
       "additionalProperties": false,
-      "description": "Descriptive information about one national table.",
+      "description": "Provenance and valuation of national or multi-region accounts.\nEvery text field must contain at least one non-whitespace character.",
       "properties": {
         "final_demand_label": {
-          "description": "Name of the final-use aggregate.",
+          "description": "Source label for the total sales to final users.",
           "type": "string"
         },
         "primary_input_label": {
-          "description": "Name of the value-added aggregate.",
+          "description": "Source label for the primary costs outside the intermediate matrix.",
           "type": "string"
         },
         "region": {
-          "description": "Economy or geographical area covered.",
+          "description": "Geographical coverage, matched exactly when comparing periods.",
           "type": "string"
         },
         "source": {
-          "description": "Provider and vintage identifier.",
+          "description": "Source and release of the accounts, retained for provenance.",
           "type": "string"
         },
         "unit": {
@@ -65,7 +65,7 @@
           "type": "string"
         },
         "year": {
-          "description": "Reference calendar year.",
+          "description": "Calendar year of the reported transactions, independent of publication date.",
           "format": "int32",
           "type": "integer"
         }
@@ -273,7 +273,7 @@
         },
         {
           "const": "independent",
-          "description": "Neither linkage exceeds its average.",
+          "description": "Active sector with neither linkage above the corresponding average.",
           "type": "string"
         },
         {
@@ -474,7 +474,7 @@
           "type": "null"
         }
       ],
-      "description": "Counterfactual extraction losses if requested."
+      "description": "Baseline extraction losses, absent unless an extraction was specified."
     },
     "ghosh_inverse": {
       "description": "Supply allocation inverse, related by output scaling on the active sectors.",
@@ -531,7 +531,7 @@
           "type": "null"
         }
       ],
-      "description": "Source and valuation units copied from the table."
+      "description": "Provenance copied from the input table, absent when none was supplied."
     },
     "network": {
       "$ref": "#/$defs/IoNetwork",

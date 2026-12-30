@@ -1,3 +1,6 @@
+//! Examples of a seeded bootstrap threshold test and a smooth transition fit. The latter
+//! supplies a separate driver aligned with the observations for a logistic transition.
+
 pub(super) fn threshold_test() -> crate::ThresholdTestSpec {
     crate::ThresholdTestSpec {
         model: super::series::threshold_example(),

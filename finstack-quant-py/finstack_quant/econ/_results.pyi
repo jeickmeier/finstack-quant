@@ -1,4 +1,16 @@
-"""Typed econometric estimates with native table projections and optional charts."""
+"""Typed econometric estimates, table projections and charts from results.rs.
+
+>>> from finstack_quant import econ
+>>> fit = econ.linear(
+...     [[-2], [-1], [0], [1], [2]],
+...     [0, 0, 2, 3, 5],
+...     {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95},
+... )
+>>> fit.names
+['intercept', 'x']
+>>> econ.LinearFit.from_json(fit.to_json()).names == fit.names
+True
+"""
 
 from __future__ import annotations
 
@@ -10,6 +22,9 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant._wire import econ as _wire
 from finstack_quant.reporting.accessors import (
     LinearFitPlots,
+    LogitFitPlots,
+    RobustFitPlots,
+    QuantileFitPlots,
     EvaluateSignalsFitPlots,
     SignalHorizonPlots,
     ForecastEvaluationPlots,
@@ -41,7 +56,7 @@ class LinearFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("linear_fit.schema.json"))["examples"][0]
     >>> result = econ.LinearFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.LinearFit)
+    >>> result.names == record["names"]
     True
     """
 
@@ -52,7 +67,7 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -68,15 +83,20 @@ class LinearFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         LinearFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the LinearFit contract.
 
@@ -102,7 +122,7 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         int | None
-            The stored cluster count from the native result.
+            Group count for one-way or two-way inference, otherwise None.
 
         Notes
         -----
@@ -117,7 +137,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored coefficients from the native result.
+            One slope per predictor in outcome units per unit of that predictor. The
+            constant, when present, uses outcome units.
 
         Notes
         -----
@@ -127,12 +148,14 @@ class LinearFit(_FactoryOnly):
 
     @property
     def cooks_distance(self) -> list[float | None] | None:
-        """Cook's distances for linear fits, absent for a unit leverage or zero residual scale.
+        """Inspect the influence of each observation on the linear fit.
 
         Returns
         -------
         list[float | None] | None
-            The stored cooks distance from the native result.
+            None if influence diagnostics were unavailable for the fit. Within a returned list, None
+            marks an exact fit, zero scale, leverage close to one or an unrepresentable distance for
+            that row.
 
         Notes
         -----
@@ -147,7 +170,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored covariance from the native result.
+            Square matrix in products of coefficient units. Its diagonal contains the
+            variances used for standard errors.
 
         Notes
         -----
@@ -162,7 +186,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored cutoff from the native result.
+            Tolerance for detecting unresolved directions in the scaled design,
+            independent of the reported confidence level.
 
         Notes
         -----
@@ -177,7 +202,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         _wire.LinearDesign
-            The stored design from the native result.
+            Only "with_intercept" and "through_origin" support econ.predict. "absorbed"
+            and "instrumented" require additional design information.
 
         Notes
         -----
@@ -192,7 +218,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         int | None
-            The stored intersection count from the native result.
+            Count of distinct pairs of cluster codes, or None for other covariance
+            methods.
 
         Notes
         -----
@@ -207,7 +234,7 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored level from the native result.
+            A fraction between zero and one, such as 0.95 for 95% pointwise intervals.
 
         Notes
         -----
@@ -222,7 +249,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[float] | None
-            The stored leverage from the native result.
+            One value per retained row, or None when the design does not provide
+            ordinary regression leverage.
 
         Notes
         -----
@@ -237,7 +265,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[float | None]
-            The stored lower from the native result.
+            One endpoint per name, with None for zero or numerically unresolved
+            variance.
 
         Notes
         -----
@@ -252,7 +281,7 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         _wire.Covariance
-            The stored method from the native result.
+            Covariance rule, including the bandwidth and kernel for HAC inference.
 
         Notes
         -----
@@ -267,7 +296,7 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored n obs from the native result.
+            Length of both rows and residuals after any sample restrictions.
 
         Notes
         -----
@@ -282,7 +311,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[str]
-            The stored names from the native result.
+            Term order used by the coefficient table. Absorbed effects have no separate
+            coefficient entries.
 
         Notes
         -----
@@ -297,7 +327,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         bool
-            The stored negligible residuals from the native result.
+            True when the residual scale makes residual-based diagnostics unreliable
+            even if some residuals are nonzero.
 
         Notes
         -----
@@ -312,7 +343,7 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         int | None
-            The stored other cluster count from the native result.
+            Group count for the second code vector, or None without two-way clustering.
 
         Notes
         -----
@@ -327,7 +358,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[float | None]
-            The stored p values from the native result.
+            One probability per term, with None where the corresponding statistic is
+            unavailable.
 
         Notes
         -----
@@ -342,7 +374,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored rank from the native result.
+            Dimension used to compute residual degrees of freedom. Absorption can make
+            this larger than the number of reported terms.
 
         Notes
         -----
@@ -357,7 +390,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored reference df from the native result.
+            Degrees of freedom for coefficient tests and intervals. These can differ
+            from residual_df under clustering.
 
         Notes
         -----
@@ -372,7 +406,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored residual df from the native result.
+            Number of observations left after accounting for estimated and absorbed
+            directions.
 
         Notes
         -----
@@ -387,7 +422,7 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored residuals from the native result.
+            One value in outcome units per retained row, before any analytic weighting.
 
         Notes
         -----
@@ -402,7 +437,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[int]
-            The stored rows from the native result.
+            Use these indices to align residuals with the original data after singleton
+            removal.
 
         Notes
         -----
@@ -417,7 +453,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored rss from the native result.
+            Unweighted sum across retained rows, including when analytic weights were
+            used for estimation.
 
         Notes
         -----
@@ -432,7 +469,7 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[float | None]
-            The stored statistics from the native result.
+            One value per name, with None for zero or numerically unresolved variance.
 
         Notes
         -----
@@ -447,7 +484,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored std errors from the native result.
+            One value in the units of each coefficient. A zero standard error can
+            coexist with an unavailable test.
 
         Notes
         -----
@@ -462,7 +500,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[float | None]
-            The stored upper from the native result.
+            One endpoint per name, at the same coverage and with the same missing
+            entries as lower.
 
         Notes
         -----
@@ -477,7 +516,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         list[str]
-            The stored warnings from the native result.
+            Messages identifying affected terms or sample limitations. An empty list
+            indicates no warnings were issued.
 
         Notes
         -----
@@ -492,7 +532,8 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         bool
-            The stored weighted from the native result.
+            True even when the caller explicitly supplied unit weights for every
+            observation.
 
         Notes
         -----
@@ -502,12 +543,13 @@ class LinearFit(_FactoryOnly):
 
     @property
     def plot(self) -> LinearFitPlots:
-        """Draw coefficients with the bound chart helper.
+        """Compare slope and intercept estimates with pointwise intervals.
 
         Returns
         -------
         LinearFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. Use residuals or influence on
+            the same helper for diagnostic views.
 
         Notes
         -----
@@ -521,7 +563,9 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of coefficient estimates and inference by term in native order.
+            One row per term with estimate, standard error, signed t statistic, two-
+            sided probability and pointwise limits. Undefined tests and limits are
+            missing.
 
         Raises
         ------
@@ -536,7 +580,9 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of coefficient estimates and inference by term in native order.
+            One row per term with estimate, standard error, signed t statistic, two-
+            sided probability and pointwise limits. Undefined tests and limits are
+            missing.
 
         Raises
         ------
@@ -553,7 +599,9 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of coefficient estimates and inference by term in native order.
+            One row per term with estimate, standard error, signed t statistic, two-
+            sided probability and pointwise limits. Undefined tests and limits are
+            missing.
 
         Raises
         ------
@@ -570,12 +618,1054 @@ class LinearFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of coefficient estimates and inference by term in native order.
+            One row per term with estimate, standard error, signed t statistic, two-
+            sided probability and pointwise limits. Undefined tests and limits are
+            missing.
 
         Raises
         ------
         ValueError
             The stored fields cannot form a rectangular table.
+        ImportError
+            The optional pyarrow package is unavailable.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
+
+class LogitFit(_FactoryOnly):
+    """Binary logistic regression coefficients and fitted event probabilities.
+
+    Obtain this immutable result from econ.logit. The coefficient scale is
+    log odds. To estimate event probabilities on new rows, pass the result
+    to econ.predict_logit with the original slope labels and predictor units.
+
+    Sources
+    -------
+    Friedman, Hastie and Tibshirani (2010), Regularization Paths for Generalized
+    Linear Models via Coordinate Descent. https://doi.org/10.18637/jss.v033.i01
+    The fitted ridge objective here uses a summed loss and Fisher scoring.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> result = econ.logit([], [0, 1, 1, 1], {"names": [], "intercept": True})
+    >>> result.names
+    ['intercept']
+    >>> restored = econ.LogitFit.from_json(result.to_json())
+    >>> restored.n_obs
+    4
+    """
+
+    def __repr__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize this LogitFit to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON of the full result, including fields outside the table.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> LogitFit:
+        """Restore the native LogitFit from JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
+
+        Returns
+        -------
+        LogitFit
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
+
+        Raises
+        ------
+        TypeError
+            The argument is not a string.
+        ValueError
+            If the JSON is malformed or does not meet the LogitFit contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.econ import LogitFit
+        >>> try:
+        ...     LogitFit.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def coefficients(self) -> list[float]:
+        """Read the fitted log-odds coefficients in names order.
+
+        Returns
+        -------
+        list[float]
+            Each slope gives the change in log odds for a one-unit predictor increase
+            holding other predictors fixed. The optional leading constant is the log
+            odds at zero predictors.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def intercept(self) -> bool:
+        """Check whether the fitted model includes a constant.
+
+        Returns
+        -------
+        bool
+            True when the first term is the unpenalized intercept. Omit this term from
+            new predictor rows.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def iterations(self) -> int:
+        """Count the updates used to fit the logistic model.
+
+        Returns
+        -------
+        int
+            Number of damped Fisher scoring steps taken during estimation.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def log_likelihood(self) -> float:
+        """Inspect the log likelihood at the reported coefficients.
+
+        Returns
+        -------
+        float
+            Sum of Bernoulli log probabilities over the training observations, excluding
+            any ridge penalty.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def n_obs(self) -> int:
+        """Count the binary outcomes used in estimation.
+
+        Returns
+        -------
+        int
+            Training sample size, equal to the length of probabilities.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def names(self) -> list[str]:
+        """Identify the terms in the coefficient vector.
+
+        Returns
+        -------
+        list[str]
+            Original predictor names in input column order, preceded by "intercept" when
+            estimated.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def probabilities(self) -> list[float]:
+        """Inspect fitted probabilities of outcome one.
+
+        Returns
+        -------
+        list[float]
+            One number in [0, 1] per training observation, in the supplied row order.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def ridge(self) -> float:
+        """Read the strength of slope regularization.
+
+        Returns
+        -------
+        float
+            Nonnegative multiplier of half the squared slope norm added to the summed
+            negative log likelihood. Zero disables the penalty.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def std_errors(self) -> list[float] | None:
+        """Inspect coefficient uncertainty from inverse Fisher information.
+
+        Returns
+        -------
+        list[float] | None
+            One model-based standard error per term in coefficient units, or None for a
+            fit with penalized slopes. Intercept-only fits retain standard errors even
+            with positive ridge.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def plot(self) -> LogitFitPlots:
+        """Compare logistic regression coefficients on the log-odds scale.
+
+        Returns
+        -------
+        LogitFitPlots
+            Call fit.plot() to draw all terms against a zero reference. Pass
+            ax to use an existing Matplotlib panel. The estimates remain on
+            the log-odds scale when changing the axis label.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """Export logistic regression coefficients on the log-odds scale.
+
+        Returns
+        -------
+        ArrowTable
+            One row per term in names order. The estimate and std_error columns use
+            coefficient units. Standard errors are missing when ridge penalizes slopes.
+
+        Raises
+        ------
+        ValueError
+            Term labels, estimates or available standard errors have incompatible
+            lengths.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Export logistic regression coefficients on the log-odds scale.
+
+        Returns
+        -------
+        pd.DataFrame
+            One row per term in names order. The estimate and std_error columns use
+            coefficient units. Standard errors are missing when ridge penalizes slopes.
+
+        Raises
+        ------
+        ValueError
+            Term labels, estimates or available standard errors have incompatible
+            lengths.
+        ImportError
+            The optional pandas package is unavailable.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Export logistic regression coefficients on the log-odds scale.
+
+        Returns
+        -------
+        pl.DataFrame
+            One row per term in names order. The estimate and std_error columns use
+            coefficient units. Standard errors are missing when ridge penalizes slopes.
+
+        Raises
+        ------
+        ValueError
+            Term labels, estimates or available standard errors have incompatible
+            lengths.
+        ImportError
+            The optional polars package is unavailable.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Export logistic regression coefficients on the log-odds scale.
+
+        Returns
+        -------
+        pyarrow.Table
+            One row per term in names order. The estimate and std_error columns use
+            coefficient units. Standard errors are missing when ridge penalizes slopes.
+
+        Raises
+        ------
+        ValueError
+            Term labels, estimates or available standard errors have incompatible
+            lengths.
+        ImportError
+            The optional pyarrow package is unavailable.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
+
+class RobustFit(_FactoryOnly):
+    """Huber regression estimates, residual scale and final observation weights.
+
+    Obtain this immutable result from econ.robust. Compare weights with
+    residuals to identify observations downweighted by the fit. Use
+    econ.predict_robust for new rows on the original predictor scale.
+
+    Sources
+    -------
+    Huber (1964), Robust Estimation of a Location Parameter.
+    https://doi.org/10.1214/aoms/1177703732
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> result = econ.robust([], [1, 2, 3, 4, 5], {"names": [], "intercept": True})
+    >>> result.names
+    ['intercept']
+    >>> restored = econ.RobustFit.from_json(result.to_json())
+    >>> restored.uncertainty is None
+    True
+    """
+
+    def __repr__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize this RobustFit to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON of the full result, including fields outside the table.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> RobustFit:
+        """Restore the native RobustFit from JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
+
+        Returns
+        -------
+        RobustFit
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
+
+        Raises
+        ------
+        TypeError
+            The argument is not a string.
+        ValueError
+            If the JSON is malformed or does not meet the RobustFit contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.econ import RobustFit
+        >>> try:
+        ...     RobustFit.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def coefficients(self) -> list[float]:
+        """Read the Huber regression coefficients in names order.
+
+        Returns
+        -------
+        list[float]
+            Slopes in response units per original predictor unit. An optional constant
+            in response units precedes the slopes.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def fitted(self) -> list[float]:
+        """Inspect fitted responses on the training sample.
+
+        Returns
+        -------
+        list[float]
+            One estimate in original response units per observation, aligned with
+            residuals and weights.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def intercept(self) -> bool:
+        """Check whether the regression includes a constant.
+
+        Returns
+        -------
+        bool
+            True when the first coefficient is an intercept. Prediction rows supply only
+            the slopes’ predictors.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def iterations(self) -> int:
+        """Count the reweighting steps used by the fit.
+
+        Returns
+        -------
+        int
+            Number of weighted least-squares updates after the initial ordinary
+            least-squares solve.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def n_obs(self) -> int:
+        """Count the observations used in estimation.
+
+        Returns
+        -------
+        int
+            Length of the fitted, residuals and weights vectors, including downweighted
+            rows.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def names(self) -> list[str]:
+        """Identify the terms in the coefficient vector.
+
+        Returns
+        -------
+        list[str]
+            Original slope labels in predictor order with "intercept" prepended when a
+            constant was estimated.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def residuals(self) -> list[float]:
+        """Inspect signed training errors on the original scale.
+
+        Returns
+        -------
+        list[float]
+            Observed minus fitted response in input row order. Positive entries indicate
+            underprediction.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def scale(self) -> float:
+        """Read the residual scale used for Huber weighting.
+
+        Returns
+        -------
+        float
+            Median absolute residual about zero divided by the standard normal 75th
+            percentile, in response units.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def uncertainty(self) -> _wire.BootstrapFit | None:
+        """Inspect the requested bootstrap and its pointwise inference.
+
+        Returns
+        -------
+        _wire.BootstrapFit | None
+            None without resampling. Draw statuses remain available even when fewer than
+            two draws succeed or more than 5% fail. In that case standard errors and
+            percentile limits are unavailable. Supported summaries follow names order.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def weights(self) -> list[float]:
+        """Inspect the final influence weights for training observations.
+
+        Returns
+        -------
+        list[float]
+            One dimensionless weight in (0, 1] per residual. Values below one downweight
+            observations beyond the Huber threshold at the final scale.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def plot(self) -> RobustFitPlots:
+        """Compare Huber regression coefficients in their original units.
+
+        Returns
+        -------
+        RobustFitPlots
+            Call fit.plot() to draw the fitted coefficients against a zero
+            reference. Pass ax to use an existing Matplotlib panel.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """Export Huber regression coefficients and bootstrap intervals.
+
+        Returns
+        -------
+        ArrowTable
+            One row per term in names order. The estimate, std_error, lower and upper
+            columns use coefficient units. Errors and limits are missing without
+            supported bootstrap inference.
+
+        Raises
+        ------
+        ValueError
+            Term labels, estimates or available bootstrap summaries have incompatible
+            lengths.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Export Huber regression coefficients and bootstrap intervals.
+
+        Returns
+        -------
+        pd.DataFrame
+            One row per term in names order. The estimate, std_error, lower and upper
+            columns use coefficient units. Errors and limits are missing without
+            supported bootstrap inference.
+
+        Raises
+        ------
+        ValueError
+            Term labels, estimates or available bootstrap summaries have incompatible
+            lengths.
+        ImportError
+            The optional pandas package is unavailable.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Export Huber regression coefficients and bootstrap intervals.
+
+        Returns
+        -------
+        pl.DataFrame
+            One row per term in names order. The estimate, std_error, lower and upper
+            columns use coefficient units. Errors and limits are missing without
+            supported bootstrap inference.
+
+        Raises
+        ------
+        ValueError
+            Term labels, estimates or available bootstrap summaries have incompatible
+            lengths.
+        ImportError
+            The optional polars package is unavailable.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Export Huber regression coefficients and bootstrap intervals.
+
+        Returns
+        -------
+        pyarrow.Table
+            One row per term in names order. The estimate, std_error, lower and upper
+            columns use coefficient units. Errors and limits are missing without
+            supported bootstrap inference.
+
+        Raises
+        ------
+        ValueError
+            Term labels, estimates or available bootstrap summaries have incompatible
+            lengths.
+        ImportError
+            The optional pyarrow package is unavailable.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
+
+class QuantileFit(_FactoryOnly):
+    """Conditional quantile estimates and solver diagnostics by probability.
+
+    Obtain this immutable result from econ.quantile. Each probability has
+    its own regression. Check crossings before using fitted values as ordered
+    endpoints. For new observations, econ.predict_quantile reports crossings
+    on the prediction sample.
+
+    Sources
+    -------
+    Koenker and Bassett (1978), Regression Quantiles.
+    https://doi.org/10.2307/1913643
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> spec = {"names": [], "intercept": True, "quantiles": [0.25, 0.5, 0.75]}
+    >>> result = econ.quantile([], [0, 1, 3, 5, 100], spec)
+    >>> result.quantiles
+    [0.25, 0.5, 0.75]
+    >>> restored = econ.QuantileFit.from_json(result.to_json())
+    >>> restored.names
+    ['intercept']
+    """
+
+    def __repr__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize this QuantileFit to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON of the full result, including fields outside the table.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> QuantileFit:
+        """Restore the native QuantileFit from JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
+
+        Returns
+        -------
+        QuantileFit
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
+
+        Raises
+        ------
+        TypeError
+            The argument is not a string.
+        ValueError
+            If the JSON is malformed or does not meet the QuantileFit contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.econ import QuantileFit
+        >>> try:
+        ...     QuantileFit.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def coefficients(self) -> list[list[float]]:
+        """Read one coefficient vector per fitted quantile.
+
+        Returns
+        -------
+        list[list[float]]
+            Rows follow quantiles and columns follow names. Slopes use response units
+            per original predictor unit and the optional constant uses response units.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def crossings(self) -> int:
+        """Count inversions of adjacent fitted quantiles in the training data.
+
+        Returns
+        -------
+        int
+            Total over observations and adjacent probability pairs, excluding numerical
+            ties. A single row can contribute several inversions.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def duality_gaps(self) -> list[float]:
+        """Compare each fitted loss with its dual bound.
+
+        Returns
+        -------
+        list[float]
+            Absolute gap in response units for each probability in quantiles order.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def feasibility(self) -> list[float]:
+        """Inspect the largest normalized constraint violation at each quantile.
+
+        Returns
+        -------
+        list[float]
+            One dimensionless value per probability, accounting for the decomposition of
+            residuals into positive and negative parts.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def fitted(self) -> list[list[float]]:
+        """Inspect the conditional quantiles at the training predictors.
+
+        Returns
+        -------
+        list[list[float]]
+            Rows follow quantiles and columns follow the n_obs input observations.
+            Values use original response units and retain any crossings.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def intercept(self) -> bool:
+        """Check whether every quantile regression includes a constant.
+
+        Returns
+        -------
+        bool
+            True when the first column of coefficients holds the quantile-specific
+            intercepts.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def iterations(self) -> list[int]:
+        """Count interior-point steps for each fitted probability.
+
+        Returns
+        -------
+        list[int]
+            Iteration counts in quantiles order. Exact intercept-only fits use zero
+            iterations.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def n_obs(self) -> int:
+        """Count the observations shared across all fitted quantiles.
+
+        Returns
+        -------
+        int
+            Number of columns in each of the fitted and residuals matrices.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def names(self) -> list[str]:
+        """Identify the shared coefficient columns across quantiles.
+
+        Returns
+        -------
+        list[str]
+            Original slope labels in input order with "intercept" first when fitted.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def objectives(self) -> list[float]:
+        """Inspect the asymmetric absolute loss at each fitted quantile.
+
+        Returns
+        -------
+        list[float]
+            Sum across training rows in response units for each probability. Positive
+            residuals receive weight equal to the probability and negative residual
+            magnitudes receive its complement.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def quantiles(self) -> list[float]:
+        """Identify the probabilities indexing the fit.
+
+        Returns
+        -------
+        list[float]
+            Strictly increasing fractions in (0, 1) shared by coefficients, fitted
+            responses, residuals and solver diagnostics.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def residuals(self) -> list[list[float]]:
+        """Inspect signed errors for every fitted quantile.
+
+        Returns
+        -------
+        list[list[float]]
+            Observed minus fitted response in original units. Rows index probabilities
+            and columns index training observations in their original order.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def uncertainty(self) -> _wire.BootstrapFit | None:
+        """Inspect joint resampling outcomes and pointwise coefficient intervals.
+
+        Returns
+        -------
+        _wire.BootstrapFit | None
+            None without resampling. Summary vectors list every term at each probability
+            before the next probability. Draw statuses remain available when fewer than
+            two draws succeed or more than 5% fail and inference is suppressed.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def plot(self) -> QuantileFitPlots:
+        """Compare coefficient estimates across the fitted quantiles.
+
+        Returns
+        -------
+        QuantileFitPlots
+            Call fit.plot() to draw all terms grouped by probability. Pass a
+            label from names as term to isolate one coefficient, or supply ax
+            to draw on an existing Matplotlib panel.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """Export quantile regression coefficients and bootstrap intervals.
+
+        Returns
+        -------
+        ArrowTable
+            One row per quantile and term in increasing probability then names order.
+            The estimate, std_error, lower and upper columns use coefficient units.
+            Errors and limits are missing without supported bootstrap inference.
+
+        Raises
+        ------
+        ValueError
+            Coefficient or bootstrap dimensions disagree with the quantile and term
+            counts, or the table size overflows.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Export quantile regression coefficients and bootstrap intervals.
+
+        Returns
+        -------
+        pd.DataFrame
+            One row per quantile and term in increasing probability then names order.
+            The estimate, std_error, lower and upper columns use coefficient units.
+            Errors and limits are missing without supported bootstrap inference.
+
+        Raises
+        ------
+        ValueError
+            Coefficient or bootstrap dimensions disagree with the quantile and term
+            counts, or the table size overflows.
+        ImportError
+            The optional pandas package is unavailable.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Export quantile regression coefficients and bootstrap intervals.
+
+        Returns
+        -------
+        pl.DataFrame
+            One row per quantile and term in increasing probability then names order.
+            The estimate, std_error, lower and upper columns use coefficient units.
+            Errors and limits are missing without supported bootstrap inference.
+
+        Raises
+        ------
+        ValueError
+            Coefficient or bootstrap dimensions disagree with the quantile and term
+            counts, or the table size overflows.
+        ImportError
+            The optional polars package is unavailable.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Export quantile regression coefficients and bootstrap intervals.
+
+        Returns
+        -------
+        pyarrow.Table
+            One row per quantile and term in increasing probability then names order.
+            The estimate, std_error, lower and upper columns use coefficient units.
+            Errors and limits are missing without supported bootstrap inference.
+
+        Raises
+        ------
+        ValueError
+            Coefficient or bootstrap dimensions disagree with the quantile and term
+            counts, or the table size overflows.
         ImportError
             The optional pyarrow package is unavailable.
         """
@@ -594,7 +1684,7 @@ class IvFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("iv_fit.schema.json"))["examples"][0]
     >>> result = econ.IvFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.IvFit)
+    >>> result.fit.names == record["fit"]["names"]
     True
     """
 
@@ -605,7 +1695,7 @@ class IvFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -621,15 +1711,20 @@ class IvFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         IvFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the IvFit contract.
 
@@ -655,7 +1750,8 @@ class IvFit(_FactoryOnly):
         Returns
         -------
         _wire.InstrumentTest
-            The stored first stage from the native result.
+            Instrument relevance test with its reference distribution, degrees of
+            freedom and probability when available.
 
         Notes
         -----
@@ -670,7 +1766,8 @@ class IvFit(_FactoryOnly):
         Returns
         -------
         LinearFit
-            The stored fit from the native result.
+            Structural regression result with an instrumented design. Use its residuals
+            to inspect structural errors.
 
         Notes
         -----
@@ -685,7 +1782,8 @@ class IvFit(_FactoryOnly):
         Returns
         -------
         _wire.PanelSummary | None
-            The stored panel from the native result.
+            Retained and excluded row indices and absorption diagnostics, or None for a
+            cross-sectional regression.
 
         Notes
         -----
@@ -700,7 +1798,8 @@ class IvFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored partial r squared from the native result.
+            Unitless partial fit measure for the first stage, conditional on the
+            included controls.
 
         Notes
         -----
@@ -710,12 +1809,13 @@ class IvFit(_FactoryOnly):
 
     @property
     def plot(self) -> IvFitPlots:
-        """Draw instrumental-variable estimates with pointwise intervals.
+        """Inspect the instrumented regression and its intervals.
 
         Returns
         -------
         IvFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The chart uses second-stage
+            estimates from fit.
 
         Notes
         -----
@@ -729,7 +1829,8 @@ class IvFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of coefficient estimates and inference by term in native order.
+            One row per structural coefficient, with standard errors and pointwise
+            inference. See first_stage separately for instrument relevance.
 
         Raises
         ------
@@ -744,7 +1845,8 @@ class IvFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of coefficient estimates and inference by term in native order.
+            One row per structural coefficient, with standard errors and pointwise
+            inference. See first_stage separately for instrument relevance.
 
         Raises
         ------
@@ -761,7 +1863,8 @@ class IvFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of coefficient estimates and inference by term in native order.
+            One row per structural coefficient, with standard errors and pointwise
+            inference. See first_stage separately for instrument relevance.
 
         Raises
         ------
@@ -778,7 +1881,8 @@ class IvFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of coefficient estimates and inference by term in native order.
+            One row per structural coefficient, with standard errors and pointwise
+            inference. See first_stage separately for instrument relevance.
 
         Raises
         ------
@@ -802,7 +1906,7 @@ class FeFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("fe_fit.schema.json"))["examples"][0]
     >>> result = econ.FeFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.FeFit)
+    >>> result.fit.names == record["fit"]["names"]
     True
     """
 
@@ -813,7 +1917,7 @@ class FeFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -829,15 +1933,20 @@ class FeFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         FeFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the FeFit contract.
 
@@ -863,7 +1972,8 @@ class FeFit(_FactoryOnly):
         Returns
         -------
         list[int]
-            The stored entities from the native result.
+            One integer identifier per entry of fit.rows. Repeated codes identify
+            observations on the same entity.
 
         Notes
         -----
@@ -878,7 +1988,8 @@ class FeFit(_FactoryOnly):
         Returns
         -------
         LinearFit
-            The stored fit from the native result.
+            Slope estimates after absorption. The fitted effects have no separate
+            entries in fit.names.
 
         Notes
         -----
@@ -893,7 +2004,8 @@ class FeFit(_FactoryOnly):
         Returns
         -------
         _wire.PanelSummary
-            The stored panel from the native result.
+            Absorption diagnostics and source indices linking the fitted sample to the
+            original panel.
 
         Notes
         -----
@@ -908,7 +2020,7 @@ class FeFit(_FactoryOnly):
         Returns
         -------
         list[int]
-            The stored periods from the native result.
+            One integer date per entry of fit.rows, aligned with entities.
 
         Notes
         -----
@@ -923,7 +2035,8 @@ class FeFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored residual tolerances from the native result.
+            Numerical thresholds aligned with fit.residuals for assessing whether each
+            residual is distinguishable from zero.
 
         Notes
         -----
@@ -933,12 +2046,13 @@ class FeFit(_FactoryOnly):
 
     @property
     def plot(self) -> FeFitPlots:
-        """Draw fixed-effects estimates or inspect residuals by entity.
+        """Inspect slopes after absorbing fixed effects.
 
         Returns
         -------
         FeFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. Use residuals for a breakdown
+            by entity.
 
         Notes
         -----
@@ -952,7 +2066,8 @@ class FeFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of coefficient estimates and inference by term in native order.
+            One row per retained slope, with standard errors and pointwise inference.
+            Absorbed effects have no rows.
 
         Raises
         ------
@@ -967,7 +2082,8 @@ class FeFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of coefficient estimates and inference by term in native order.
+            One row per retained slope, with standard errors and pointwise inference.
+            Absorbed effects have no rows.
 
         Raises
         ------
@@ -984,7 +2100,8 @@ class FeFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of coefficient estimates and inference by term in native order.
+            One row per retained slope, with standard errors and pointwise inference.
+            Absorbed effects have no rows.
 
         Raises
         ------
@@ -1001,7 +2118,8 @@ class FeFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of coefficient estimates and inference by term in native order.
+            One row per retained slope, with standard errors and pointwise inference.
+            Absorbed effects have no rows.
 
         Raises
         ------
@@ -1025,7 +2143,7 @@ class RollingFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("rolling_fit.schema.json"))["examples"][0]
     >>> result = econ.RollingFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.RollingFit)
+    >>> result.end_periods == record["end_periods"]
     True
     """
 
@@ -1036,7 +2154,7 @@ class RollingFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -1052,15 +2170,20 @@ class RollingFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         RollingFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the RollingFit contract.
 
@@ -1086,7 +2209,8 @@ class RollingFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored coefficients from the native result.
+            Rows follow end_periods and columns follow names. Values use each window’s
+            original predictor and outcome scales.
 
         Notes
         -----
@@ -1101,7 +2225,8 @@ class RollingFit(_FactoryOnly):
         Returns
         -------
         list[int]
-            The stored end periods from the native result.
+            One period ordinal per completed window, aligned with the rows of
+            coefficients.
 
         Notes
         -----
@@ -1116,7 +2241,7 @@ class RollingFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored level from the native result.
+            Fraction between zero and one used for both endpoints in every window.
 
         Notes
         -----
@@ -1126,12 +2251,13 @@ class RollingFit(_FactoryOnly):
 
     @property
     def lower(self) -> list[list[float | None]]:
-        """Lower pointwise confidence limits, null for unresolved variance.
+        """Lower pointwise confidence limits, None for unresolved variance.
 
         Returns
         -------
         list[list[float | None]]
-            The stored lower from the native result.
+            Window-by-term matrix with None where a coefficient variance is zero or
+            unresolved.
 
         Notes
         -----
@@ -1146,7 +2272,8 @@ class RollingFit(_FactoryOnly):
         Returns
         -------
         list[str]
-            The stored names from the native result.
+            Labels shared by every window, including the constant when the model uses
+            one.
 
         Notes
         -----
@@ -1161,7 +2288,8 @@ class RollingFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored std errors from the native result.
+            Matrix matching coefficients in shape and units, with a separate
+            uncertainty estimate for each window.
 
         Notes
         -----
@@ -1171,12 +2299,12 @@ class RollingFit(_FactoryOnly):
 
     @property
     def upper(self) -> list[list[float | None]]:
-        """Upper pointwise confidence limits, null for unresolved variance.
+        """Upper pointwise confidence limits, None for unresolved variance.
 
         Returns
         -------
         list[list[float | None]]
-            The stored upper from the native result.
+            Window-by-term matrix with missing entries at the same positions as lower.
 
         Notes
         -----
@@ -1186,12 +2314,13 @@ class RollingFit(_FactoryOnly):
 
     @property
     def plot(self) -> RollingFitPlots:
-        """Draw rolling coefficient with the bound chart helper.
+        """Track a coefficient across rolling estimation windows.
 
         Returns
         -------
         RollingFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The chart aligns each estimate
+            and its HAC band with the window end.
 
         Notes
         -----
@@ -1205,7 +2334,8 @@ class RollingFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of coefficient estimates by window end period in original units in native order.
+            One row per completed window. The inclusive end_period ordinal precedes
+            coefficient columns in names order.
 
         Raises
         ------
@@ -1220,7 +2350,8 @@ class RollingFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of coefficient estimates by window end period in original units in native order.
+            One row per completed window. The inclusive end_period ordinal precedes
+            coefficient columns in names order.
 
         Raises
         ------
@@ -1237,7 +2368,8 @@ class RollingFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of coefficient estimates by window end period in original units in native order.
+            One row per completed window. The inclusive end_period ordinal precedes
+            coefficient columns in names order.
 
         Raises
         ------
@@ -1254,7 +2386,8 @@ class RollingFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of coefficient estimates by window end period in original units in native order.
+            One row per completed window. The inclusive end_period ordinal precedes
+            coefficient columns in names order.
 
         Raises
         ------
@@ -1278,7 +2411,7 @@ class CorrelogramFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("correlogram_fit.schema.json"))["examples"][0]
     >>> result = econ.CorrelogramFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.CorrelogramFit)
+    >>> result.pair_counts == record["pair_counts"]
     True
     """
 
@@ -1289,7 +2422,7 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -1305,15 +2438,20 @@ class CorrelogramFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         CorrelogramFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the CorrelogramFit contract.
 
@@ -1339,7 +2477,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored acf from the native result.
+            Unitless sequence beginning at one. Check pair_counts before interpreting a
+            zero at a later lag.
 
         Notes
         -----
@@ -1354,7 +2493,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored autocovariance from the native result.
+            Lag sequence in squared series units. Missing calendar pairs contribute
+            zero to the sum.
 
         Notes
         -----
@@ -1364,12 +2504,12 @@ class CorrelogramFit(_FactoryOnly):
 
     @property
     def bandwidth(self) -> int:
-        """Maximum included lag in the long-run covariance.
+        """Kernel bandwidth used to estimate long-run covariance.
 
         Returns
         -------
         int
-            The stored bandwidth from the native result.
+            Bandwidth in observation periods. Zero uses only contemporaneous products.
 
         Notes
         -----
@@ -1384,7 +2524,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         list[float] | None
-            The stored cross correlation from the native result.
+            Sequence centered at lag zero. Positive lags pair the primary value with an
+            earlier second value. None for one series.
 
         Notes
         -----
@@ -1399,7 +2540,7 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         bool
-            The stored demean from the native result.
+            True when each series was centered using its own sample mean.
 
         Notes
         -----
@@ -1414,7 +2555,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored df from the native result.
+            Reference degrees of freedom for the Ljung–Box test, even if gaps suppress
+            the statistic.
 
         Notes
         -----
@@ -1429,7 +2571,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         _wire.HacKernel
-            The stored kernel from the native result.
+            Kernel name for the HAC estimate. It does not change the raw
+            autocovariances.
 
         Notes
         -----
@@ -1444,7 +2587,7 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         float | None
-            The stored ljung box from the native result.
+            Joint test statistic, or None when calendar gaps preclude the test.
 
         Notes
         -----
@@ -1459,7 +2602,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored long run covariance from the native result.
+            One-by-one or two-by-two matrix with entries in products of the original
+            series units.
 
         Notes
         -----
@@ -1474,7 +2618,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored n obs from the native result.
+            Count of observed rows, including the first date even when later calendar
+            dates are missing.
 
         Notes
         -----
@@ -1489,7 +2634,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         float | None
-            The stored p value from the native result.
+            Probability under the Ljung–Box null, or None when ljung_box is
+            unavailable.
 
         Notes
         -----
@@ -1504,7 +2650,7 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored pacf from the native result.
+            One value per nonnegative lag, using the same calendar moments as acf.
 
         Notes
         -----
@@ -1519,7 +2665,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         list[int]
-            The stored pair counts from the native result.
+            Counts indexed by calendar lag. Lag zero counts all rows and an unsupported
+            lag has count zero.
 
         Notes
         -----
@@ -1534,7 +2681,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         str | None
-            The stored unavailable from the native result.
+            Explanation for missing Ljung–Box inference, or None when the test is
+            available.
 
         Notes
         -----
@@ -1544,12 +2692,13 @@ class CorrelogramFit(_FactoryOnly):
 
     @property
     def plot(self) -> CorrelogramFitPlots:
-        """Draw correlogram with the bound chart helper.
+        """Inspect serial dependence at positive calendar lags.
 
         Returns
         -------
         CorrelogramFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The chart includes the
+            Ljung–Box test when available.
 
         Notes
         -----
@@ -1563,7 +2712,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of pair counts, covariance and correlations by calendar lag including zero in native order.
+            One row per lag from zero upward with pair count, ACF, PACF and
+            autocovariance in squared series units.
 
         Raises
         ------
@@ -1578,7 +2728,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of pair counts, covariance and correlations by calendar lag including zero in native order.
+            One row per lag from zero upward with pair count, ACF, PACF and
+            autocovariance in squared series units.
 
         Raises
         ------
@@ -1595,7 +2746,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of pair counts, covariance and correlations by calendar lag including zero in native order.
+            One row per lag from zero upward with pair count, ACF, PACF and
+            autocovariance in squared series units.
 
         Raises
         ------
@@ -1612,7 +2764,8 @@ class CorrelogramFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of pair counts, covariance and correlations by calendar lag including zero in native order.
+            One row per lag from zero upward with pair count, ACF, PACF and
+            autocovariance in squared series units.
 
         Raises
         ------
@@ -1636,7 +2789,7 @@ class DidFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("did_fit.schema.json"))["examples"][0]
     >>> result = econ.DidFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.DidFit)
+    >>> result.observations == record["observations"]
     True
     """
 
@@ -1647,7 +2800,7 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -1663,15 +2816,20 @@ class DidFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         DidFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the DidFit contract.
 
@@ -1697,7 +2855,8 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         list[_wire.DidCell]
-            The stored cells from the native result.
+            Individual contrasts against the reference period, including the signed
+            distance from adoption.
 
         Notes
         -----
@@ -1712,7 +2871,8 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored controls from the native result.
+            Count of comparison entities, shared across the reported cohort and event
+            contrasts.
 
         Notes
         -----
@@ -1727,7 +2887,8 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored covariance from the native result.
+            Square matrix in cell, event and aggregate order. Check the individual
+            estimates for inference availability.
 
         Notes
         -----
@@ -1742,7 +2903,8 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         list[_wire.DidEvent]
-            The stored events from the native result.
+            Event records with supporting cohorts and unit counts. Unsupported horizons
+            are omitted.
 
         Notes
         -----
@@ -1757,7 +2919,8 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored level from the native result.
+            Probability between zero and one shared by the cell, event and aggregate
+            intervals.
 
         Notes
         -----
@@ -1772,7 +2935,7 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         list[str]
-            The stored names from the native result.
+            Row and column labels for covariance, ending with the overall effect.
 
         Notes
         -----
@@ -1787,7 +2950,7 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored observations from the native result.
+            Panel row count across both treated and never-treated units.
 
         Notes
         -----
@@ -1802,7 +2965,7 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         _wire.DidEstimate
-            The stored simple from the native result.
+            Overall effect in outcome units with uncertainty fields where supported.
 
         Notes
         -----
@@ -1817,7 +2980,8 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored units from the native result.
+            Entity count across the full panel, counting each entity once regardless of
+            observation count.
 
         Notes
         -----
@@ -1827,12 +2991,13 @@ class DidFit(_FactoryOnly):
 
     @property
     def plot(self) -> DidFitPlots:
-        """Draw event study with the bound chart helper.
+        """Inspect event-time effects around staggered adoption.
 
         Returns
         -------
         DidFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The chart places supported
+            horizons relative to the adoption date.
 
         Notes
         -----
@@ -1846,7 +3011,8 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of event-time contrasts with nullable uncertainty in outcome units in native order.
+            One row per supported event time with the estimate, standard error and
+            limits in outcome units. Unsupported inference is missing.
 
         Raises
         ------
@@ -1861,7 +3027,8 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of event-time contrasts with nullable uncertainty in outcome units in native order.
+            One row per supported event time with the estimate, standard error and
+            limits in outcome units. Unsupported inference is missing.
 
         Raises
         ------
@@ -1878,7 +3045,8 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of event-time contrasts with nullable uncertainty in outcome units in native order.
+            One row per supported event time with the estimate, standard error and
+            limits in outcome units. Unsupported inference is missing.
 
         Raises
         ------
@@ -1895,7 +3063,8 @@ class DidFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of event-time contrasts with nullable uncertainty in outcome units in native order.
+            One row per supported event time with the estimate, standard error and
+            limits in outcome units. Unsupported inference is missing.
 
         Raises
         ------
@@ -1919,7 +3088,7 @@ class GarchFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("garch_fit.schema.json"))["examples"][0]
     >>> result = econ.GarchFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.GarchFit)
+    >>> result.n_obs == record["n_obs"]
     True
     """
 
@@ -1930,7 +3099,7 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -1946,15 +3115,20 @@ class GarchFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         GarchFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the GarchFit contract.
 
@@ -1980,7 +3154,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored alpha from the native result.
+            Shock response in the variance recursion for GARCH and GJR, or the log-
+            variance recursion for EGARCH.
 
         Notes
         -----
@@ -1995,7 +3170,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored beta from the native result.
+            Persistence coefficient on the preceding variance state, on the log scale
+            for EGARCH.
 
         Notes
         -----
@@ -2010,7 +3186,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         float | None
-            The stored gamma from the native result.
+            Asymmetry parameter specific to the fitted model, or None for symmetric
+            GARCH.
 
         Notes
         -----
@@ -2025,7 +3202,7 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored iterations from the native result.
+            Count for the selected solution alone. Other starting points are excluded.
 
         Notes
         -----
@@ -2040,7 +3217,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored log likelihood from the native result.
+            Conditional maximized log likelihood, including the contribution at the
+            fixed initial variance.
 
         Notes
         -----
@@ -2055,7 +3233,7 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored mean from the native result.
+            Per-observation location in the same units as the input series.
 
         Notes
         -----
@@ -2070,7 +3248,7 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored n obs from the native result.
+            Length of both variance and standardized_residuals.
 
         Notes
         -----
@@ -2085,7 +3263,7 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         list[str]
-            The stored names from the native result.
+            Labels for free parameters only, aligned with std_errors when available.
 
         Notes
         -----
@@ -2100,7 +3278,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored next variance from the native result.
+            One-step variance forecast in squared observation units, separate from the
+            in-sample variance path.
 
         Notes
         -----
@@ -2115,7 +3294,7 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         float | None
-            The stored nu from the native result.
+            Tail parameter for Student-t shocks, or None for Gaussian shocks.
 
         Notes
         -----
@@ -2130,7 +3309,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored omega from the native result.
+            Constant term in the conditional variance recursion, on a logarithmic scale
+            only for EGARCH.
 
         Notes
         -----
@@ -2145,7 +3325,7 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored persistence from the native result.
+            Dimensionless persistence measure for the selected variance model.
 
         Notes
         -----
@@ -2160,7 +3340,7 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         _wire.GarchSpec
-            The stored spec from the native result.
+            Fitted model family, shock distribution and mean convention.
 
         Notes
         -----
@@ -2175,7 +3355,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored standardized residuals from the native result.
+            Dimensionless shocks in chronological order, including the initialization
+            row.
 
         Notes
         -----
@@ -2190,7 +3371,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         list[float] | None
-            The stored std errors from the native result.
+            Uncertainty in the corresponding parameter units, or None for the entire
+            vector when unavailable.
 
         Notes
         -----
@@ -2205,7 +3387,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored variance from the native result.
+            Chronological variance path in squared observation units, including for
+            EGARCH.
 
         Notes
         -----
@@ -2215,12 +3398,13 @@ class GarchFit(_FactoryOnly):
 
     @property
     def plot(self) -> GarchFitPlots:
-        """Draw conditional variance with the bound chart helper.
+        """Track conditional variance through time.
 
         Returns
         -------
         GarchFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The chart can include future
+            variance estimates alongside the fitted path.
 
         Notes
         -----
@@ -2234,7 +3418,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of in-sample conditional variances and standardized residuals by observation in native order.
+            Zero-based row index, variance in squared observation units and
+            dimensionless standardized residual, including the initial row.
 
         Raises
         ------
@@ -2249,7 +3434,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of in-sample conditional variances and standardized residuals by observation in native order.
+            Zero-based row index, variance in squared observation units and
+            dimensionless standardized residual, including the initial row.
 
         Raises
         ------
@@ -2266,7 +3452,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of in-sample conditional variances and standardized residuals by observation in native order.
+            Zero-based row index, variance in squared observation units and
+            dimensionless standardized residual, including the initial row.
 
         Raises
         ------
@@ -2283,7 +3470,8 @@ class GarchFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of in-sample conditional variances and standardized residuals by observation in native order.
+            Zero-based row index, variance in squared observation units and
+            dimensionless standardized residual, including the initial row.
 
         Raises
         ------
@@ -2307,7 +3495,7 @@ class RegimeFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("regime_fit.schema.json"))["examples"][0]
     >>> result = econ.RegimeFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.RegimeFit)
+    >>> result.train_rows == record["train_rows"]
     True
     """
 
@@ -2318,7 +3506,7 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -2334,15 +3522,20 @@ class RegimeFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         RegimeFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the RegimeFit contract.
 
@@ -2368,7 +3561,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored coefficients from the native result.
+            Two rows ordered by the state mean at training-average predictors, with
+            columns labelled by terms.
 
         Notes
         -----
@@ -2383,7 +3577,7 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored durations from the native result.
+            One expected duration per state under the fitted transition matrix.
 
         Notes
         -----
@@ -2398,7 +3592,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored filtered from the native result.
+            One pair per modeled row, conditional on observations through that row and
+            the fitted parameters.
 
         Notes
         -----
@@ -2413,7 +3608,7 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored first from the native result.
+            Input row corresponding to the first probability pair in each path.
 
         Notes
         -----
@@ -2428,7 +3623,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored iterations from the native result.
+            Optimizer step count for the selected fit, excluding the other candidate
+            starts.
 
         Notes
         -----
@@ -2443,7 +3639,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored log likelihood from the native result.
+            Training score conditional on lag history. Holdout measurements do not
+            contribute.
 
         Notes
         -----
@@ -2458,7 +3655,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored means from the native result.
+            Two fitted levels evaluated at the same training reference point, in state
+            order.
 
         Notes
         -----
@@ -2473,7 +3671,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored predicted from the native result.
+            One pair per modeled row, before the measurement update. Parameters use the
+            entire training sample.
 
         Notes
         -----
@@ -2488,7 +3687,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored smoothed from the native result.
+            One pair per modeled row. Later observations can change these historical
+            probabilities.
 
         Notes
         -----
@@ -2503,7 +3703,7 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         list[str]
-            The stored terms from the native result.
+            Column labels shared by both state equations in coefficients.
 
         Notes
         -----
@@ -2518,7 +3718,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored train rows from the native result.
+            Input count up to the training cutoff. The next row starts the fixed-
+            parameter holdout.
 
         Notes
         -----
@@ -2533,7 +3734,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         list[_wire.TransitionItem]
-            The stored transition from the native result.
+            Two-by-two matrix. Each row gives the next-state distribution conditional
+            on the current state.
 
         Notes
         -----
@@ -2548,7 +3750,7 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored variances from the native result.
+            One variance per state, before mixing over state probabilities.
 
         Notes
         -----
@@ -2558,12 +3760,13 @@ class RegimeFit(_FactoryOnly):
 
     @property
     def plot(self) -> RegimeFitPlots:
-        """Draw regime probability with the bound chart helper.
+        """Inspect the probability of a selected Markov state.
 
         Returns
         -------
         RegimeFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The default view uses filtered
+            probabilities. Smoothing also uses later data.
 
         Notes
         -----
@@ -2577,7 +3780,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of two-state probabilities by zero-based modeled row in native order.
+            One row per modeled date starting at first, with predicted, filtered and
+            smoothed probabilities for each of the two states.
 
         Raises
         ------
@@ -2592,7 +3796,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of two-state probabilities by zero-based modeled row in native order.
+            One row per modeled date starting at first, with predicted, filtered and
+            smoothed probabilities for each of the two states.
 
         Raises
         ------
@@ -2609,7 +3814,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of two-state probabilities by zero-based modeled row in native order.
+            One row per modeled date starting at first, with predicted, filtered and
+            smoothed probabilities for each of the two states.
 
         Raises
         ------
@@ -2626,7 +3832,8 @@ class RegimeFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of two-state probabilities by zero-based modeled row in native order.
+            One row per modeled date starting at first, with predicted, filtered and
+            smoothed probabilities for each of the two states.
 
         Raises
         ------
@@ -2650,7 +3857,7 @@ class PcaFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("pca_fit.schema.json"))["examples"][0]
     >>> result = econ.PcaFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.PcaFit)
+    >>> result.components == record["components"]
     True
     """
 
@@ -2661,7 +3868,7 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -2677,15 +3884,20 @@ class PcaFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         PcaFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the PcaFit contract.
 
@@ -2711,7 +3923,8 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored center offsets from the native result.
+            One correction per series. Project with both centering parts to preserve
+            small differences around large levels.
 
         Notes
         -----
@@ -2726,7 +3939,8 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored center origins from the native result.
+            One reference level per series, paired with center_offsets for stable
+            centering.
 
         Notes
         -----
@@ -2741,7 +3955,7 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored components from the native result.
+            Number of columns in scores and loadings after truncation.
 
         Notes
         -----
@@ -2756,7 +3970,7 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored eigenvalues from the native result.
+            Variance per retained axis in the squared units of the transformed data.
 
         Notes
         -----
@@ -2771,7 +3985,8 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored explained variance from the native result.
+            Fractions of total variance, which can sum to less than one after
+            truncation.
 
         Notes
         -----
@@ -2786,7 +4001,8 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored loadings from the native result.
+            Rows follow names and columns follow component order, beginning with the
+            leading axis.
 
         Notes
         -----
@@ -2801,7 +4017,7 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored means from the native result.
+            One mean per series before any division by the training scale.
 
         Notes
         -----
@@ -2816,7 +4032,7 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored n obs from the native result.
+            Number of training rows in scores and residuals.
 
         Notes
         -----
@@ -2831,7 +4047,7 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         list[str]
-            The stored names from the native result.
+            Series order shared by the centering vectors, scales and loading rows.
 
         Notes
         -----
@@ -2846,7 +4062,7 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored rank from the native result.
+            Number of numerically supported directions, which may exceed components.
 
         Notes
         -----
@@ -2861,7 +4077,8 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored residuals from the native result.
+            Training reconstruction errors, one row per input observation and one
+            column per original series.
 
         Notes
         -----
@@ -2876,7 +4093,8 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored scales from the native result.
+            Positive divisor per series in names order, equal to one when standardize
+            is false.
 
         Notes
         -----
@@ -2891,7 +4109,8 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         list[list[float]]
-            The stored scores from the native result.
+            One row per training observation. Columns correspond to the retained
+            loading directions.
 
         Notes
         -----
@@ -2906,7 +4125,7 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored singular values from the native result.
+            One singular value per retained component, in descending order.
 
         Notes
         -----
@@ -2921,7 +4140,7 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         bool
-            The stored standardize from the native result.
+            True for analysis on the standardized scale and false for centering alone.
 
         Notes
         -----
@@ -2931,12 +4150,13 @@ class PcaFit(_FactoryOnly):
 
     @property
     def plot(self) -> PcaFitPlots:
-        """Draw pca scree with the bound chart helper.
+        """Inspect the share of variance explained by each component.
 
         Returns
         -------
         PcaFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. Use pca_loadings to inspect the
+            corresponding series weights.
 
         Notes
         -----
@@ -2950,7 +4170,8 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of principal component loadings by original series in native order.
+            One row per series in names order with a column per retained axis, starting
+            at pc1.
 
         Raises
         ------
@@ -2965,7 +4186,8 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of principal component loadings by original series in native order.
+            One row per series in names order with a column per retained axis, starting
+            at pc1.
 
         Raises
         ------
@@ -2982,7 +4204,8 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of principal component loadings by original series in native order.
+            One row per series in names order with a column per retained axis, starting
+            at pc1.
 
         Raises
         ------
@@ -2999,7 +4222,8 @@ class PcaFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of principal component loadings by original series in native order.
+            One row per series in names order with a column per retained axis, starting
+            at pc1.
 
         Raises
         ------
@@ -3015,7 +4239,11 @@ class PcaFit(_FactoryOnly):
     def _repr_html_(self) -> str | None: ...
 
 class KalmanFit(_FactoryOnly):
-    """Conditional moments in chronological order. Means use the original units
+    """State estimates and observation forecasts in chronological order.
+
+    The state dimension is k and each measurement has m series. Means use
+    the corresponding original units. Each covariance block covers a single
+    period with entries in the product of the two coordinates’ units.
 
     Examples
     --------
@@ -3023,7 +4251,7 @@ class KalmanFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("kalman_fit.schema.json"))["examples"][0]
     >>> result = econ.KalmanFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.KalmanFit)
+    >>> result.observed == record["observed"]
     True
     """
 
@@ -3034,7 +4262,7 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -3050,15 +4278,20 @@ class KalmanFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         KalmanFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the KalmanFit contract.
 
@@ -3084,7 +4317,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored filtered covariance from the native result.
+            Flat row-major blocks of states × states in date order, in products of
+            state units.
 
         Notes
         -----
@@ -3099,7 +4333,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored filtered mean from the native result.
+            Flat date-by-state vector in state units. A fully missing date keeps the
+            predicted mean.
 
         Notes
         -----
@@ -3114,7 +4349,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored forecast covariance from the native result.
+            Flat row-major blocks of series × series in products of measurement units.
+            Empty for a zero horizon.
 
         Notes
         -----
@@ -3129,7 +4365,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored forecast mean from the native result.
+            Flat horizon-by-series vector in measurement units. Empty for a zero
+            horizon.
 
         Notes
         -----
@@ -3144,7 +4381,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored log likelihood from the native result.
+            Sum of observed-data Gaussian log densities. Fully missing dates add no
+            density term.
 
         Notes
         -----
@@ -3159,7 +4397,7 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored observed from the native result.
+            Number of nonmissing cells, which may be smaller than periods times series.
 
         Notes
         -----
@@ -3174,7 +4412,7 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored periods from the native result.
+            Length of the state history, including time updates with no measurements.
 
         Notes
         -----
@@ -3189,7 +4427,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored predicted covariance from the native result.
+            Flat row-major blocks of states × states in date order before assimilating
+            that date’s data.
 
         Notes
         -----
@@ -3204,7 +4443,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored predicted mean from the native result.
+            Flat date-by-state vector of one-step predictions in state units, starting
+            at the initial mean.
 
         Notes
         -----
@@ -3219,7 +4459,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored series from the native result.
+            Number of measurement coordinates per period, including coordinates missing
+            on some dates.
 
         Notes
         -----
@@ -3234,7 +4475,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored smoothed covariance from the native result.
+            Flat row-major blocks of states × states in date order after conditioning
+            on all measurements.
 
         Notes
         -----
@@ -3249,7 +4491,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored smoothed mean from the native result.
+            Flat date-by-state vector in state units. Later measurements can revise
+            earlier estimates.
 
         Notes
         -----
@@ -3264,7 +4507,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored states from the native result.
+            Number of coordinates in each state mean and the side length of each state
+            covariance block.
 
         Notes
         -----
@@ -3274,12 +4518,13 @@ class KalmanFit(_FactoryOnly):
 
     @property
     def plot(self) -> KalmanFitPlots:
-        """Draw kalman state with the bound chart helper.
+        """Inspect measurement updates for one Kalman state.
 
         Returns
         -------
         KalmanFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The default view compares
+            predicted and filtered estimates.
 
         Notes
         -----
@@ -3293,7 +4538,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of predicted, filtered and smoothed means by zero-based period and state in native order.
+            One row per period and state, both zero-based. Predicted, filtered and
+            smoothed means include dates with missing observations.
 
         Raises
         ------
@@ -3308,7 +4554,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of predicted, filtered and smoothed means by zero-based period and state in native order.
+            One row per period and state, both zero-based. Predicted, filtered and
+            smoothed means include dates with missing observations.
 
         Raises
         ------
@@ -3325,7 +4572,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of predicted, filtered and smoothed means by zero-based period and state in native order.
+            One row per period and state, both zero-based. Predicted, filtered and
+            smoothed means include dates with missing observations.
 
         Raises
         ------
@@ -3342,7 +4590,8 @@ class KalmanFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of predicted, filtered and smoothed means by zero-based period and state in native order.
+            One row per period and state, both zero-based. Predicted, filtered and
+            smoothed means include dates with missing observations.
 
         Raises
         ------
@@ -3366,7 +4615,7 @@ class ArimaFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("arima_fit.schema.json"))["examples"][0]
     >>> result = econ.ArimaFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.ArimaFit)
+    >>> result.p == record["p"]
     True
     """
 
@@ -3377,7 +4626,7 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -3393,15 +4642,20 @@ class ArimaFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         ArimaFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the ArimaFit contract.
 
@@ -3427,7 +4681,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored aic from the native result.
+            Compare smaller values only across models with a shared response sample and
+            differencing order.
 
         Notes
         -----
@@ -3442,7 +4697,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored ar radius from the native result.
+            Unitless stability diagnostic for the fitted AR block. Values nearer one
+            imply slower decay.
 
         Notes
         -----
@@ -3457,7 +4713,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored bic from the native result.
+            Compare smaller values across models fitted on the same conditional sample
+            at the same differencing order.
 
         Notes
         -----
@@ -3472,7 +4729,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored bic by order from the native result.
+            Candidate scores in increasing order of lag count, all using the same
+            conditioning window.
 
         Notes
         -----
@@ -3487,7 +4745,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored coefficients from the native result.
+            Ordered equation parameters. Under differencing the constant describes the
+            differenced process.
 
         Notes
         -----
@@ -3502,7 +4761,7 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored forecast variance from the native result.
+            One variance per entry of forecasts, in increasing horizon order.
 
         Notes
         -----
@@ -3517,7 +4776,7 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored forecasts from the native result.
+            Levels after reversing differencing, or an empty list for a zero horizon.
 
         Notes
         -----
@@ -3532,7 +4791,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored innovations from the native result.
+            Chronological vector of n_obs errors on the differenced scale, conditional
+            on zero presample shocks.
 
         Notes
         -----
@@ -3547,7 +4807,7 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored iterations from the native result.
+            Step count for the selected fit only, excluding discarded starting points.
 
         Notes
         -----
@@ -3562,7 +4822,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored ma radius from the native result.
+            Unitless invertibility diagnostic for the MA block, with one marking the
+            boundary.
 
         Notes
         -----
@@ -3577,7 +4838,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored n obs from the native result.
+            Common sample size for all compared AR orders, including shorter selected
+            orders.
 
         Notes
         -----
@@ -3592,7 +4854,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored p from the native result.
+            Number of autoregressive terms in coefficients, which may be below the
+            requested maximum.
 
         Notes
         -----
@@ -3607,7 +4870,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         _wire.ArimaSpec
-            The stored spec from the native result.
+            Original settings before any order search. Read p on the result for the
+            selected order.
 
         Notes
         -----
@@ -3622,7 +4886,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored variance from the native result.
+            Mean squared innovation using the scored observation count without a
+            degrees-of-freedom correction.
 
         Notes
         -----
@@ -3632,12 +4897,13 @@ class ArimaFit(_FactoryOnly):
 
     @property
     def plot(self) -> ArimaFitPlots:
-        """Draw forecast path with the bound chart helper.
+        """Inspect the forecast path in original series units.
 
         Returns
         -------
         ArimaFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The chart can include supplied
+            observations before the forecast origin.
 
         Notes
         -----
@@ -3651,7 +4917,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of forecasts and variances by one-based horizon in native order.
+            Level forecast and error variance in squared series units for each step
+            starting at one. A zero horizon yields an empty table.
 
         Raises
         ------
@@ -3666,7 +4933,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of forecasts and variances by one-based horizon in native order.
+            Level forecast and error variance in squared series units for each step
+            starting at one. A zero horizon yields an empty table.
 
         Raises
         ------
@@ -3683,7 +4951,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of forecasts and variances by one-based horizon in native order.
+            Level forecast and error variance in squared series units for each step
+            starting at one. A zero horizon yields an empty table.
 
         Raises
         ------
@@ -3700,7 +4969,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of forecasts and variances by one-based horizon in native order.
+            Level forecast and error variance in squared series units for each step
+            starting at one. A zero horizon yields an empty table.
 
         Raises
         ------
@@ -3718,13 +4988,17 @@ class ArimaFit(_FactoryOnly):
 class VarFit(_FactoryOnly):
     """Vector autoregression coefficients, covariance and stability diagnostics.
 
+    Numeric arrays are flat and row-major with the last axis varying fastest.
+    Here k counts series, p is the lag order and H is the forecast horizon.
+    Response and shock axes follow the series names in the specification.
+
     Examples
     --------
     >>> import json
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("var_fit.schema.json"))["examples"][0]
     >>> result = econ.VarFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.VarFit)
+    >>> result.n_obs == record["n_obs"]
     True
     """
 
@@ -3735,7 +5009,7 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -3751,15 +5025,20 @@ class VarFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         VarFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the VarFit contract.
 
@@ -3785,7 +5064,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored coefficients from the native result.
+            Flat row-major matrix. Within each lag block the fastest index follows the
+            input series order.
 
         Notes
         -----
@@ -3800,7 +5080,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored covariance from the native result.
+            Flat row-major matrix with both axes in series order. The diagonal contains
+            the innovation variances.
 
         Notes
         -----
@@ -3815,7 +5096,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored deterministic from the native result.
+            Flat date-by-response vector in original units, including propagated
+            intercept effects.
 
         Notes
         -----
@@ -3830,7 +5112,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored fevd from the native result.
+            Flat vector of fractional shares for steps one through H, with shock
+            varying fastest.
 
         Notes
         -----
@@ -3845,7 +5128,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored fitted from the native result.
+            Flat date-by-response vector in the original units, aligned with
+            innovations.
 
         Notes
         -----
@@ -3860,7 +5144,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored forecast covariance from the native result.
+            Flat stepwise covariance blocks in row-major order. Both coordinates follow
+            the series names.
 
         Notes
         -----
@@ -3875,7 +5160,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored forecasts from the native result.
+            Flat vector with one block of k levels per horizon, starting immediately
+            after the last observation.
 
         Notes
         -----
@@ -3890,7 +5176,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[_wire.GrangerTest]
-            The stored granger from the native result.
+            Tests for the joint exclusion of all lags of the indicated cause from the
+            response equation.
 
         Notes
         -----
@@ -3905,7 +5192,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored history from the native result.
+            Flat contributions in response units, with the shock index varying fastest
+            within each response.
 
         Notes
         -----
@@ -3920,7 +5208,7 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored initial from the native result.
+            Flat date-by-response vector in original units, aligned with deterministic.
 
         Notes
         -----
@@ -3935,7 +5223,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored innovations from the native result.
+            Flat date-by-response vector of reduced-form errors before Cholesky
+            normalization.
 
         Notes
         -----
@@ -3950,7 +5239,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored irf from the native result.
+            Flat vector in response units per standardized shock, starting at impact
+            with shock varying fastest.
 
         Notes
         -----
@@ -3965,7 +5255,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored n obs from the native result.
+            Number of rows shared by the fitted values, innovations and historical
+            contributions.
 
         Notes
         -----
@@ -3980,7 +5271,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored shocks from the native result.
+            Flat vector in date-major order. Changing the variable order can change the
+            shock identification.
 
         Notes
         -----
@@ -3995,7 +5287,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         _wire.VarSpec
-            The stored spec from the native result.
+            Original fit settings. The order of names determines the recursive
+            identification.
 
         Notes
         -----
@@ -4010,7 +5303,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         float
-            The stored spectral radius from the native result.
+            Unitless root diagnostic. Inspect stable before interpreting long-horizon
+            responses.
 
         Notes
         -----
@@ -4025,7 +5319,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         bool
-            The stored stable from the native result.
+            False at or within numerical tolerance of the unit boundary, and for
+            explosive fits.
 
         Notes
         -----
@@ -4035,12 +5330,13 @@ class VarFit(_FactoryOnly):
 
     @property
     def plot(self) -> VarFitPlots:
-        """Draw forecast path with the bound chart helper.
+        """Inspect forecasts for one response series.
 
         Returns
         -------
         VarFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. Use impulse_response or
+            variance_decomposition to examine shocks.
 
         Notes
         -----
@@ -4054,7 +5350,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of forecast error variance shares by horizon, response and shock in native order.
+            One row per step and response with one fractional share per shock in the
+            series order used for identification.
 
         Raises
         ------
@@ -4069,7 +5366,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of forecast error variance shares by horizon, response and shock in native order.
+            One row per step and response with one fractional share per shock in the
+            series order used for identification.
 
         Raises
         ------
@@ -4086,7 +5384,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of forecast error variance shares by horizon, response and shock in native order.
+            One row per step and response with one fractional share per shock in the
+            series order used for identification.
 
         Raises
         ------
@@ -4103,7 +5402,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of forecast error variance shares by horizon, response and shock in native order.
+            One row per step and response with one fractional share per shock in the
+            series order used for identification.
 
         Raises
         ------
@@ -4127,7 +5427,7 @@ class ForecastEvaluation(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("forecast_evaluation.schema.json"))["examples"][0]
     >>> result = econ.ForecastEvaluation.from_json(json.dumps(record))
-    >>> isinstance(result, econ.ForecastEvaluation)
+    >>> result.matched == record["matched"]
     True
     """
 
@@ -4138,7 +5438,7 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -4154,15 +5454,20 @@ class ForecastEvaluation(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         ForecastEvaluation
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the ForecastEvaluation contract.
 
@@ -4188,7 +5493,8 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         int
-            The stored as of from the native result.
+            Whole days since 1970-01-01. Only information available through this day
+            enters the comparison.
 
         Notes
         -----
@@ -4203,7 +5509,8 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         _wire.ForecastBootstrap | None
-            The stored bootstrap from the native result.
+            Resampling configuration for joint uncertainty, or None when resampling was
+            omitted.
 
         Notes
         -----
@@ -4218,7 +5525,7 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         list[_wire.ForecastCohort]
-            The stored cohorts from the native result.
+            Aggregated results for comparable groups with issuers weighted equally.
 
         Notes
         -----
@@ -4233,7 +5540,8 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         _wire.ForecastCounts
-            The stored counts from the native result.
+            Counts by attempt status. Each scheduled comparison can contribute multiple
+            model attempts.
 
         Notes
         -----
@@ -4248,7 +5556,8 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         int
-            The stored excluded from the native result.
+            Number of scheduled comparisons outside the matched sample, including
+            superseded decisions.
 
         Notes
         -----
@@ -4263,7 +5572,8 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         _wire.ForecastLoss
-            The stored loss from the native result.
+            Rule used to translate prediction errors into losses before comparing
+            models.
 
         Notes
         -----
@@ -4278,7 +5588,8 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         int
-            The stored matched from the native result.
+            Number of scheduled comparisons with a usable actual and every requested
+            prediction.
 
         Notes
         -----
@@ -4293,7 +5604,8 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         list[str]
-            The stored models from the native result.
+            Ordered identifiers for interpreting the per-model fields in each
+            comparison.
 
         Notes
         -----
@@ -4308,7 +5620,7 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         _wire.ReleasePolicy
-            The stored policy from the native result.
+            Release selection rule for outcomes known by as_of.
 
         Notes
         -----
@@ -4323,7 +5635,10 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         list[_wire.ForecastMatch]
-            The stored rows from the native result.
+            One record per visible schedule ID. Predictions, issue days, failure
+            reasons and signed errors follow model order. The selected actual
+            value, ID and publication day follow the evaluation's release policy.
+            An excluded comparison can still contain individual predictions.
 
         Notes
         -----
@@ -4338,7 +5653,8 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         list[ForecastSummary]
-            The stored summaries from the native result.
+            Group-level results, including groups with no common observations and
+            therefore no scores.
 
         Notes
         -----
@@ -4347,12 +5663,19 @@ class ForecastEvaluation(_FactoryOnly):
         ...
 
     def to_errors_table(self) -> ArrowTable:
-        """Export scored errors and missing attempts by schedule and model.
+        """Export forecast paths, selected releases and errors by schedule ID and model.
 
         Returns
         -------
         ArrowTable
-            Signed prediction errors in target units, with exclusion and failure reasons.
+            One row per visible ``schedule`` and ``model`` in evaluation order.
+            ``period`` is the target fiscal ordinal. ``decision``, ``cutoff``,
+            ``issued``, ``actual_available`` and ``as_of`` count days since
+            1970-01-01. ``prediction`` is null for missing and failed attempts.
+            An omitted attempt also lacks an issue day. ``policy`` selects
+            the release ID in ``actual`` and its value in ``actual_value``.
+            ``error`` is prediction minus actual in target units when both
+            exist. Filter to null ``exclusion`` for the scored sample.
 
         Raises
         ------
@@ -4363,12 +5686,14 @@ class ForecastEvaluation(_FactoryOnly):
 
     @property
     def plot(self) -> ForecastEvaluationPlots:
-        """Draw scored forecast errors by scheduled period and model.
+        """Inspect signed errors or compare forecasts with the selected actual vintage.
 
         Returns
         -------
         ForecastEvaluationPlots
-            Chart helper bound to this result.
+            Call the helper for scored errors by fiscal period. Use
+            ``plot.paths(summary=0)`` for levels by schedule ID, including
+            missing attempts, pending outcomes and superseded decisions.
 
         Notes
         -----
@@ -4382,7 +5707,9 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of accuracy metrics per comparison summary and model in native order.
+            Rows in summary then model order with forecast-minus-actual bias, MAE and
+            RMSE in target units and nullable coverage. Groups without matches have no
+            rows.
 
         Raises
         ------
@@ -4397,7 +5724,9 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of accuracy metrics per comparison summary and model in native order.
+            Rows in summary then model order with forecast-minus-actual bias, MAE and
+            RMSE in target units and nullable coverage. Groups without matches have no
+            rows.
 
         Raises
         ------
@@ -4414,7 +5743,9 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of accuracy metrics per comparison summary and model in native order.
+            Rows in summary then model order with forecast-minus-actual bias, MAE and
+            RMSE in target units and nullable coverage. Groups without matches have no
+            rows.
 
         Raises
         ------
@@ -4431,7 +5762,9 @@ class ForecastEvaluation(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of accuracy metrics per comparison summary and model in native order.
+            Rows in summary then model order with forecast-minus-actual bias, MAE and
+            RMSE in target units and nullable coverage. Groups without matches have no
+            rows.
 
         Raises
         ------
@@ -4455,7 +5788,7 @@ class ForecastExplanation(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("forecast_explanation.schema.json"))["examples"][0]
     >>> result = econ.ForecastExplanation.from_json(json.dumps(record))
-    >>> isinstance(result, econ.ForecastExplanation)
+    >>> result.target == record["target"]
     True
     """
 
@@ -4466,7 +5799,7 @@ class ForecastExplanation(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -4482,15 +5815,20 @@ class ForecastExplanation(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         ForecastExplanation
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the ForecastExplanation contract.
 
@@ -4516,7 +5854,8 @@ class ForecastExplanation(_FactoryOnly):
         Returns
         -------
         list[_wire.ForecastContribution]
-            The stored contributions from the native result.
+            Individual weighted contributions in target units, including changes in
+            model membership.
 
         Notes
         -----
@@ -4531,7 +5870,8 @@ class ForecastExplanation(_FactoryOnly):
         Returns
         -------
         int
-            The stored decision from the native result.
+            Cutoff in whole days for the original estimate, before the first
+            publication.
 
         Notes
         -----
@@ -4546,7 +5886,8 @@ class ForecastExplanation(_FactoryOnly):
         Returns
         -------
         _wire.ForecastErrorBreakdown | None
-            The stored error from the native result.
+            First-release and optional revision effects in target units, or None before
+            publication.
 
         Notes
         -----
@@ -4561,7 +5902,7 @@ class ForecastExplanation(_FactoryOnly):
         Returns
         -------
         float
-            The stored forecast from the native result.
+            Combined estimate before updating assumptions, models or weights.
 
         Notes
         -----
@@ -4576,7 +5917,7 @@ class ForecastExplanation(_FactoryOnly):
         Returns
         -------
         int
-            The stored period from the native result.
+            Target on the fiscal grid, distinct from the publication day.
 
         Notes
         -----
@@ -4591,7 +5932,8 @@ class ForecastExplanation(_FactoryOnly):
         Returns
         -------
         str
-            The stored target from the native result.
+            Series name identifying the measurement convention shared by all
+            contributions.
 
         Notes
         -----
@@ -4606,7 +5948,8 @@ class ForecastExplanation(_FactoryOnly):
         Returns
         -------
         _wire.ForecastUpdateBreakdown | None
-            The stored update from the native result.
+            Change in target units attributed in sequence, or None when no update was
+            supplied.
 
         Notes
         -----
@@ -4616,12 +5959,13 @@ class ForecastExplanation(_FactoryOnly):
 
     @property
     def plot(self) -> ForecastExplanationPlots:
-        """Draw forecast revision with the bound chart helper.
+        """Trace changes between two forecasts before publication.
 
         Returns
         -------
         ForecastExplanationPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The waterfall uses the update
+            breakdown when available.
 
         Notes
         -----
@@ -4630,12 +5974,13 @@ class ForecastExplanation(_FactoryOnly):
         ...
 
     def to_arrow(self) -> ArrowTable:
-        """Export forecast changes by component.
+        """Export components of forecast updates and realized errors.
 
         Returns
         -------
         ArrowTable
-            A table of forecast changes by component in native order.
+            One row per component of the update or error breakdown in target units.
+            Missing sections are omitted and absent components have missing values.
 
         Raises
         ------
@@ -4645,12 +5990,13 @@ class ForecastExplanation(_FactoryOnly):
         ...
 
     def to_pandas(self) -> pd.DataFrame:
-        """Export forecast changes by component.
+        """Export components of forecast updates and realized errors.
 
         Returns
         -------
         pd.DataFrame
-            A table of forecast changes by component in native order.
+            One row per component of the update or error breakdown in target units.
+            Missing sections are omitted and absent components have missing values.
 
         Raises
         ------
@@ -4662,12 +6008,13 @@ class ForecastExplanation(_FactoryOnly):
         ...
 
     def to_polars(self) -> pl.DataFrame:
-        """Export forecast changes by component.
+        """Export components of forecast updates and realized errors.
 
         Returns
         -------
         pl.DataFrame
-            A table of forecast changes by component in native order.
+            One row per component of the update or error breakdown in target units.
+            Missing sections are omitted and absent components have missing values.
 
         Raises
         ------
@@ -4679,12 +6026,13 @@ class ForecastExplanation(_FactoryOnly):
         ...
 
     def to_pyarrow(self) -> Any:
-        """Export forecast changes by component.
+        """Export components of forecast updates and realized errors.
 
         Returns
         -------
         pyarrow.Table
-            A table of forecast changes by component in native order.
+            One row per component of the update or error breakdown in target units.
+            Missing sections are omitted and absent components have missing values.
 
         Raises
         ------
@@ -4708,7 +6056,7 @@ class DecompositionFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("decomposition_fit.schema.json"))["examples"][0]
     >>> result = econ.DecompositionFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.DecompositionFit)
+    >>> result.sectors == record["sectors"]
     True
     """
 
@@ -4719,7 +6067,7 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -4735,15 +6083,20 @@ class DecompositionFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         DecompositionFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the DecompositionFit contract.
 
@@ -4769,7 +6122,7 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored base output from the native result.
+            One starting level per sector in the base table’s ordering.
 
         Notes
         -----
@@ -4784,7 +6137,8 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored change from the native result.
+            Per-sector differences for additive attribution or ratios with one
+            indicating no change.
 
         Notes
         -----
@@ -4799,7 +6153,7 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored current output from the native result.
+            One ending level per sector, reordered to match base_output.
 
         Notes
         -----
@@ -4814,7 +6168,7 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         list[float] | None
-            The stored destination from the native result.
+            One effect per sector, or None without an explicit destination split.
 
         Notes
         -----
@@ -4829,7 +6183,8 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         list[_wire.OutputFactor]
-            The stored factors from the native result.
+            List of determinants in the first polar path, including the requested
+            demand components.
 
         Notes
         -----
@@ -4844,7 +6199,8 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored final demand from the native result.
+            Per-sector demand effect in output units for additive attribution or as a
+            factor for ratios.
 
         Notes
         -----
@@ -4859,7 +6215,7 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         list[float] | None
-            The stored level from the native result.
+            One amount per sector, or None when demand is treated as a single factor.
 
         Notes
         -----
@@ -4874,7 +6230,8 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         _wire.OutputDecomposition
-            The stored method from the native result.
+            The additive convention uses output units and the multiplicative convention
+            uses dimensionless ratios.
 
         Notes
         -----
@@ -4889,7 +6246,7 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         list[float] | None
-            The stored mix from the native result.
+            One effect per sector, or None when product shares were not separated.
 
         Notes
         -----
@@ -4904,7 +6261,8 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored residual from the native result.
+            Unexplained remainder per sector in difference units or on the
+            dimensionless ratio scale.
 
         Notes
         -----
@@ -4919,7 +6277,7 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         list[str]
-            The stored sectors from the native result.
+            Row labels shared by both output levels and all contribution vectors.
 
         Notes
         -----
@@ -4934,7 +6292,8 @@ class DecompositionFit(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored technology from the native result.
+            Per-sector contribution from changing the Leontief inverse, in output units
+            or as a factor.
 
         Notes
         -----
@@ -4944,12 +6303,13 @@ class DecompositionFit(_FactoryOnly):
 
     @property
     def plot(self) -> DecompositionFitPlots:
-        """Draw output decomposition with the bound chart helper.
+        """Compare technology and demand contributions across sectors.
 
         Returns
         -------
         DecompositionFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The chart groups the two
+            effects by sector.
 
         Notes
         -----
@@ -4958,12 +6318,14 @@ class DecompositionFit(_FactoryOnly):
         ...
 
     def to_arrow(self) -> ArrowTable:
-        """Export output levels and contributions by sector in output units.
+        """Export sector levels and contributions under the fitted decomposition.
 
         Returns
         -------
         ArrowTable
-            A table of output levels and contributions by sector in output units in native order.
+            One row per base sector with both output levels, change, technology, total
+            demand effect and residual. Effects are amounts for differences and factors
+            for ratios.
 
         Raises
         ------
@@ -4973,12 +6335,14 @@ class DecompositionFit(_FactoryOnly):
         ...
 
     def to_pandas(self) -> pd.DataFrame:
-        """Export output levels and contributions by sector in output units.
+        """Export sector levels and contributions under the fitted decomposition.
 
         Returns
         -------
         pd.DataFrame
-            A table of output levels and contributions by sector in output units in native order.
+            One row per base sector with both output levels, change, technology, total
+            demand effect and residual. Effects are amounts for differences and factors
+            for ratios.
 
         Raises
         ------
@@ -4990,12 +6354,14 @@ class DecompositionFit(_FactoryOnly):
         ...
 
     def to_polars(self) -> pl.DataFrame:
-        """Export output levels and contributions by sector in output units.
+        """Export sector levels and contributions under the fitted decomposition.
 
         Returns
         -------
         pl.DataFrame
-            A table of output levels and contributions by sector in output units in native order.
+            One row per base sector with both output levels, change, technology, total
+            demand effect and residual. Effects are amounts for differences and factors
+            for ratios.
 
         Raises
         ------
@@ -5007,12 +6373,14 @@ class DecompositionFit(_FactoryOnly):
         ...
 
     def to_pyarrow(self) -> Any:
-        """Export output levels and contributions by sector in output units.
+        """Export sector levels and contributions under the fitted decomposition.
 
         Returns
         -------
         pyarrow.Table
-            A table of output levels and contributions by sector in output units in native order.
+            One row per base sector with both output levels, change, technology, total
+            demand effect and residual. Effects are amounts for differences and factors
+            for ratios.
 
         Raises
         ------
@@ -5036,7 +6404,7 @@ class SignalStudy(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("signal_study.schema.json"))["examples"][0]
     >>> result = econ.SignalStudy.from_json(json.dumps(record))
-    >>> isinstance(result, econ.SignalStudy)
+    >>> result.horizon == record["horizon"]
     True
     """
 
@@ -5047,7 +6415,7 @@ class SignalStudy(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -5063,15 +6431,20 @@ class SignalStudy(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         SignalStudy
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the SignalStudy contract.
 
@@ -5097,7 +6470,8 @@ class SignalStudy(_FactoryOnly):
         Returns
         -------
         list[_wire.SignalDelay]
-            The stored delays from the native result.
+            One record per entry delay with date-level observations and aggregate
+            estimates.
 
         Notes
         -----
@@ -5112,7 +6486,8 @@ class SignalStudy(_FactoryOnly):
         Returns
         -------
         int
-            The stored horizon from the native result.
+            Holding length shared across delay comparisons, measured in observation
+            periods.
 
         Notes
         -----
@@ -5127,7 +6502,8 @@ class SignalStudy(_FactoryOnly):
         Returns
         -------
         _wire.SignalSpec
-            The stored spec from the native result.
+            Original signal and grouping settings with the covariance rule for
+            inference across dates.
 
         Notes
         -----
@@ -5137,12 +6513,13 @@ class SignalStudy(_FactoryOnly):
 
     @property
     def plot(self) -> SignalStudyPlots:
-        """Draw information coefficient with the bound chart helper.
+        """Compare Pearson and rank information coefficients over time.
 
         Returns
         -------
         SignalStudyPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. Use quantile_returns or
+            signal_decay to examine buckets or entry delays.
 
         Notes
         -----
@@ -5156,7 +6533,9 @@ class SignalStudy(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of signal diagnostics by entry delay in native order.
+            One row per delay in ascending order with correlations, bucket returns,
+            high-minus-low spread and its HAC p-value. Returns are decimals per holding
+            period.
 
         Raises
         ------
@@ -5171,7 +6550,9 @@ class SignalStudy(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of signal diagnostics by entry delay in native order.
+            One row per delay in ascending order with correlations, bucket returns,
+            high-minus-low spread and its HAC p-value. Returns are decimals per holding
+            period.
 
         Raises
         ------
@@ -5188,7 +6569,9 @@ class SignalStudy(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of signal diagnostics by entry delay in native order.
+            One row per delay in ascending order with correlations, bucket returns,
+            high-minus-low spread and its HAC p-value. Returns are decimals per holding
+            period.
 
         Raises
         ------
@@ -5205,7 +6588,9 @@ class SignalStudy(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of signal diagnostics by entry delay in native order.
+            One row per delay in ascending order with correlations, bucket returns,
+            high-minus-low spread and its HAC p-value. Returns are decimals per holding
+            period.
 
         Raises
         ------
@@ -5229,7 +6614,7 @@ class SpreadStudy(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("spread_study.schema.json"))["examples"][0]
     >>> result = econ.SpreadStudy.from_json(json.dumps(record))
-    >>> isinstance(result, econ.SpreadStudy)
+    >>> result.weights == record["weights"]
     True
     """
 
@@ -5240,7 +6625,7 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -5256,15 +6641,20 @@ class SpreadStudy(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         SpreadStudy
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the SpreadStudy contract.
 
@@ -5290,7 +6680,8 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         _wire.EngleGrangerTest | None
-            The stored engle granger from the native result.
+            Estimated pair relation and residual test, or None for a larger basket.
+            Fixed study weights leave this training test unchanged.
 
         Notes
         -----
@@ -5305,7 +6696,8 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         _wire.ReversionReport
-            The stored holdout from the native result.
+            Reversion statistics fitted on the later segment. These use the complete
+            holdout window.
 
         Notes
         -----
@@ -5320,7 +6712,7 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored holdout spread from the native result.
+            Chronological holdout levels in the same spread units as training_spread.
 
         Notes
         -----
@@ -5335,7 +6727,8 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored holdout z scores from the native result.
+            One dimensionless score per holdout observation, in training standard
+            deviations.
 
         Notes
         -----
@@ -5350,7 +6743,8 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         _wire.JohansenTest | None
-            The stored johansen from the native result.
+            Training system test, or None for a pair. Fixed study weights leave this
+            test unchanged.
 
         Notes
         -----
@@ -5365,7 +6759,8 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         _wire.SpreadStudySpec
-            The stored spec from the native result.
+            Input labels, period order, training boundary and any supplied hedge
+            override.
 
         Notes
         -----
@@ -5380,7 +6775,7 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         float
-            The stored training mean from the native result.
+            Frozen center in spread units used to score each later observation.
 
         Notes
         -----
@@ -5395,7 +6790,7 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored training spread from the native result.
+            One level per training date under the weights used in both segments.
 
         Notes
         -----
@@ -5410,7 +6805,8 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         float
-            The stored training std from the native result.
+            Frozen scale in spread units using the training count as divisor for
+            variance.
 
         Notes
         -----
@@ -5425,7 +6821,8 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         list[float]
-            The stored weights from the native result.
+            One exposure per security. Explicit weights override the estimated relation
+            for both spread paths.
 
         Notes
         -----
@@ -5435,12 +6832,13 @@ class SpreadStudy(_FactoryOnly):
 
     @property
     def plot(self) -> SpreadStudyPlots:
-        """Draw spread history with the bound chart helper.
+        """Compare the training and holdout spread paths.
 
         Returns
         -------
         SpreadStudyPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. Use spread_zscore for
+            deviations in training standard deviations.
 
         Notes
         -----
@@ -5454,7 +6852,8 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of training and holdout spreads with holdout z-scores by period in native order.
+            One row per input period with the spread level. Only holdout rows have a
+            z-score, computed using training moments.
 
         Raises
         ------
@@ -5469,7 +6868,8 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of training and holdout spreads with holdout z-scores by period in native order.
+            One row per input period with the spread level. Only holdout rows have a
+            z-score, computed using training moments.
 
         Raises
         ------
@@ -5486,7 +6886,8 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of training and holdout spreads with holdout z-scores by period in native order.
+            One row per input period with the spread level. Only holdout rows have a
+            z-score, computed using training moments.
 
         Raises
         ------
@@ -5503,7 +6904,8 @@ class SpreadStudy(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of training and holdout spreads with holdout z-scores by period in native order.
+            One row per input period with the spread level. Only holdout rows have a
+            z-score, computed using training moments.
 
         Raises
         ------
@@ -5527,7 +6929,7 @@ class RiskReplay(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("risk_replay.schema.json"))["examples"][0]
     >>> result = econ.RiskReplay.from_json(json.dumps(record))
-    >>> isinstance(result, econ.RiskReplay)
+    >>> result.failed == record["failed"]
     True
     """
 
@@ -5538,7 +6940,7 @@ class RiskReplay(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -5554,15 +6956,20 @@ class RiskReplay(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         RiskReplay
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the RiskReplay contract.
 
@@ -5588,7 +6995,8 @@ class RiskReplay(_FactoryOnly):
         Returns
         -------
         _wire.RiskBacktest | None
-            The stored backtest from the native result.
+            Coverage diagnostics for matched forecasts, or None when all attempts
+            failed. Failures interrupt transitions.
 
         Notes
         -----
@@ -5603,7 +7011,8 @@ class RiskReplay(_FactoryOnly):
         Returns
         -------
         int
-            The stored failed from the native result.
+            Count of scheduled targets lacking a usable quantile, including omitted
+            submissions.
 
         Notes
         -----
@@ -5618,7 +7027,8 @@ class RiskReplay(_FactoryOnly):
         Returns
         -------
         list[_wire.RiskAttempt]
-            The stored forecasts from the native result.
+            One attempt per target after warm-up, with signed outcomes and forecasts in
+            decimal return or P&L units.
 
         Notes
         -----
@@ -5628,12 +7038,13 @@ class RiskReplay(_FactoryOnly):
 
     @property
     def plot(self) -> RiskReplayPlots:
-        """Draw var backtest with the bound chart helper.
+        """Compare outcomes with lower-tail risk forecasts.
 
         Returns
         -------
         RiskReplayPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The chart uses signed value at
+            risk and expected shortfall.
 
         Notes
         -----
@@ -5647,7 +7058,9 @@ class RiskReplay(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of realizations and tail-risk forecasts by period including failed attempts in native order.
+            One row per scheduled period. Realizations, VaR and ES use signed outcome
+            units. A missing forecast leaves the breach indicator missing and records a
+            failure reason.
 
         Raises
         ------
@@ -5662,7 +7075,9 @@ class RiskReplay(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of realizations and tail-risk forecasts by period including failed attempts in native order.
+            One row per scheduled period. Realizations, VaR and ES use signed outcome
+            units. A missing forecast leaves the breach indicator missing and records a
+            failure reason.
 
         Raises
         ------
@@ -5679,7 +7094,9 @@ class RiskReplay(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of realizations and tail-risk forecasts by period including failed attempts in native order.
+            One row per scheduled period. Realizations, VaR and ES use signed outcome
+            units. A missing forecast leaves the breach indicator missing and records a
+            failure reason.
 
         Raises
         ------
@@ -5696,7 +7113,9 @@ class RiskReplay(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of realizations and tail-risk forecasts by period including failed attempts in native order.
+            One row per scheduled period. Realizations, VaR and ES use signed outcome
+            units. A missing forecast leaves the breach indicator missing and records a
+            failure reason.
 
         Raises
         ------
@@ -5720,7 +7139,7 @@ class ForecastSummary(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("forecast_evaluation.schema.json"))["examples"][0]["summaries"][0]
     >>> result = econ.ForecastSummary.from_json(json.dumps(record))
-    >>> isinstance(result, econ.ForecastSummary)
+    >>> result.issuer == record["issuer"]
     True
     """
 
@@ -5731,7 +7150,7 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -5747,15 +7166,20 @@ class ForecastSummary(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         ForecastSummary
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the ForecastSummary contract.
 
@@ -5781,7 +7205,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         str
-            The stored cohort from the native result.
+            Group identifier linking this issuer to comparable series for pooled
+            reporting.
 
         Notes
         -----
@@ -5796,7 +7221,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         list[_wire.ForecastComparison]
-            The stored comparisons from the native result.
+            Paired loss contrasts on the common sample. A negative first-minus-second
+            loss favors the first model.
 
         Notes
         -----
@@ -5811,7 +7237,7 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         int
-            The stored excluded from the native result.
+            Number of scheduled comparisons omitted from this group’s scores.
 
         Notes
         -----
@@ -5826,7 +7252,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         int
-            The stored horizon from the native result.
+            Target fiscal ordinal minus origin ordinal, which can differ from reporting
+            depth.
 
         Notes
         -----
@@ -5841,7 +7268,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         str | None
-            The stored inference unavailable from the native result.
+            Explanation for missing group-level inference, or None when the common grid
+            permits it.
 
         Notes
         -----
@@ -5856,7 +7284,7 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         str
-            The stored issuer from the native result.
+            Issuer identifier shared by all scheduled comparisons in this summary.
 
         Notes
         -----
@@ -5871,7 +7299,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         list[int]
-            The stored lag pairs from the native result.
+            Counts of observed fiscal pairs by exact lag. Gaps reduce support without
+            shortening elapsed time.
 
         Notes
         -----
@@ -5886,7 +7315,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         int
-            The stored matched from the native result.
+            Number of comparisons contributing one point forecast per model to the
+            scores.
 
         Notes
         -----
@@ -5901,7 +7331,7 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         _wire.ReleasePolicy
-            The stored policy from the native result.
+            Rule selecting which published outcome is used when revisions exist.
 
         Notes
         -----
@@ -5916,7 +7346,7 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         bool
-            The stored post close from the native result.
+            True for estimates made after the target period closed.
 
         Notes
         -----
@@ -5931,7 +7361,7 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         str
-            The stored scenario from the native result.
+            Path label shared by the compared predictions in this group.
 
         Notes
         -----
@@ -5946,7 +7376,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         dict[str, _wire.ForecastScore]
-            The stored scores from the native result.
+            Model records with bias, MAE and RMSE in target units. Coverage is a
+            fraction where available.
 
         Notes
         -----
@@ -5961,7 +7392,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         str
-            The stored slot from the native result.
+            Decision slot used to distinguish multiple updates for the same target
+            realization.
 
         Notes
         -----
@@ -5976,7 +7408,7 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         str
-            The stored target from the native result.
+            Series name identifying the common forecast quantity within this group.
 
         Notes
         -----
@@ -5991,7 +7423,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         int | None
-            The stored tested depth from the native result.
+            Shared reporting depth in fiscal periods, or None when the required support
+            is missing.
 
         Notes
         -----
@@ -6006,7 +7439,7 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         str
-            The stored unit from the native result.
+            Measurement scale for predictions, actuals and signed errors in this group.
 
         Notes
         -----
@@ -6016,12 +7449,13 @@ class ForecastSummary(_FactoryOnly):
 
     @property
     def plot(self) -> ForecastSummaryPlots:
-        """Draw forecast errors with the bound chart helper.
+        """Compare signed bias, MAE and RMSE across models.
 
         Returns
         -------
         ForecastSummaryPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. Use quantile_calibration to
+            inspect predictive quantile coverage.
 
         Notes
         -----
@@ -6035,7 +7469,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of accuracy by model in target units with fractional coverage in native order.
+            One row per scored model in name order with forecast-minus-actual bias, MAE
+            and RMSE in target units. Coverage is missing without intervals.
 
         Raises
         ------
@@ -6050,7 +7485,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of accuracy by model in target units with fractional coverage in native order.
+            One row per scored model in name order with forecast-minus-actual bias, MAE
+            and RMSE in target units. Coverage is missing without intervals.
 
         Raises
         ------
@@ -6067,7 +7503,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of accuracy by model in target units with fractional coverage in native order.
+            One row per scored model in name order with forecast-minus-actual bias, MAE
+            and RMSE in target units. Coverage is missing without intervals.
 
         Raises
         ------
@@ -6084,7 +7521,8 @@ class ForecastSummary(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of accuracy by model in target units with fractional coverage in native order.
+            One row per scored model in name order with forecast-minus-actual bias, MAE
+            and RMSE in target units. Coverage is missing without intervals.
 
         Raises
         ------
@@ -6108,7 +7546,7 @@ class SignalHorizon(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("evaluate_signals_fit.schema.json"))["examples"][0]["horizons"][0]
     >>> result = econ.SignalHorizon.from_json(json.dumps(record))
-    >>> isinstance(result, econ.SignalHorizon)
+    >>> result.horizon == record["horizon"]
     True
     """
 
@@ -6119,7 +7557,7 @@ class SignalHorizon(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON text containing the horizon, outcomes, study and premia.
 
         Raises
         ------
@@ -6135,15 +7573,20 @@ class SignalHorizon(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         SignalHorizon
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the SignalHorizon contract.
 
@@ -6169,7 +7612,7 @@ class SignalHorizon(_FactoryOnly):
         Returns
         -------
         int
-            The stored horizon from the native result.
+            Holding length in observation periods, excluding the entry delay.
 
         Notes
         -----
@@ -6184,7 +7627,8 @@ class SignalHorizon(_FactoryOnly):
         Returns
         -------
         list[_wire.SignalOutcome]
-            The stored outcomes from the native result.
+            Records with realized returns or reasons for exclusion from the horizon
+            sample.
 
         Notes
         -----
@@ -6199,7 +7643,8 @@ class SignalHorizon(_FactoryOnly):
         Returns
         -------
         _wire.FamaMacBethFit
-            The stored premia from the native result.
+            Fama–MacBeth results by entry delay, with coefficient inference across
+            decision dates.
 
         Notes
         -----
@@ -6214,7 +7659,8 @@ class SignalHorizon(_FactoryOnly):
         Returns
         -------
         SignalStudy
-            The stored study from the native result.
+            Delay-specific evidence computed on the available sample for this holding
+            length.
 
         Notes
         -----
@@ -6224,12 +7670,13 @@ class SignalHorizon(_FactoryOnly):
 
     @property
     def plot(self) -> SignalHorizonPlots:
-        """Draw cross-sectional coefficients by decision period.
+        """Track one cross-sectional coefficient by decision date.
 
         Returns
         -------
         SignalHorizonPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The chart uses the supported
+            dates for this holding length.
 
         Notes
         -----
@@ -6246,7 +7693,7 @@ class EvaluateSignalsFit(_FactoryOnly):
     >>> from finstack_quant import econ
     >>> record = json.loads(econ.schema.get("evaluate_signals_fit.schema.json"))["examples"][0]
     >>> result = econ.EvaluateSignalsFit.from_json(json.dumps(record))
-    >>> isinstance(result, econ.EvaluateSignalsFit)
+    >>> result.benchmark == record["benchmark"]
     True
     """
 
@@ -6257,7 +7704,7 @@ class EvaluateSignalsFit(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON accepted by ``from_json``.
+            Compact JSON of the full result, including fields outside the table.
 
         Raises
         ------
@@ -6273,15 +7720,20 @@ class EvaluateSignalsFit(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from this type’s ``to_json``, preserving field names, nesting
+            and array order. Pass the result object itself as text, without a
+            surrounding schema or examples array.
 
         Returns
         -------
         EvaluateSignalsFit
-            The restored typed value.
+            A new immutable result decoded from the supplied fields. Restoration
+            checks the serialized structure without repeating the estimation.
 
         Raises
         ------
+        TypeError
+            The argument is not a string.
         ValueError
             If the JSON is malformed or does not meet the EvaluateSignalsFit contract.
 
@@ -6307,7 +7759,7 @@ class EvaluateSignalsFit(_FactoryOnly):
         Returns
         -------
         int
-            The stored as of from the native result.
+            Inclusive observation cutoff for this historical evaluation.
 
         Notes
         -----
@@ -6322,7 +7774,8 @@ class EvaluateSignalsFit(_FactoryOnly):
         Returns
         -------
         str
-            The stored benchmark from the native result.
+            Identifier of the comparison return series used to calculate excess
+            returns.
 
         Notes
         -----
@@ -6337,7 +7790,8 @@ class EvaluateSignalsFit(_FactoryOnly):
         Returns
         -------
         str
-            The stored cash from the native result.
+            Identifier of the reinvestment series for proceeds before the scheduled
+            horizon ends.
 
         Notes
         -----
@@ -6352,7 +7806,8 @@ class EvaluateSignalsFit(_FactoryOnly):
         Returns
         -------
         list[_wire.SignalExclusion]
-            The stored exclusions from the native result.
+            Release records with reasons for omission before constructing horizon-
+            specific outcomes.
 
         Notes
         -----
@@ -6367,7 +7822,8 @@ class EvaluateSignalsFit(_FactoryOnly):
         Returns
         -------
         list[SignalHorizon]
-            The stored horizons from the native result.
+            One result per requested holding length. Different horizons can have
+            different usable outcomes.
 
         Notes
         -----
@@ -6377,12 +7833,13 @@ class EvaluateSignalsFit(_FactoryOnly):
 
     @property
     def plot(self) -> EvaluateSignalsFitPlots:
-        """Draw mean cross-sectional coefficients by holding horizon.
+        """Compare average cross-sectional coefficients across horizons.
 
         Returns
         -------
         EvaluateSignalsFitPlots
-            Chart helper bound to this result.
+            Callable chart helper bound to this result. The chart includes pointwise
+            intervals when available.
 
         Notes
         -----
@@ -6396,7 +7853,9 @@ class EvaluateSignalsFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of signal returns by holding horizon and entry delay in native order.
+            One row per requested horizon and ascending entry delay. Correlations and
+            decimal excess returns are date averages. Unavailable estimates are
+            missing.
 
         Raises
         ------
@@ -6411,7 +7870,9 @@ class EvaluateSignalsFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of signal returns by holding horizon and entry delay in native order.
+            One row per requested horizon and ascending entry delay. Correlations and
+            decimal excess returns are date averages. Unavailable estimates are
+            missing.
 
         Raises
         ------
@@ -6428,7 +7889,9 @@ class EvaluateSignalsFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of signal returns by holding horizon and entry delay in native order.
+            One row per requested horizon and ascending entry delay. Correlations and
+            decimal excess returns are date averages. Unavailable estimates are
+            missing.
 
         Raises
         ------
@@ -6445,7 +7908,9 @@ class EvaluateSignalsFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of signal returns by holding horizon and entry delay in native order.
+            One row per requested horizon and ascending entry delay. Correlations and
+            decimal excess returns are date averages. Unavailable estimates are
+            missing.
 
         Raises
         ------

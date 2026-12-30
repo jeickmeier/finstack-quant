@@ -1,4 +1,8 @@
 //! Conditional forecasts and fixed-parameter uncertainty.
+//!
+//! ARIMA returns observations in level units. GARCH fits and predictions
+//! describe variance, so the response label should identify squared units.
+
 use super::{estimates::*, types::*};
 use crate::{ArimaFit, GarchFit, VolatilityMean, VolatilitySpec, series::var::ROOT_LIMIT};
 use finstack_quant_core::{Result, math::elementary::log};

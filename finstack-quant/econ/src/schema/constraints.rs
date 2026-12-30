@@ -1,4 +1,6 @@
-//! Known lower bound and demand shock in a scalar dynamic economy.
+//! Scalar lower bound examples. A negative demand shock activates the floor at the first
+//! date, while the static problem constrains the minimizer of a quadratic.
+
 use crate::{
     MinimumBound, MinimumSpec, ModelEquation, ModelOp, ModelSpec, ModelVariable, TransitionBound,
     TransitionMethod, TransitionShock, TransitionSpec,

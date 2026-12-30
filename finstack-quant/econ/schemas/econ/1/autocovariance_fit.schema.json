@@ -44,7 +44,7 @@
       "type": "number"
     },
     "values": {
-      "description": "Raw or variance-standardized values at lags zero through the maximum.",
+      "description": "One estimate per lag starting at zero, in squared observation units or\ndimensionless when standardized.",
       "items": {
         "format": "double",
         "type": "number"

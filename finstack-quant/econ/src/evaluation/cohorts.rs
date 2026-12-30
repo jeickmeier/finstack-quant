@@ -1,4 +1,8 @@
 //! Equal-issuer loss comparisons and moving-block inference across fiscal dates.
+//!
+//! Mean losses weight issuers equally after averaging within issuer.
+//! Distribution summaries pool observations. A resampled date moves all
+//! issuers together, so inference needs compatible calendars and support.
 
 use crate::{
     ForecastBootstrap, ForecastEvaluationSpec, ForecastIntervalScore, ForecastLoss, ForecastMatch,
@@ -14,6 +18,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Descriptive distribution checks and equal-issuer accuracy on one comparable cohort.
+///
+/// Per-model interval and quantile checks pool observations. Pairwise
+/// comparisons first average within issuer and then give issuers equal
+/// weight. Quantile support may differ from point support.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastCohort {
@@ -35,7 +43,7 @@ pub struct ForecastCohort {
     pub issuers: usize,
     /// Distinct physical origin closing dates on the matched point sample.
     pub dates: usize,
-    /// Number of matched issuer-period observations.
+    /// Number of matched issuer-period observations on common point support.
     pub matched: usize,
     /// Per-model quantile checks pooled over observations where supplied.
     pub quantiles: BTreeMap<String, Vec<ForecastQuantileScore>>,
@@ -47,7 +55,11 @@ pub struct ForecastCohort {
     pub comparisons: Vec<ForecastBlockComparison>,
 }
 
-/// Equal-issuer mean losses and a paired 95% moving-block percentile interval.
+/// Equal-issuer mean losses and an optional paired 95% moving-block percentile interval.
+///
+/// Negative differences favor the first model. Missing bounds can mean
+/// either that no bootstrap was requested or that support was inadequate.
+/// Only the latter sets `unavailable`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastBlockComparison {

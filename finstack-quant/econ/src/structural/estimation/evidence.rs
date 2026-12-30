@@ -1,4 +1,8 @@
 //! Prior-reference bridge iteration and a held-out Geweke reciprocal estimate.
+//!
+//! Pair each retained posterior state with a fresh prior proposal. Keep
+//! infeasible proposals as zero likelihood for normalization and omit them
+//! only from the conditional prior predictive average.
 use super::{
     density::{LOG_TAU, Problem, invalid},
     measurements::Mat,

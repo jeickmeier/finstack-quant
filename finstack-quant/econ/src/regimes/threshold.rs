@@ -1,4 +1,9 @@
 //! Hansen-style fixed-design supremum tests and threshold confidence sets.
+//!
+//! The robust supremum tests span all admissible delays. Confidence inversion
+//! uses only the selected delay. The separate predictive bootstrap conditions
+//! on the selected split and resamples residuals within regime.
+
 use super::forecast::{RegimeForecast, RegimeForecastSpec, forecast};
 use crate::{
     ThresholdFit, ThresholdSpec, check_level, check_work, check_workspace,
@@ -25,11 +30,13 @@ use serde::{Deserialize, Serialize};
 pub struct ThresholdTestSpec {
     /// Trim, lag order, observations and full candidate delay set.
     pub model: ThresholdSpec,
-    /// Positive number of common Gaussian multiplier paths.
+    /// Positive number of Gaussian multiplier paths shared across all tested
+    /// splits and delays. More paths give finer upper-tail probability resolution.
     pub replications: usize,
     /// PCG seed from zero through 2^53 - 1.
     pub seed: u64,
-    /// Confidence probability for likelihood-ratio inversion, default 0.95.
+    /// Confidence probability in (0, 1) for likelihood-ratio inversion,
+    /// default 0.95. Forecast coverage is chosen separately.
     #[serde(default = "default_level")]
     pub level: f64,
     /// Positive Gaussian kernel bandwidth in driver units for heteroskedastic LR scaling.
@@ -50,7 +57,7 @@ pub struct ThresholdCell {
     pub cutoff: f64,
     /// Exclusive right endpoint in driver units.
     pub next_cutoff: f64,
-    /// Residual sum of squares.
+    /// Combined residual sum of squares across both equations in squared outcome units.
     pub rss: f64,
     /// HC0 statistic using common linear-model residuals.
     pub lm: f64,
@@ -58,7 +65,8 @@ pub struct ThresholdCell {
     pub wald: f64,
     /// Scaled likelihood ratio conditional on the selected delay, absent at other delays.
     pub lr: Option<f64>,
-    /// Membership of this entire cell in the confidence set for the selected delay.
+    /// Confidence-set membership of the entire half-open cell. Absent for
+    /// other delays, which are outside the conditional inversion.
     pub accepted: Option<bool>,
 }
 
@@ -72,15 +80,15 @@ pub struct ThresholdTestFit {
     pub fit: ThresholdFit,
     /// Estimated conditional means in chronological order.
     pub fitted: Vec<f64>,
-    /// Chronological outcome minus conditional mean.
+    /// Observed outcome minus selected conditional mean, starting at `fit.first`.
     pub residuals: Vec<f64>,
     /// Pooled linear regression residual sum of squares.
     pub null_rss: f64,
-    /// Supremum robust Lagrange multiplier statistic.
+    /// Largest robust Lagrange multiplier statistic across admissible cutoffs and delays.
     pub sup_lm: f64,
     /// Inclusive add-one upper-tail multiplier probability for the supremum LM.
     pub lm_p_value: f64,
-    /// Supremum robust Wald statistic.
+    /// Largest robust Wald statistic across admissible cutoffs and delays.
     pub sup_wald: f64,
     /// Inclusive add-one upper-tail multiplier probability for the supremum Wald.
     pub wald_p_value: f64,
@@ -91,7 +99,7 @@ pub struct ThresholdTestFit {
     /// Admissible splits in ascending delay and cutoff order. The union of
     /// cells with accepted equal to true is the conditional confidence set.
     pub profile: Vec<ThresholdCell>,
-    /// Forecast bands when requested.
+    /// Recursive forecasts conditional on the selected split, absent without a request.
     pub forecast: Option<RegimeForecast>,
 }
 
@@ -202,15 +210,57 @@ fn lr_scale(
 ///
 /// # Arguments
 ///
-/// * `spec` - Consecutive data and trim, common multiplier count and seed,
-///   confidence probability, optional bandwidth and recursive forecasts.
-///   Supply future exogenous rows in training column order and future
-///   external triggers in their original units when applicable.
+/// * `spec` - [`crate::ThresholdTestSpec`] supplies the same chronological
+///   design, trim and driver or delays as [`crate::threshold()`]. Set a
+///   positive multiplier count and a seed below 2^53 for the linearity tests.
+///   Set `level` in (0, 1) for cutoff confidence and supply a positive
+///   bandwidth in driver units for heteroskedastic scaling, or omit it
+///   for constant variance. Optional forecasts use their own simulation
+///   settings and require future predictors and any external triggers.
+///
+/// # Returns
+///
+/// The least-squares fit and grid-wide multiplier tests. For the selected
+/// delay, union the accepted half-open cutoff cells to read the confidence
+/// set. Optional prediction bands hold the selected equations and supplied
+/// scenarios fixed, drawing centered residuals from the active regime at
+/// each step. The forecast draws are separate from the test multipliers.
 ///
 /// # Errors
 ///
 /// Rejects invalid samples, work exceeding the budget, singular robust score
 /// covariance, unidentified residual variance or unsupported forecast inputs.
+///
+/// # Examples
+///
+/// Specify future triggers separately from the historical search grid.
+///
+/// ```
+/// use finstack_quant_econ::{RegimeForecastSpec, ThresholdSpec, ThresholdTestSpec, threshold_test};
+///
+/// let result = threshold_test(&ThresholdTestSpec {
+///     model: ThresholdSpec {
+///         y: vec![1., 2., 1., 2., 9., 8., 9., 8.],
+///         names: vec![], x: vec![], lags: 0,
+///         driver: Some(vec![1., 1., 2., 2., 3., 3., 4., 4.]),
+///         delays: vec![], trim: 0.2,
+///     },
+///     replications: 199, seed: 12, level: 0.95, bandwidth: None,
+///     forecast: Some(RegimeForecastSpec {
+///         horizon: 2, draws: 200, seed: 7, level: 0.9,
+///         future_driver: Some(vec![2., 3.]), future_x: vec![],
+///     }),
+/// })?;
+/// assert_eq!(result.forecast.as_ref().map(|f| f.mean.len()), Some(2));
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Hansen (1996), [Inference When a Nuisance Parameter Is Not Identified under the Null Hypothesis](https://users.ssc.wisc.edu/~behansen/papers/ecnmt_96.html).
+///   The linearity tests search the full trimmed grid.
+/// * Hansen (2000), [Sample Splitting and Threshold Estimation](https://doi.org/10.1111/1468-0262.00124).
+///   The confidence set conditions on the selected delay.
 pub fn threshold_test(spec: &ThresholdTestSpec) -> Result<ThresholdTestFit> {
     check_level(spec.level)?;
     let m = &spec.model;

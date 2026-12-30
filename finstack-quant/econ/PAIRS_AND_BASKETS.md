@@ -1,24 +1,16 @@
 # Pairs, baskets and mean reversion
 
-29 December 2026 · Finstack Quant economics · Baseline `ec6b346fdc` plus the fifteen methods described here.
-
-## Subject
-
-This review follows an aligned security panel through hedge formation, out-of-sample diagnostics and target generation in Rust, Python and WASM. It reports statistical capabilities and limits. No historical trading returns were measured.
+Use an aligned security panel to estimate a hedge, score later observations and generate direction targets. The [worked example](README.md#pairs-and-baskets) follows a three-leg basket from exposure limits to holdout spreads. The [coverage matrix](#coverage-matrix) compares the choices available in Rust, Python and WASM.
 
 The [deferred specifications](../../docs/plans/todo/ECON-2026-12-29-PAIRS-AND-BASKETS.md) cover sizing, portfolio risk budgets, stopping policies and copula extensions. Backtesting belongs to a future crate.
 
 **Recommendation.** Use similarity to narrow a universe. Test the proposed economic relationship separately. Start with cointegration rank for integrated levels and minimum predictability for stationary candidate spreads. Freeze weights before testing later observations. A fast-reverting spread can be too small to cover costs.
 
-## Findings
+## From signals to positions
 
-### High · Step 6 — Net performance remains unverified
+[Targets](src/baskets/formation.rs) become known after observing a score. [Forward returns](src/signals/forward.rs) link dated signals to outcomes. Neither records fills for individual legs. Crediting the preceding price change to a new signal or counting hedge rebalancing as profit can reverse a backtest conclusion.
 
-- **Standard.** [Do and Faff](https://research.monash.edu/en/publications/are-pairs-trading-profits-robust-to-trading-costs/) study commissions, impact and short fees. [Bowen and colleagues](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1611623) study execution delay.
-- **Evidence.** [Targets](src/baskets/formation.rs) are known after observing a score. [Forward returns](src/signals/forward.rs) link dated signals to outcomes. Neither records fills for individual legs.
-- **Verdict.** Uncertain for economic performance. No verified route from these signals through leg fills, financing and costs to realized net returns was identified.
-- **Impact.** Crediting the preceding price change to a new signal or counting hedge rebalancing as profit can reverse a backtest conclusion.
-- **Fix.** Specify execution times, trade units, borrow, capital and terminal treatment. Reconcile the portfolio ledger below before making a performance claim.
+The examples measure statistical behavior only. To estimate net performance, specify execution times, trade units, borrow, capital and terminal treatment. [Reconcile cash and holdings](#validation-before-making-a-performance-claim) at each decision. [Do and Faff](https://research.monash.edu/en/publications/are-pairs-trading-profits-robust-to-trading-costs/) study commissions, impact and short fees. [Bowen and colleagues](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1611623) study execution delay.
 
 ## Coverage matrix
 
@@ -88,7 +80,7 @@ Frozen scores use the training mean and population standard deviation. Rolling s
 | Short | Current ≤ +exit | 0 |
 | Any | Otherwise | Unchanged |
 
-Require 0 ≤ exit < entry. A jump across both bands closes an open position without reversing. Reentry needs a new crossing. There is no forced liquidation. Supply the score path through the current decision to preserve state. Passing each score separately restarts flat.
+Require 0 ≤ exit < entry. When flat, test only the threshold being crossed. With entry 2, a move from −3 to +2 qualifies for a short target. If already long, the same move closes the position without reversing. Reentry needs a new crossing. There is no forced liquidation. Supply the score path through the current decision to preserve state. Passing each score separately restarts flat.
 
 ## Validation before making a performance claim
 
@@ -99,9 +91,16 @@ Require 0 ≤ exit < entry. A jump across both bands closes an open position wit
 5. Mark previously held units through the next executable price, count distributions once and debit bid–ask, commissions, impact, financing and borrow. Record cash paid to rebalance. A change in weights alone earns no price P&L. Stress delayed fills, partial fills, forced covers and terminal unwind.
 6. Report uncertainty using common-date blocks. Adjust cointegration claims across the declared family separately from performance selection. Include all candidates for SPA or Reality Check. A deflated Sharpe needs justified effective trials and cannot repair serial dependence. Report turnover, drawdown, capacity and net spread capture by subperiod.
 
-## Additional coverage in the working tree
+## Alternatives to constant persistence
 
-The concurrent economics changes inspected during this review extend the baseline with `linear_states` and dated observation loadings, `memory_test` with GPH and local Whittle estimates, stationary `arfima`, `threshold_test`, `smooth_transition` and `markov_switching`. These supply alternatives when adjustment varies over time, correlations decay slowly or the response changes by regime. For fractional persistence, compare the entire impulse response with the geometric AR(1) decay assumption. The controls below cover the relative-value methods only.
+Choose the alternative on the formation sample and evaluate it on the same held-out dates as the fixed hedge.
+
+| Observed pattern | Candidate model | What to compare |
+| --- | --- | --- |
+| Changing observation loadings | [`linear_states`](src/linear_states/inference.rs) with dated loadings | Use the filtered estimate at each decision. Smoothing conditions on later measurements. |
+| Slow correlation decay | [`memory_test`](src/fractional/memory.rs) with GPH or local Whittle estimation, then stationary [`arfima`](src/fractional/arfima.rs) | Compare the full impulse response with geometric AR(1) decay before reporting a single half-life. |
+| Adjustment depends on an observed variable | [`threshold_test`](src/regimes/threshold.rs) or [`smooth_transition`](src/regimes/smooth.rs) | Check support on both sides of a threshold and how quickly the response changes between regimes. |
+| The regime is latent | [`markov_switching`](src/markov/filter.rs) | Compare filtered regime probabilities at the decision date with subsequent spread changes. Freeze model estimates before evaluation. |
 
 ## Specialized methods and limits
 

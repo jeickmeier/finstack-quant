@@ -1,3 +1,7 @@
+//! Timing, bounds and diagnostics for [`crate::transition_path()`]. Announcement dates
+//! determine the forecasts available to decision makers. Impact dates determine which
+//! row of the realized innovation history changes.
+
 use crate::ModelSpec;
 use finstack_quant_core::{Error, Result};
 use schemars::JsonSchema;
@@ -7,12 +11,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TransitionMethod {
-    /// Solve the original equations with all announced innovations known.
+    /// Solve the original nonlinear equations without bounds. At each decision use
+    /// only shocks announced by then.
     #[default]
     PerfectForesight,
-    /// Iterate slack and binding equations in a first-order expansion at the steady state.
+    /// Iterate slack and binding equations around a first-order expansion. Each
+    /// steady-state bound must be slack by more than the residual tolerance.
     OccBin,
-    /// Solve the nonlinear projected mixed complementarity equations.
+    /// Solve nonlinear projected equations with at least one variable–equation pair in
+    /// `bounds`.
     Complementarity,
 }
 
@@ -42,13 +49,19 @@ pub struct TransitionBound {
     pub variable: String,
     /// Residual label, for example an interest-rate rule in actual-minus-shadow units.
     pub equation: String,
-    /// Inclusive floor in levels. Omit for no floor.
+    /// Inclusive floor in variable levels. Omit for a ceiling alone. Supply at least
+    /// one finite endpoint per pair.
     pub lower: Option<f64>,
     /// Inclusive ceiling in levels. Omit for no ceiling.
     pub upper: Option<f64>,
 }
 
 /// Finite-horizon experiment conditional on an initial lag and a terminal lead.
+///
+/// Use [`crate::transition_path()`] with levels in model order. An announcement before
+/// impact changes earlier choices. Announcing on impact makes the innovation a
+/// surprise. After the last solved date the chosen terminal condition supplies the
+/// missing lead.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TransitionSpec {
@@ -64,17 +77,20 @@ pub struct TransitionSpec {
     /// Equation-variable pairs, empty for unconstrained perfect foresight.
     #[serde(default)]
     pub bounds: Vec<TransitionBound>,
-    /// Lag immediately before date zero, in model levels. Defaults to steady state.
+    /// Levels one date before the first decision, one entry per model variable in
+    /// declaration order. Omit to start at steady state.
     pub initial: Option<Vec<f64>>,
-    /// Fixed lead after the last date. Omission uses the stable slack policy
-    /// under OccBin and the steady state under nonlinear methods.
+    /// Fixed lead levels in variable order after the final solved date. Omit to use
+    /// the stable slack policy under OccBin or the steady state under nonlinear methods.
     pub terminal: Option<Vec<f64>>,
-    /// Optional nonlinear starting levels, by date then variable. Defaults to steady state.
+    /// One row of starting levels per date in variable order for nonlinear methods.
+    /// Omit to start at steady state. OccBin rejects an explicit guess.
     pub guess: Option<Vec<Vec<f64>>>,
     /// Required consecutive slack periods ending at the last date, default one
     /// under OccBin and zero otherwise. OccBin requires at least one.
     pub return_to_slack: Option<usize>,
-    /// Absolute tolerance on equation, feasibility and complementarity errors.
+    /// Absolute tolerance in (0, 1) on equation, feasibility and complementarity
+    /// errors. Defaults to 1e-8.
     #[serde(default = "tolerance")]
     pub tolerance: f64,
     /// Maximum Newton updates or regime solves per information vintage, default 100.
@@ -108,20 +124,26 @@ impl Default for TransitionSpec {
 }
 
 /// Realized path and decision-time expectations under successive information sets.
+///
+/// Compare `vintages` before joining adjacent rows. The lead in an earlier plan can
+/// differ from the realized next row. A binding inequality can have a nonzero raw
+/// residual even when the multiplier-adjusted equation clears.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TransitionFit {
-    /// Solver and interpretation of residuals.
+    /// Chosen method. OccBin reports linearized residuals, other methods use the
+    /// original equations.
     pub method: TransitionMethod,
     /// Level columns in the model's solution order.
     pub variables: Vec<String>,
-    /// Equation columns in residual order.
+    /// Equation labels indexing the raw and multiplier-adjusted residual columns.
     pub equations: Vec<String>,
-    /// Innovation columns in declaration order.
+    /// Model innovation names indexing the columns of the realized shock history.
     pub shocks: Vec<String>,
-    /// Dates numbered from zero.
+    /// Consecutive solved dates from zero, excluding the initial lag and terminal
+    /// lead.
     pub dates: Vec<usize>,
-    /// Forecast origin used for each realized date.
+    /// Zero-based information date of the plan governing each realized row.
     pub vintages: Vec<usize>,
     /// Realized innovation values by date and shock.
     pub innovations: Vec<Vec<f64>>,

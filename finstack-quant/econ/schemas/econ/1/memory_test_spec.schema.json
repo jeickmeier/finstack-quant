@@ -52,7 +52,7 @@
     },
     "method": {
       "$ref": "#/$defs/MemoryMethod",
-      "description": "Regression or local spectral likelihood."
+      "description": "Choice of log-periodogram regression or restricted local Whittle fit."
     },
     "null": {
       "description": "Fractional order under the null, strictly between -0.5 and 0.5.",

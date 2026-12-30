@@ -23,7 +23,7 @@
   ],
   "properties": {
     "frequency": {
-      "description": "Strictly increasing frequencies from zero to 0.5 cycles per observation.",
+      "description": "Nonempty, strictly increasing frequencies from zero to 0.5 cycles per observation.",
       "items": {
         "format": "double",
         "type": "number"

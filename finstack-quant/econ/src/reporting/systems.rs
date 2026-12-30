@@ -1,4 +1,8 @@
 //! Classical and conjugate Bayesian VAR reporting in the estimator's lag-major layout.
+//!
+//! A classical forecast may replace the conditioning history. Changing
+//! Bayesian coverage requires posterior evidence at the requested resolution.
+
 use super::{estimates::*, types::*};
 use crate::{
     BvarFit, VarFit, VarSpec,

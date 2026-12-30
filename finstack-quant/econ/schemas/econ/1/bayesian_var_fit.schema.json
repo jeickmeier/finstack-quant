@@ -37,10 +37,10 @@
     },
     "BayesianVarDraw": {
       "additionalProperties": false,
-      "description": "Parameter and path draw conditional on the selected prior hyperparameters.",
+      "description": "Parameter and path draw conditional on the selected prior hyperparameters.\n\nCompare `forecasts` and `predictive` within a draw to isolate future\ninnovations. Each has H × k entries. A skipped candidate leaves a gap\nin the iteration identifiers.",
       "properties": {
         "chain": {
-          "description": "Zero-based chain identifier.",
+          "description": "Zero-based chain index into the fitted chain counts.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -54,7 +54,7 @@
           "type": "array"
         },
         "covariance": {
-          "description": "Row-major innovation covariance.",
+          "description": "Draw-specific k × k innovation covariance in row-major series order.",
           "items": {
             "format": "double",
             "type": "number"
@@ -122,7 +122,7 @@
     },
     "BayesianVarMoments": {
       "additionalProperties": false,
-      "description": "Exact conjugate posterior moments before stability selection.",
+      "description": "Exact conjugate posterior moments before stability selection.\n\nFor k series and m predictors, coefficients occupy k × m cells and\nthe conditional term factor occupies m × m. Forecasts use a plug-in\nrecursion and omit future shock and parameter variation.",
       "properties": {
         "coefficients": {
           "description": "Posterior coefficient mean by equation then predictor.",
@@ -133,7 +133,7 @@
           "type": "array"
         },
         "covariance": {
-          "description": "Row-major posterior mean innovation covariance.",
+          "description": "Row-major k × k posterior mean innovation covariance in paired series units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -141,7 +141,7 @@
           "type": "array"
         },
         "df": {
-          "description": "Posterior inverse-Wishart degrees of freedom.",
+          "description": "Degrees of freedom used by the posterior inverse-Wishart covariance law.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -181,7 +181,7 @@
       "type": "object"
     },
     "BayesianVarPrior": {
-      "description": "Prior for an equation system with k series and m predictors.",
+      "description": "Prior for an equation system with k series and m predictors.\n\nUse a diffuse law only with enough observations to estimate an\nunrestricted system. The two proper priors encode scale and coefficient\ninformation explicitly, or through lag decay in the Minnesota case.",
       "oneOf": [
         {
           "const": "diffuse",
@@ -256,7 +256,7 @@
       ]
     },
     "BayesianVarSampler": {
-      "description": "Parameter simulation method.",
+      "description": "Parameter simulation method.\n\nChoose direct simulation when the prior is conjugate. Gibbs updates\nalso support independent Minnesota coefficients and can produce\nautocorrelated draws. Inspect `diagnostics` on [`crate::BayesianVarFit`].",
       "oneOf": [
         {
           "const": "direct",
@@ -272,7 +272,7 @@
     },
     "BayesianVarStructural": {
       "additionalProperties": false,
-      "description": "Structural decompositions summarized across parameter draws.",
+      "description": "Structural decompositions summarized across parameter draws.\n\nThe response and variance-share arrays have different first horizons.\nIndex responses starting at impact and shares at one step. Past\ncontributions exclude the initial p lag rows.",
       "properties": {
         "contributions": {
           "$ref": "#/$defs/BayesianVarSummary",
@@ -296,7 +296,7 @@
     },
     "BayesianVarSummary": {
       "additionalProperties": false,
-      "description": "Empirical, coordinatewise posterior summaries in original units.",
+      "description": "Empirical, coordinatewise posterior summaries in original units.\n\nEach vector has exactly the coordinate order of the quantity being\nsummarized. The percentile endpoints give a pointwise central 80%\ninterval. Coordinates can come from different retained draws.",
       "properties": {
         "mean": {
           "description": "Monte Carlo average across selected draws.",
@@ -315,7 +315,7 @@
           "type": "array"
         },
         "p50": {
-          "description": "Median with linear interpolation.",
+          "description": "Coordinatewise median, interpolating between adjacent ordered draws.",
           "items": {
             "format": "double",
             "type": "number"
@@ -323,7 +323,7 @@
           "type": "array"
         },
         "p90": {
-          "description": "Ninetieth percentile with linear interpolation.",
+          "description": "Coordinatewise ninetieth percentile, interpolating between adjacent ordered draws.",
           "items": {
             "format": "double",
             "type": "number"
@@ -350,7 +350,7 @@
     },
     "DrawSummary": {
       "additionalProperties": false,
-      "description": "Coordinatewise summaries pooled over chains using equal draw weights.",
+      "description": "Coordinatewise summaries pooled over chains using equal draw weights.\n\nEach vector follows the coordinate order of its parent result. Missing\nentries mark unavailable diagnostics for individual coordinates. Too few\ndraws for a variance makes the entire variance vector absent.\n\n# References\n\nGelman and Rubin (1992), [Inference from Iterative Simulation Using Multiple Sequences](https://doi.org/10.1214/ss/1177011136),\nmotivate comparing between-chain and within-chain variation. This fit\nreports the classical unsplit scale reduction diagnostic.",
       "properties": {
         "batch_size": {
           "description": "Full batch length, floor square root of retained draws per chain.",
@@ -381,7 +381,7 @@
           "type": "array"
         },
         "mean": {
-          "description": "Arithmetic means over retained draws.",
+          "description": "Arithmetic mean of each coordinate over all pooled retained draws.",
           "items": {
             "format": "double",
             "type": "number"
@@ -422,10 +422,10 @@
     },
     "MinnesotaPrior": {
       "additionalProperties": false,
-      "description": "Minnesota shrinkage with fixed training scales and optional dummy observations.",
+      "description": "Minnesota shrinkage with fixed training scales and optional dummy observations.\n\nSet one own-lag mean and innovation scale per series. A mean of one\ncenters a level on persistence and zero centers a growth rate on\nmean reversion. Setting `cross` changes the prior family, requires\nGibbs sampling and rules out empirical calibration.",
       "properties": {
         "co_persistence": {
-          "description": "Optional positive divisor on a joint initial-level observation, including the constant.",
+          "description": "Positive divisor on the joint initial-level dummy, including any constant.\nA smaller value strengthens co-persistence shrinkage. Omit to skip this row.",
           "format": "double",
           "type": [
             "number",
@@ -462,7 +462,7 @@
           "type": "array"
         },
         "sum_of_coefficients": {
-          "description": "Optional positive divisor on k sum-of-coefficients observations. Smaller means tighter.",
+          "description": "Positive divisor on k sum-of-coefficients dummy rows. Smaller values impose\ntighter shrinkage on the lag sums. Omit to exclude this dummy block.",
           "format": "double",
           "type": [
             "number",
@@ -470,7 +470,7 @@
           ]
         },
         "tightness": {
-          "description": "Positive overall lag standard deviation multiplier.",
+          "description": "Positive multiplier on every lag coefficient prior SD. Lower values tighten shrinkage.",
           "format": "double",
           "type": "number"
         }
@@ -485,10 +485,10 @@
     },
     "ProxyDiagnostics": {
       "additionalProperties": false,
-      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.",
+      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.\n\nCheck the sets even when the relevance statistic is large. One\ncoordinate can have a disconnected or unbounded confidence set.\nInstrument exclusion remains an assumption of the analysis.",
       "properties": {
         "level": {
-          "description": "Pointwise coverage used for inversion.",
+          "description": "Pointwise coverage probability used for Fieller confidence set inversion.",
           "format": "double",
           "type": "number"
         },
@@ -539,7 +539,7 @@
     },
     "ShockAccounting": {
       "additionalProperties": false,
-      "description": "Historical paths after conditioning on the initial lag window.",
+      "description": "Historical paths after conditioning on the initial lag window.\n\nThe reconstructed levels combine initial conditions, deterministic\nterms and cumulative effects of successive innovation dates. Event\npaths isolate parts of those effects and must not be added a second time.",
       "properties": {
         "contributions": {
           "description": "Contributions of all past and current shocks, date by response by shock.",
@@ -581,7 +581,7 @@
           "type": "array"
         },
         "periods": {
-          "description": "Response dates in chronological order.",
+          "description": "Consecutive innovation period ordinals after the initial lag window.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -619,7 +619,7 @@
     },
     "ShockEvent": {
       "additionalProperties": false,
-      "description": "Contributions at all response dates from one date's structural innovations.",
+      "description": "Contributions at all response dates from one date's structural innovations.\n\nA single event isolates the propagation of one innovation row. Its\ncontributions span the full history even if the impulse report uses\na shorter horizon.",
       "properties": {
         "contributions": {
           "description": "Date by response by shock, zero before the event.",
@@ -643,7 +643,7 @@
     },
     "ShockFit": {
       "additionalProperties": false,
-      "description": "Structural impulse paths, generalized shares, frequency and historical decompositions.",
+      "description": "Structural impulse paths, generalized shares, frequency and historical decompositions.\n\nThe fastest index in each impulse or variance array is the shock or\ninnovation column. Generalized responses allow correlated innovations.\nTheir raw shares need not sum to one, so use `normalized` for row shares.",
       "properties": {
         "cumulative": {
           "description": "Whether reported impulse responses are running sums.",
@@ -689,7 +689,7 @@
               "type": "null"
             }
           ],
-          "description": "Historical accounting in original units for the selected identification."
+          "description": "Historical accounting in original units, absent for a fixed model without history."
         },
         "impact": {
           "description": "Standard-deviation impact matrix, response by shock before normalization.",
@@ -708,7 +708,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional structural confidence bands."
+          "description": "Structural confidence bands in reported units, absent unless inference was requested."
         },
         "multipliers": {
           "description": "Applied structural shock sizes in standard-deviation units.",
@@ -766,7 +766,7 @@
     },
     "ShockFrequency": {
       "additionalProperties": false,
-      "description": "Structural and generalized finite-horizon variance shares for one frequency range.",
+      "description": "Structural and generalized finite-horizon variance shares for one frequency range.\n\nAll share vectors contain one square response-by-shock block. Compare\nfull-spectrum contributions across bands or within-band weights across\nshocks. Overlapping requested bands count their overlap repeatedly.",
       "properties": {
         "band": {
           "description": "Lower and upper angular frequencies in radians per period.",
@@ -831,7 +831,7 @@
     },
     "ShockIntervals": {
       "additionalProperties": false,
-      "description": "Pointwise structural IRF and variance share confidence bounds.",
+      "description": "Pointwise structural IRF and variance share confidence bounds.\n\nResponse bounds include impact. Forecast variance bounds start at\none step. Bootstrap refit counts and path counts can differ when\nseveral admissible rotations are retained per refit.",
       "properties": {
         "attempts": {
           "description": "Number of synthetic samples attempted, including rejected fits.",
@@ -917,7 +917,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -930,7 +930,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1160,7 +1160,7 @@
   ],
   "properties": {
     "accepted": {
-      "description": "Total number selected.",
+      "description": "Selected draws pooled across chains, including those summarized without storage.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -1172,7 +1172,7 @@
       "type": "integer"
     },
     "candidates": {
-      "description": "Candidates per chain.",
+      "description": "Candidate count per chain before any stability exclusions.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -1249,14 +1249,14 @@
     },
     "prior": {
       "$ref": "#/$defs/BayesianVarPrior",
-      "description": "Prior after any hyperparameter fitting."
+      "description": "Prior actually used for all chains, including any fitted hyperparameters."
     },
     "sampler": {
       "$ref": "#/$defs/BayesianVarSampler",
-      "description": "Method used for parameter simulation."
+      "description": "Direct sampling or Gibbs updates used for every chain."
     },
     "seed": {
-      "description": "Reproducibility seed.",
+      "description": "PCG64 seed used for both parameter and prediction streams.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
@@ -1277,7 +1277,7 @@
       "description": "Draw-wise structural results, when identification was requested."
     },
     "thin": {
-      "description": "Iteration spacing between candidates.",
+      "description": "Chain iterations between successive post-warm-up candidates.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

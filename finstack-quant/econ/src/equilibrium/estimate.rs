@@ -1,4 +1,6 @@
 //! Restricted reduced-rank regression conditional on the full short-run design.
+//! Estimate rank before applying either restriction basis. Forecasts use
+//! the converted level coefficients and continue the sample trend clock.
 
 use super::{rank::*, types::*};
 use crate::{
@@ -301,7 +303,8 @@ fn forecast(
 
 /// Estimate a restricted Gaussian error-correction model and convert to levels.
 ///
-/// Sequential tests use the unrestricted system. At the chosen rank impose
+/// The Johansen Gaussian likelihood
+/// uses unrestricted sequential rank tests. At the chosen rank impose
 /// homogeneous column-space restrictions jointly, preserving the unrestricted
 /// innovation covariance structure. Weak exogeneity tests compare each
 /// excluded adjustment row to the unrestricted rank-r model. Conditional
@@ -312,14 +315,73 @@ fn forecast(
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete, equally spaced levels, ordered names, level lag order,
-///   deterministic case, rank rule, optional normalization and full-column-rank
-///   restriction bases, and a forecast horizon in observations.
+/// * `spec` - [`crate::VecmSystemSpec`] defines the sample and the rank decision.
+///   Supply finite levels in chronological rows at equal intervals, with
+///   one distinct name per column. Use 2–12 series, at most 11 for a
+///   restricted intercept or trend. Set `lags` to the positive levels
+///   order, including the first lag. Choose the deterministic case before
+///   selecting a fixed rank or a sequential five-percent test. At positive
+///   rank, optional bases constrain adjustment and relations separately.
+///   Name one pivot series per relation or leave normalization empty for
+///   automatic selection. A zero forecast horizon fits the system only.
+///
+/// # Returns
+///
+/// A [`VecmSystemFit`] with unrestricted rank evidence, estimates at the
+/// selected rank, conditional tests and converted level coefficients. A
+/// successful fit can have `forecasts = None`. Inspect `unavailable` for
+/// the stability diagnostic before requesting [`crate::svec()`].
+///
+/// # References
+///
+/// * Johansen (1991), [Estimation and Hypothesis Testing of Cointegration
+///   Vectors in Gaussian Vector Autoregressive Models](https://doi.org/10.2307/2938278),
+///   for the reduced-rank likelihood.
+/// * MacKinnon, Haug and Michelis (1999), [Numerical Distribution Functions of
+///   Likelihood Ratio Tests for Cointegration](https://doi.org/10.1002/%28SICI%291099-1255%28199909/10%2914%3A5%3C563%3A%3AAID-JAE530%3E3.0.CO%3B2-R),
+///   for five-percent critical values in cases I, III and V.
+/// * Osterwald-Lenum (1992), [A Note with Quantiles of the Asymptotic
+///   Distribution of the Maximum Likelihood Cointegration Rank Test
+///   Statistics](https://doi.org/10.1111/j.1468-0084.1992.tb00013.x),
+///   for cases II and IV through eleven series.
 ///
 /// # Errors
 ///
 /// Rejects malformed levels, rank-deficient system blocks or restrictions,
 /// normalization singularities, ties at the rank boundary and excessive work.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     JohansenCase, SvecMethod, SvecSpec, VecmRank, VecmSystemSpec, svec, vecm_system,
+/// };
+///
+/// let system = VecmSystemSpec {
+///     levels: vec![
+///         vec![1., 3.], vec![3., 2.], vec![2., 4.], vec![2., 2.],
+///         vec![5., 3.], vec![7., 6.], vec![6., 7.], vec![8., 7.],
+///         vec![6., 6.], vec![5., 4.], vec![7., 5.], vec![9., 8.],
+///     ],
+///     names: vec!["y".into(), "x".into()],
+///     lags: 2,
+///     case: JohansenCase::Constant,
+///     rank: VecmRank::Fixed { rank: 1 },
+///     normalization: vec!["y".into()],
+///     alpha_basis: None,
+///     beta_basis: None,
+///     horizon: 2,
+/// };
+/// let fit = vecm_system(&system)?;
+/// assert_eq!(fit.n_obs, 10);
+/// assert_eq!(fit.rank, 1);
+/// assert!(fit.forecasts.is_some());
+/// let identified = svec(&SvecSpec { system, method: SvecMethod::Kpsw })?;
+/// assert_eq!(identified.permanent, 1);
+/// assert_eq!(identified.responses.len(), 3);
+/// assert_eq!(identified.fevd.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn vecm_system(spec: &VecmSystemSpec) -> Result<VecmSystemFit> {
     let sample = Sample::new(spec)?;
     let (n, k) = sample.changes.shape();

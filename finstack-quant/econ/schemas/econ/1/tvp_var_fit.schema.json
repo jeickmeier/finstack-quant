@@ -2,7 +2,7 @@
   "$defs": {
     "DrawSummary": {
       "additionalProperties": false,
-      "description": "Coordinatewise summaries pooled over chains using equal draw weights.",
+      "description": "Coordinatewise summaries pooled over chains using equal draw weights.\n\nEach vector follows the coordinate order of its parent result. Missing\nentries mark unavailable diagnostics for individual coordinates. Too few\ndraws for a variance makes the entire variance vector absent.\n\n# References\n\nGelman and Rubin (1992), [Inference from Iterative Simulation Using Multiple Sequences](https://doi.org/10.1214/ss/1177011136),\nmotivate comparing between-chain and within-chain variation. This fit\nreports the classical unsplit scale reduction diagnostic.",
       "properties": {
         "batch_size": {
           "description": "Full batch length, floor square root of retained draws per chain.",
@@ -33,7 +33,7 @@
           "type": "array"
         },
         "mean": {
-          "description": "Arithmetic means over retained draws.",
+          "description": "Arithmetic mean of each coordinate over all pooled retained draws.",
           "items": {
             "format": "double",
             "type": "number"
@@ -74,7 +74,7 @@
     },
     "TvpResponse": {
       "additionalProperties": false,
-      "description": "Frozen-date recursive response paths and forecast error variance shares.",
+      "description": "Frozen-date recursive response paths and forecast error variance shares.\n\nWith horizon H and k series there are (H + 1) × k² responses but\nH × k² variance shares. All horizons use the parameter vector at the\nrequested sample row.",
       "properties": {
         "date": {
           "description": "Zero-based input row at which dynamics and contemporaneous impact are frozen.",
@@ -107,7 +107,7 @@
       "type": "object"
     },
     "TvpStability": {
-      "description": "Screen complete post-training parameter paths using frozen-date companion roots.",
+      "description": "Screen complete post-training parameter paths using frozen-date companion roots.\n\nSelection after thinning affects all dates of the same draw together.\nFuture simulated paths are unrestricted under every rule. A locally\nstable matrix alone cannot establish path stability.",
       "oneOf": [
         {
           "const": "all",
@@ -128,7 +128,7 @@
     },
     "TvpVarDraw": {
       "additionalProperties": false,
-      "description": "A complete eligible posterior state path and one future predictive trajectory.",
+      "description": "A complete eligible posterior state path and one future predictive trajectory.\n\nThe state arrays cover only post-training rows. With k series there\nare k(k − 1)/2 contemporaneous loadings per date. Step covariance\nparameters apply to the entire path, including future increments.",
       "properties": {
         "coefficient_steps": {
           "description": "Coefficient random-walk covariance in row-major equation/term order,\nempty for fixed coefficients. The fit reports the posterior mean.",
@@ -245,7 +245,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -258,7 +258,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -420,7 +420,7 @@
   ],
   "properties": {
     "burn_in": {
-      "description": "Initial discarded sweeps.",
+      "description": "Markov transitions discarded before the thinning schedule begins.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -496,7 +496,7 @@
       "description": "Series, lag order, intercept and horizon used throughout."
     },
     "n_obs": {
-      "description": "Number of smoothed post-training dates.",
+      "description": "Count of smoothed post-training dates, excluding the entire training prefix.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -571,7 +571,7 @@
       "description": "Selected terminal coefficients in equation and term order, with sampling diagnostics."
     },
     "thin": {
-      "description": "Sweeps between candidate paths.",
+      "description": "Sweeps between candidates, including those later rejected for instability.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

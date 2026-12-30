@@ -1,4 +1,7 @@
 //! Translate standardized conditional moments and unit shocks into publication units.
+//!
+//! Rolling measurement rules yield monthly common components and responses.
+//! Keep the published-frequency eligibility mask for nowcasts and forecasts.
 use super::{
     dynamic::{FactorMethod, FactorSystemSpec, System},
     rank::invalid,
@@ -24,7 +27,7 @@ use serde::{Deserialize, Serialize};
 pub struct FactorSystemFit {
     /// Estimation method applied to the training panel.
     pub method: FactorMethod,
-    /// Ordered observation labels.
+    /// Observation labels in the input series order shared by the measurement arrays.
     pub names: Vec<String>,
     /// First monthly ordinal of all historical paths.
     pub first_month: i32,
@@ -32,9 +35,9 @@ pub struct FactorSystemFit {
     pub cutoff: i32,
     /// Selected publication IDs by month and series, absent for missing cells.
     pub source_ids: Vec<Vec<Option<String>>>,
-    /// Original training means by series.
+    /// Training means in original units, one per observed series.
     pub means: Vec<f64>,
-    /// Original training sample standard deviations.
+    /// Training sample standard deviations in the same order and units as `means`.
     pub scales: Vec<f64>,
     /// Original-unit slopes by series and factor before time aggregation.
     pub loadings: Vec<Vec<f64>>,
@@ -42,7 +45,7 @@ pub struct FactorSystemFit {
     pub transition: Vec<Vec<Vec<f64>>>,
     /// Factor innovation covariance in factor order, using the ML divisor.
     pub innovation_covariance: Vec<Vec<f64>>,
-    /// Maximum absolute factor companion root.
+    /// Largest absolute factor companion root, evaluated at the fitted transition.
     pub spectral_radius: f64,
     /// True if all factor companion roots lie strictly within the stability boundary.
     pub stable: bool,
@@ -52,7 +55,7 @@ pub struct FactorSystemFit {
     pub factor_forecast_covariance: Vec<Vec<Vec<f64>>>,
     /// Own-lag coefficient at lag one per common factor.
     pub persistence: Vec<f64>,
-    /// Optional AR(1) coefficients by measured series.
+    /// AR(1) coefficients by series, absent for series without a latent error state.
     pub idiosyncratic_ar: Vec<Option<f64>>,
     /// Optional monthly idiosyncratic innovation variance in squared publication units.
     pub idiosyncratic_variance: Vec<Option<f64>>,

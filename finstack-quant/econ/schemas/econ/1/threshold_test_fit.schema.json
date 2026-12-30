@@ -2,7 +2,7 @@
   "$defs": {
     "RegimeForecast": {
       "additionalProperties": false,
-      "description": "Recursive forecasts in outcome units at horizons one through the requested horizon.",
+      "description": "Recursive forecasts in outcome units at horizons one through the requested horizon.\n\nThe pointwise bands describe innovation uncertainty conditional on the\nchosen model and future inputs. They exclude uncertainty about estimated\nparameters and supplied scenarios. The path at zero shocks can differ\nfrom the mean when future transitions depend on simulated outcomes.",
       "properties": {
         "lower": {
           "description": "Lower equal-tail empirical quantiles of simulated levels.",
@@ -50,7 +50,7 @@
       "description": "Full-rank trimmed cutoff cell with both robust tests at that split.",
       "properties": {
         "accepted": {
-          "description": "Membership of this entire cell in the confidence set for the selected delay.",
+          "description": "Confidence-set membership of the entire half-open cell. Absent for\nother delays, which are outside the conditional inversion.",
           "type": [
             "boolean",
             "null"
@@ -89,7 +89,7 @@
           "type": "number"
         },
         "rss": {
-          "description": "Residual sum of squares.",
+          "description": "Combined residual sum of squares across both equations in squared outcome units.",
           "format": "double",
           "type": "number"
         },
@@ -168,7 +168,7 @@
           "type": "number"
         },
         "states": {
-          "description": "Regime indicator at each fitted date, zero for driver at or below cutoff.",
+          "description": "Chronological labels from `first`, zero at or below the cutoff and one above.",
           "items": {
             "format": "uint8",
             "maximum": 255,
@@ -326,7 +326,7 @@
           "type": "null"
         }
       ],
-      "description": "Forecast bands when requested."
+      "description": "Recursive forecasts conditional on the selected split, absent without a request."
     },
     "lm_p_value": {
       "description": "Inclusive add-one upper-tail multiplier probability for the supremum LM.",
@@ -352,7 +352,7 @@
       "type": "array"
     },
     "residuals": {
-      "description": "Chronological outcome minus conditional mean.",
+      "description": "Observed outcome minus selected conditional mean, starting at `fit.first`.",
       "items": {
         "format": "double",
         "type": "number"
@@ -360,12 +360,12 @@
       "type": "array"
     },
     "sup_lm": {
-      "description": "Supremum robust Lagrange multiplier statistic.",
+      "description": "Largest robust Lagrange multiplier statistic across admissible cutoffs and delays.",
       "format": "double",
       "type": "number"
     },
     "sup_wald": {
-      "description": "Supremum robust Wald statistic.",
+      "description": "Largest robust Wald statistic across admissible cutoffs and delays.",
       "format": "double",
       "type": "number"
     },

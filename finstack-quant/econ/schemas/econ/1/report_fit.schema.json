@@ -10,7 +10,7 @@
         },
         {
           "const": "percentile",
-          "description": "Pointwise bootstrap percentiles. An estimate may lie outside the interval.",
+          "description": "Pointwise bootstrap percentiles at the original level. An estimate may\nlie outside the interval. More than 5% failed resamples or fewer than\ntwo successes suppress these bounds.",
           "type": "string"
         },
         {
@@ -44,7 +44,7 @@
           "type": "number"
         },
         "lower": {
-          "description": "Lower confidence or credible endpoint in coefficient units.",
+          "description": "Lower confidence, percentile or credible endpoint in coefficient units,\nabsent when the model cannot supply bounds for this term.",
           "format": "double",
           "type": [
             "number",
@@ -112,7 +112,7 @@
           ]
         },
         "lower": {
-          "description": "Lower endpoint, if supported.",
+          "description": "Lower bound in response units when the prediction admits an interval.",
           "format": "double",
           "type": [
             "number",
@@ -120,7 +120,7 @@
           ]
         },
         "std_error": {
-          "description": "Sampling error of the fitted mean or innovation forecast error standard deviation.",
+          "description": "Standard error of the fitted mean or forecast error standard deviation.\nMay be absent even with stored predictive quantiles.",
           "format": "double",
           "type": [
             "number",
@@ -134,7 +134,7 @@
           "type": "integer"
         },
         "upper": {
-          "description": "Upper endpoint, if supported.",
+          "description": "Upper bound in response units, absent with the lower bound.",
           "format": "double",
           "type": [
             "number",
@@ -267,7 +267,7 @@
   ],
   "properties": {
     "aic": {
-      "description": "Akaike criterion counting all fitted likelihood parameters.",
+      "description": "Akaike criterion using the fitted likelihood parameter count.\nAbsent when the model lacks a comparable likelihood or parameter count.",
       "format": "double",
       "type": [
         "number",
@@ -275,7 +275,7 @@
       ]
     },
     "bic": {
-      "description": "Schwarz criterion counting all fitted likelihood parameters.",
+      "description": "Schwarz criterion with the log sample-size penalty. Absent when\nthe model lacks a comparable likelihood or parameter count.",
       "format": "double",
       "type": [
         "number",
@@ -294,7 +294,7 @@
       "type": "array"
     },
     "critical": {
-      "description": "Coefficient critical quantile applied to the uncertainty scale.",
+      "description": "Common coefficient critical quantile when available. The posterior\nStudent t scale can differ from the reported standard deviation.",
       "format": "double",
       "type": [
         "number",
@@ -302,7 +302,7 @@
       ]
     },
     "csv": {
-      "description": "Full-precision coefficient data with a CSV header. Missing numbers are empty fields.",
+      "description": "Full-precision coefficient CSV with a header. Missing numbers are empty\nfields. CSV quoting preserves original labels. Import untrusted labels\nas text to prevent spreadsheet formula evaluation.",
       "type": "string"
     },
     "cutoff": {
@@ -314,7 +314,7 @@
       ]
     },
     "design": {
-      "description": "Flat retained regression design including any explicit constant,\nomitting absorbed effects and using observed treatment for IV.",
+      "description": "Flat retained regression design including any explicit constant,\nomitting absorbed effects and using observed treatment for IV. PCA\nstores component scores. If present, shape is `n_obs × terms.len()`.",
       "items": {
         "format": "double",
         "type": "number"
@@ -325,14 +325,14 @@
       ]
     },
     "equations": {
-      "description": "Original equation order.",
+      "description": "Equation labels in the order used within each prediction step.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "fitted": {
-      "description": "Flat model predictions on the retained data, including any absorbed effects.",
+      "description": "Fitted values by row then equation when available. These include\nabsorbed effects in panel regressions, conditional variances for GARCH\nand reconstructions for PCA. Linear state models return full-sample\nsmoothed signals excluding measurement shocks. These can use later\nobservations. Basic Kalman reports omit this array.",
       "items": {
         "format": "double",
         "type": "number"
@@ -349,7 +349,7 @@
       "type": "integer"
     },
     "html": {
-      "description": "Escaped HTML tables.",
+      "description": "HTML escaped during rendering. Display saved markup only from\ntrusted sources. [`Self::validate`] does not verify presentation strings.",
       "type": "string"
     },
     "latex": {
@@ -362,7 +362,7 @@
       "type": "number"
     },
     "log": {
-      "description": "Optional call-local diagnostic messages.",
+      "description": "Summary of sample size, term count and coverage followed by warnings\nin report order. Empty when logging is disabled.",
       "items": {
         "type": "string"
       },
@@ -377,11 +377,11 @@
       ]
     },
     "model": {
-      "description": "Fitted estimator family.",
+      "description": "Model family identifier corresponding to the request's `kind`.",
       "type": "string"
     },
     "n_obs": {
-      "description": "Retained observations, after initial lags for VAR.",
+      "description": "Retained rows after exclusions such as initial VAR lags. Kalman and\nlinear state reports count all calendar dates including gaps. Their\nobserved measurement cell count appears in [`Self::warnings`].",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -399,7 +399,7 @@
       "description": "Meaning of supported out-of-sample intervals."
     },
     "prediction_csv": {
-      "description": "Full-precision prediction data with a CSV header.",
+      "description": "Full-precision prediction CSV with the same label and missing-value\nconventions as [`Self::csv`]. Header only when there are no predictions.",
       "type": "string"
     },
     "predictions": {
@@ -410,7 +410,7 @@
       "type": "array"
     },
     "r_squared": {
-      "description": "Ordinary or analytically weighted R², including absorbed effects for panel regressions.",
+      "description": "Ordinary or analytically weighted R², including absorbed effects\nfor panel regressions. Absent for unsupported models or undefined\nresponse variation.",
       "format": "double",
       "type": [
         "number",
@@ -436,7 +436,7 @@
       ]
     },
     "replication": {
-      "description": "Replication summary if requested.",
+      "description": "Crate version and model-specific estimation details, absent unless\nreplication was requested.",
       "type": [
         "string",
         "null"
@@ -452,7 +452,7 @@
       ]
     },
     "residuals": {
-      "description": "Observed minus fitted, in original units.",
+      "description": "Model residuals or innovations, when supplied, by row then equation.",
       "items": {
         "format": "double",
         "type": "number"
@@ -463,7 +463,7 @@
       ]
     },
     "response": {
-      "description": "Flat retained outcomes in original units.",
+      "description": "Retained outcomes when supplied, flattened by row then equation.",
       "items": {
         "format": "double",
         "type": "number"
@@ -474,7 +474,7 @@
       ]
     },
     "rows": {
-      "description": "Original zero-based retained row indices, if supplied by the estimator.",
+      "description": "Zero-based input indices in report order, empty when unavailable.\nFor state-space reports these are all calendar positions, even dates\nwithout measurements. Regime reports exclude lag history and holdout.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -487,7 +487,7 @@
       "type": "boolean"
     },
     "spectral_radius": {
-      "description": "Largest absolute autoregressive companion root.",
+      "description": "Largest absolute autoregressive companion root, dimensionless.\nAbsent for models without a reported autoregressive stability measure.",
       "format": "double",
       "type": [
         "number",

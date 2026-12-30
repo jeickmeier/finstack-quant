@@ -29,7 +29,7 @@
           "description": "Kernel used to weight calendar lag products of date-level summaries."
         },
         "lower": {
-          "description": "Lower pointwise confidence bound in mean units.",
+          "description": "Lower pointwise confidence bound in mean units, absent without a standard error.",
           "format": "double",
           "type": [
             "number",
@@ -51,7 +51,7 @@
           "type": "integer"
         },
         "p_value": {
-          "description": "Two-sided probability under the reported reference distribution.",
+          "description": "Two-sided p-value for a zero mean, absent when the standard error is withheld. Direct\nstudies use a normal reference and automatic Parzen studies use Student’s t.",
           "format": "double",
           "type": [
             "number",
@@ -83,7 +83,7 @@
           ]
         },
         "std_error": {
-          "description": "Calendar HAC standard error, adjusted for demeaning for automatic Parzen studies.",
+          "description": "Calendar HAC standard error of the mean, absent when support or variation is\ninsufficient. Automatic Parzen studies adjust for demeaning.",
           "format": "double",
           "type": [
             "number",
@@ -98,7 +98,7 @@
           ]
         },
         "upper": {
-          "description": "Upper pointwise confidence bound in mean units.",
+          "description": "Upper pointwise confidence bound in mean units, absent without a standard error.",
           "format": "double",
           "type": [
             "number",
@@ -142,12 +142,12 @@
           "type": "integer"
         },
         "period": {
-          "description": "Historical decision period.",
+          "description": "Decision period used as the HAC time index, before the entry delay.",
           "format": "int32",
           "type": "integer"
         },
         "unavailable": {
-          "description": "Reason this date was excluded from cross-date inference.",
+          "description": "Reason a cross section could not be estimated, such as rank deficiency or too few\ncomplete observations. Absent on successful dates.",
           "type": [
             "string",
             "null"
@@ -209,10 +209,10 @@
     },
     "FamaMacBethSpec": {
       "additionalProperties": false,
-      "description": "Cross-sectional regression inference settings.",
+      "description": "Lag cutoff and confidence level for the time series of cross-sectional coefficients.",
       "properties": {
         "bandwidth": {
-          "description": "Maximum lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.",
+          "description": "Maximum Bartlett lag for direct regression inference in decision periods. Use at least\nthe holding horizon minus one, even when some cross sections fail.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -346,7 +346,7 @@
   ],
   "properties": {
     "delays": {
-      "description": "Results sorted by entry delay.",
+      "description": "One result per delay present in the panel, sorted by waiting time. Delays are never\npooled for estimation.",
       "items": {
         "$ref": "#/$defs/FamaMacBethDelay"
       },
@@ -367,7 +367,7 @@
     },
     "spec": {
       "$ref": "#/$defs/FamaMacBethSpec",
-      "description": "Bandwidth and interval coverage."
+      "description": "Calendar lag cutoff and pointwise confidence level applied to each coefficient mean."
     }
   },
   "required": [

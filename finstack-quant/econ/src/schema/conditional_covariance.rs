@@ -1,3 +1,7 @@
+//! Volatility examples with supplied parameters. The scalar BEKK request sets an initial
+//! covariance for two series. The GARCH-MIDAS driver for period two becomes available in
+//! period three.
+
 use crate::{
     BekkModel, BekkParameters, BekkSpec, GarchMidasParameters, GarchMidasSpec, MidasRelease,
     VarianceDriver,

@@ -1,4 +1,9 @@
 //! Global event regression and untreated-sample imputation.
+//!
+//! The dynamic regression uses all observations to estimate event effects.
+//! Imputation learns the counterfactual on untreated observations before
+//! aggregating the exposed residuals by horizon.
+
 use super::estimation::*;
 use finstack_quant_core::math::summation::scaled_dot;
 

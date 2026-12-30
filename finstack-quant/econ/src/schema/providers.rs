@@ -1,4 +1,6 @@
-//! Select the OECD 2023 release covering calendar year 2020.
+//! Catalogue request for OECD intercountry input-output tables. The 2023 release is
+//! selected independently of the 2020 accounting year.
+
 use crate::{IoCatalogueSpec, IoProvider};
 
 pub(super) fn spec() -> IoCatalogueSpec {

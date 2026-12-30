@@ -1,9 +1,12 @@
 //! Exchange OLS, logit and VAR studies with Julia's JLD2 reader.
 //!
-//! Both directions use TOML over standard streams. Send a StudyArchiveSpec
-//! pack request to obtain FQS1 bytes or read to replay an extracted dataset.
-//! Native encode and decode modes exchange raw FQS1 and HDF5 bytes.
-//! See tests/golden/julia/shared.md for the independent comparison protocol.
+//! With no arguments, send a TOML `StudyArchiveSpec` on stdin. Use `pack` to
+//! obtain FQS1 bytes or `read` to replay a dataset. The TOML reply includes
+//! coefficients and predictions for comparison in the other host.
+//!
+//! Native `encode` and `decode` modes use raw binary streams. Encode wraps
+//! FQS1 in HDF5. Decode extracts FQS1 from the selected container.
+//! See `tests/golden/julia/shared.md` for the independent comparison protocol.
 use finstack_quant_econ::{StudyArchiveSpec, StudyEntry, StudyResult, study_archive};
 use serde::Serialize;
 use std::io::{self, Read};

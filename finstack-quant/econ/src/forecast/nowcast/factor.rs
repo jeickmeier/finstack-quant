@@ -1,4 +1,7 @@
 //! Joint factor estimates for the pending macroeconomic quarters in borrower replay.
+//!
+//! A current fit must succeed to issue estimates. Each historical cutoff instead
+//! records why it could not reproduce the current information set.
 
 use super::{
     Archive, BridgeEstimate, NowcastFit, NowcastStatus, Slot, bridge::update,
@@ -13,6 +16,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Factor estimation settings for the quarterly replay's own release archive.
+///
+/// Within each vintage and training window, each series needs at least
+/// `factors + 2` visible cells, counting only the latest release per cell.
+/// Every quarterly driver also needs `min_history` observations strictly
+/// before the final quarter. See [`crate::nowcast()`] for failure handling.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NowcastFactors {
@@ -20,7 +28,7 @@ pub struct NowcastFactors {
     pub series: Vec<FactorSeries>,
     /// Positive number of factors below the monthly indicator count.
     pub factors: usize,
-    /// Maximum EM iterations per vintage, including historical refits.
+    /// Positive EM iteration budget for each vintage, including historical refits.
     pub max_iterations: usize,
     /// Relative likelihood tolerance strictly between zero and one.
     pub tolerance: f64,

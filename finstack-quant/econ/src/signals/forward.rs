@@ -1,4 +1,8 @@
 //! Point-in-time portfolio membership, characteristics and realized outcomes.
+//!
+//! Each decision uses its own information cutoff for predictors and membership. Outcomes
+//! use a common scoring cutoff. A late release can complete a return path without rewriting
+//! the original decision.
 
 use crate::{check_names, check_workspace};
 use finstack_quant_core::{Error, Result, math::growth};
@@ -45,17 +49,23 @@ pub struct ReturnRelease {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForwardSpec {
-    /// Unique nonempty characteristic names in signal column order.
+    /// One nonblank name per characteristic column, unique after trimming. Supply at least one
+    /// and reserve `intercept` for regression use.
     pub names: Vec<String>,
     /// Number of consecutive investment periods per holding window, at least one.
     pub horizon: usize,
-    /// Distinct nonnegative waiting periods before entry. Use `[0]` for immediate entry.
+    /// Nonempty list of distinct waiting periods before entry. Use `[0]` for immediate entry.
+    /// Delay `d` starts with the return ending at decision period plus `d + 1`.
     pub delays: Vec<usize>,
     /// Inclusive scoring period. Later realizations and revisions remain hidden.
     pub as_of: i32,
-    /// Decision snapshots, possibly including multiple vintages at different availability dates.
+    /// At least one decision snapshot. For each entity and decision period, use distinct
+    /// availability periods for revisions. The last snapshot visible at the decision determines
+    /// membership and all predictor cells.
     pub signals: Vec<SignalRelease>,
-    /// One-period realized returns with publication dates.
+    /// Realized one-period returns keyed by entity, period and publication date. Each key must
+    /// be unique. The latest vintage visible at `as_of` replaces earlier values even if
+    /// missing.
     pub returns: Vec<ReturnRelease>,
 }
 
@@ -73,7 +83,8 @@ pub struct ForwardRow {
     pub values: Vec<Option<f64>>,
     /// Compounded decimal return over the holding window, absent when not fully observed.
     pub outcome: Option<f64>,
-    /// Reason for a missing outcome, optional for caller-prepared panels.
+    /// Reason for a missing outcome. Optional for caller-prepared panels and required to be
+    /// absent when an outcome is supplied.
     pub unavailable: Option<String>,
 }
 
@@ -91,9 +102,11 @@ pub struct SignalExclusion {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForwardReturns {
-    /// Labels for predictors, excluding the regression intercept.
+    /// Nonblank predictor labels in row-value order, unique after trimming. Provide at least
+    /// one and exclude the reserved name `intercept`.
     pub names: Vec<String>,
-    /// Number of periods held for every observation.
+    /// Common positive number of consecutive periods held after entry. This sets the minimum
+    /// lag coverage required by the direct studies.
     pub horizon: usize,
     /// One row per entity, decision and delay. Retain rows with missing outcomes.
     pub rows: Vec<ForwardRow>,
@@ -330,14 +343,71 @@ pub(crate) fn prepare<'a>(
 ///
 /// # Arguments
 ///
-/// * `spec` - Security snapshots, realized decimal returns and evaluation periods
-///   on a common equally spaced integer grid. Supply one membership decision per
-///   entity and period, with distinct availability periods for revisions.
+/// * `spec` - [`crate::ForwardSpec`] combines named characteristic snapshots and simple
+///   decimal returns on one integer period grid. Distinguish revisions by availability
+///   period. Each decision uses the last snapshot observable then, while `as_of` limits the
+///   return vintages used to score it. Supply at least one waiting delay and a positive
+///   common horizon. A delay of zero starts with the next period’s return.
+///
+/// # Returns
+///
+/// A panel ordered by decision period, entity and the supplied delay order. Only excluded
+/// snapshots enter the exclusions list. Selected members with immature or incomplete
+/// outcomes remain in the panel with a reason.
 ///
 /// # Errors
 ///
 /// Rejects ambiguous releases, invalid shapes, dates, returns, names, inconsistent
 /// holding windows, excessive work or memory and unrepresentable compounding.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     FamaMacBethSpec, ForwardSpec, ReturnRelease, SignalRelease, SignalSpec,
+///     fama_macbeth, forward_returns, signal_study,
+/// };
+///
+/// // At period 11, only immediate entry from decision 10 has matured.
+/// let mut signals = Vec::new();
+/// let mut returns = Vec::new();
+/// for (id, score, realized) in [("A", 1., -0.03), ("B", 2., 0.02), ("C", 3., 0.01)] {
+///     signals.push(SignalRelease {
+///         entity: id.into(), period: 10, available: 10, member: true, values: vec![Some(score)],
+///     });
+///     returns.push(ReturnRelease {
+///         entity: id.into(), period: 11, available: 11, value: Some(realized),
+///     });
+/// }
+/// // A revision published after the decision cannot change the sort or regression.
+/// signals.push(SignalRelease {
+///     entity: "A".into(), period: 10, available: 11, member: true, values: vec![Some(4.)],
+/// });
+/// let panel = forward_returns(&ForwardSpec {
+///     names: vec!["value".into()], horizon: 1, delays: vec![0, 1], as_of: 11, signals, returns,
+/// })?;
+/// assert_eq!(panel.exclusions.len(), 1);
+/// assert_eq!(panel.rows[0].values, vec![Some(1.)]);
+///
+/// let study = signal_study(&panel, &SignalSpec {
+///     signal: "value".into(), quantiles: 2, bandwidth: 0, level: 0.95,
+/// })?;
+/// assert_eq!(study.delays[0].ic.n_dates, 1);
+/// assert!(study.delays[0].ic.p_value.is_none()); // One date cannot support inference.
+/// assert_eq!(study.delays[1].dates[0].matched, 0);
+///
+/// let fit = fama_macbeth(&panel, &FamaMacBethSpec { bandwidth: 0, level: 0.95 })?;
+/// assert!(fit.delays[0].dates[0].coefficients.is_some());
+/// assert!(fit.delays[1].dates[0].unavailable.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Fama and French (1992). [The Cross-Section of Expected Stock
+///   Returns](https://doi.org/10.1111/j.1540-6261.1992.tb04398.x). Relating available
+///   characteristics to subsequent returns motivates the timing convention. The release and
+///   delay rules here are explicit inputs.
 pub fn forward_returns(spec: &ForwardSpec) -> Result<ForwardReturns> {
     let (mut panel, history) = prepare(
         &spec.names,

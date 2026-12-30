@@ -2,10 +2,10 @@
   "$defs": {
     "ForecastBootstrap": {
       "additionalProperties": false,
-      "description": "Moving-block uncertainty for common-date cohort loss differences.",
+      "description": "Block resampling settings shared by forecast and projection studies.\n\nCohort inference samples whole issuer panels by date. Projection bands\nuse circular date blocks. Each caller imposes additional support rules.",
       "properties": {
         "block_length": {
-          "description": "Positive number of consecutive fiscal periods in one block.",
+          "description": "Positive number of consecutive dates per draw, measured in fiscal\nperiods for forecasts or on the observation grid for projections.\nForecast contrasts need blocks at least as long as verified depth.\nProjection bands need blocks longer than every requested horizon.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -17,7 +17,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "Seed for deterministic resampling of aligned issuer panels.",
+          "description": "Seed for drawing the same block sequence across the columns of\na joint sample. Fix this and the data order for reproducible draws.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -32,11 +32,11 @@
     },
     "ProjectionRow": {
       "additionalProperties": false,
-      "description": "One dated observation. Use the same sampling frequency and measurement units throughout.",
+      "description": "One dated observation. Use the same sampling frequency and measurement units throughout.\n\nPeriods need only be unique within an entity. Missing calendar periods\ncan remove different rows at different horizons. Each optional column\nmust be present on every row or absent throughout.",
       "properties": {
         "controls": {
           "default": [],
-          "description": "Predetermined controls known before this shock, in a fixed order without a constant.",
+          "description": "Predetermined finite controls known before this shock. Use the\nsame width and order throughout. Exclude the constant and lags\nalready requested in the specification. Use an empty vector for none.",
           "items": {
             "format": "double",
             "type": "number"
@@ -44,7 +44,7 @@
           "type": "array"
         },
         "instrument": {
-          "description": "One excluded instrument for the current shock. Set for every row or none.",
+          "description": "Finite excluded instrument for the current shock. Set for every\nrow or none. An IV interpretation assumes relevance and exclusion\nconditional on the controls.",
           "format": "double",
           "type": [
             "number",
@@ -67,7 +67,7 @@
           "type": "number"
         },
         "state": {
-          "description": "Observable state at this date. If set throughout, split by the state one period earlier.",
+          "description": "Observable state at this date. Local and panel projections split\nthe sample by the previous period's state when supplied throughout.\nMissing predecessor dates exclude those origins. Omit for [`crate::projections()`].",
           "type": [
             "boolean",
             "null"
@@ -83,10 +83,10 @@
     },
     "ProjectionSpec": {
       "additionalProperties": false,
-      "description": "Horizon grid, conditioning and uncertainty for a local projection.",
+      "description": "Horizon grid, conditioning and uncertainty for a local projection.\n\nSupply at least one horizon. For a response at h the estimator pairs\nthe shock at t with the outcome at t + h. Cumulative responses also\nneed every intervening date within the same series or entity.",
       "properties": {
         "bandwidth": {
-          "description": "Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.",
+          "description": "Minimum Bartlett HAC lag, below the input row count. Each horizon h\nuses at least h to cover possible overlap.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -100,7 +100,7 @@
               "type": "null"
             }
           ],
-          "description": "Circular blocks of calendar dates for simultaneous bands. Use more than the largest\nhorizon and at most half the date range as the block length."
+          "description": "Circular blocks of calendar dates for simultaneous bands. Use more than the largest\nhorizon and at most half the date range as the block length. Request\nat least two replications B and a level no greater than B / (B + 1).\nOmit to request pointwise inference only."
         },
         "cumulative": {
           "description": "Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.",
@@ -116,14 +116,14 @@
           "type": "array"
         },
         "identification": {
-          "description": "Caller-supplied justification for external identification. Omit for associations.",
+          "description": "Optional nonblank explanation of external identification. It is\nrecorded with the settings and does not change the fitted model.\nOmit when reporting conditional associations.",
           "type": [
             "string",
             "null"
           ]
         },
         "lags": {
-          "description": "Number of consecutive past periods of the outcome and shock to control for.",
+          "description": "Number of consecutive past periods of the outcome and shock to\ncontrol for. Use zero for no automatic lags. Origins without all\nrequested lags on the entity's calendar are excluded.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

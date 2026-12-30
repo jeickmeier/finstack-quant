@@ -1,3 +1,5 @@
+//! Model diagnostic checks cover Gaussian restrictions, omitted nonlinear terms and
+//! auxiliary residual regressions.
 //! Independent reference data and tolerances are recorded in golden/diagnostics.md.
 
 use finstack_quant_econ::{

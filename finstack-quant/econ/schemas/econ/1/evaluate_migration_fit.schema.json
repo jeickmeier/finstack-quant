@@ -59,7 +59,7 @@
       ]
     },
     "brier_se": {
-      "description": "Issuer-clustered CR1 standard error of mean Brier loss.",
+      "description": "Issuer-clustered CR1 standard error of mean Brier loss. Absent with\nfewer than two scored issuers or unresolved between-issuer variation.",
       "format": "double",
       "type": [
         "number",
@@ -140,7 +140,7 @@
       "type": "integer"
     },
     "uncertainty_unavailable": {
-      "description": "Reason for missing clustered uncertainty.",
+      "description": "Reason for withholding `brier_se`, absent when clustered uncertainty is available.",
       "type": [
         "string",
         "null"

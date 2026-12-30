@@ -63,6 +63,10 @@ impl HacKernel {
 }
 
 /// Lag selection, sample timing and long-run covariance conventions.
+///
+/// Use `periods` to preserve calendar distance across gaps. Omitting them
+/// makes adjacent input rows one period apart. The test lag and the
+/// covariance bandwidth can be chosen independently.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CorrelogramSpec {
@@ -85,6 +89,10 @@ pub struct CorrelogramSpec {
 }
 
 /// Lag summaries for the primary series and optional joint long-run covariance.
+///
+/// Read lag estimates alongside `pair_counts`. A zero product sum at a
+/// lag without observations carries no evidence of independence. The
+/// long-run covariance is still reported when calendar gaps disable the test.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CorrelogramFit {
@@ -124,17 +132,44 @@ pub struct CorrelogramFit {
 /// Compute a correlogram, Ljung–Box test and long-run covariance.
 ///
 /// Dated rows are sorted together. Only exact integer lags contribute to
-/// the sample sums. A lag without any observed pairs contributes zero and
+/// the sample sums. The common divisor and lag signs follow
+/// [R stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/acf.html).
+/// A lag without any observed pairs contributes zero and
 /// has a zero pair count. The PACF uses this same sequence of moments.
 /// Calendar gaps disable Ljung–Box inference. Bandwidth zero gives the
 /// contemporaneous second moment of the optionally centered observations.
 ///
 /// # Arguments
 ///
-/// * `y` - At least two finite measurements of the primary series, in the
-///   same row order as any dates and second series in the specification.
-/// * `spec` - Observation dates, optional paired series, reporting order,
-///   fitted degrees of freedom, HAC window and centering policy.
+/// * `y` - At least two finite measurements in consistent units. Match each row to
+///   its date and optional paired observation in `spec`. Without dates, supply
+///   consecutive periods from oldest to newest.
+/// * `spec` - Use [`crate::CorrelogramSpec`] to pair a second series or supply
+///   unique integer dates for exact calendar lags. Choose a maximum lag from one
+///   through N − 1 and subtract fewer fitted degrees of freedom. Set the HAC
+///   bandwidth separately, from zero through N − 1. Demeaning uses each series’ own
+///   sample mean.
+///
+/// # Returns
+///
+/// A [`crate::CorrelogramFit`] with lags zero through `max_lag` for the
+/// primary series. The optional cross-correlation also includes negative
+/// lags. Gaps preserve the lag arrays and covariance but leave `ljung_box`
+/// and `p_value` absent, with a reason in `unavailable`.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{CorrelogramSpec, HacKernel, correlogram};
+///
+/// let fit = correlogram(&[2., 5., 1., 3.], &CorrelogramSpec {
+///     periods: Some(vec![0, 1, 3, 4]), other: None, max_lag: 1, fit_df: 0,
+///     bandwidth: 0, kernel: HacKernel::Bartlett, demean: true,
+/// })?;
+/// assert_eq!(fit.pair_counts, [4, 2]);
+/// assert!(fit.ljung_box.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -142,6 +177,12 @@ pub struct CorrelogramFit {
 /// or nonfinite series, zero lag-zero energy, excessive workspace or more
 /// than one billion observation-lag visits. Returns a computation error for
 /// unrepresentable moments or a singular partial-correlation recursion.
+///
+/// # References
+///
+/// - Ljung and Box (1978),
+///   [On a measure of lack of fit in time series models](https://doi.org/10.1093/biomet/65.2.297).
+///   The portmanteau statistic requires a complete, equally spaced sample.
 pub fn correlogram(y: &[f64], spec: &CorrelogramSpec) -> Result<CorrelogramFit> {
     let n = y.len();
     let m = spec.max_lag;

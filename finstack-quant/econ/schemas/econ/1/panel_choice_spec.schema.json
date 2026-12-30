@@ -30,12 +30,12 @@
       "oneOf": [
         {
           "const": "logit",
-          "description": "Standard logistic latent error.",
+          "description": "Standard logistic latent error, required for conditional fixed effects.",
           "type": "string"
         },
         {
           "const": "probit",
-          "description": "Unit normal latent error.",
+          "description": "Standard normal latent error for pooled and Gaussian random-intercept fits.",
           "type": "string"
         }
       ]
@@ -125,7 +125,7 @@
   ],
   "properties": {
     "entities": {
-      "description": "Integer entity identifier per observation.",
+      "description": "Integer key grouping repeated decisions from the same entity.",
       "items": {
         "format": "int32",
         "type": "integer"
@@ -176,7 +176,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Zero or one per observation.",
+      "description": "Binary outcome per row, with one denoting success.",
       "items": {
         "format": "uint8",
         "maximum": 255,

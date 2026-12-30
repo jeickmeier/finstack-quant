@@ -1,4 +1,8 @@
 //! Exact power-of-two scaling, origin-clamped centering and standardization helpers.
+//!
+//! Use binary scaling to preserve ratios across a change of units. For
+//! statistical standardization, fit population moments once on the training
+//! sample and retain them to transform later inputs and restore outputs.
 
 use crate::checks::{check_finite, max_abs};
 use finstack_quant_core::{
@@ -132,6 +136,8 @@ pub(crate) fn center_scaled(values: &[f64]) -> Result<(Vec<f64>, f64, i32)> {
 }
 
 // Likelihoods acquire a log-scale Jacobian when converted back to original units.
+/// Population-standardized observations and the fitted Core transformation.
+/// Reuse the fitted transformation for future observations in the same units.
 pub(crate) struct Standardized {
     pub(crate) values: Vec<f64>,
     pub(crate) location: f64,
@@ -140,6 +146,7 @@ pub(crate) struct Standardized {
 }
 
 impl Standardized {
+    /// Fit finite, nonconstant observations using the population divisor.
     pub(crate) fn new(y: &[f64]) -> Result<Self> {
         check_finite(y)?;
         let cs = CenterScale::fit(y)

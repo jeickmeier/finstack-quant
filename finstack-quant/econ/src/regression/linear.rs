@@ -1,5 +1,9 @@
 //! Linear inference from the derivative of the checked least-squares fit.
 //! The same derivative maps structural residuals to IV scores.
+//!
+//! Analytic weights affect fitting and the projection diagonal. Residuals and the
+//! reported sum of squares stay on the unweighted response scale. Inference can be
+//! unavailable for individual terms even when the fit itself is well determined.
 
 use crate::{
     HacKernel, check_level, check_names, check_workspace, max_abs,
@@ -19,6 +23,23 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Sampling covariance of the coefficient vector.
+///
+/// Choose the independent, serial or clustered score model before fitting. Only the
+/// clustered estimators accept group arrays. HAC matches observed lags using the period
+/// ordinals supplied to [`crate::LinearSpec`].
+///
+/// # References
+///
+/// * White (1980), [A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct
+///   Test for Heteroskedasticity](https://doi.org/10.2307/1912934). The HC0 estimator uses
+///   unadjusted influence products.
+/// * Newey and West (1987), [A Simple, Positive Semi-Definite, Heteroskedasticity and
+///   Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). Bartlett
+///   HAC is one of the available kernels.
+/// * Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust
+///   Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). For
+///   cluster tests the smallest marginal cluster count determines the reference degrees of
+///   freedom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Covariance {
@@ -60,14 +81,21 @@ impl Covariance {
 }
 
 /// Named columns, optional analytic weights and pointwise inference choices.
+///
+/// All observation-level arrays follow the rows of the response. Weights change the
+/// point estimates. Covariance and coverage settings govern inference on those
+/// estimates. See [`crate::linear()`] for an end-to-end example.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinearSpec {
-    /// Distinct slope labels in design order. Exclude the automatically named intercept.
+    /// One slope label per design column. Require nonblank labels unique after trimming.
+    /// The fitted constant reserves `intercept`. Prediction matches the original
+    /// spelling.
     pub names: Vec<String>,
     /// Fit an additional constant and report it before the slopes.
     pub intercept: bool,
-    /// Sampling covariance used for standard errors, tests and intervals.
+    /// Choose the error dependence assumption for standard errors, tests and intervals.
+    /// See [`crate::Covariance`] for kernel and small-sample conventions.
     pub covariance: Covariance,
     /// Two-sided coverage probability, strictly between zero and one.
     pub level: f64,
@@ -78,7 +106,8 @@ pub struct LinearSpec {
     /// Omit for consecutive observations or any other covariance estimator.
     #[serde(default)]
     pub periods: Option<Vec<i32>>,
-    /// First grouping dimension, one code per observation for all clustered methods.
+    /// One group code per observation for clustered covariance, absent otherwise. Each
+    /// clustering dimension must contain at least two distinct groups.
     #[serde(default)]
     pub clusters: Option<Vec<i32>>,
     /// Second grouping dimension, one code per observation for two-way clustering only.
@@ -87,6 +116,10 @@ pub struct LinearSpec {
 }
 
 /// Design used to estimate a vector of coefficients.
+///
+/// Only the ordinary with-intercept and through-origin variants support
+/// [`crate::predict()`]. Within and instrumented fits require their own design
+/// information to recover outcomes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LinearDesign {
@@ -104,6 +137,10 @@ pub enum LinearDesign {
 ///
 /// For zero or numerically unresolved variance the test, p-value and interval
 /// are absent and a warning identifies the coefficient.
+///
+/// The row axis follows `rows`, which can be a subset of the source sample after
+/// absorption. Use [`crate::coefficient_table()`] for a labelled export and
+/// [`crate::predict()`] for conditional means from ordinary or weighted fits.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinearFit {
@@ -131,7 +168,7 @@ pub struct LinearFit {
     pub negligible_residuals: bool,
     /// Original zero-based row indices corresponding to the residuals.
     pub rows: Vec<usize>,
-    /// Number of retained observations.
+    /// Number of retained observations, equal to the length of `rows` and `residuals`.
     pub n_obs: usize,
     /// Full design rank including the constant and any absorbed effects.
     pub rank: usize,
@@ -145,19 +182,23 @@ pub struct LinearFit {
     pub cutoff: f64,
     /// Raw sum of squared residuals in outcome units squared, before weighting.
     pub rss: f64,
-    /// Whether analytic weights were supplied.
+    /// True for analytic weighting, including an explicit vector of unit weights.
     pub weighted: bool,
     /// Covariance estimator and small-sample correction used.
     pub method: Covariance,
-    /// Number of distinct groups along the first clustering dimension.
+    /// Distinct first-dimension groups on retained rows, absent without clustering.
     pub cluster_count: Option<usize>,
-    /// Number of distinct groups along the second dimension, for two-way clustering.
+    /// Distinct second-dimension groups, absent unless clustering is two-way.
     pub other_cluster_count: Option<usize>,
-    /// Number of occupied joint cells, for two-way clustering.
+    /// Occupied pairs of group codes, absent unless clustering is two-way.
     pub intersection_count: Option<usize>,
-    /// Full diagonal of the whitened projection, available for ordinary linear fits.
+    /// Diagonal of the whitened projection in retained row order. Absent when the fit
+    /// does not provide influence diagnostics.
     pub leverage: Option<Vec<f64>>,
-    /// Cook's distances for linear fits, absent for a unit leverage or zero residual scale.
+    /// Cook's distances in retained row order. Outer `None` means no influence
+    /// diagnostics for this fit. An individual row has `None` for an exact fit, zero
+    /// residual scale, leverage numerically indistinguishable from one, or a distance
+    /// outside finite range.
     pub cooks_distance: Option<Vec<Option<f64>>>,
     /// Inference limitations, such as few clusters or undefined coefficient tests.
     pub warnings: Vec<String>,
@@ -165,15 +206,29 @@ pub struct LinearFit {
 
 /// Fit a full-rank linear model with optional analytic weighting and robust inference.
 ///
+/// Supply the sample available at estimation time. A HAC calendar changes lag matching
+/// without adding rows or performing a vintage selection. Use
+/// [`crate::rolling_linear()`] for trailing windows.
+///
 /// # Arguments
 ///
-/// * `x` - Finite predictors in row-major order, one column per slope label.
-///   For an intercept-only model supply an empty slice and no slope labels.
-/// * `y` - Finite responses aligned with design rows, weights and any clusters.
-/// * `spec` - Column labels, explicit intercept, coverage, weights and covariance policy.
-///   Each requested cluster dimension must contain at least two distinct groups.
-///   HAC uses chronological influence vectors and exactly matched period lags,
-///   with residual degrees of freedom for pointwise t tests and intervals.
+/// * `x` - Finite predictor matrix flattened by observation, with `y.len()` rows and one
+///   column per entry of `spec.names` in that order. Omit the constant. Use an empty slice
+///   and no slope labels for an intercept-only fit. The fitted design must have full column
+///   rank.
+/// * `y` - One finite response in outcome units per row, aligned with any weights, periods
+///   and cluster codes. Supply more rows than coefficients, counting the optional intercept.
+///   Use chronological order for HAC.
+/// * `spec` - Use [`crate::LinearSpec`] to name slopes, request a leading intercept and set
+///   two-sided coverage in (0, 1). Positive inverse-variance weights change the fit. Omit
+///   them for OLS. Select a covariance rule for inference. Clustered rules need at least two
+///   distinct groups per dimension. HAC uses exact period lags, consecutive by default.
+///
+/// # Returns
+///
+/// A [`crate::LinearFit`] in original predictor units. Coefficients, tests and
+/// covariance axes follow `names`. Exact fits retain their coefficients and residuals
+/// but can lack inference. Check `warnings` and the optional limits before using them.
 ///
 /// # Errors
 ///
@@ -181,6 +236,38 @@ pub struct LinearFit {
 /// of freedom, inappropriate cluster codes, indefinite two-way covariance
 /// and undefined leverage corrections.
 /// Returns a computation error when a required output is unrepresentable.
+///
+/// # References
+///
+/// * Wooldridge (2010), [Econometric Analysis of Cross Section and Panel Data, 2nd
+///   ed.](https://mitpress.mit.edu/9780262232586/econometric-analysis-of-cross-section-and-panel-data/).
+///   Ordinary and weighted least squares.
+/// * MacKinnon and White (1985), [Some Heteroskedasticity-Consistent Covariance Matrix
+///   Estimators with Improved Finite Sample
+///   Properties](https://doi.org/10.1016/0304-4076(85)90158-7). Leverage adjustments for HC
+///   covariance.
+/// * Cook (1977), [Detection of Influential Observation in Linear
+///   Regression](https://doi.org/10.1080/00401706.1977.10489493). Deletion influence. The
+///   reported distances use the whitened design.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{Covariance, LinearSpec, coefficient_table, linear, predict};
+///
+/// let spec = LinearSpec {
+///     names: vec!["orders".into()],
+///     intercept: true, covariance: Covariance::Hc0, level: 0.95,
+///     periods: None, weights: None, clusters: None, other_clusters: None,
+/// };
+/// let fit = linear(&[-2., -1., 0., 1., 2.], &[0., 0., 2., 3., 5.], &spec)?;
+/// assert_eq!(fit.names, ["intercept", "orders"]);
+/// assert_eq!(coefficient_table(&fit)?.row_count, 2);
+/// let forecast = predict(&fit, &[2.], &spec.names)?;
+/// // The fixed OLS control has intercept 2 and slope 1.3.
+/// assert!((forecast.mean[0] - 4.6).abs() < 1e-12);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn linear(x: &[f64], y: &[f64], spec: &LinearSpec) -> Result<LinearFit> {
     check_workspace(y.len().saturating_mul(8))?;
     let rows: Vec<_> = (0..y.len()).collect();

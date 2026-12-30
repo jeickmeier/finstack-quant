@@ -1,4 +1,6 @@
 //! Static principal components from the thin SVD of a complete training matrix.
+//! Project and reconstruct with the frozen two-part training center. The
+//! separate origin and offset preserve variation around large level means.
 
 use crate::{check_names, check_workspace, ensure_finite_computation};
 use finstack_quant_core::{
@@ -22,20 +24,31 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Training transforms and rank selection for static principal components.
+///
+/// Choose a fixed count to preserve a known score dimension. Choose a
+/// variance fraction for data-dependent rank. Neither choice may split
+/// a tied singular subspace.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PcaSpec {
     /// Unique nonblank series labels in input column order.
     pub names: Vec<String>,
-    /// After centring, divide by training sample standard deviations (n − 1 divisor).
+    /// After centering, divide by training sample standard deviations (n − 1 divisor).
+    /// This requires every column to vary. False keeps the original units.
     pub standardize: bool,
-    /// Positive retained rank. Supply exactly one of `components` and `threshold`.
+    /// Optional fixed number of axes, from one through the numerical rank of
+    /// the transformed training matrix. Omit to select by `threshold`.
     pub components: Option<usize>,
-    /// Smallest cumulative variance fraction to retain, in (0, 1].
+    /// Required cumulative variance fraction in (0, 1] when `components` is
+    /// absent. One retains the full numerical rank. Omit for fixed rank.
     pub threshold: Option<f64>,
 }
 
 /// Estimated principal axes, frozen training transforms and in-sample decomposition.
+///
+/// Keep this entire fit for [`crate::project_pca()`] and
+/// [`crate::reconstruct_pca()`]. The two-part training center preserves
+/// small differences that may be lost when stored as a single mean.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PcaFit {
@@ -43,7 +56,7 @@ pub struct PcaFit {
     pub names: Vec<String>,
     /// Whether training series were divided by sample standard deviations.
     pub standardize: bool,
-    /// Training observation count.
+    /// Number of complete rows used to estimate the axes.
     pub n_obs: usize,
     /// Numerical rank of the transformed training matrix before truncation.
     pub rank: usize,
@@ -165,10 +178,37 @@ fn select(spec: &PcaSpec, shares: &[f64], rank: usize) -> Result<usize> {
 ///
 /// # Arguments
 ///
-/// * `x` - At least two finite observations in row-major order with one value
-///   per series. Provide only rows available at the training cutoff.
-/// * `spec` - Column order, optional sample scaling and either a retained
-///   component count or a threshold fraction of the full variance.
+/// * `x` - Finite training data flattened by row, with at least two rows and one
+///   column per entry in `spec.names`. Include only observations available at the
+///   training cutoff. Standardization requires variability in every column.
+/// * `spec` - In [`crate::PcaSpec`], give unique nonblank labels in column order and
+///   choose whether to divide centered columns by sample standard deviations.
+///   Specify exactly one retention rule, either a positive count within numerical
+///   rank or a cumulative variance fraction in (0, 1].
+///
+/// # Returns
+///
+/// A [`crate::PcaFit`] with training scores ordered by observation then
+/// component, loadings by series then component, and residuals by observation
+/// then series. Explained fractions use the full transformed sample variance
+/// as denominator, including discarded directions.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{PcaSpec, pca, project_pca, reconstruct_pca};
+///
+/// let spec = PcaSpec {
+///     names: vec!["growth".into(), "inflation".into()], standardize: true,
+///     components: Some(1), threshold: None,
+/// };
+/// let fit = pca(&[2., 4., 3., 6., 5., 7., 6., 10.], &spec)?;
+/// let scores = project_pca(&fit, &[4., 8.], &spec.names)?;
+/// assert_eq!(scores[0].len(), 1);
+/// let restored = reconstruct_pca(&fit, &scores[0])?;
+/// assert_eq!(restored[0].len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -176,6 +216,14 @@ fn select(spec: &PcaSpec, shares: &[f64], rank: usize) -> Result<usize> {
 /// constant series and truncation inside a tied subspace. Reports failure
 /// if column means cannot resolve the variation, the SVD does not converge
 /// or results exceed numeric or workspace limits.
+///
+/// # References
+///
+/// - Jolliffe and Cadima (2016),
+///   [Principal component analysis: a review and recent developments](https://doi.org/10.1098/rsta.2015.0202).
+/// - R Core Team,
+///   [Principal Components Analysis](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/prcomp.html).
+///   See `prcomp` for the SVD and sample variance conventions.
 pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
     let p = spec.names.len();
     let n = rows(x, p)?;
@@ -419,15 +467,29 @@ impl PcaFit {
 ///
 /// # Arguments
 ///
-/// * `fit` - Complete PCA fit defining the frozen training transformation.
-/// * `x` - Finite row-major observations in original series units, one column
-///   per label. Each output row contains one score per retained component.
-/// * `names` - Series labels matching the original training order exactly.
+/// * `fit` - Use the complete [`crate::PcaFit`] from [`crate::pca()`]. Its training
+///   means, scales and retained axes stay fixed for all new rows.
+/// * `x` - One or more complete finite rows flattened in row-major order with one
+///   column per training series. Supply the original measurement units. The fitted
+///   transformation applies centering and any scaling.
+/// * `names` - Column labels of `x`, matching the training names exactly in spelling
+///   and order. Reorder columns before projection if necessary.
+///
+/// # Returns
+///
+/// One row of retained component scores per new observation, ordered as in
+/// [`crate::PcaFit::scores`]. Projection leaves the training fit unchanged.
+/// See [`crate::pca()`] for a complete projection and reconstruction example.
 ///
 /// # Errors
 ///
 /// Rejects inconsistent stored fits, changed labels, nonfinite or incomplete
 /// rows, oversized projection buffers and non-representable scores.
+///
+/// # References
+///
+/// - Jolliffe and Cadima (2016),
+///   [Principal component analysis: a review and recent developments](https://doi.org/10.1098/rsta.2015.0202).
 pub fn project_pca(fit: &PcaFit, x: &[f64], names: &[String]) -> Result<Vec<Vec<f64>>> {
     fit.validate()?;
     if names != fit.names {
@@ -447,14 +509,28 @@ pub fn project_pca(fit: &PcaFit, x: &[f64], names: &[String]) -> Result<Vec<Vec<
 ///
 /// # Arguments
 ///
-/// * `fit` - Complete PCA fit supplying the original column order, axes and scales.
-/// * `scores` - Finite row-major scores, one column per retained component in
-///   fitted order. Each returned row follows the original series order.
+/// * `fit` - Use the [`crate::PcaFit`] that produced the scores. Its axes define the
+///   reconstructed subspace and its training means and scales restore the original
+///   observation units.
+/// * `scores` - One or more complete rows of finite component scores flattened by
+///   row, in retained axis order. Supply exactly one value per retained component,
+///   as returned for each row by [`crate::project_pca()`].
+///
+/// # Returns
+///
+/// One row per score vector, in training series order and original units.
+/// Reconstruction restores the fitted center and reverses any training
+/// scaling. Discarded component variation cannot be recovered.
 ///
 /// # Errors
 ///
 /// Rejects inconsistent stored fits, incomplete or nonfinite score rows,
 /// oversized reconstruction buffers and non-representable results.
+///
+/// # References
+///
+/// - Jolliffe and Cadima (2016),
+///   [Principal component analysis: a review and recent developments](https://doi.org/10.1098/rsta.2015.0202).
 pub fn reconstruct_pca(fit: &PcaFit, scores: &[f64]) -> Result<Vec<Vec<f64>>> {
     fit.validate()?;
     let n = rows(scores, fit.components)?;

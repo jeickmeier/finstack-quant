@@ -1,3 +1,6 @@
+//! Particle filter example for one policy with a second-order approximation. The middle
+//! date has no measurement and stays in the observation grid.
+
 pub(super) fn spec() -> crate::ParticleSpec {
     crate::ParticleSpec {
         models: vec![crate::ParticleModel {

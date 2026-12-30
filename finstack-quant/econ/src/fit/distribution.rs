@@ -1,4 +1,8 @@
 //! Maximum likelihood and refitted parametric bootstrap tests for a marginal law.
+//!
+//! The bootstrap operates in canonical units because both distances are
+//! invariant to a common location and scale change. Restore the input scale
+//! for reported parameters and the log density used for model comparison.
 
 use crate::{
     check_workspace, checks::map_core_numeric, regression::bootstrap::default_replications,
@@ -31,6 +35,10 @@ pub enum DistributionFamily {
 }
 
 /// Distribution to fit and reproducibility settings for goodness-of-fit tests.
+///
+/// The sample length times `replications` may not exceed 100,000,000 for
+/// Normal or 5,000,000 for Student t. Each replication refits the chosen
+/// family before evaluating both goodness-of-fit statistics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DistributionSpec {
@@ -223,14 +231,46 @@ fn statistics(y: &mut [f64], fit: &Density) -> Result<(f64, f64)> {
 ///
 /// # Arguments
 ///
-/// * `y` - At least four finite measurements on a common scale, such as
-///   consecutive decimal returns after removing any predictable dynamics.
-/// * `spec` - Candidate family, unsigned seed and number of parametric refits.
+/// * `y` - At least four finite, nonconstant measurements in common units.
+///   The bootstrap assumes independent observations from a single law.
+///   For a conditional return model, supply standardized innovations
+///   after removing predictable location and scale variation.
+/// * `spec` - [`crate::DistributionSpec`] chooses the Normal or Student-t null,
+///   a PCG seed and at least two simulated samples to refit. The serialized
+///   replication count defaults to 999. Reuse the same sample and units
+///   when comparing information criteria across null families.
+///
+/// # Returns
+///
+/// Location, scale, likelihood and information criteria in the supplied
+/// measurement convention, plus upper-tail bootstrap probabilities for both
+/// distances. For Student t, inspect `df_at_boundary` before interpreting
+/// the shape. The fitted scale differs from its standard deviation.
 ///
 /// # Errors
 ///
 /// Rejects nonfinite or constant samples, insufficient replications, excessive
 /// work or memory, underflowing tails and failed estimation on any sample.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{DistributionFamily, DistributionSpec, distribution_fit};
+///
+/// let fit = distribution_fit(&[-1.1, -0.7, 0.3, 1.2, 0.6, -0.1], &DistributionSpec {
+///     family: DistributionFamily::Normal,
+///     seed: 42,
+///     replications: 999,
+/// })?;
+/// assert!(fit.df.is_none());
+/// assert_eq!(fit.n_obs, 6);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Anderson and Darling (1952), [Asymptotic Theory of Certain “Goodness of Fit” Criteria Based on Stochastic Processes](https://doi.org/10.1214/aoms/1177729437).
+///   This API calibrates the statistic by parametric refitting under the estimated null.
 pub fn distribution_fit(y: &[f64], spec: &DistributionSpec) -> Result<DistributionFit> {
     let n = y.len();
     let limit = match spec.family {

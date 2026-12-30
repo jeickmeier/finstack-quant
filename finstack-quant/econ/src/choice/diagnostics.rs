@@ -1,4 +1,8 @@
 //! Joint specification tests on the same standardized coordinates as the likelihood.
+//!
+//! The Brant contrasts compare ordered binary splits. The multinomial
+//! comparison keeps only coefficients shared after removing an alternative.
+//! A singular contrast covariance can leave the main fit usable.
 
 use super::{
     ChoiceDiagnostic, ChoiceModel,

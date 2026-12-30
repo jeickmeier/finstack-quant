@@ -12,7 +12,7 @@
   ],
   "properties": {
     "mean": {
-      "description": "Conditional mean in the training outcome units.",
+      "description": "Conditional mean in training outcome units, equal to `population` for a new issuer.",
       "format": "double",
       "type": "number"
     },

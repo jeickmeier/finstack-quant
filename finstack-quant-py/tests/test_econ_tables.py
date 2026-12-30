@@ -109,6 +109,16 @@ def test_forecast_tables_follow_the_release_policy() -> None:
     # first release and 101 - 104, 110 - 104 on the restated one.
     first = _evaluation("first").to_errors_table().to_pandas().set_index("model")
     latest = _evaluation("latest").to_errors_table().to_pandas().set_index("model")
+    assert first[["schedule", "unit", "issued", "prediction"]].values.tolist() == [
+        ["q3", "USDm", 178, 101.0],
+        ["q3", "USDm", 179, 110.0],
+    ]
+    assert first["policy"].tolist() == ["first", "first"]
+    assert first["actual_available"].tolist() == [280, 280]
+    assert first["actual_value"].tolist() == [100.0, 100.0]
+    assert latest["policy"].tolist() == ["latest", "latest"]
+    assert latest["actual_available"].tolist() == [300, 300]
+    assert latest["actual_value"].tolist() == [104.0, 104.0]
     assert first["error"].tolist() == [1.0, 10.0]
     assert first["actual"].tolist() == ["initial", "initial"]
     assert latest["error"].tolist() == [-3.0, 6.0]
@@ -118,6 +128,26 @@ def test_forecast_tables_follow_the_release_policy() -> None:
         ["challenger", 1.0, 1.0, 1],
         ["management", 10.0, 10.0, 1],
     ]
+
+
+def test_forecast_table_distinguishes_failed_and_missing_submissions_before_publication() -> None:
+    fit = econ.evaluate_forecasts({
+        "as_of": 200,
+        "models": ["absent", "failed", "submitted"],
+        "schedule": [SCHEDULE],
+        "forecasts": [
+            {"schedule_id": "q3", "model": "submitted", "issued": 178, "value": 0.0},
+            {"schedule_id": "q3", "model": "failed", "issued": 179, "reason": "No history"},
+        ],
+        "actuals": [{"id": "future", "issuer": "A", "target": "revenue", "period": 3, "available": 280, "value": 100}],
+    })
+    table = fit.to_errors_table().to_dict()
+    assert table["model"] == ["absent", "failed", "submitted"]
+    assert table["prediction"] == [None, None, 0.0]
+    assert table["issued"] == [None, 179, 178]
+    assert table["reason"] == ["Missing forecast", "No history", None]
+    assert table["actual_value"] == [None, None, None]
+    assert table["exclusion"] == ["incomplete", "incomplete", "incomplete"]
 
 
 def test_event_reviews_table_lists_each_rule() -> None:
@@ -355,8 +385,9 @@ def test_quantile_table_pairs_bootstrap_errors_with_terms() -> None:
             "bootstrap": {"seed": 11, "replications": 24, "level": 0.9, "clusters": [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]},
         },
     )
-    assert fit["uncertainty"]["successful"] == [True] * 24
-    table = econ.quantile_table(fit).to_pandas()
+    assert fit.uncertainty is not None
+    assert fit.uncertainty["successful"] == [True] * 24
+    table = fit.to_arrow().to_pandas()
     assert table["quantile"].tolist() == [0.25, 0.25, 0.75, 0.75]
     assert table["term"].tolist() == ["intercept", "x", "intercept", "x"]
     assert table["estimate"].tolist() == pytest.approx([1, 3, 3, 12], abs=1e-10)
@@ -835,13 +866,16 @@ def test_table_exports_enumeration_matches_live_surface() -> None:
         "CorrelogramFit",
         "ForecastEvaluation",
         "LinearFit",
+        "LogitFit",
+        "QuantileFit",
+        "RobustFit",
         "RegimeFit",
         "ReportFit",
         "SpreadStudy",
         "PcaFit",
         "ArimaFit",
     }
-    assert len(TABLE_EXPORTS) == 21
+    assert len(TABLE_EXPORTS) == 20
     secondary = {
         (owner, method)
         for owner in result_tables
@@ -872,7 +906,6 @@ class _HookedMasked(np.ma.MaskedArray):
         ("event_study_table", "events"),
         ("nowcast_table", "covariance"),
         ("penalized_table", "coefficients"),
-        ("quantile_table", "quantiles"),
     ],
 )
 def test_table_exports_reject_masked_arrays_before_hooks(name: str, payload_key: str) -> None:
@@ -883,6 +916,15 @@ def test_table_exports_reject_masked_arrays_before_hooks(name: str, payload_key:
     hooked = np.ma.array([1.0, 2.0], mask=[False, True]).view(_HookedMasked)
     with pytest.raises(ValueError, match="masked"):
         fn({payload_key: hooked})
+
+
+def test_quantile_report_rejects_masked_arrays_before_hooks() -> None:
+    record = json.loads(econ.schema.get("quantile_fit.schema.json"))["examples"][0]
+    plain = np.ma.array([1.0, 2.0], mask=[False, True])
+    for quantiles in (plain, plain.view(_HookedMasked)):
+        record["quantiles"] = quantiles
+        with pytest.raises(ValueError, match="masked"):
+            econ.report({"model": {"kind": "quantile", "fit": record, "response": "y"}})
 
 
 def test_rolling_linear_table_preserves_end_period() -> None:

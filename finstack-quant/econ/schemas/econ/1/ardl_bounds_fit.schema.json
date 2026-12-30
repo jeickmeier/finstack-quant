@@ -63,7 +63,7 @@
       "properties": {
         "order": {
           "$ref": "#/$defs/DistributedOrder",
-          "description": "Original undoubled lag specification."
+          "description": "Candidate lag specification before splitting any asymmetric driver."
         },
         "score": {
           "description": "Penalized negative twice Gaussian log likelihood.",
@@ -82,7 +82,7 @@
       "oneOf": [
         {
           "const": "none",
-          "description": "I. No constant or trend.",
+          "description": "I. Omit both deterministic terms and test the levels alone.",
           "type": "string"
         },
         {
@@ -92,17 +92,17 @@
         },
         {
           "const": "constant",
-          "description": "III. Unrestricted constant only.",
+          "description": "III. Include a constant outside the joint null and omit the trend.",
           "type": "string"
         },
         {
           "const": "restricted_trend",
-          "description": "IV. Unrestricted constant and trend included in the joint null.",
+          "description": "IV. Test the trend jointly with levels and leave the constant unrestricted.",
           "type": "string"
         },
         {
           "const": "trend",
-          "description": "V. Unrestricted constant and trend.",
+          "description": "V. Include both constant and trend outside the joint null.",
           "type": "string"
         }
       ]
@@ -117,7 +117,7 @@
         },
         {
           "const": "do_not_reject",
-          "description": "Strictly outside the rejection region for either integration order.",
+          "description": "On the nonrejection side of both critical points, excluding ties.",
           "type": "string"
         },
         {
@@ -140,7 +140,7 @@
           "description": "Equal long-run slopes, testing the two level coefficients at their common denominator."
         },
         "name": {
-          "description": "Original driver label.",
+          "description": "Input driver label shared by the two signed partial sums.",
           "type": "string"
         },
         "short_run": {
@@ -163,7 +163,7 @@
       "type": "object"
     },
     "Covariance": {
-      "description": "Sampling covariance of the coefficient vector.",
+      "description": "Sampling covariance of the coefficient vector.\n\nChoose the independent, serial or clustered score model before fitting. Only the\nclustered estimators accept group arrays. HAC matches observed lags using the period\nordinals supplied to [`crate::LinearSpec`].\n\n# References\n\n* White (1980), [A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct\n  Test for Heteroskedasticity](https://doi.org/10.2307/1912934). The HC0 estimator uses\n  unadjusted influence products.\n* Newey and West (1987), [A Simple, Positive Semi-Definite, Heteroskedasticity and\n  Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). Bartlett\n  HAC is one of the available kernels.\n* Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust\n  Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). For\n  cluster tests the smallest marginal cluster count determines the reference degrees of\n  freedom.",
       "oneOf": [
         {
           "const": "classical",
@@ -244,7 +244,7 @@
     },
     "DistributedOrder": {
       "additionalProperties": false,
-      "description": "A candidate autoregressive order and potentially distinct distributed lags.",
+      "description": "A candidate autoregressive order and potentially distinct distributed lags.\n\nEvery candidate uses the same start date, after the longest outcome or\ndriver lag requested anywhere in the grid. Order distances count\nobservation periods.",
       "properties": {
         "p": {
           "description": "Number of lagged outcomes, at least one.",
@@ -253,7 +253,7 @@
           "type": "integer"
         },
         "q": {
-          "description": "Last included lag of each driver, zero for current levels only.",
+          "description": "One last included lag per original driver in `names` order, zero for\nthe current level alone. Both signed branches inherit this lag.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -294,7 +294,7 @@
       ]
     },
     "LinearDesign": {
-      "description": "Design used to estimate a vector of coefficients.",
+      "description": "Design used to estimate a vector of coefficients.\n\nOnly the ordinary with-intercept and through-origin variants support\n[`crate::predict()`]. Within and instrumented fits require their own design\ninformation to recover outcomes.",
       "oneOf": [
         {
           "const": "with_intercept",
@@ -320,10 +320,10 @@
     },
     "LinearFit": {
       "additionalProperties": false,
-      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.",
+      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.\n\nThe row axis follows `rows`, which can be a subset of the source sample after\nabsorption. Use [`crate::coefficient_table()`] for a labelled export and\n[`crate::predict()`] for conditional means from ordinary or weighted fits.",
       "properties": {
         "cluster_count": {
-          "description": "Number of distinct groups along the first clustering dimension.",
+          "description": "Distinct first-dimension groups on retained rows, absent without clustering.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -340,7 +340,7 @@
           "type": "array"
         },
         "cooks_distance": {
-          "description": "Cook's distances for linear fits, absent for a unit leverage or zero residual scale.",
+          "description": "Cook's distances in retained row order. Outer `None` means no influence\ndiagnostics for this fit. An individual row has `None` for an exact fit, zero\nresidual scale, leverage numerically indistinguishable from one, or a distance\noutside finite range.",
           "items": {
             "format": "double",
             "type": [
@@ -374,7 +374,7 @@
           "description": "Model design governing which out-of-sample operations are defined."
         },
         "intersection_count": {
-          "description": "Number of occupied joint cells, for two-way clustering.",
+          "description": "Occupied pairs of group codes, absent unless clustering is two-way.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -388,7 +388,7 @@
           "type": "number"
         },
         "leverage": {
-          "description": "Full diagonal of the whitened projection, available for ordinary linear fits.",
+          "description": "Diagonal of the whitened projection in retained row order. Absent when the fit\ndoes not provide influence diagnostics.",
           "items": {
             "format": "double",
             "type": "number"
@@ -414,7 +414,7 @@
           "description": "Covariance estimator and small-sample correction used."
         },
         "n_obs": {
-          "description": "Number of retained observations.",
+          "description": "Number of retained observations, equal to the length of `rows` and `residuals`.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -431,7 +431,7 @@
           "type": "boolean"
         },
         "other_cluster_count": {
-          "description": "Number of distinct groups along the second dimension, for two-way clustering.",
+          "description": "Distinct second-dimension groups, absent unless clustering is two-way.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -528,7 +528,7 @@
           "type": "array"
         },
         "weighted": {
-          "description": "Whether analytic weights were supplied.",
+          "description": "True for analytic weighting, including an explicit vector of unit weights.",
           "type": "boolean"
         }
       },
@@ -575,7 +575,7 @@
     },
     "WaldTest": {
       "additionalProperties": false,
-      "description": "Joint test of linear coefficient restrictions.",
+      "description": "Joint test of linear coefficient restrictions.\n\nRead `statistic` with `law` and both degrees-of-freedom fields. Only the classical F\nstatistic divides the quadratic form by the restriction count.",
       "properties": {
         "denominator_df": {
           "description": "Residual degrees of freedom for an F test, otherwise absent.",
@@ -939,7 +939,7 @@
       "description": "Selected order before the partial-sum expansion."
     },
     "radius": {
-      "description": "Largest autoregressive companion root modulus.",
+      "description": "Largest autoregressive companion root modulus. Values at or above one\nrule out interpreting the long-run ratio as a stable limit.",
       "format": "double",
       "type": "number"
     },
@@ -974,10 +974,10 @@
           "type": "null"
         }
       ],
-      "description": "Left-tail test on the lagged outcome for cases I, III and V."
+      "description": "Left-tail test on the lagged outcome for cases I, III and V, absent\nwhen the null restricts a deterministic term."
     },
     "warnings": {
-      "description": "Unstable dynamics and conditional-inference qualifications.",
+      "description": "Qualifications for boundary or unstable roots, order selection and\npartial-sum dependence. Empty when none of these apply.",
       "items": {
         "type": "string"
       },

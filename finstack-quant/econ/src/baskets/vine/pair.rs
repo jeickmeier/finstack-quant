@@ -1,4 +1,8 @@
 //! Log densities and conditional child CDFs for simplified pair copulas.
+//!
+//! The root is the conditioning variable. Rotations reflect one or both input margins and a
+//! reflected child also reverses the output probability, preserving the original target
+//! orientation.
 
 use super::mixed::VineFamily;
 use finstack_quant_core::{

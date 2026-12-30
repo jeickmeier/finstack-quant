@@ -1,4 +1,9 @@
 //! Joint identification via changes in conditional second moments or Lewis instruments.
+//!
+//! Each driver produces moment matrices in common whitened coordinates.
+//! The rotation loss measures how nearly diagonal they become. Pairwise
+//! profile distances address whether the resulting directions can be
+//! distinguished even when the loss is small.
 use super::{
     common::{Matrix, Sample, check_lags, invalid, validate},
     diagonal::joint,
@@ -16,6 +21,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Observable or externally filtered drivers of structural variance shifts.
+///
+/// Choose External for known regime dates or Profiles for probabilistic
+/// memberships. Proxy methods estimate an aligned driver first. Lewis uses
+/// lagged second moments of the innovations themselves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum VarianceShiftMethod {
@@ -42,7 +51,8 @@ pub enum VarianceShiftMethod {
     },
     /// Hard regime membership with a Gaussian test of equal relative variances.
     External {
-        /// One zero-based code per date, contiguous from zero across the sample.
+        /// One zero-based code per date for 2 to 32 contiguous regimes. Each code
+        /// must occur at least as many times as there are innovation columns.
         regimes: Vec<usize>,
     },
     /// Logistic weights on a supplied series, with low state first.
@@ -56,22 +66,29 @@ pub enum VarianceShiftMethod {
     },
     /// Regime memberships from an external filtering or smoothing step.
     Profiles {
-        /// Nonnegative probabilities, dates by regime, each row summing to one.
+        /// Date rows of 2 to 32 nonnegative regime probabilities summing to one.
+        /// Every regime must have positive total weight over the sample.
         weights: Vec<Vec<f64>>,
     },
     /// Co-moments with externally supplied log conditional variance instruments.
     Volatility {
-        /// Finite date-by-instrument paths, such as smoothed log volatility.
+        /// One to 32 finite log variance instruments per date. Supply a rectangular
+        /// date-by-instrument matrix, preserving column order across dates.
         paths: Vec<Vec<f64>>,
     },
     /// Lewis identification from lagged autocovariances of second moments.
     Lewis {
-        /// Distinct positive integer lags in observation periods.
+        /// Nonempty list of distinct positive lags in observation periods. Each lag
+        /// must leave at least two aligned pairs.
         lags: Vec<usize>,
     },
 }
 
 /// Joint diagonalization over a full sample of structural VAR innovations.
+///
+/// Every driver row must refer to the same date as the corresponding
+/// innovation row. The tolerance governs the numerical distinction between
+/// shock profiles, independently of any statistical test size.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarianceShiftSpec {
@@ -86,12 +103,16 @@ pub struct VarianceShiftSpec {
 }
 
 /// Separation of two diagonal variance profiles.
+///
+/// The statistic, degrees of freedom and probability are present together
+/// only for hard regimes with strictly positive variances in both profiles.
+/// The numerical distinctness flag is available for every method.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VariancePair {
-    /// First zero-based shock index.
+    /// Lower zero-based shock index into the fitted profile rows.
     pub first: usize,
-    /// Second zero-based shock index.
+    /// Higher zero-based shock index into the fitted profile rows.
     pub second: usize,
     /// Euclidean profile distance divided by the larger norm or one, whichever is larger.
     pub distance: f64,
@@ -101,11 +122,15 @@ pub struct VariancePair {
     pub statistic: Option<f64>,
     /// Number of independent log-ratio contrasts under the Wald null.
     pub df: Option<usize>,
-    /// Asymptotic upper chi-square probability conditional on the estimated directions.
+    /// Conditional upper-tail chi-square probability, absent when the Wald statistic is undefined.
     pub p_value: Option<f64>,
 }
 
 /// Variance-based decomposition, conditional on supplied regimes or volatility paths.
+///
+/// Read `identified` before interpreting individual shock columns. When a
+/// pair cannot be separated, the solver still reports a joint rotation
+/// and the pair indices locate the ambiguity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarianceShiftFit {
@@ -114,9 +139,9 @@ pub struct VarianceShiftFit {
     pub drivers: Option<Vec<Vec<f64>>>,
     /// Number of innovation rows before lag trimming.
     pub n_obs: usize,
-    /// Reduced-form series order.
+    /// One reduced-form series label per row of the impact matrix.
     pub names: Vec<String>,
-    /// Sample means subtracted before whitening.
+    /// One sample mean per innovation column, subtracted before whitening.
     pub means: Vec<f64>,
     /// Pooled inverse Cholesky transform, whitened coordinate by variable.
     pub whitening: Vec<Vec<f64>>,
@@ -128,13 +153,13 @@ pub struct VarianceShiftFit {
     pub moments: Vec<String>,
     /// Shock by moment diagonal entries. Regime profiles are normalized by pooled variances.
     pub profiles: Vec<Vec<f64>>,
-    /// Pairwise numerical and conditional statistical evidence.
+    /// One comparison for each distinct pair of shock columns, in lexicographic order.
     pub pairs: Vec<VariancePair>,
     /// True only when every pair has numerically distinct profiles.
     pub identified: bool,
     /// Sum of squared off-diagonal elements across moment matrices.
     pub residual: f64,
-    /// Number of joint Jacobi sweeps.
+    /// Number of Jacobi sweeps over all pairs before joint convergence.
     pub iterations: usize,
 }
 
@@ -451,8 +476,47 @@ fn variance_moments(spec: &VarianceShiftSpec) -> Result<VarianceMoments> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Fitted innovations in date-major order, known regimes or instruments
-///   and a relative numerical tolerance for distinguishing variance profiles.
+/// * `spec` - [`crate::VarianceShiftSpec`] contains at least eight complete dates
+///   of reduced-form innovations for two to five named series. Flatten by
+///   date then series in original units, with nonsingular pooled covariance.
+///   Align each supplied regime, proxy or instrument row with the matching
+///   innovation date. For Lewis identification, supply positive lags in
+///   observation periods instead. Choose `tolerance` strictly between zero
+///   and one as the relative distance required to distinguish two profiles.
+///   It is independent of the conditional Wald test.
+///
+/// # Returns
+///
+/// [`crate::VarianceShiftFit`] reports the impact and date-by-shock history
+/// in the selected orientation, plus one profile per shock. A successful
+/// fit with `identified == false` has at least one unresolved pair.
+///
+/// # References
+///
+/// - Rigobon (2003), [Identification Through Heteroskedasticity](https://ideas.repec.org/a/tpr/restat/v85y2003i4p777-792.html),
+///   for identification through distinct relative variance changes.
+/// - Lewis (2021), [Identifying Shocks via Time-Varying Volatility](https://doi.org/10.1093/restud/rdab009),
+///   for identification from lagged second moments without supplied regimes.
+///
+/// # Examples
+///
+/// Compare the variance profiles of two components across known regimes.
+///
+/// ```
+/// use finstack_quant_econ::{VarianceShiftMethod, VarianceShiftSpec, variance_shifts};
+///
+/// let fit = variance_shifts(&VarianceShiftSpec {
+///     names: vec!["output".into(), "rate".into()],
+///     innovations: vec![
+///         -1., -2., -1., 2., 1., -2., 1., 2., -2., -1., -2., 1., 2., -1., 2., 1.,
+///     ],
+///     method: VarianceShiftMethod::External { regimes: vec![0, 0, 0, 0, 1, 1, 1, 1] },
+///     tolerance: 1e-6,
+/// })?;
+/// assert_eq!(fit.pairs.len(), 1);
+/// assert!(fit.pairs[0].p_value.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///

@@ -1,3 +1,5 @@
+//! Multivariate volatility tests cover parameter-dependent correlation targets and the
+//! resulting covariance forecasts.
 //! Frozen controls and provenance in golden/conditional_covariance.md.
 use finstack_quant_econ::{
     BekkModel, BekkParameters, BekkSpec, DccSpec, GarchMidasParameters, GarchMidasSpec, GarchSpec,

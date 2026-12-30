@@ -1,3 +1,10 @@
+//! Test location, dispersion or association for complete samples.
+//!
+//! The method determines whether columns are independent groups or paired
+//! by row. Validation happens before dispatch to prevent ignored nulls,
+//! unsupported alternatives and silent truncation. Rank tests share the
+//! same result type, including the reference law actually used.
+
 use super::ranks;
 use crate::{
     Alternative, check_finite, check_level, check_workspace, ensure_finite_computation,
@@ -21,9 +28,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ComparisonMethod {
-    /// Mean of one sample.
+    /// Test one sample mean against the specified location using estimated variance.
     OneSampleT,
-    /// Mean of aligned first-minus-second differences.
+    /// Test the mean of aligned first-minus-second differences against the null.
     PairedT,
     /// Independent mean difference with common variance.
     PooledT,
@@ -31,7 +38,7 @@ pub enum ComparisonMethod {
     WelchT,
     /// Equal means under a common variance.
     Anova,
-    /// Equal means under unequal variances.
+    /// Compare independent means with inverse-variance weights and Welch's F correction.
     WelchAnova,
     /// First sample's U from pooled midranks.
     MannWhitney,
@@ -53,11 +60,11 @@ pub enum ComparisonMethod {
     BrownForsythe,
     /// Dispersion test with common location. Smaller ranks indicate greater spread.
     SiegelTukey,
-    /// Zero linear correlation.
+    /// Test zero linear correlation between two aligned series with a t reference.
     Pearson,
-    /// Zero midrank correlation.
+    /// Test zero correlation of paired midranks with a t approximation.
     Spearman,
-    /// Zero tie-adjusted Kendall tau-b.
+    /// Test zero Kendall tau-b on paired observations, accounting for ties in either margin.
     Kendall,
 }
 
@@ -65,35 +72,44 @@ pub enum ComparisonMethod {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MedianTies {
-    /// Assign to the lower row.
+    /// Count median ties with observations below the median. This is the default.
     #[default]
     Below,
-    /// Assign to the upper row.
+    /// Count median ties with observations above the median.
     Above,
-    /// Omit from the table.
+    /// Drop ties from the contingency table and count them in `excluded`.
     Discard,
 }
 
-/// Complete input samples and inference conventions.
+/// Complete observations and conventions for [`crate::compare_groups()`].
+///
+/// Group order fixes the sign of location contrasts and the numerator
+/// of the variance ratio. Keep paired samples in matching observation
+/// order even when a method will internally rank the values.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComparisonSpec {
-    /// Test and sample design.
+    /// Selects the null hypothesis, required number of groups and pairing rules.
     pub method: ComparisonMethod,
-    /// One finite vector per sample. Pair by position, without dropping rows.
+    /// One nonempty, finite vector per sample. For paired tests and
+    /// correlations supply equal lengths. Independent groups may differ
+    /// in length. No missing observations are dropped.
     pub groups: Vec<Vec<f64>>,
     /// Direction for differences, U, signed ranks, ratios or associations.
     /// Defaults to two-sided, required for omnibus tests.
     #[serde(default)]
     pub alternative: Alternative,
-    /// Hypothesized location in sample units for t and signed-rank tests.
+    /// Finite hypothesized location in sample units for t and signed-rank
+    /// tests. With two samples the direction is first minus second.
     /// Defaults to zero. Leave zero for all other tests.
     #[serde(default)]
     pub null: f64,
-    /// Central confidence probability in (0,1), default 0.95, for t and Pearson.
+    /// Central confidence probability in (0, 1), default 0.95. Validated
+    /// for all methods, used for mean and Pearson intervals.
     #[serde(default = "default_level")]
     pub level: f64,
-    /// Classification in the median test. Defaults to below.
+    /// Classification of observations equal to the pooled median. Use
+    /// the default `Below` for every method except the median test.
     #[serde(default)]
     pub median_ties: MedianTies,
 }
@@ -104,9 +120,9 @@ pub struct ComparisonSpec {
 pub enum ComparisonLaw {
     /// Student t, including the correlation transform for Pearson and Spearman.
     StudentT,
-    /// Fisher F.
+    /// Fisher F with separate numerator and denominator degrees of freedom.
     FisherF,
-    /// Upper tail of chi-squared.
+    /// Upper-tail chi-squared probability for a nonnegative omnibus statistic.
     ChiSquared,
     /// Finite permutation or sign distribution with inclusive tails.
     Exact,
@@ -118,7 +134,7 @@ pub enum ComparisonLaw {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComparisonFit {
-    /// Selected comparison.
+    /// Method used to compute the observed statistic and select its reference law.
     pub method: ComparisonMethod,
     /// Original sample counts before any zero or median exclusions.
     pub group_sizes: Vec<usize>,
@@ -128,17 +144,20 @@ pub struct ComparisonFit {
     pub statistic: f64,
     /// Null probability of an outcome at least as extreme.
     pub p_value: f64,
-    /// Reference distribution for inference.
+    /// Reference law used to compute the probability, including exact or approximate rank tails.
     pub law: ComparisonLaw,
-    /// t, numerator F or chi-square degrees of freedom.
+    /// Student t, numerator F or chi-square degrees of freedom. Absent
+    /// for exact and normal reference laws. Welch t permits fractional values.
     pub df: Option<f64>,
-    /// Denominator degrees of freedom for F tests.
+    /// Denominator degrees of freedom for F tests only, possibly fractional.
     pub denominator_df: Option<f64>,
     /// Sample mean or mean difference, variance ratio or correlation, when applicable.
     pub estimate: Option<f64>,
-    /// Standard error in sample units for a mean or mean difference.
+    /// Estimated standard error in sample units, only for a mean or mean difference.
     pub standard_error: Option<f64>,
-    /// Central t bounds, or Fisher z bounds transformed back to Pearson r for n > 3.
+    /// Central lower and upper bounds for a mean or mean difference,
+    /// or back-transformed Fisher z bounds for Pearson with more than
+    /// three pairs. Absent otherwise. A one-sided test keeps a central interval.
     pub interval: Option<[f64; 2]>,
     /// Sizes of nonsingleton tie runs in sorted order for pooled or absolute
     /// ranks. For rank correlations, one vector per margin. For Mood, the
@@ -202,21 +221,60 @@ impl ComparisonFit {
 
 /// Compare sample location, scale or association using complete observations.
 ///
+/// Rank sums and nonzero signed ranks use exact tails through 50 untied
+/// observations, Kendall through 30 untied pairs. Other rank-sum and
+/// signed-rank tests apply a half-unit normal continuity correction.
+///
+/// # References
+///
+/// Welch (1947), [The Generalization of Student's Problem when Several Different Population Variances Are Involved](https://doi.org/10.1093/biomet/34.1-2.28).
+/// For the rank conventions see the R documentation on [rank tests](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/wilcox.test.html)
+/// and [association tests](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/cor.test.html).
+/// The exact-tail cutoffs here are fixed by this API.
+///
 /// # Arguments
 ///
-/// * `spec` - Finite samples in common units for differences and scale tests.
-///   Supply one sample for one-sample t, one or two for signed ranks, two for
-///   pairwise comparisons and at least two for omnibus tests. Paired tests and
-///   associations align equal-length samples by position. Correlations require
-///   three pairs. Variance estimates require two observations per sample.
-///   Rank sums and nonzero signed ranks use exact tails through 50 untied
-///   observations, Kendall through 30 untied pairs. Other rank-sum and
-///   signed-rank tests apply a half-unit normal continuity correction.
+/// * `spec` - A [`crate::ComparisonSpec`] with one nonempty finite vector
+///   per sample. Choose a [`crate::ComparisonMethod`] suited to the sampling
+///   design. Supply one sample for one-sample t, one or two for signed
+///   ranks, two for pairwise comparisons and at least two for omnibus tests.
+///   Use common units for differences and scale tests. Align paired or
+///   associated observations by position with equal lengths. Correlations
+///   need at least three pairs. Variance estimates need at least two observations
+///   per sample. Set the null location only for mean or signed-rank tests.
+///   Omnibus tests require the two-sided setting. Use the default median
+///   tie rule except when specifying how Mood's test should treat ties.
+///
+/// # Returns
+///
+/// Observed statistic, tail probability and the law used to compute it,
+/// plus method-specific estimates, tie counts and exclusions. Input group
+/// sizes are retained before exclusions. The sign of a mean difference and
+/// the order of a variance ratio both follow the supplied group order.
 ///
 /// # Errors
 ///
 /// Rejects invalid shapes or settings, non-finite values, excessive workspace,
 /// undefined test statistics and unresolved numerical results.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     Alternative, ComparisonLaw, ComparisonMethod, ComparisonSpec, MedianTies, compare_groups,
+/// };
+///
+/// let fit = compare_groups(&ComparisonSpec {
+///     method: ComparisonMethod::WelchT,
+///     groups: vec![vec![1., 3., 2., 5.], vec![2., 4., 9., 6.]],
+///     alternative: Alternative::TwoSided, null: 0., level: 0.95,
+///     median_ties: MedianTies::Below,
+/// })?;
+/// assert_eq!(fit.law, ComparisonLaw::StudentT);
+/// assert_eq!(fit.group_sizes, [4, 4]);
+/// assert!(fit.interval.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn compare_groups(spec: &ComparisonSpec) -> Result<ComparisonFit> {
     use ComparisonMethod::*;
     let groups = &spec.groups;

@@ -21,15 +21,21 @@ use serde::{Deserialize, Serialize};
 use std::{cell::Cell, collections::BTreeSet};
 
 /// Univariate measurements and independent process variances for a built-in state model.
+///
+/// The model determines the state dimension. Supply one mean and process
+/// variance per state and a square initial covariance in that same order.
+/// Only univariate observations are supported by the built-in models.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentData {
     /// Equally spaced scalar responses in chronological order. A null skips
     /// measurement updating but keeps the state transition for that date.
     pub y: Vec<Option<f64>>,
-    /// First predicted state mean, in state order.
+    /// One finite prior mean per state before the first measurement, in the
+    /// order defined by the selected model and in that state’s units.
     pub initial_mean: Vec<f64>,
-    /// Row-major covariance of the first predicted state, in squared state units.
+    /// Prior covariance before the first update, a row-major k × k matrix for k
+    /// states. Each entry has the product units of its row and column states.
     pub initial_covariance: Vec<f64>,
     /// Nonnegative innovation variances per period, one per state. Automatic
     /// estimation optimizes positive entries and keeps zero entries fixed.
@@ -45,6 +51,10 @@ pub struct ComponentData {
 }
 
 /// A built-in unobserved-component model or an explicitly parameterized linear system.
+///
+/// Choose a level or trend for fixed observation loadings and a drifting
+/// regression for dated predictors. Custom systems can include several
+/// measurements and require explicit parameter targets.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ComponentModel {
@@ -65,12 +75,13 @@ pub enum ComponentModel {
         /// Unique coefficient labels. Include a constant explicitly if needed.
         names: Vec<String>,
         /// One finite predictor row per date, including missing outcomes and
-        /// forecast dates. Slopes are response units per unit of the predictor.
+        /// forecast dates. Supply one column per entry in `names`, in that order.
+        /// Slopes are response units per unit of the predictor.
         x: Vec<Vec<f64>>,
     },
     /// Fully specified system using the timing conventions of linear_states.
     Custom {
-        /// Unique labels in state order.
+        /// One unique, nonblank label per state in the supplied system order.
         names: Vec<String>,
         /// Base system, observations, mask, initialization and forecasts.
         /// The supplied parameter mappings replace the targeted entries.
@@ -99,7 +110,7 @@ pub enum ComponentMatrix {
     /// Dated measurement loadings, stacked in chronological row-major blocks.
     /// A shared parameter may also update missing dates and forecast rows.
     ObservationPath,
-    /// Deterministic measurement intercepts.
+    /// Measurement intercepts in observed units, one per series in measurement order.
     ObservationOffset,
     /// Measurement noise covariance before explicit diagonal regularization.
     MeasurementCovariance,
@@ -129,6 +140,10 @@ pub struct ComponentTarget {
 }
 
 /// One scalar likelihood parameter, optionally shared by multiple system entries.
+///
+/// Sharing a parameter ties the target entries across the optimization.
+/// Bounds constrain the parameter itself. The implied covariance and other
+/// system restrictions apply after all target assignments.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentParameter {
@@ -146,7 +161,11 @@ pub struct ComponentParameter {
     pub targets: Vec<ComponentTarget>,
 }
 
-/// Serializable system and free parameter specification for Gaussian likelihood fitting.
+/// State equations and free parameters for Gaussian likelihood fitting.
+///
+/// Choose the state order before assigning targets. Each named parameter can
+/// update several entries through affine maps. Distinct parameters must not
+/// write to the same entry, including its mirror in a symmetric covariance.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentsSpec {
@@ -160,6 +179,10 @@ pub struct ComponentsSpec {
 }
 
 /// Likelihood optimum and state estimates conditional on that optimum.
+///
+/// The score and estimate vectors use `parameter_names` order. A solution
+/// can lie on a boundary. Check `at_bound` and the projected score before
+/// interpreting the unprojected derivatives.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentsFit {
@@ -838,16 +861,49 @@ impl Likelihood {
 ///
 /// # Arguments
 ///
-/// * `spec` - Built-in or custom linear state model and named affine mappings.
-///   Variance inputs use squared units per period. Configure initial moments
-///   before the first observation. Use a separate predictor row for every
-///   missing and future date of a drifting regression.
+/// * `spec` - Choose a built-in or custom state model in [`crate::ComponentsSpec`].
+///   Set initial moments before the first update and variances in squared coordinate
+///   units. A drifting regression needs predictor rows even for missing and future
+///   dates. An empty parameter list estimates measurement and positive process
+///   variances for built-ins. Custom systems require explicit mappings.
+///
+/// # Returns
+///
+/// The [`crate::ComponentsFit`] includes parameter estimates, active bounds,
+/// score checks and a fitted system for replay with [`crate::linear_states()`].
+/// Filtered moments condition on measurements through each date but use
+/// parameters estimated over the supplied sample. To reproduce historical
+/// decisions, estimate on the vintage available at each cutoff.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{ComponentData, ComponentModel, ComponentsSpec, components};
+///
+/// let values = [0.1, 1.4, -0.2, 2.8, 1.9, 3.2, 4.3, 2.6, 4.1, 4.4, 6.3, 4.2, 5.9, 6.7];
+/// let data = ComponentData {
+///     y: values.map(Some).to_vec(), initial_mean: vec![0.], initial_covariance: vec![1.],
+///     measurement_variance: 1., process_variance: vec![0.5],
+///     initialization: None, horizon: 2,
+/// };
+/// let fit = components(&ComponentsSpec {
+///     model: ComponentModel::Level { data }, parameters: vec![],
+/// })?;
+/// assert_eq!(fit.parameter_names, ["measurement_variance", "level_variance"]);
+/// assert_eq!(fit.fit.states.forecast_mean.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects inactive or overlapping mappings, invalid prior or shock moments,
 /// insufficient observations, excessive work, nonconvergence, an unidentified
 /// interior optimum or disagreement between optimization and final filtering.
+///
+/// # References
+///
+/// - Harvey (1989),
+///   [Forecasting, Structural Time Series Models and the Kalman Filter](https://www.cambridge.org/core/books/forecasting-structural-time-series-models-and-the-kalman-filter/CE5E112570A56960601760E786A5E631).
 pub fn components(spec: &ComponentsSpec) -> Result<ComponentsFit> {
     let (likelihood, parameter_names) = Likelihood::new(spec)?;
     let start: Vec<_> = likelihood

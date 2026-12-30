@@ -1,4 +1,9 @@
 //! Balanced realization of causal response sequences and Gaussian inference.
+//!
+//! [`crate::realize()`] separates the immediate response from lagged dynamics. State
+//! order comes from the singular values of a block Hankel matrix or an explicit
+//! truncation request.
+
 use super::dynamics::flat;
 use crate::{
     HouseholdInput, HouseholdJacobian, KalmanSpec, LinearStateFit, LinearStateSpec,
@@ -34,9 +39,11 @@ pub enum RealizationSource {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealizationData {
-    /// Flat finite measurements in date-major blocks, including placeholders for missing cells.
+    /// Nonempty sequence of complete date blocks in output order, flattened
+    /// chronologically. Supply finite placeholders even for masked measurements.
     pub y: Vec<f64>,
-    /// Availability flags in measurement order, true for observed cells.
+    /// One flag per entry of `y`, true to condition on the measurement and false to
+    /// skip it. Keep the same date-major layout.
     pub observed: Vec<bool>,
     /// Nonnegative independent innovation variances in squared input units, one per input.
     pub shock_variances: Vec<f64>,
@@ -49,6 +56,10 @@ pub struct RealizationData {
 }
 
 /// Ho–Kalman identification from impact and subsequent Markov parameters.
+///
+/// [`crate::realize()`] sets aside the impact block for direct transmission. Choose
+/// the two block counts using the remaining lag sequence. The reconstructed responses
+/// include the direct block and any tail beyond the fitted Hankel blocks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealizationSpec {
@@ -80,17 +91,17 @@ pub struct RealizationFit {
     pub outputs: Vec<String>,
     /// Number of singular values above the effective threshold.
     pub rank: usize,
-    /// Number of retained state coordinates.
+    /// State dimension after any requested truncation, at most the numerical rank.
     pub order: usize,
     /// Singular values of the unshifted block Hankel matrix in descending order.
     pub singular_values: Vec<f64>,
     /// Absolute rank threshold after enforcing the dimension-scaled roundoff floor.
     pub cutoff: f64,
-    /// Row-major order-by-order A.
+    /// Row-major square transition A on the retained state coordinates.
     pub transition: Vec<f64>,
-    /// Row-major order-by-inputs B.
+    /// Row-major impact B mapping current inputs into the retained state.
     pub impact: Vec<f64>,
-    /// Row-major outputs-by-order C.
+    /// Row-major observation C mapping the preceding state to current outputs.
     pub observation: Vec<f64>,
     /// Row-major outputs-by-inputs D acting on the current shock.
     pub direct: Vec<f64>,
@@ -317,22 +328,58 @@ fn infer(
 ///
 /// The first block is the direct response D. The two block Hankel matrices
 /// start at lags one and two. Singular-vector factors split singular values
-/// evenly between reachability and observability, following
-/// [Ho and Kalman (1966)](https://doi.org/10.1524/auto.1966.14.112.545).
+/// evenly between reachability and observability.
 /// Optional inference keeps the covariance between the output shock today
 /// and the innovation in tomorrow's state.
 ///
 /// # Arguments
 ///
-/// * `spec` - Labelled causal responses or household Jacobians, block counts,
-///   relative singular-value tolerance, optional retained order and optional
-///   observation data. All dates must be equally spaced in model periods.
+/// * `spec` - [`crate::RealizationSpec`]. Provide equally spaced response blocks
+///   starting at impact. Flatten each block row by row with outputs on rows and inputs
+///   on columns. Alternatively, supply square household Jacobians of a common horizon to
+///   use their date-zero news columns. The positive Hankel block counts must sum to less
+///   than the available date count. A relative tolerance in (0, 1) sets numerical rank.
+///   Omit the order to keep that rank. Add [`crate::RealizationData`] to condition on
+///   measurements.
+///
+/// # Returns
+///
+/// A [`crate::RealizationFit`] with retained state order, row-major system matrices
+/// and reconstructed responses starting at impact. Optional inference uses the
+/// retained system. Check the reconstruction error when truncating.
 ///
 /// # Errors
 ///
 /// Rejects incomplete blocks, rank-zero or over-specified dynamics,
 /// nonfinite results, excessive resource requirements, failed singular
 /// value decompositions and unsupported observation or initial laws.
+///
+/// # References
+///
+/// - Ho and Kalman (1966), [Effective construction of linear state-variable models
+///   from input/output functions](https://doi.org/10.1524/auto.1966.14.112.545). The
+///   reconstruction uses shifted response blocks, with singular values determining
+///   the numerical state dimension.
+///
+/// # Examples
+///
+/// Separate an immediate effect from a geometric lag response. The delayed part has a
+/// single state.
+///
+/// ```
+/// use finstack_quant_econ::{RealizationSource, RealizationSpec, realize};
+///
+/// let fit = realize(&RealizationSpec {
+///     source: RealizationSource::Responses {
+///         inputs: vec!["shock".into()], outputs: vec!["output".into()],
+///         responses: vec![vec![1.0], vec![1.0], vec![0.5], vec![0.25], vec![0.125]],
+///     },
+///     block_rows: 2, block_columns: 2, tolerance: 1e-10, order: None, inference: None,
+/// })?;
+/// assert_eq!(fit.order, 1);
+/// assert_eq!(fit.reconstructed.len(), 5);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn realize(spec: &RealizationSpec) -> Result<RealizationFit> {
     validate(spec)?;
     let Responses {

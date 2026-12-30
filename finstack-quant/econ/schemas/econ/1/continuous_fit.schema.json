@@ -2,7 +2,7 @@
   "$defs": {
     "ContinuousDate": {
       "additionalProperties": false,
-      "description": "Policy at the beginning of an interval and population entering that interval.",
+      "description": "Policy at the beginning of an interval and population entering that interval.\n\nNode vectors follow the ordering in [`crate::ContinuousFit`]. Use `mass` for\npopulation averages and `density` for comparison across cells of different widths.",
       "properties": {
         "boundary_flux": {
           "description": "Outward probability flow per unit time across all asset boundaries.",
@@ -28,7 +28,7 @@
           ]
         },
         "consumption": {
-          "description": "Consumption flow by node.",
+          "description": "Optimal consumption per unit time at each joint wealth and income node.",
           "items": {
             "format": "double",
             "type": "number"
@@ -36,7 +36,7 @@
           "type": "array"
         },
         "consumption_mean": {
-          "description": "Mean consumption flow.",
+          "description": "Population-weighted consumption per person per unit time.",
           "format": "double",
           "type": "number"
         },
@@ -67,7 +67,7 @@
           "type": "number"
         },
         "income_mass": {
-          "description": "Marginal probabilities by income state.",
+          "description": "Marginal cell mass summed over both asset dimensions in generator order.",
           "items": {
             "format": "double",
             "type": "number"
@@ -75,7 +75,7 @@
           "type": "array"
         },
         "iterations": {
-          "description": "Number of policy evaluations.",
+          "description": "Policy evaluations used to solve the value equation at this date.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -115,7 +115,7 @@
           "type": "array"
         },
         "wage": {
-          "description": "Wage per labor efficiency unit.",
+          "description": "Real wage flow per unit of labor efficiency at the start of the interval.",
           "format": "double",
           "type": "number"
         }
@@ -248,7 +248,7 @@
   ],
   "properties": {
     "assets": {
-      "description": "Liquid holdings in ascending order.",
+      "description": "Liquid grid in ascending order, the fastest-varying state coordinate.",
       "items": {
         "format": "double",
         "type": "number"
@@ -264,7 +264,7 @@
       "type": "array"
     },
     "income": {
-      "description": "Labor efficiencies in generator order.",
+      "description": "Labor efficiency labels in the row order of the income generator.",
       "items": {
         "format": "double",
         "type": "number"
@@ -286,7 +286,7 @@
     },
     "stationary": {
       "$ref": "#/$defs/ContinuousDate",
-      "description": "Invariant allocation at baseline productivity."
+      "description": "Stationary policy and invariant cell masses before the first announced change."
     },
     "terminal_error": {
       "description": "L1 distance of terminal mass from the baseline invariant law.",

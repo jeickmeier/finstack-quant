@@ -5,12 +5,12 @@
       "oneOf": [
         {
           "const": "independence",
-          "description": "Independent uniforms, no fitted parameter.",
+          "description": "Independent uniforms. Conditioning leaves the child probability unchanged and adds no\nparameter to the AIC penalty.",
           "type": "string"
         },
         {
           "const": "gaussian",
-          "description": "Gaussian copula with fitted correlation.",
+          "description": "Gaussian copula with a fitted correlation between the two normal scores.",
           "type": "string"
         },
         {
@@ -20,47 +20,47 @@
         },
         {
           "const": "clayton",
-          "description": "Lower-tail Clayton.",
+          "description": "Clayton dependence concentrated in joint low observations.",
           "type": "string"
         },
         {
           "const": "clayton90",
-          "description": "Clayton with reflected root.",
+          "description": "Clayton rotated 90 degrees, coupling high roots with low children.",
           "type": "string"
         },
         {
           "const": "clayton180",
-          "description": "Survival Clayton with both margins reflected.",
+          "description": "Clayton rotated 180 degrees, concentrating dependence in the upper tail.",
           "type": "string"
         },
         {
           "const": "clayton270",
-          "description": "Clayton with reflected child.",
+          "description": "Clayton rotated 270 degrees, coupling low roots with high children.",
           "type": "string"
         },
         {
           "const": "gumbel",
-          "description": "Upper-tail Gumbel.",
+          "description": "Gumbel dependence concentrated in joint high observations.",
           "type": "string"
         },
         {
           "const": "gumbel90",
-          "description": "Gumbel with reflected root.",
+          "description": "Gumbel rotated 90 degrees, coupling low roots with high children.",
           "type": "string"
         },
         {
           "const": "gumbel180",
-          "description": "Survival Gumbel with both margins reflected.",
+          "description": "Gumbel rotated 180 degrees, concentrating dependence in the lower tail.",
           "type": "string"
         },
         {
           "const": "gumbel270",
-          "description": "Gumbel with reflected child.",
+          "description": "Gumbel rotated 270 degrees, coupling high roots with low children.",
           "type": "string"
         },
         {
           "const": "frank",
-          "description": "Frank with signed dependence parameter.",
+          "description": "Frank copula with a signed parameter for positive or negative association without\nrotating either margin.",
           "type": "string"
         }
       ]
@@ -146,7 +146,7 @@
   ],
   "properties": {
     "names": {
-      "description": "Distinct labels in root order, target last.",
+      "description": "At least two nonblank labels, unique after trimming. List the conditioning roots in\npanel order and the scored target last.",
       "items": {
         "type": "string"
       },
@@ -154,10 +154,10 @@
     },
     "selection": {
       "$ref": "#/$defs/VineSelection",
-      "description": "Edge-specific family assignments or a shared candidate set."
+      "description": "Use [`crate::VineSelection::PerEdge`] to prescribe the triangular family layout or\n[`crate::VineSelection::Automatic`] to minimize AIC per edge."
     },
     "student_df": {
-      "description": "Common fixed Student t degrees of freedom, greater than two. Required\nexactly when Student t is requested. Omit for other families.",
+      "description": "Common finite Student t degrees of freedom above two, small enough that adding one\nremains distinguishable. Required exactly when a Student t pair is requested.\nOmit for other families.",
       "format": "double",
       "type": [
         "number",

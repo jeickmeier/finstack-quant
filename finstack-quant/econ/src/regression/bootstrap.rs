@@ -1,4 +1,8 @@
 //! Shared pairs bootstrap. Each replication fits all requested coefficients on one draw.
+//!
+//! Rows are exchangeable only under independent sampling. Cluster resampling keeps
+//! observations from a selected group together. Draw status remains in attempt order
+//! even when the estimator cannot identify every coefficient.
 
 use crate::{check_level, check_workspace};
 use finstack_quant_core::{
@@ -20,6 +24,16 @@ pub(crate) fn default_level() -> f64 {
 }
 
 /// Pointwise percentile intervals from resampling observations or independent groups.
+///
+/// Each draw resamples responses together with their predictors. All requested terms and
+/// quantiles share that draw. For clustered sampling the number of sampled groups stays
+/// fixed while the number of rows can change.
+///
+/// # References
+///
+/// * Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust
+///   Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). Cluster
+///   pairs draws resample whole groups. The failed-draw threshold is an Econ convention.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapSpec {
@@ -31,11 +45,16 @@ pub struct BootstrapSpec {
     /// Central interval coverage as a fraction in (0, 1), default 0.95.
     #[serde(default = "default_level")]
     pub level: f64,
-    /// One group code per input row. Draw whole groups with replacement, or omit for independent rows.
+    /// Optional group code per input row. Supply at least two distinct groups for
+    /// whole-group resampling with replacement. Omit to resample individual rows.
     pub clusters: Option<Vec<i32>>,
 }
 
-/// Bootstrap inference for every coefficient, flattened in quantile then coefficient order.
+/// Bootstrap uncertainty for one complete set of regression coefficients.
+///
+/// Huber vectors follow the single coefficient order in `RobustFit.names`.
+/// Quantile vectors list every coefficient for the first probability, then
+/// every coefficient for the next, in the order of `QuantileFit.quantiles`.
 ///
 /// Uncertainty is absent if fewer than two draws succeed or more than 5% fail.
 /// Intervals are pointwise. They do not provide simultaneous coverage across terms.
@@ -46,7 +65,7 @@ pub struct BootstrapFit {
     pub seed: u32,
     /// Number of attempted draws, including failures.
     pub replications: usize,
-    /// Requested central coverage probability.
+    /// Central coverage fraction for each supported coefficient interval.
     pub level: f64,
     /// Distinct resampling groups, absent for independent rows.
     pub cluster_count: Option<usize>,
@@ -55,11 +74,12 @@ pub struct BootstrapFit {
     /// Per-replicate status in draw order, true for a finite fit of every term.
     /// Failed replicates remain here even when inference is suppressed.
     pub successful: Vec<bool>,
-    /// Sample deviations of successful estimates, in coefficient units.
+    /// Sample standard deviations over successful draws in coefficient units. Absent
+    /// when too few draws succeed or the failure rate exceeds 5%.
     pub std_errors: Option<Vec<f64>>,
-    /// Lower interpolated percentiles in coefficient units.
+    /// Interpolated lower percentile for each term, absent with the standard errors.
     pub lower: Option<Vec<f64>>,
-    /// Upper interpolated percentiles in coefficient units.
+    /// Interpolated upper percentile for each term, absent with the standard errors.
     pub upper: Option<Vec<f64>>,
     /// Limitations from small group counts, failed draws or suppressed inference.
     pub warnings: Vec<String>,

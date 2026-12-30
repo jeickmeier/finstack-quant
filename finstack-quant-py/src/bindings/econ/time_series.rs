@@ -274,6 +274,21 @@ pub(super) fn shocks<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    // Only estimated sources contain an observation panel. Copy the two
+    // enclosing mappings so the caller can reuse the original specification.
+    if let Some(source) = spec.get_item("source")?
+        && let Some(data) = source.cast::<PyDict>()?.get_item("estimated")?
+    {
+        let model = spec
+            .get_item("spec")?
+            .ok_or_else(|| crate::errors::value_error("ShockSpec requires spec"))?;
+        let data = super::models::var_record(data.cast::<PyDict>()?, &model, &["values"])?;
+        let source = source.cast::<PyDict>()?.copy()?;
+        source.set_item("estimated", data)?;
+        let input = spec.copy()?;
+        input.set_item("source", source)?;
+        return estimate(py, &input, "ShockSpec", econ::shocks);
+    }
     estimate(py, spec, "ShockSpec", econ::shocks)
 }
 
@@ -348,7 +363,11 @@ pub(super) fn var_analysis<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    estimate(py, spec, "VarAnalysisSpec", econ::var_analysis)
+    let model = spec
+        .get_item("model")?
+        .ok_or_else(|| crate::errors::value_error("VarAnalysisSpec requires model"))?;
+    let input = super::models::var_record(spec, &model, &["x"])?;
+    estimate(py, &input, "VarAnalysisSpec", econ::var_analysis)
 }
 
 #[doc = pydoc!("finstack_quant.econ._time_series", "variance_shifts")]

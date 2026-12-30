@@ -30,7 +30,7 @@
     },
     "SwitchingForecast": {
       "additionalProperties": false,
-      "description": "Conditional predictive distribution request after the last observation.",
+      "description": "Conditional predictive distribution request after the last observation.\n\nSupply `horizon × names.len()` predictor values. Each simulation uses\nthe same future inputs and draws a terminal state history followed by\nfuture regimes and outcomes.",
       "properties": {
         "horizon": {
           "description": "Positive number of periods to simulate.",
@@ -45,10 +45,10 @@
         },
         "simulation": {
           "$ref": "#/$defs/SimulationSpec",
-          "description": "Path count, unsigned seed and optional retention of every path."
+          "description": "At least two paths, an unsigned seed and optional path retention.\nKeeping draws adds one outcome per path and forecast period."
         },
         "x": {
-          "description": "Known future predictor rows in chronological order, flattened by row.",
+          "description": "One finite predictor row per forecast period, flattened in training\ncolumn order and units. Use an empty vector for intercept-only means.",
           "items": {
             "format": "double",
             "type": "number"
@@ -66,7 +66,7 @@
     },
     "SwitchingParameters": {
       "additionalProperties": false,
-      "description": "Gaussian regression equations and transition law in supplied state order.",
+      "description": "Gaussian regression equations and transition law in supplied state order.\n\nThe switching flags determine the row counts for AR terms and variances.\nEach transition row is a distribution over the same `K` next states.",
       "properties": {
         "ar": {
           "description": "Empty without lags. Otherwise one shared row or K current-state rows,\neach of length p and ordered from lag one to lag p.",
@@ -91,7 +91,7 @@
           "type": "array"
         },
         "transition": {
-          "description": "K by K transition probabilities, previous state by next state.",
+          "description": "K by K transition probabilities, previous state by next state.\nEach row must be nonnegative and sum to one.",
           "items": {
             "items": {
               "format": "double",
@@ -180,7 +180,7 @@
       "description": "Optional prediction from the end of all observed rows."
     },
     "initial": {
-      "description": "Prior probabilities for the first input row, only with fixed parameters.\nThe default is the unique stationary distribution.",
+      "description": "One prior probability per state summing to one for the first input row,\nonly with fixed parameters.\nThe default is the unique stationary distribution.",
       "items": {
         "format": "double",
         "type": "number"

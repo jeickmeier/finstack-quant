@@ -1,4 +1,6 @@
 //! Source discovery, verified local acquisition and provider header normalization.
+//! The manifest indexes caller-owned bytes by edition, year and name.
+//! Header transforms run only when reading or inspecting those bytes.
 
 use super::super::{
     input_output::{accounts, check_row},
@@ -21,28 +23,30 @@ pub enum IoLayout {
     OecdIcio {
         /// Release year 2016, 2018, 2021 or 2023.
         release: u16,
-        /// Combine Chinese and Mexican subdivisions across all three axes.
+        /// Combine Chinese and Mexican subdivisions on both production axes
+        /// and the final-use axis. Inspection requires this flag to be false.
         merge_subdivisions: bool,
     },
     /// WIOD 2013 world table with region and industry header rows.
     Wiod2013,
 }
 
-/// Publisher and product system for input-output acquisition.
+/// Source and table system for catalogue lookup and file tracking.
+/// Only OECD ICIO and WIOD 2013 have provider-specific reader layouts.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum IoProvider {
-    /// OECD inter-country input-output tables.
+    /// OECD inter-country tables in the 2016, 2018, 2021 or 2023 release.
     OecdIcio,
-    /// World Input-Output Database.
+    /// World Input-Output Database, 2013 edition covering 1995–2011.
     Wiod,
-    /// EXIOBASE product-by-product files.
+    /// EXIOBASE 3.8.2 with product classifications on both transaction axes.
     ExiobasePxp,
-    /// EXIOBASE industry-by-industry files.
+    /// EXIOBASE 3.8.2 with industry classifications on both transaction axes.
     ExiobaseIxi,
-    /// Global Resource Input Output Assessment.
+    /// Global Resource Input Output Assessment, release code "057" including its leading zero.
     Gloria,
 }
 
@@ -50,11 +54,11 @@ pub enum IoProvider {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IoRelease {
-    /// Source database and table system.
+    /// Source and table system identifying the namespace of the release code.
     pub provider: IoProvider,
-    /// Exact edition identifier.
+    /// Edition code to pass unchanged to the catalogue release filter.
     pub release: String,
-    /// Earliest covered year, inclusive.
+    /// First available transaction year, independent of the publication year.
     pub first_year: i32,
     /// Latest covered year, including nowcasts where distributed.
     pub last_year: i32,
@@ -63,14 +67,16 @@ pub struct IoRelease {
 }
 
 /// An externally acquired, unmodified file with independent digest pin.
+/// Name, source and licence must be nonempty and contain neither control
+/// characters nor surrounding whitespace.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IoFile {
-    /// Single filename without directory components.
+    /// Filename within one provider, edition and year. Directory components are invalid.
     pub name: String,
     /// Original nonempty file bytes, compressed if acquired as an archive.
     pub bytes: Vec<u8>,
-    /// Expected 64-character lowercase hexadecimal SHA-256.
+    /// Expected SHA-256 of the original bytes, including any archive, in 64 lowercase hex digits.
     pub sha256: String,
     /// Original download URL or offline source identifier.
     pub source: String,
@@ -82,39 +88,44 @@ pub struct IoFile {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IoManifest {
-    /// Database and table system.
+    /// Source and product system used to distinguish files with the same name.
     pub provider: IoProvider,
-    /// Edition identifier.
+    /// Exact provider release code, including leading zeros.
     pub release: String,
-    /// Selected reference year.
+    /// Transaction year selected within the release’s coverage.
     pub year: i32,
     /// Safe filename within that vintage and year.
     pub name: String,
     /// Verified SHA-256 digest of the original file.
     pub sha256: String,
-    /// File size in bytes.
+    /// Length of the verified file in bytes before any decompression.
     pub size: usize,
     /// Source URL or local provenance label.
     pub source: String,
-    /// Recorded provider licence or terms.
+    /// Licence or terms identifier recorded with the file’s provenance.
     pub licence: String,
 }
 
-/// Catalogue query and optional acquisition of caller-supplied files.
+/// Catalogue query and optional verification of caller-supplied files.
+/// The release identifies the publication vintage. The year identifies
+/// transactions covered by that release. For example, OECD release "2023"
+/// covers reference years 1995 through 2020 inclusive.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IoCatalogueSpec {
-    /// Optional provider or product system.
+    /// Restrict results to one source and table system. Omit to search all sources.
     pub provider: Option<IoProvider>,
-    /// Optional exact release identifier.
+    /// Match the exact edition string, such as "057". Omit for all editions.
     pub release: Option<String>,
-    /// Optional reference year within a release.
+    /// Keep releases covering this transaction year. Omit for unrestricted coverage.
     pub year: Option<i32>,
     /// New files to verify. Supply all three filters when nonempty.
     pub files: Vec<IoFile>,
-    /// Existing entries keyed by provider, release, year and name.
+    /// Previous manifest, keyed by provider, edition, year and name.
+    /// Pass an empty vector for an initial query. Duplicate keys fail.
     pub cache: Vec<IoManifest>,
-    /// Allow overwriting changed content or provenance in a cache slot.
+    /// Allow a verified file to replace an existing entry with changed
+    /// content or provenance. Identical entries are reused with either setting.
     pub replace: bool,
 }
 
@@ -124,7 +135,7 @@ pub struct IoCatalogueSpec {
 pub struct IoCatalogueFit {
     /// Vintages matching all supplied filters, in source and release order.
     pub releases: Vec<IoRelease>,
-    /// Complete index, including unchanged files from other releases.
+    /// Complete index to pass as the next query’s cache, including untouched releases.
     pub manifest: Vec<IoManifest>,
     /// Names in this request that matched existing entries exactly.
     pub reused: Vec<String>,
@@ -194,14 +205,50 @@ fn check_entry(name: &str, sha256: &str, source: &str, licence: &str, size: usiz
 ///
 /// # Arguments
 ///
-/// * `spec` - Optional provider, edition and reference year filters, files
-///   with independent digest pins, previous index and replacement permission.
-///   Supply all filters for acquisition. Omit files to query the catalogue.
+/// * `spec` - [`crate::IoCatalogueSpec`] filters releases by provider, exact
+///   edition string and covered transaction year. Leave `files` empty
+///   for a query with any subset of the filters. To register files,
+///   supply all three filters plus each file’s original bytes, name,
+///   lowercase SHA-256 digest, source and licence. Start with an empty
+///   cache or pass a previous manifest. Set `replace` only to accept
+///   changed content or provenance under an existing cache key.
+///
+/// # Returns
+///
+/// An [`IoCatalogueFit`] with matching releases and the complete manifest,
+/// including cache entries outside the selection. Pass `manifest` as `cache`
+/// on the next request to detect changed files. No data is downloaded,
+/// persisted or parsed by this call.
+///
+/// # References
+///
+/// Yamano, Alsamawi, Webb, Cimper, Zürcher and Chiapin Pechansky (2023),
+/// [Development of the OECD Inter Country Input-Output Database 2023](https://doi.org/10.1787/5a5d0665-en),
+/// for the OECD edition. Each release record links to its own provider’s
+/// distribution page and terms.
 ///
 /// # Errors
 ///
 /// Rejects unknown vintages, incompatible years, duplicate files, unsafe names,
 /// incomplete provenance, digest mismatch and unauthorized replacement.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{io_catalogue, IoCatalogueSpec, IoProvider};
+///
+/// let selection = io_catalogue(&IoCatalogueSpec {
+///     provider: Some(IoProvider::OecdIcio),
+///     release: Some("2023".into()),
+///     year: Some(2019),
+///     files: vec![],
+///     cache: vec![],
+///     replace: false,
+/// })?;
+/// assert_eq!(selection.releases.len(), 1);
+/// assert!(selection.manifest.is_empty());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn io_catalogue(spec: &IoCatalogueSpec) -> Result<IoCatalogueFit> {
     let releases: Vec<_> = RELEASES
         .iter()

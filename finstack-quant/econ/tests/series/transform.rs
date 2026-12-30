@@ -1,3 +1,6 @@
+//! Series transformation checks for all seven codes, including the initial levels needed
+//! for inversion and small changes in large positive levels.
+
 use finstack_quant_core::Error;
 use finstack_quant_econ::{inverse_transform, transform};
 use finstack_quant_test_utils::golden::load_suite_from_str;

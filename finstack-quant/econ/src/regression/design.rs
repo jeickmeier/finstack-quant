@@ -1,4 +1,8 @@
 //! Shared named, row-major regression designs and out-of-sample linear predictors.
+//!
+//! Allocate the leading constant only when requested. Prediction checks names before
+//! multiplying rows so that an equal-width permutation cannot silently change the model.
+//! A constant-only fit takes one empty prediction row.
 
 use crate::{check_names, check_workspace};
 use finstack_quant_core::{Error, Result, math::summation::scaled_dot};

@@ -1,4 +1,9 @@
 //! Unit-variance kernels. See Sheather and Jones (1991) for direct plug-in bandwidths.
+//!
+//! The density and CDF use the same scaled kernel. Compact kernels require a
+//! shape-specific conversion from component standard deviation to support
+//! radius. Local polynomial regression takes the radius directly.
+
 use super::common::{finite, invalid, positive};
 use finstack_quant_core::{
     Result,
@@ -13,7 +18,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
-/// Shape of a nonnegative kernel.
+/// Shape of a nonnegative kernel for density or local regression.
+///
+/// For density estimation, the compact support radii are √5, √6 and √3
+/// times the bandwidth for Epanechnikov, triangular and uniform shapes.
+/// For local regression, compact kernels use the bandwidth itself as radius.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DensityKernel {
@@ -21,9 +30,9 @@ pub enum DensityKernel {
     Gaussian,
     /// Concave quadratic taper with bounded support.
     Epanechnikov,
-    /// Linear taper with bounded support.
+    /// Weight decreases linearly from the center to zero at either boundary.
     Triangular,
-    /// Constant weight through both endpoints.
+    /// Equal weight on the closed support interval and zero outside.
     Uniform,
 }
 
@@ -73,6 +82,10 @@ impl DensityKernel {
 }
 
 /// Bandwidth rule for kernel densities.
+///
+/// Automatic methods start from the smaller of sample standard deviation
+/// and interquartile range divided by 1.34, falling back to the standard
+/// deviation if the interquartile range vanishes.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum DensityBandwidth {
@@ -85,6 +98,10 @@ pub enum DensityBandwidth {
 }
 
 /// Univariate density evaluation on caller-selected points.
+///
+/// Each observation centers one kernel. The grid is independent of the
+/// sample and may contain repeated points. A fixed bandwidth allows even
+/// a single observation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DensitySpec {
@@ -112,7 +129,7 @@ pub struct DensityFit {
     pub bandwidth: f64,
     /// Kernel shape used in the mixture.
     pub kernel: DensityKernel,
-    /// Number of equally weighted observations.
+    /// Total number of equally weighted observations, counting duplicates.
     pub n_obs: usize,
 }
 
@@ -179,12 +196,47 @@ fn bandwidth(spec: &DensitySpec) -> Result<f64> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Finite sample, evaluation grid in the same units, kernel and bandwidth choice.
+/// * `spec` - [`crate::DensitySpec`] supplies a nonempty, equally weighted finite
+///   sample and finite evaluation points in the same units. Repeated
+///   observations each contribute mass. Choose a kernel and either a
+///   positive component standard deviation in observation units or an
+///   automatic rule. Automatic selection needs a nonconstant sample.
+///   The grid may be unsorted and extend beyond the observed range.
+///
+/// # Returns
+///
+/// Density per observation unit and cumulative probability at each supplied
+/// grid point in input order. The actual bandwidth is the standard deviation
+/// of one mixture component. Cumulative probabilities integrate the kernel
+/// directly and do not depend on grid spacing.
 ///
 /// # Errors
 ///
 /// Rejects empty or nonfinite samples or grids, nonpositive bandwidths,
 /// constant automatic samples, excessive work and unresolved derivative pilots.
+///
+/// # Examples
+///
+/// Evaluate a return distribution at three thresholds in decimal return units.
+///
+/// ```
+/// use finstack_quant_econ::{DensityBandwidth, DensityKernel, DensitySpec, density};
+///
+/// let fit = density(&DensitySpec {
+///     x: vec![-0.02, -0.01, 0.0, 0.01, 0.03],
+///     grid: vec![-0.01, 0.0, 0.01],
+///     kernel: DensityKernel::Gaussian,
+///     bandwidth: DensityBandwidth::Fixed(0.005),
+/// })?;
+/// assert_eq!(fit.cdf.len(), 3);
+/// assert_eq!(fit.bandwidth, 0.005);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Sheather and Jones (1991), [A Reliable Data-Based Bandwidth Selection Method for Kernel Density Estimation](https://doi.org/10.1111/j.2517-6161.1991.tb01857.x).
+///   The automatic `SheatherJones` choice uses the two-stage direct plug-in variant.
 pub fn density(spec: &DensitySpec) -> Result<DensityFit> {
     let n = spec.x.len();
     if n == 0 || spec.grid.is_empty() {

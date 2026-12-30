@@ -40,12 +40,12 @@
       "description": "Two-sided interval in outcome units per unit of shock.",
       "properties": {
         "lower": {
-          "description": "Lower bound.",
+          "description": "Lower confidence limit at the requested fractional coverage.",
           "format": "double",
           "type": "number"
         },
         "upper": {
-          "description": "Upper bound.",
+          "description": "Upper confidence limit at the same coverage as the lower limit.",
           "format": "double",
           "type": "number"
         }
@@ -58,7 +58,7 @@
     },
     "ProjectionEstimate": {
       "additionalProperties": false,
-      "description": "Marginal estimation support and impulse estimates.",
+      "description": "Marginal estimation support and impulse estimates.\n\n`effects` and available uncertainty vectors follow the fit's label order.\nUse `covariance_offset` to locate the corresponding block. Weak IV can\nleave a grid test available without a conventional interval.",
       "properties": {
         "ar_accepted": {
           "description": "Nonrejection mask in supplied candidate order for IV.",
@@ -84,7 +84,7 @@
           ]
         },
         "dates": {
-          "description": "Number of distinct shock dates.",
+          "description": "Number of distinct dates among retained shock origins.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -106,7 +106,7 @@
           ]
         },
         "horizon": {
-          "description": "Requested lead in calendar periods.",
+          "description": "Requested lead in calendar periods, where zero is contemporaneous.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -182,7 +182,7 @@
       "type": "object"
     },
     "ProjectionInference": {
-      "description": "Dependence allowed between shock-date observations.",
+      "description": "Dependence allowed between shock-date observations.\n\nWhite applies to either design. Use HAC for a single series and\nDriscoll–Kraay for a panel. The common bandwidth must be below the input\nrow count and is used as supplied, without a horizon-specific increase.",
       "oneOf": [
         {
           "const": "white",
@@ -345,7 +345,7 @@
       "type": "array"
     },
     "hansen_df": {
-      "description": "Excess instrument moments in the joint system.",
+      "description": "Excess moments over supported horizons, present only for overidentified joint GMM.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -362,7 +362,7 @@
       ]
     },
     "hansen_p_value": {
-      "description": "Upper-tail chi-square probability for Hansen's statistic.",
+      "description": "Upper-tail chi-square probability, absent without an overidentification test.",
       "format": "double",
       "type": [
         "number",

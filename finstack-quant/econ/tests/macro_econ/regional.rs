@@ -1,3 +1,5 @@
+//! Regional aggregation tests preserve origin and destination order for interleaved
+//! industry and use categories.
 //! Independent two-region accounts from the regional reference note.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{

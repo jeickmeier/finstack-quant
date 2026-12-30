@@ -54,10 +54,13 @@ fn residual_trend(y: &[f64], cycle: &[f64]) -> Result<Vec<f64>> {
 }
 
 /// Direct regression for a fixed forecast horizon with a full-sample intercept.
+///
+/// A target at date t uses predictors ending at t minus `horizon`. The
+/// first `horizon + lags - 1` observations are conditioning history only.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HamiltonSpec {
-    /// Finite chronological level observations.
+    /// Finite levels on a complete time grid, oldest first.
     pub y: Vec<f64>,
     /// Consecutive integer dates, or zero-based positions when omitted.
     pub periods: Option<Vec<i32>>,
@@ -81,7 +84,7 @@ pub struct HamiltonFit {
     pub coefficients: Vec<f64>,
     /// Predicted levels with parameters fit over all targets.
     pub trend: Vec<f64>,
-    /// Observed minus predicted levels.
+    /// Observed minus predicted levels in observation units, aligned to the target dates.
     pub cycle: Vec<f64>,
 }
 
@@ -92,13 +95,40 @@ pub struct HamiltonFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Regularly dated levels, positive lead in periods and predictor
-///   count. Supply more usable targets than predictors including the intercept.
+/// * `spec` - In [`crate::HamiltonSpec`], provide finite, equally spaced levels and
+///   a positive forecast lead in periods. Set the positive number of consecutive
+///   predictors ending at the forecast origin. After losing `horizon + lags − 1`
+///   initial dates, leave more targets than predictors including the intercept.
+///
+/// # Returns
+///
+/// The [`crate::HamiltonFit`] contains fitted levels and cycles on the
+/// target dates after dropping `horizon + lags - 1` rows. The first slope
+/// multiplies the latest available predictor at each origin.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{HamiltonSpec, hamilton};
+///
+/// let fit = hamilton(&HamiltonSpec {
+///     y: vec![1., 2., 3., 5., 8., 4., 2., 7.],
+///     periods: None, horizon: 2, lags: 2,
+/// })?;
+/// assert_eq!(fit.lost_start, 3);
+/// assert_eq!(fit.periods, [3, 4, 5, 6, 7]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid dates, nonfinite levels, rank loss, insufficient observations,
 /// excess work or storage and unrepresentable coefficients or components.
+///
+/// # References
+///
+/// - Hamilton (2017, working paper),
+///   [Why You Should Never Use the Hodrick-Prescott Filter](https://public.econ.duke.edu/~boller/Econ.883/Hamilton_wp_17.pdf).
 pub fn hamilton(spec: &HamiltonSpec) -> Result<HamiltonFit> {
     let n = spec.y.len();
     let p = spec.lags;
@@ -145,6 +175,10 @@ pub fn hamilton(spec: &HamiltonSpec) -> Result<HamiltonFit> {
 }
 
 /// Symmetric finite band-pass window in units of observation periods.
+///
+/// Specify cycle lengths in periods per cycle. These are reciprocal to the
+/// frequencies used by [`crate::fourier_filter()`]. The sample must contain
+/// at least one complete window of `2 * order + 1` observations.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BaxterKingSpec {
@@ -164,7 +198,7 @@ pub struct BaxterKingSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BaxterKingFit {
-    /// Interior dates with complete windows.
+    /// Interior dates with complete symmetric windows, starting after the first `order` rows.
     pub periods: Vec<i32>,
     /// Number of omitted dates at the beginning of the history.
     pub lost_start: usize,
@@ -219,13 +253,41 @@ pub(crate) fn baxter_king_weights(low: f64, high: f64, k: usize) -> Result<Vec<f
 ///
 /// # Arguments
 ///
-/// * `spec` - Chronological levels, optional regular dates, finite cycle
-///   lengths in periods and the positive symmetric window half-width.
+/// * `spec` - Use [`crate::BaxterKingSpec`] with finite regular levels in
+///   chronological order. Give the shortest and longest retained cycles in
+///   observation periods with `2 ≤ low < high`. A positive half-width `order` drops
+///   that many dates at each end. Supply at least `2 × order + 1` observations.
+///
+/// # Returns
+///
+/// The [`crate::BaxterKingFit`] contains trend and cycle on the same
+/// interior dates and the full symmetric weight vector. Each cycle value
+/// uses `order` future observations, so it becomes available only after
+/// the final date of its window.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{BaxterKingSpec, baxter_king};
+///
+/// let fit = baxter_king(&BaxterKingSpec {
+///     y: vec![1., 2., 3., 5., 8., 4., 2., 7.],
+///     periods: None, low: 3., high: 8., order: 2,
+/// })?;
+/// assert_eq!(fit.periods, [2, 3, 4, 5]);
+/// assert_eq!(fit.weights.len(), 5);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects gaps, invalid or unresolved cutoffs, an incomplete window,
 /// excessive work or storage and nonfinite data or results.
+///
+/// # References
+///
+/// - Baxter and King (1999),
+///   [Measuring Business Cycles: Approximate Band-Pass Filters for Economic Time Series](https://doi.org/10.1162/003465399558454).
 pub fn baxter_king(spec: &BaxterKingSpec) -> Result<BaxterKingFit> {
     let k = spec.order;
     let n = spec.y.len();
@@ -267,6 +329,10 @@ pub fn baxter_king(spec: &BaxterKingSpec) -> Result<BaxterKingFit> {
 }
 
 /// ARIMA(p,1,q) specification for the permanent component of a level.
+///
+/// The model fits first differences and projects the permanent level
+/// net of future drift. Estimated parameters depend on the entire sample,
+/// even though the growth state is filtered in date order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BeveridgeNelsonSpec {
@@ -315,14 +381,28 @@ pub struct BeveridgeNelsonFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Finite regular levels, nonnegative AR and MA orders for first
-///   differences, equation-intercept flag, likelihood and optional fixed
-///   coefficients. Omit fixed parameters to estimate from the full history.
+/// * `spec` - Provide [`crate::BeveridgeNelsonSpec`] with finite consecutive levels
+///   before differencing. Choose nonnegative AR and MA orders, a likelihood method
+///   and whether to include an equation intercept for growth. Omit `fixed` to
+///   estimate using the whole sample. Fixed coefficients must match the orders and
+///   leave seasonal and regression vectors empty.
+///
+/// # Returns
+///
+/// The [`crate::BeveridgeNelsonFit`] gives permanent and transitory levels
+/// from the first scored date, plus the growth model, long-run drift per
+/// period and permanent response to one innovation. `lost_start` counts
+/// both differencing and any initial lag conditioning.
 ///
 /// # Errors
 ///
 /// Rejects irregular dates, inadmissible or unidentified ARIMA fits, unresolved
 /// long-run roots, excess work or storage, and nonfinite inputs or results.
+///
+/// # References
+///
+/// - Beveridge and Nelson (1981),
+///   [A new approach to decomposition of economic time series into permanent and transitory components with particular attention to measurement of the ‘business cycle’](https://doi.org/10.1016/0304-3932(81)90040-4).
 pub fn beveridge_nelson(spec: &BeveridgeNelsonSpec) -> Result<BeveridgeNelsonFit> {
     let periods = dates(&spec.y, spec.periods.as_deref())?;
     let model = sarima(&SarimaSpec {
@@ -377,6 +457,9 @@ pub fn beveridge_nelson(spec: &BeveridgeNelsonSpec) -> Result<BeveridgeNelsonFit
 }
 
 /// Correlated innovations in a random-walk trend and stationary AR(2) cycle.
+///
+/// This is a fixed-parameter decomposition. Disturbance scales are standard
+/// deviations and the prior covariance is in squared level units.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CorrelatedComponentsSpec {
@@ -426,14 +509,28 @@ pub struct CorrelatedComponentsFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Chronological levels, optional dates, level drift per period,
-///   two stationary cycle slopes, positive shock scales, interior correlation
-///   and finite initial moments for trend, current cycle and previous cycle.
+/// * `spec` - Set observed trend-plus-cycle levels in chronological order in
+///   [`crate::CorrelatedComponentsSpec`]. Supply per-period trend drift, a stable
+///   pair of cycle slopes, positive shock standard deviations and correlation
+///   strictly between −1 and 1. Order the initial mean and row-major covariance by
+///   trend, cycle and lagged cycle.
+///
+/// # Returns
+///
+/// A [`crate::CorrelatedComponentsFit`] retaining every date. The filtered
+/// pair uses observations through that date. The smoothed pair includes
+/// later observations. Both decompose the original measurement in level units.
 ///
 /// # Errors
 ///
 /// Rejects gaps, nonfinite data, invalid dynamics or covariance, unresolved
 /// measurement variance, and excessive work or workspace.
+///
+/// # References
+///
+/// - Morley, Nelson and Zivot (2003),
+///   [Why Are the Beveridge-Nelson and Unobserved-Components Decompositions of GDP So Different?](https://doi.org/10.1162/003465303765299765).
+///   This entry point conditions on supplied parameters.
 pub fn correlated_components(spec: &CorrelatedComponentsSpec) -> Result<CorrelatedComponentsFit> {
     let periods = dates(&spec.y, spec.periods.as_deref())?;
     check_workspace(spec.y.len().saturating_mul(48).saturating_add(384))?;
@@ -514,12 +611,15 @@ pub struct BoostedHpSpec {
 }
 
 /// Selected historical decomposition and diagnostics ordered by smoothing pass.
+///
+/// The scores cover all attempted passes, starting at one. ADF stopping
+/// can terminate early. BIC reports the best fit across the entire grid.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BoostedHpFit {
     /// Selected components, penalty and one-based pass count.
     pub fit: HpFit,
-    /// Criterion and its tuning choices.
+    /// Selection criterion and any test settings used to choose the pass count.
     pub stopping: HpStopping,
     /// Modified BIC values or ADF p-values, starting at one HP pass.
     pub scores: Vec<f64>,
@@ -533,21 +633,50 @@ pub struct BoostedHpFit {
 
 /// Choose the number of HP passes by modified BIC or residual unit-root tests.
 ///
-/// BIC uses equation (15) of [Phillips and Shi](https://arxiv.org/abs/1905.00175)
+/// BIC uses equation (15) of Phillips and Shi
 /// with the earliest global minimum over the supplied grid. ADF stops at
 /// the first MacKinnon p-value strictly below alpha or uses the final pass.
 /// The ADF values guide iteration and do not provide post-selection inference.
 ///
 /// # Arguments
 ///
-/// * `spec` - Regularly dated levels, a strictly positive smoothing penalty,
-///   positive pass limit and a BIC or ADF stopping rule.
+/// * `spec` - In [`crate::BoostedHpSpec`], supply at least three consecutive finite
+///   levels and a positive penalty for the sampling interval. Count the initial HP
+///   fit toward the positive pass limit. BIC compares all passes. ADF stopping uses
+///   the same lag count and deterministic terms at each pass and stops on the first
+///   rejection.
+///
+/// # Returns
+///
+/// The [`crate::BoostedHpFit`] reports a full-length trend and cycle at
+/// the selected pass with scores for each attempted pass. For ADF, inspect
+/// `rejected` to distinguish a rejection from stopping at the cap. For BIC
+/// that field is absent and `effective_df` contains the smoother traces.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{BoostedHpSpec, HpStopping, boosted_hp};
+///
+/// let fit = boosted_hp(&BoostedHpSpec {
+///     y: vec![10., 12., 11., 13., 14., 15., 14., 17.], periods: None,
+///     lambda: 1600., max_iterations: 3, stopping: HpStopping::Bic,
+/// })?;
+/// assert_eq!(fit.scores.len(), 3);
+/// assert!(fit.rejected.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid inputs, degenerate residuals or ADF designs, excess work
 /// or storage and unrepresentable scores. Exact BIC traces require work
 /// proportional to the pass count times the square of the sample size.
+///
+/// # References
+///
+/// - Phillips and Shi (2019, revised 2020),
+///   [Boosting: Why You Can Use the HP Filter](https://arxiv.org/abs/1905.00175).
 pub fn boosted_hp(spec: &BoostedHpSpec) -> Result<BoostedHpFit> {
     let n = spec.y.len();
     let m = spec.max_iterations;

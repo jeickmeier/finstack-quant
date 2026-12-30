@@ -1,11 +1,17 @@
+//! Gaussian error correction and structural shock identification.
+//! Levels, unrestricted rank evidence and normalized coefficients share
+//! the declared series order. Structural shock order is separate.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Position of deterministic terms in a Gaussian error-correction system.
+/// The choice sets the critical values and the row count of the relation
+/// basis. Cases II and IV append one deterministic row after the series.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum JohansenCase {
-    /// I. No deterministic terms.
+    /// I. Exclude constants and trends from both blocks.
     None,
     /// II. An intercept inside each equilibrium relation.
     RestrictedConstant,
@@ -18,6 +24,8 @@ pub enum JohansenCase {
 }
 
 /// Number of cointegrating relations used for conditional estimation.
+/// The tests start at zero. Rejecting every null selects full rank.
+/// A fixed rank leaves both unrestricted test decisions available.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum VecmRank {
@@ -33,20 +41,27 @@ pub enum VecmRank {
 }
 
 /// Gaussian system with optional joint column-space restrictions.
+/// For [`crate::vecm_system()`], supply complete levels in the desired
+/// series order. Each supplied basis must have at least as many independent
+/// columns as the selected rank. Omit both bases at rank zero.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VecmSystemSpec {
     /// Complete equally spaced levels, oldest date first, one row per date.
+    /// After trimming `lags` rows, allow at least two rows per series plus
+    /// one row per lagged change column and deterministic regressor.
     pub levels: Vec<Vec<f64>>,
     /// Distinct column labels for two to twelve series, up to eleven in cases II and IV.
     pub names: Vec<String>,
     /// Positive autoregressive order in levels, one more than the number of lagged changes.
     pub lags: usize,
-    /// Deterministic terms and critical value family.
+    /// Placement of deterministic terms for both estimation and rank tests.
+    /// Only restricted terms need matching rows in `beta_basis`.
     pub case: JohansenCase,
     /// Fixed rank or a sequential rule applied before any restrictions.
     pub rank: VecmRank,
-    /// Ordered labels of the rows of beta to set to identity, empty for automatic pivoting.
+    /// One distinct series label per relation, in the order that sets the corresponding
+    /// rows of beta to identity. Leave empty for automatic pivoting.
     #[serde(default)]
     pub normalization: Vec<String>,
     /// Full-column-rank basis A in alpha = A phi, one row per equation.
@@ -60,54 +75,61 @@ pub struct VecmSystemSpec {
 }
 
 /// Sequential evidence against one null rank in an unrestricted Gaussian system.
+/// A statistic must strictly exceed its own critical value to reject.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VecmRankTest {
     /// Null rank, in ascending order starting at zero.
     pub rank: usize,
-    /// Likelihood ratio against full rank.
+    /// Trace likelihood ratio combining all remaining roots against full rank.
     pub trace: f64,
     /// Likelihood ratio against the next higher rank.
     pub max_eigen: f64,
-    /// Upper five-percent trace critical value.
+    /// Five-percent upper critical value for this deterministic case and null rank.
     pub trace_critical: f64,
     /// Upper five-percent maximum eigenvalue critical value.
     pub max_eigen_critical: f64,
 }
 
 /// Likelihood ratio for homogeneous adjustment or relation restrictions.
+/// The comparison holds the rank fixed at the selected value.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VecmRestrictionTest {
     /// Twice the maximized log likelihood loss at the selected rank.
     pub statistic: f64,
-    /// Number of independent excluded parameters.
+    /// Number of independent exclusions used as chi-square degrees of freedom.
     pub df: usize,
     /// Upper-tail probability under the asymptotic chi-square law.
     pub p_value: f64,
 }
 
 /// Conditional predictive exclusion in an error-correction equation.
+/// The test holds beta fixed, freeing adjustment coefficients even when
+/// the fitted system imposes an adjustment basis.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VecmGrangerTest {
-    /// Zero-based predictor index.
+    /// Zero-based predictor column in the input series order.
     pub cause: usize,
-    /// Zero-based response equation index.
+    /// Zero-based response equation in the input series order.
     pub response: usize,
     /// Whether the test includes exclusion of the predictor's lagged level.
     pub long_run: bool,
     /// Homoskedastic F statistic, conditional on the selected beta space.
     pub statistic: f64,
-    /// Number of independent exclusions.
+    /// Numerator degrees of freedom counting independent exclusions.
     pub df_num: usize,
     /// Degrees of freedom in the unrestricted conditional equation.
     pub df_den: usize,
-    /// Upper-tail F reference probability.
+    /// Upper-tail probability from the F distribution with the reported degrees of freedom.
     pub p_value: f64,
 }
 
 /// Estimation, tests and level conversion under the selected rank.
+/// Compare the projector for the relation space across normalizations.
+/// Only the stochastic levels enter `pi`. Contributions from restricted
+/// deterministic rows move to the level intercept or trend.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VecmSystemFit {
@@ -115,17 +137,17 @@ pub struct VecmSystemFit {
     pub n_obs: usize,
     /// Retained rank used for the model.
     pub rank: usize,
-    /// Descending unrestricted squared canonical correlations.
+    /// Unrestricted squared canonical correlations in descending order, one per series.
     pub eigenvalues: Vec<f64>,
     /// Trace and maximum eigenvalue evidence at each null rank.
     pub tests: Vec<VecmRankTest>,
-    /// Sequential five-percent trace decision.
+    /// Number of consecutive five-percent trace rejections starting at zero.
     pub trace_rank: usize,
-    /// Sequential five-percent maximum eigenvalue decision.
+    /// Number of consecutive five-percent largest-root rejections starting at zero.
     pub max_eigen_rank: usize,
     /// Ordered labels of the identity rows of beta.
     pub normalization: Vec<String>,
-    /// Adjustment columns by response equation.
+    /// One row per response equation and one column per normalized equilibrium relation.
     pub alpha: Vec<Vec<f64>>,
     /// Relation columns by series, with any restricted deterministic row last.
     pub beta: Vec<Vec<f64>>,
@@ -146,6 +168,7 @@ pub struct VecmSystemFit {
     /// Innovation cross-products divided by the retained observation count.
     pub covariance: Vec<Vec<f64>>,
     /// Joint likelihood ratio against the unrestricted model at the same rank.
+    /// Absent when the supplied bases impose no independent exclusions.
     pub restrictions: Option<VecmRestrictionTest>,
     /// Tests that one adjustment row vanishes, each against the unrestricted
     /// model at the chosen rank. Empty at zero and full rank.
@@ -154,17 +177,20 @@ pub struct VecmSystemFit {
     pub granger: Vec<VecmGrangerTest>,
     /// Largest root modulus after removing the common unit roots.
     pub transitory_radius: f64,
-    /// Forecast levels by future date from the converted level system, absent if unstable.
+    /// One row per future date in series order. A stable system at horizon zero
+    /// returns an empty matrix. Unstable transitory dynamics leave this absent.
     pub forecasts: Option<Vec<Vec<f64>>>,
-    /// Reason forecasts could not be produced.
+    /// Stability explanation when forecasts are withheld, absent when a path is returned.
     pub unavailable: Option<String>,
 }
 
 /// A structural zero on impact or in the long-run level response.
+/// Use response indices on the data axis and shock indices on the
+/// permanent-first axis of [`SvecFit`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SvecZero {
-    /// Zero-based response index.
+    /// Zero-based response row in the declared series order.
     pub equation: usize,
     /// Zero-based shock index with common trends first.
     pub shock: usize,
@@ -173,6 +199,8 @@ pub struct SvecZero {
 }
 
 /// Identification inside the permanent and transitory shock spaces.
+/// Select a recursive convention or supply simultaneous exclusions.
+/// A seeded rotation may be one of several admissible solutions.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SvecMethod {
@@ -182,24 +210,31 @@ pub enum SvecMethod {
     GonzaloNg,
     /// Seeded orthogonal rotations within the two shock blocks.
     Custom {
-        /// Nonempty list of simultaneous short-run and long-run exclusions.
+        /// Distinct (equation, shock, horizon) exclusions applied simultaneously.
+        /// Provide at least one. Both indices are zero-based and below the series count.
         zeros: Vec<SvecZero>,
-        /// Unsigned seed for drawing otherwise unidentified directions.
+        /// Seed for selecting free rotation directions. Reuse the seed and
+        /// restriction order to reproduce a partially identified solution.
         seed: u32,
     },
 }
 
 /// Structural estimation from complete levels and a rank policy.
+/// [`crate::svec()`] estimates the reduced form first. Unstable transitory
+/// dynamics prevent structural identification even at horizon zero.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SvecSpec {
     /// Reduced-rank specification. The horizon also determines the last impulse response.
     pub system: VecmSystemSpec,
-    /// Structural identification rule inside the shock spaces.
+    /// Rule for separating shocks within each block. Custom exclusions
+    /// rotate the recursive solution without mixing permanent and transitory shocks.
     pub method: SvecMethod,
 }
 
 /// Permanent and transitory structural innovations and level responses.
+/// Columns before `permanent` carry common trends. Later columns can
+/// move levels on impact but have zero limiting response.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SvecFit {

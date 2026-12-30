@@ -1,7 +1,7 @@
 {
   "$defs": {
     "Covariance": {
-      "description": "Sampling covariance of the coefficient vector.",
+      "description": "Sampling covariance of the coefficient vector.\n\nChoose the independent, serial or clustered score model before fitting. Only the\nclustered estimators accept group arrays. HAC matches observed lags using the period\nordinals supplied to [`crate::LinearSpec`].\n\n# References\n\n* White (1980), [A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct\n  Test for Heteroskedasticity](https://doi.org/10.2307/1912934). The HC0 estimator uses\n  unadjusted influence products.\n* Newey and West (1987), [A Simple, Positive Semi-Definite, Heteroskedasticity and\n  Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). Bartlett\n  HAC is one of the available kernels.\n* Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust\n  Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). For\n  cluster tests the smallest marginal cluster count determines the reference degrees of\n  freedom.",
       "oneOf": [
         {
           "const": "classical",
@@ -106,7 +106,7 @@
       ]
     },
     "LinearDesign": {
-      "description": "Design used to estimate a vector of coefficients.",
+      "description": "Design used to estimate a vector of coefficients.\n\nOnly the ordinary with-intercept and through-origin variants support\n[`crate::predict()`]. Within and instrumented fits require their own design\ninformation to recover outcomes.",
       "oneOf": [
         {
           "const": "with_intercept",
@@ -132,10 +132,10 @@
     },
     "LinearFit": {
       "additionalProperties": false,
-      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.",
+      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.\n\nThe row axis follows `rows`, which can be a subset of the source sample after\nabsorption. Use [`crate::coefficient_table()`] for a labelled export and\n[`crate::predict()`] for conditional means from ordinary or weighted fits.",
       "properties": {
         "cluster_count": {
-          "description": "Number of distinct groups along the first clustering dimension.",
+          "description": "Distinct first-dimension groups on retained rows, absent without clustering.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -152,7 +152,7 @@
           "type": "array"
         },
         "cooks_distance": {
-          "description": "Cook's distances for linear fits, absent for a unit leverage or zero residual scale.",
+          "description": "Cook's distances in retained row order. Outer `None` means no influence\ndiagnostics for this fit. An individual row has `None` for an exact fit, zero\nresidual scale, leverage numerically indistinguishable from one, or a distance\noutside finite range.",
           "items": {
             "format": "double",
             "type": [
@@ -186,7 +186,7 @@
           "description": "Model design governing which out-of-sample operations are defined."
         },
         "intersection_count": {
-          "description": "Number of occupied joint cells, for two-way clustering.",
+          "description": "Occupied pairs of group codes, absent unless clustering is two-way.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -200,7 +200,7 @@
           "type": "number"
         },
         "leverage": {
-          "description": "Full diagonal of the whitened projection, available for ordinary linear fits.",
+          "description": "Diagonal of the whitened projection in retained row order. Absent when the fit\ndoes not provide influence diagnostics.",
           "items": {
             "format": "double",
             "type": "number"
@@ -226,7 +226,7 @@
           "description": "Covariance estimator and small-sample correction used."
         },
         "n_obs": {
-          "description": "Number of retained observations.",
+          "description": "Number of retained observations, equal to the length of `rows` and `residuals`.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -243,7 +243,7 @@
           "type": "boolean"
         },
         "other_cluster_count": {
-          "description": "Number of distinct groups along the second dimension, for two-way clustering.",
+          "description": "Distinct second-dimension groups, absent unless clustering is two-way.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -340,7 +340,7 @@
           "type": "array"
         },
         "weighted": {
-          "description": "Whether analytic weights were supplied.",
+          "description": "True for analytic weighting, including an explicit vector of unit weights.",
           "type": "boolean"
         }
       },
@@ -372,7 +372,7 @@
     },
     "SearchStep": {
       "additionalProperties": false,
-      "description": "One evaluated candidate on the common sample.",
+      "description": "One evaluated candidate on the common sample.\n\nUse `columns` to recover labels from the original slope list. Multiple steps can be\naccepted along a search path. The final index is `ModelSearchFit::selected`.",
       "properties": {
         "accepted": {
           "description": "Whether the search adopted this model.",
@@ -388,7 +388,7 @@
           "type": "array"
         },
         "largest_p": {
-          "description": "Largest optional-term p-value for significance-based elimination, absent if no removable term.",
+          "description": "Largest optional-term two-sided p-value for significance-based elimination.\nAbsent for other methods or when no term can be removed.",
           "format": "double",
           "type": [
             "number",
@@ -396,7 +396,7 @@
           ]
         },
         "score": {
-          "description": "Gaussian criterion to minimize for information-based searches.",
+          "description": "Gaussian criterion to minimize. Absent for fixed models and general-to-specific\nelimination.",
           "format": "double",
           "type": [
             "number",
@@ -595,7 +595,7 @@
       "type": "array"
     },
     "dffits": {
-      "description": "Signed standardized change in fitted response on deletion, in row order.",
+      "description": "Signed standardized change in fitted response on deletion, in input order. Absent\nfor rows without a defined deletion or scale.",
       "items": {
         "format": "double",
         "type": [
@@ -610,7 +610,7 @@
       "description": "Final linear estimates with leverage and Cook's distances."
     },
     "forced": {
-      "description": "Forced slope labels as supplied.",
+      "description": "Required slope labels in the supplied order, excluding the implicit constant.\nEmpty when all slopes were optional.",
       "items": {
         "type": "string"
       },

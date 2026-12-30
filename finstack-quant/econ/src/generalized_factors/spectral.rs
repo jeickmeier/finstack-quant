@@ -1,4 +1,8 @@
 //! Pairwise lag products, Hermitian dynamic principal components and inverse filters.
+//!
+//! Pair counts can differ by lag and series. Preserve the smallest overlap
+//! and the spectral mass clipped to restore positive semidefiniteness so
+//! callers can assess the effect of missing observations.
 use super::{DynamicRankFit, DynamicRankSpec, GeneralizedFactorsSpec, GeneralizedSpectrum};
 use crate::{HacKernel, ensure_finite_computation, map_core_numeric, series::spectrum::root};
 use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
@@ -131,6 +135,20 @@ fn decompose(a: DMatrix<C>, rank: usize, frequency: f64) -> Result<Space> {
 }
 
 impl Filters {
+    /// Construct window-specific dynamic projectors and covariance sequences.
+    ///
+    /// # Arguments
+    ///
+    /// * `spec` - Validated dynamic rank, lag limit, band and projection settings.
+    /// * `x` - Centered window rows with missing cells excluded pairwise.
+    ///
+    /// # Returns
+    ///
+    /// Filter matrices and spectral diagnostics in the supplied series order.
+    ///
+    /// # Errors
+    ///
+    /// Rejects missing lag overlaps, unresolved spectral decompositions and overflow.
     pub fn estimate(spec: &GeneralizedFactorsSpec, x: &[Vec<Option<f64>>]) -> Result<Self> {
         let p = spec.names.len();
         let b = spec.bandwidth;
@@ -190,6 +208,20 @@ impl Filters {
         Ok(filters)
     }
 
+    /// Compare adjacent spectral gaps over the requested alternative ranks.
+    ///
+    /// # Arguments
+    ///
+    /// * `test` - Validated frequency bin, null rank, upper rank and calibration.
+    ///
+    /// # Returns
+    ///
+    /// Ratios in increasing rank order and a rejection when their maximum
+    /// strictly exceeds the effective critical value.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unresolved denominator gaps and invalid critical-value settings.
     pub fn test(&self, test: &DynamicRankSpec) -> Result<DynamicRankFit> {
         let v = &self.spectrum[test.bin].eigenvalues;
         let mut ratios = Vec::new();

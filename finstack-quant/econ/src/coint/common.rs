@@ -1,4 +1,9 @@
 //! Shared alignment, long-run correction and circular null resampling.
+//!
+//! A level observation and its regressor row share one time index. Innovation blocks keep
+//! contemporaneous columns together to preserve cross-series dependence under the chosen
+//! null.
+
 use crate::{AdfRegression, HacKernel, series::correlogram::long_run};
 use finstack_quant_core::{
     Error, Result,
@@ -17,13 +22,16 @@ pub(super) fn invalid(msg: &str) -> Error {
     Error::Validation(msg.into())
 }
 
-/// One complete, regular time series of aligned levels.
+/// A complete panel of integrated levels for one unit on a regular time grid.
+/// Supply at least one regressor and more than `k + 2` dates for `k` regressors.
+/// Lag, lead and trend terms may require additional rows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CointData {
     /// Integrated response in level units, oldest observation first.
     pub y: Vec<f64>,
-    /// Finite integrated regressor rows, excluding deterministic terms.
+    /// One finite row per response level, with integrated regressors in a fixed column order.
+    /// Deterministic terms are added by the estimator.
     pub x: Vec<Vec<f64>>,
 }
 
@@ -31,11 +39,12 @@ pub struct CointData {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CointBootstrap {
-    /// PCG64 stream-zero seed.
+    /// Seed used with PCG64 stream zero to reproduce circular block starting indices.
     pub seed: u32,
     /// Positive count of null replications. No failed draws are replaced.
     pub replications: usize,
-    /// Number of consecutive differences per draw block, shorter than the differenced sample.
+    /// Positive number of consecutive innovations per circular block, less than the number of
+    /// level differences. Blocks wrap around the end of the sample.
     pub block_length: usize,
 }
 
@@ -135,6 +144,8 @@ pub(super) fn powers(r: AdfRegression) -> usize {
     }
 }
 
+/// Construct powers of one-based time at the original zero-based row. A
+/// trimmed regression retains the full sample's trend origin.
 pub(super) fn deterministic(t: usize, count: usize) -> impl Iterator<Item = f64> {
     (0..count).scan(1., move |v, _| {
         let out = *v;

@@ -1,4 +1,9 @@
 //! Equal-count bins with optional partial regression.
+//!
+//! Adjust both axes on the same observations, then bin in adjusted horizontal
+//! order. Preserve ties before compacting the occupied bins and returning
+//! memberships in original row order.
+
 use super::common::{check_xy, control_width, finite, invalid};
 use finstack_quant_core::{
     Result,
@@ -9,10 +14,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Binned scatterplot inputs in observation order.
+///
+/// Omit both controls and groups for raw means. With adjustment, retain
+/// more rows than the sum of group count and control width. A single
+/// intercept group applies when only linear controls are given.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BinscatterSpec {
-    /// Finite horizontal coordinates.
+    /// One finite horizontal coordinate per response, in a common scale.
     pub x: Vec<f64>,
     /// Finite vertical coordinates aligned with x.
     pub y: Vec<f64>,
@@ -32,7 +41,7 @@ pub struct BinscatterFit {
     pub x: Vec<f64>,
     /// Bin means in original vertical units.
     pub y: Vec<f64>,
-    /// Number of observations per bin.
+    /// Number of original observations contributing to each occupied bin.
     pub counts: Vec<usize>,
     /// Zero-based occupied-bin index for each input row.
     pub membership: Vec<usize>,
@@ -100,13 +109,43 @@ fn adjust(spec: &BinscatterSpec, k: usize) -> Result<(Vec<f64>, Vec<f64>)> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned finite coordinates, requested count, optional control rows
-///   and optional one-way group labels. All rows receive equal weight.
+/// * `spec` - [`crate::BinscatterSpec`] pairs equally weighted finite horizontal
+///   and vertical coordinates by observation. Request between one bin and
+///   the sample size. For adjustment, supply one fixed-effect code per row,
+///   a rectangular matrix of controls without an intercept, or both.
+///   Bins are assigned on the adjusted horizontal axis after restoring
+///   its original mean.
+///
+/// # Returns
+///
+/// One pair of coordinate means and one count per occupied bin. Ties can
+/// leave fewer bins than requested. Each input row's `membership` indexes
+/// the compact output vectors, even when the input order differs.
 ///
 /// # Errors
 ///
 /// Rejects misaligned, empty or nonfinite inputs, excessive work, invalid bin
 /// counts and unidentified controls after removing group means.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{BinscatterSpec, binscatter};
+///
+/// let bins = binscatter(&BinscatterSpec {
+///     x: vec![2., 1., 1., 3., 4., 5.],
+///     y: vec![4., 2., 3., 6., 8., 7.],
+///     bins: 3, controls: None, groups: None,
+/// })?;
+/// assert_eq!(bins.membership.len(), 6);
+/// assert_eq!(bins.membership[1], bins.membership[2]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Cattaneo, Crump, Farrell and Feng (2024), [On Binscatter](https://doi.org/10.1257/aer.20221576).
+///   For context on interpretation. This function returns descriptive bin means after optional residualization.
 pub fn binscatter(spec: &BinscatterSpec) -> Result<BinscatterFit> {
     check_xy(&spec.x, &spec.y)?;
     let n = spec.x.len();

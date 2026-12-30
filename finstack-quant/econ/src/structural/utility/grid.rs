@@ -1,4 +1,9 @@
 //! Quadrature-closed tensor grid and log-linear interpolation of conditional values.
+//!
+//! Keep state nodes separate from quadrature innovations. The former index
+//! continuation values and the latter carry probability weights for conditional
+//! expectations.
+
 use super::contract::UtilitySpec;
 use crate::{check_finite, check_work, check_workspace, ensure_finite_computation};
 use finstack_quant_core::{

@@ -1,7 +1,7 @@
 {
   "$defs": {
     "BoundOptimizer": {
-      "description": "Solver for the closed coefficient box.",
+      "description": "Solver for the closed coefficient box.\n\nAll methods must pass the same projected-gradient check. Choose `Scalar`\nfor one coefficient with two finite endpoints or `ActiveSet` to refit the\nfree coefficients as constraints become active.",
       "oneOf": [
         {
           "const": "lbfgs",
@@ -117,7 +117,7 @@
       "type": "array"
     },
     "fitted": {
-      "description": "Response predictions in row order.",
+      "description": "One fitted value per design row in the original response units.",
       "items": {
         "format": "double",
         "type": "number"
@@ -156,14 +156,14 @@
       "description": "Solver selected by the caller."
     },
     "names": {
-      "description": "Coefficient axis in original order.",
+      "description": "Coefficient labels in input order, shared by the gradients and multipliers.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "objective": {
-      "description": "Half the sum of squared residuals.",
+      "description": "Half the sum of squared residuals, in squared response units.",
       "format": "double",
       "type": "number"
     },
@@ -176,7 +176,7 @@
       "type": "array"
     },
     "residuals": {
-      "description": "Observed responses less predictions.",
+      "description": "Observed response minus fitted value for each row, in response units.",
       "items": {
         "format": "double",
         "type": "number"

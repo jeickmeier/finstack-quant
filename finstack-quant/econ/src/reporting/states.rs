@@ -1,4 +1,9 @@
 //! Measurement equations, state-specific regressions and principal axes.
+//!
+//! Measurement reports retain dates with gaps and display fixed loadings.
+//! State regressions and principal component loadings supply point estimates
+//! without a common coefficient covariance for interval construction.
+
 use super::{estimates::*, types::*};
 use crate::{KalmanFit, KalmanSpec, LinearStateSpec, PcaFit, RegimeFit};
 use finstack_quant_core::Result;

@@ -1,4 +1,8 @@
 //! Endogenous-grid updates and sparse Young lotteries.
+//!
+//! Income transitions select the next income state. Interpolation between neighboring
+//! asset nodes allocates probability to preserve the saving choice in expectation.
+
 use super::{
     economy::{Model, Prices, failed, invalid},
     histogram,

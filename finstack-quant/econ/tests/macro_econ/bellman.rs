@@ -1,3 +1,6 @@
+//! Bellman solver checks for discrete policies. Cases cover action order under ties,
+//! residuals after the last update and numerical limits on certifying convergence.
+
 use finstack_quant_core::Error;
 use finstack_quant_econ::{
     BellmanFit, BellmanMethod,

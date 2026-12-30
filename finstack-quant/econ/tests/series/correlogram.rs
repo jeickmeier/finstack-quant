@@ -1,3 +1,6 @@
+//! Correlogram and long-run covariance tests distinguish exact calendar pairs from adjacent
+//! rows. The kernel bandwidth may exceed the last reported lag.
+
 use finstack_quant_core::Error;
 use finstack_quant_econ::{CorrelogramSpec, HacKernel, correlogram};
 use finstack_quant_test_utils::golden::load_suite_from_str;

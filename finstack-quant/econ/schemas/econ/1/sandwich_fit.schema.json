@@ -39,7 +39,7 @@
       "type": "integer"
     },
     "clusters": {
-      "description": "Intersection counts in ascending nonzero subset mask order, dimension zero in the low bit.",
+      "description": "Unique cluster counts in ascending nonzero subset mask order, with dimension zero\nin the low bit. For two dimensions the counts cover the first, second and joint\ngroups. Empty for spatial HAC.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -48,7 +48,7 @@
       "type": "array"
     },
     "coefficients": {
-      "description": "Least-squares estimates in original units.",
+      "description": "Least-squares estimates in `names` order, with slopes per original predictor\nunit.",
       "items": {
         "format": "double",
         "type": "number"
@@ -56,7 +56,7 @@
       "type": "array"
     },
     "covariance": {
-      "description": "Covariance after any requested projection.",
+      "description": "Square covariance in product coefficient units after any requested projection.\nBoth axes follow `names`.",
       "items": {
         "items": {
           "format": "double",
@@ -74,7 +74,7 @@
       "type": "array"
     },
     "std_errors": {
-      "description": "Standard errors in coefficient units.",
+      "description": "Square roots of the reported covariance diagonal, in coefficient units and\n`names` order.",
       "items": {
         "format": "double",
         "type": "number"

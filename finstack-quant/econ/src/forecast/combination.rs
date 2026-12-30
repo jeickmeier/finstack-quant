@@ -1,4 +1,7 @@
 //! Point combinations and finite empirical mixtures on a common decision history.
+//!
+//! An adaptive rule requires the full matched window. Mixture quantiles use
+//! the weighted empirical distributions, preserving dispersion across models.
 
 use crate::{check_finite, check_names, check_workspace};
 use finstack_quant_core::{
@@ -25,6 +28,10 @@ fn default_window() -> usize {
 }
 
 /// Models combined on the same target, horizon, update slot and outcome convention.
+///
+/// The caller aligns the decisions and limits outcomes to releases visible
+/// when choosing weights. [`crate::combine_forecasts()`] selects the most
+/// recent complete rows and reports the excluded decision days.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Combination {
@@ -76,13 +83,17 @@ pub struct CombinationSpec {
     /// Unsorted historical decisions with realized outcomes and model predictions.
     #[serde(default)]
     pub history: Vec<CombinationHistory>,
-    /// Optional current point forecasts in `combination.models` order, in target units.
+    /// Optional current forecasts in target units, in `combination.models`
+    /// order. A point combination requires a finite value from every model.
     #[serde(default)]
     pub current: Option<Vec<Option<f64>>>,
-    /// Optional predictive sample draws per component in `combination.models` order.
+    /// Optional nonempty finite samples in target units, one per model in
+    /// `combination.models` order. Each model divides its weight equally among
+    /// its own draws, so sample lengths may differ.
     #[serde(default)]
     pub draws: Option<Vec<Vec<f64>>>,
-    /// Optional strictly increasing probabilities in `(0, 1)`. Defaults to `[0.1, 0.5, 0.9]` when `draws` is given.
+    /// Nonempty increasing probabilities strictly inside `(0, 1)` with no ties.
+    /// Omit without `draws`. With draws the default is `[0.1, 0.5, 0.9]`.
     #[serde(default)]
     pub probabilities: Option<Vec<f64>>,
 }
@@ -124,15 +135,54 @@ fn mean_square(errors: &[f64]) -> Result<f64> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Combination rule, matured decision history, optional current component
-///   forecasts, optional draw vectors per component in `combination.models` order, and
-///   optional quantile probabilities in `(0, 1)` (defaulting to `[0.1, 0.5, 0.9]` when
-///   `draws` is provided).
+/// * `spec` - [`crate::CombinationSpec`] names at least two models for one target and
+///   forecast horizon. Align every historical row, current vector and draw list to that
+///   order and use a common target unit. Only complete decisions with known outcomes
+///   enter the weighting window. For a point forecast supply all current levels. For a
+///   mixture supply a nonempty finite sample per model and optionally increasing
+///   probabilities in `(0, 1)`, defaulting to `[0.1, 0.5, 0.9]`.
+///
+/// # Returns
+///
+/// Weights and historical losses in model order plus the requested point or
+/// mixture summaries. Equal weights need no history. Other rules return an
+/// empty weight vector and a reason if fewer than `window` complete decisions
+/// are available. In that case point and mixture results remain absent.
 ///
 /// # Errors
 ///
 /// Rejects invalid model settings, duplicate or nonfinite history entries, probabilities
 /// passed without draws, incomplete current forecasts or draw vectors, or arithmetic overflow.
+///
+/// # References
+///
+/// Granger and Ramanathan (1984), [Improved methods of combining forecasts](https://doi.org/10.1002/for.3980030207),
+/// motivate regression combinations. This variant omits the intercept and
+/// constrains the weights to be nonnegative and sum to one.
+///
+/// # Examples
+///
+/// Keep the configured window when the only outcome is still pending.
+///
+/// ```
+/// use finstack_quant_econ::{combine_forecasts, Combination, CombinationHistory,
+///     CombinationMethod, CombinationSpec};
+///
+/// let result = combine_forecasts(&CombinationSpec {
+///     combination: Combination {
+///         models: vec!["bridge".into(), "factor".into()],
+///         method: CombinationMethod::InverseMse, window: 2,
+///     },
+///     history: vec![CombinationHistory {
+///         decision: 20291, actual: None, forecasts: vec![Some(0.01), Some(0.02)],
+///     }],
+///     current: Some(vec![Some(0.02), Some(0.03)]), draws: None, probabilities: None,
+/// })?;
+/// assert_eq!(result.fit.excluded, [20291]);
+/// assert!(result.fit.reason.is_some());
+/// assert!(result.point.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn combine_forecasts(spec: &CombinationSpec) -> Result<CombinationResult> {
     if spec.probabilities.is_some() && spec.draws.is_none() {
         return Err(Error::Validation(

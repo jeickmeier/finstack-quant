@@ -1,4 +1,7 @@
 //! Bai–Ng ICp, Ahn–Horenstein ratios and Onatski's edge distribution rule.
+//!
+//! The rank cap restricts the candidates. The spectrum must also support the
+//! eigenvalues used to evaluate a candidate at the cap.
 use crate::PcaFit;
 use finstack_quant_core::{
     Error, Result,
@@ -25,11 +28,14 @@ pub enum FactorRank {
     BaiNg2,
     /// Bai–Ng log residual variance with ICp3 penalty.
     BaiNg3,
-    /// Maximum successive eigenvalue ratio, candidates starting at one.
+    /// Maximum successive eigenvalue ratio from rank one. Requires one
+    /// positive eigenvalue beyond the cap.
     EigenRatio,
     /// Maximum ratio of successive log residual variance reductions.
+    /// Requires two positive eigenvalues beyond the cap.
     GrowthRatio,
-    /// Iterated Onatski edge gaps with five eigenvalues per edge fit.
+    /// Iterated Onatski edge gaps. Requires at least five positive eigenvalues
+    /// beyond the cap for the initial edge fit.
     Onatski,
 }
 

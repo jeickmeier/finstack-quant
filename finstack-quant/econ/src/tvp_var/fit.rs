@@ -1,3 +1,7 @@
+//! Training split, sweep schedule and complete-path stability selection.
+//!
+//! The first post-training response uses training observations as lag
+//! history. Skipping an unstable draw does not roll back the chain.
 use super::{
     innovations::Transitions,
     report::{Summary, analyze},
@@ -180,10 +184,51 @@ fn validate(spec: &TvpVarSpec) -> Result<usize> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Ordered equally spaced levels in original series units, VAR
-///   terms, training prefix length, independent optional drift and covariance
-///   priors, response row indices, stability rule, sampling seed, burn-in,
-///   thinning interval, path count and optional retention of complete draws.
+/// * `spec` - [`crate::TvpVarSpec`] separates the OLS initialization sample
+///   from the period of time variation. Flatten finite equally spaced rows
+///   of `x` by date then series, oldest first, in recursive order. Count the
+///   initial lag window in `training` and leave at least one row afterward.
+///   Both lag count and horizon must be positive. Omit either drift or
+///   volatility to hold that block at its training estimate. Select response
+///   dates as increasing zero-based input rows starting at or after `training`.
+///   The seed, burn-in and positive thinning interval govern one chain. The
+///   stability rule screens whole candidates before optional path storage.
+///
+/// # Returns
+///
+/// [`crate::TvpVarFit`] with one smoothed state block per row starting at
+/// `training`, one response per requested date and H future steps in model
+/// order. Historical estimates can depend on later observations. For an
+/// as-of estimate, truncate the sample at the decision date before fitting.
+/// Check `retained` and `rejected` even when individual paths are discarded.
+///
+/// # References
+///
+/// Primiceri (2005), [Time Varying Structural Vector Autoregressions and Monetary Policy](https://doi.org/10.1111/j.1467-937X.2005.00353.x),
+/// motivates the drifting coefficients and triangular covariance model.
+/// See also Del Negro and Primiceri (2015), [Time Varying Structural Vector Autoregressions and Monetary Policy: A Corrigendum](https://doi.org/10.1093/restud/rdv024),
+/// on the ordering of volatility updates. Drift blocks here can be fixed.
+///
+/// # Examples
+///
+/// Start with a fixed training fit and inspect two post-training rows.
+/// Enable [`crate::TvpDrift`] to allow coefficients to move between dates.
+///
+/// ```
+/// use finstack_quant_econ::{TvpStability, TvpVarSpec, VarSpec, tvp_var};
+///
+/// let fit = tvp_var(&TvpVarSpec {
+///     model: VarSpec { names: vec!["growth".into()], lags: 1, intercept: false, horizon: 2 },
+///     x: vec![1., 0., 2., 1., 3., 1., 2.], training: 4,
+///     coefficients: None, volatility: None,
+///     response_dates: vec![4, 6], stability: TvpStability::Terminal,
+///     seed: 321, burn_in: 0, thin: 1, draws: 4, retain_draws: false,
+/// })?;
+/// assert_eq!(fit.n_obs, 3);
+/// assert_eq!(fit.responses[0].date, 4);
+/// assert_eq!(fit.responses[1].date, 6);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///

@@ -1,4 +1,9 @@
 //! Risk-set adjustment, including first-stage score contributions.
+//!
+//! Externally supplied propensities are fixed in inference. Fitted
+//! propensities use predictors observed before the transition, so shifting
+//! the risk-set rows changes both the comparison and its uncertainty.
+
 use super::estimation::*;
 use crate::{ChoiceEffects, ChoiceModel, ChoiceSpec, choice};
 use finstack_quant_core::math::summation::scaled_dot;

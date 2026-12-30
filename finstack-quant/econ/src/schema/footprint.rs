@@ -1,4 +1,6 @@
-//! Two-region production emissions and household combustion.
+//! Two-region footprint example. Production emissions and direct household combustion enter
+//! separately in tonnes of carbon dioxide.
+
 pub(super) fn spec() -> crate::FootprintSpec {
     crate::FootprintSpec {
         table: super::accounts::table(),

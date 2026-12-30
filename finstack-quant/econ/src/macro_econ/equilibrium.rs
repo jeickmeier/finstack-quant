@@ -1,4 +1,6 @@
 //! Constant-returns CES production networks with one representative household.
+//! Calibrate cost shares after separating benchmark profits. The household
+//! receives profits and factor income under a fixed nominal GDP numeraire.
 
 use super::{
     ces,
@@ -21,14 +23,16 @@ pub enum NetworkFactors {
     Categories {
         /// Unique labels for the primary factors.
         names: Vec<String>,
-        /// Nonnegative fractions in factor order summing to one.
+        /// Nonnegative payment shares in factor order, summing to one within `1e-12`.
         shares: Vec<f64>,
     },
     /// Use observed payments in the table's monetary units.
     Payments {
-        /// Unique labels in column order.
+        /// Unique factor labels in payment-column order, also used for endowment shocks.
         names: Vec<String>,
-        /// One row per industry, one payment per factor, excluding profits.
+        /// One row per industry, one nonnegative payment per factor, excluding
+        /// profits. Payments plus intermediate purchases must match production
+        /// cost within a relative tolerance of `1e-11`.
         values: Vec<Vec<f64>>,
     },
 }
@@ -45,28 +49,38 @@ pub enum NetworkSolver {
 }
 
 /// CES calibration and simultaneous technology, supply and wedge shocks.
+/// Benchmark sales divided by the gross markup give each industry’s costs.
+/// Intermediate purchases are deducted before assigning the remaining cost
+/// to primary factors. Every factor needs positive aggregate payments.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkSpec {
-    /// Balanced benchmark accounts in common monetary units, with no linear scenarios.
+    /// Balanced monetary accounts with positive sector outputs and total
+    /// final expenditure. Leave demand, output-change, price, extraction
+    /// and household-consumption scenarios unset.
     pub table: IoSpec,
-    /// Nonnegative substitution elasticities in sector order. Defaults to one.
+    /// Nonnegative substitution elasticities in sector order. The default
+    /// of one gives Cobb–Douglas shares.
     pub elasticity: Option<Vec<f64>>,
     /// Optional nonnegative elasticities within each industry's intermediate
     /// bundle. If omitted, intermediates and factors enter one common CES.
     pub intermediate_elasticity: Option<Vec<f64>>,
-    /// Consumer substitution elasticity among final goods. Default one.
+    /// Finite nonnegative elasticity of substitution among final goods.
+    /// The default of one fixes household expenditure shares.
     #[serde(default = "unit")]
     pub household_elasticity: f64,
     /// Benchmark gross price over cost by sector, at least one. Default one.
     pub markups: Option<Vec<f64>>,
     /// Primary cost allocation. Omit for one economy-wide factor.
     pub factors: Option<NetworkFactors>,
-    /// Log productivity changes in sector order. Omission means zero.
+    /// Natural log of shocked over benchmark productivity for each sector.
+    /// Omission leaves all technologies at benchmark.
     pub productivity: Option<Vec<f64>>,
-    /// Log changes to primary supplies in factor order. Omission means zero.
+    /// Natural log changes in factor supplies, one per factor in allocation
+    /// order. Omit for unchanged supplies.
     pub endowments: Option<Vec<f64>>,
-    /// Log changes to gross markups. Counterfactual subsidies are permitted.
+    /// Natural log changes in gross markups by sector. Omit for benchmark
+    /// markups. Counterfactual price-to-cost ratios below one imply subsidies.
     pub markup_shocks: Option<Vec<f64>>,
     /// Inner price method. Defaults to sparse Newton.
     #[serde(default)]
@@ -116,7 +130,7 @@ impl Default for NetworkSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkAdjustment {
-    /// Sector selling the input.
+    /// Supplier label identifying the row of the removed negative flow.
     pub supplier: String,
     /// Intermediate user, absent for a final sale.
     pub purchaser: Option<String>,
@@ -152,23 +166,23 @@ pub struct NetworkFit {
     pub prices: Vec<f64>,
     /// Factor prices relative to unit benchmark wages.
     pub wages: Vec<f64>,
-    /// Gross production at benchmark prices.
+    /// Real gross output by sector, measured at benchmark prices.
     pub quantities: Vec<f64>,
-    /// Gross sales in table units.
+    /// Sector revenues at counterfactual prices, in table monetary units.
     pub sales: Vec<f64>,
     /// Sales less total costs by industry, rebated to the household.
     pub profits: Vec<f64>,
-    /// Gross markup ratios after shocks.
+    /// Sector price divided by unit cost after applying markup shocks.
     pub markups: Vec<f64>,
     /// Each industry's unit-cost shares, suppliers first and then factors.
     pub cost_shares: Vec<Vec<f64>>,
-    /// Shares of final household expenditure.
+    /// Decimal shares of household spending by sector at the solved prices.
     pub household_shares: Vec<f64>,
     /// Total factor payments across industries in table units.
     pub factor_payments: Vec<f64>,
     /// Counterfactual supplies measured at benchmark wages.
     pub endowments: Vec<f64>,
-    /// Nominal GDP in table units.
+    /// Nominal GDP fixed at benchmark final expenditure in table units.
     pub nominal_gdp: f64,
     /// Final demand deflator relative to the benchmark.
     pub price_index: f64,
@@ -454,14 +468,55 @@ impl Calibration {
 ///
 /// # Arguments
 ///
-/// * `spec` - Balanced supplier-by-purchaser table, CES substitution elasticities,
-///   gross markup ratios and primary payments. Technology and supply shocks
-///   are natural log changes. Nominal GDP stays at initial final expenditure.
+/// * `spec` - [`crate::NetworkSpec`] calibrates costs from a balanced supplier-by-purchaser
+///   benchmark with positive output in every sector and positive
+///   aggregate final demand. Leave linear scenarios and household closure
+///   unset. Gross price-to-cost ratios must be at least one at benchmark.
+///   Allocate costs after profits to one factor by default, shared factor
+///   proportions or observed payments. Elasticities default to one. Apply
+///   natural log changes to productivity and markups in sector order and
+///   to supplies in factor order. Omitted shocks are zero. Nominal GDP
+///   stays at initial final expenditure.
+///
+/// # Returns
+///
+/// A [`NetworkFit`] with clearing prices, quantities, payments and shares.
+/// Compare `real_gdp` or `price_index` across scenarios because the nominal
+/// total stays fixed. The history includes the starting wages and accepted
+/// outer steps. Use [`crate::incidence()`] for local derivatives.
+///
+/// # References
+///
+/// Baqaee and Farhi (2017), [Productivity and Misallocation in General
+/// Equilibrium](https://www.nber.org/papers/w24007),
+/// for production networks with markups. This implementation specializes
+/// to constant returns, CES cost and expenditure functions and one household.
 ///
 /// # Errors
 ///
 /// Rejects invalid accounts, unsupported shares, singular or unproductive
 /// networks, inaccurate clearing, exhausted iteration limits and excessive work.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{network_equilibrium, IoSpec, NetworkSpec};
+///
+/// let fit = network_equilibrium(&NetworkSpec {
+///     table: IoSpec {
+///         sectors: vec!["A".into(), "B".into()],
+///         transactions: vec![vec![20., 5.], vec![20., 0.]],
+///         final_demand: vec![75., 30.],
+///         ..Default::default()
+///     },
+///     productivity: Some(vec![0.078, 0.]),
+///     ..Default::default()
+/// })?;
+/// assert_eq!(fit.prices.len(), 2);
+/// assert_eq!(fit.wages.len(), 1);
+/// assert!(fit.adjustments.is_empty());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn network_equilibrium(spec: &NetworkSpec) -> Result<NetworkFit> {
     Calibration::new(spec)?.solve(spec)
 }

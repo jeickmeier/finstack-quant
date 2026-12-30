@@ -1,4 +1,6 @@
-//! Flat deterministic curve with per-period discount factor 0.98.
+//! Deterministic utility example with a per-period discount factor of 0.98. Zero growth and
+//! inflation remove variation in the discount curve.
+
 pub(super) fn spec() -> crate::UtilitySpec {
     crate::UtilitySpec {
         discount: 0.98,

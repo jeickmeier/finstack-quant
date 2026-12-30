@@ -1,3 +1,5 @@
+//! Structural identification tests check innovation order, orientation and the restrictions
+//! on contemporaneous matrices.
 //! Fixed analytic controls and independent R references documented in golden/identification.md.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{

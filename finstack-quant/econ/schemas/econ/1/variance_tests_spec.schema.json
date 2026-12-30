@@ -5,12 +5,12 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Independent standard normal draws.",
+          "description": "Multiply each centered increment by a fresh standard Gaussian draw.",
           "type": "string"
         },
         {
           "const": "rademacher",
-          "description": "Independent equiprobable signs.",
+          "description": "Preserve each centered increment’s magnitude and randomize its sign with equal\nprobability.",
           "type": "string"
         }
       ]
@@ -54,7 +54,7 @@
       "type": "integer"
     },
     "horizons": {
-      "description": "Distinct holding periods in [2, number of increments), preserving input order.",
+      "description": "Nonempty list of distinct overlapping holding periods from two through `y.len() - 2`.\nThe joint test spans all supplied horizons.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -90,10 +90,10 @@
         }
       ],
       "default": null,
-      "description": "Optional Kim bootstrap of the heteroskedasticity-robust statistics."
+      "description": "Optional multiplier distribution for the Kim bootstrap. Omit to skip the individual and\njoint wild tests while retaining rank and sign tests."
     },
     "y": {
-      "description": "Equally spaced levels in chronological order. Use log prices for log returns.",
+      "description": "At least four finite, consecutive, equally spaced levels, oldest first. Use log prices\nto analyze log returns.",
       "items": {
         "format": "double",
         "type": "number"

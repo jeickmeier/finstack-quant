@@ -1,3 +1,6 @@
+//! Report schemas for a fitted linear model with one prediction row. The output example
+//! runs the reporting API using the request's term order and 90% confidence level.
+
 use super::registry::econ_schema;
 use crate::{ReportFit, ReportModel, ReportOptions, ReportSpec};
 use finstack_quant_core::{Result, schema::SchemaArtifact};

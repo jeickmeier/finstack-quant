@@ -91,6 +91,8 @@ class ExhibitFit(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            The argument is not a JSON string.
         ValueError
             The JSON is malformed or the panels and coordinates are inconsistent.
 
@@ -311,6 +313,8 @@ class ReportFit(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            The argument is not a JSON string.
         ValueError
             JSON, sample dimensions, coverage or table rows are invalid.
 
@@ -336,7 +340,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         float or None
-            Includes fitted likelihood parameters when defined.
+            Penalizes the fitted log likelihood by the parameter count. Returns None when
+            either is unavailable. Compare values only for comparable samples and likelihoods.
 
         Notes
         -----
@@ -351,7 +356,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         float or None
-            Uses the retained sample size when available.
+            Uses a log sample-size penalty per fitted parameter. Returns None when the
+            model does not supply a comparable likelihood and parameter count.
 
         Notes
         -----
@@ -366,7 +372,9 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         ReportBand
-            Identifies the statistical construction or marks intervals unavailable.
+            Confidence limits describe sampling uncertainty, credible limits posterior
+            uncertainty, and percentile limits stored bootstrap quantiles. Unavailable
+            indicates point estimates alone.
 
         Notes
         -----
@@ -396,7 +404,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         float or None
-            Multiplier for standard errors when the report uses a reference distribution.
+            Common quantile when available, otherwise None. For a posterior Student t
+            interval, the scale can differ from the reported standard deviation.
 
         Notes
         -----
@@ -411,7 +420,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         str
-            CSV with quoted labels and blank fields for unavailable quantities.
+            CSV with a header and blank fields for unavailable quantities. Labels retain
+            their original text. Import untrusted labels as text in spreadsheets.
 
         Notes
         -----
@@ -426,7 +436,7 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         float or None
-            Stored design cutoff when the estimator provides it.
+            Singular-value threshold used in the design rank test, or None when unavailable.
 
         Notes
         -----
@@ -441,7 +451,9 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         list[float] or None
-            Columns follow terms and use observed treatment for IV. Absorbed effects are excluded.
+            Each of n_obs rows contains one value per term in display order. Includes
+            explicit constants, observed treatment for IV and component scores for PCA.
+            Excludes absorbed effects. Returns None when the design is unavailable.
 
         Notes
         -----
@@ -471,7 +483,9 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         list[float] or None
-            Flat values in outcome units, including absorbed effects where applicable.
+            Row-major values by equation, including absorbed effects for panels, conditional
+            variances for GARCH and reconstructions for PCA. Linear state signals use full-sample
+            smoothing without measurement shocks. Basic Kalman reports return None.
 
         Notes
         -----
@@ -546,7 +560,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         list[str]
-            Empty when logging is disabled.
+            Sample size, term count and coverage summary followed by warnings in report
+            order. Empty when logging is disabled.
 
         Notes
         -----
@@ -561,7 +576,7 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         float or None
-            Maximized or conditional value when defined by the estimator.
+            Maximized or conditional value, or None for unsupported or degenerate fits.
 
         Notes
         -----
@@ -591,7 +606,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         int
-            Excludes discarded initial lags for autoregressions.
+            Excludes discarded autoregressive lags. State-space reports count calendar dates
+            including gaps and give observed cell counts in warnings.
 
         Notes
         -----
@@ -606,7 +622,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         float or None
-            Uses a constant or a zero mean on the same sample, when supported.
+            Uses a constant or a zero mean without an intercept on the same sample.
+            Returns None for models without a reported null likelihood.
 
         Notes
         -----
@@ -621,7 +638,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         ReportBand
-            Describes uncertainty around predictions or marks it unavailable.
+            Confidence limits cover a fitted mean. Prediction limits also include future
+            innovations. Unavailable indicates point estimates alone.
 
         Notes
         -----
@@ -636,7 +654,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         str
-            CSV ordered by prediction step and then by equation, with a header.
+            CSV ordered by step then equation, with a header, original text labels and empty fields
+            for missing numeric values. Only the header remains when predictions are absent.
 
         Notes
         -----
@@ -651,7 +670,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         list[ReportedPrediction]
-            Step-major rows with one entry per equation, empty without predictions.
+            One row per one-based step and equation, empty without predictions. Check
+            prediction_band for the meaning of the limits. Missing values remain None.
 
         Notes
         -----
@@ -666,7 +686,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         float or None
-            Includes absorbed effects and respects any analytic weights when defined.
+            Includes absorbed effects and respects analytic weights. Returns None for
+            unsupported models or undefined response variation.
 
         Notes
         -----
@@ -711,7 +732,7 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         str or None
-            Plain text when replication details were requested.
+            Engine version and model-specific details, or None unless requested.
 
         Notes
         -----
@@ -736,12 +757,13 @@ class ReportFit(_FactoryOnly):
 
     @property
     def residuals(self) -> list[float] | None:
-        """Observed responses minus fitted values.
+        """Model residuals or innovations in estimation order.
 
         Returns
         -------
         list[float] or None
-            Flat residuals in outcome units, aligned with the retained sample.
+            Flattened by row then equation, or None when unavailable. The model can
+            report innovations on a different scale from the level forecasts.
 
         Notes
         -----
@@ -756,7 +778,7 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         list[float] or None
-            Flat observations in estimation order where supplied by the estimator.
+            Flattened by row then equation, or None when the estimator omits outcomes.
 
         Notes
         -----
@@ -771,7 +793,8 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         list[int]
-            Zero-based indices, empty if the model does not supply a mapping.
+            Zero-based input indices, empty when unmapped. State-space reports include every calendar
+            date. Regime reports exclude lag history and holdout.
 
         Notes
         -----
@@ -890,9 +913,9 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            One row per step and equation with estimate, standard error, interval
-            endpoints in outcome units, level, band and simultaneous flag. Missing
-            quantities remain null. The table is empty for reports without predictions.
+            One row per one-based step and equation, with estimate, standard error and
+            interval endpoints in outcome units, coverage fraction, band and simultaneous
+            flag. Missing quantities remain null. The table is empty without predictions.
 
         Raises
         ------
@@ -909,12 +932,16 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            A table of coefficient estimates and inference by equation and term in display order.
+            One row per equation and term in display order, retaining full precision.
+            Each estimate carries nullable standard error, test statistic, p-value and interval
+            endpoints, plus level, band and simultaneous coverage flag.
 
         Raises
         ------
         ValueError
-            The stored fields cannot form a rectangular table.
+            The report dimensions, term order or intervals are inconsistent.
+        RuntimeError
+            The Arrow columns cannot be constructed.
         """
         ...
 
@@ -924,12 +951,15 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            A table of coefficient estimates and inference by equation and term in display order.
+            One row per equation and term, retaining full precision, coverage fraction,
+            band and simultaneous flag. Unavailable statistics remain missing.
 
         Raises
         ------
         ValueError
-            The stored fields cannot form a rectangular table.
+            The report dimensions, term order or intervals are inconsistent.
+        RuntimeError
+            The Arrow columns cannot be constructed.
         ImportError
             The optional pandas package is unavailable.
         """
@@ -941,12 +971,15 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         pl.DataFrame
-            A table of coefficient estimates and inference by equation and term in display order.
+            One row per equation and term, retaining full precision, coverage fraction,
+            band and simultaneous flag. Unavailable statistics remain missing.
 
         Raises
         ------
         ValueError
-            The stored fields cannot form a rectangular table.
+            The report dimensions, term order or intervals are inconsistent.
+        RuntimeError
+            The Arrow columns cannot be constructed.
         ImportError
             The optional polars package is unavailable.
         """
@@ -958,12 +991,15 @@ class ReportFit(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            A table of coefficient estimates and inference by equation and term in display order.
+            One row per equation and term, retaining full precision, coverage fraction,
+            band and simultaneous flag. Unavailable statistics remain missing.
 
         Raises
         ------
         ValueError
-            The stored fields cannot form a rectangular table.
+            The report dimensions, term order or intervals are inconsistent.
+        RuntimeError
+            The Arrow columns cannot be constructed.
         ImportError
             The optional pyarrow package is unavailable.
         """
@@ -979,13 +1015,16 @@ def bounded_regression(spec: BoundedRegressionSpec) -> BoundedRegressionFit:
     Parameters
     ----------
     spec : BoundedRegressionSpec
-        Supply finite observation rows x, response y, unique coefficient names and strictly
-        interior initial coefficients. Include any constant column explicitly. Optional bounds
-        give lower and upper limits per coefficient, with omitted sides unbounded. Bounds are
-        closed for the fit. Choose method lbfgs (default), bfgs, active_set for a sequence
-        of least-squares solves on free coefficients, simplex or scalar (one regressor and
-        two finite bounds). Positive max_iterations defaults to 500.
-        Limited-memory history defaults to eight pairs.
+        Supply x as finite observation rows with independent columns and at least one row per
+        coefficient. Include any intercept as a column of ones. Give one finite y per row. In
+        column order supply unique nonblank names, initial coefficients in response units per
+        predictor unit and optional bounds with lower and upper in the same units. Omit either
+        side for no limit. Start strictly inside each interval. Final estimates may reach either
+        endpoint.
+
+        Choose method lbfgs (default, up to eight history pairs), bfgs, active_set (least squares
+        on free coefficients), simplex or scalar (one regressor and two finite bounds). Positive
+        max_iterations defaults to 500.
 
     Returns
     -------
@@ -1007,6 +1046,11 @@ def bounded_regression(spec: BoundedRegressionSpec) -> BoundedRegressionFit:
 
     Sources
     -------
+    - Nocedal and Wright (2006). Numerical Optimization.
+      https://doi.org/10.1007/978-0-387-40065-5
+    - Nelder and Mead (1965). A Simplex Method for Function Minimization.
+      https://doi.org/10.1093/comjnl/7.4.308
+
     docs/REFERENCES.md#shared-econometric-workflows
 
     Examples
@@ -1025,31 +1069,35 @@ def citations(spec: CitationSpec) -> CitationFit:
     Parameters
     ----------
     spec : CitationSpec
-        Select method or fit, or supply publication keys alone. Choose linear, kpss,
-        adf, unit_root, engle_granger, johansen, identify or steady_state as a method
-        name or as the single key mapping to the corresponding fitted result in fit.
-        Add case-sensitive keys in order and optional data credits as plain text.
-        Choose format aea (default), bibtex, html or latex.
+        Supply method or fit, or just explicit keys or data credits. Use linear, kpss, adf,
+        unit_root, engle_granger, johansen, identify or steady_state as the method string or as
+        the single key mapping to a fitted result in fit. A fit contributes option metadata
+        without rerunning estimation. Append case-sensitive publication keys and plain-text data
+        credits in order. Supply at most 512 keys and credits combined, each a nonblank line of
+        at most 2048 UTF-8 bytes without control characters. Choose format aea (default), bibtex,
+        html or latex.
 
     Returns
     -------
     CitationFit
         Recognized keys in first-use order, bibliographic entries, rendered text, distinct
         unknown keys, recorded choices, data credits and applicable critical-value provenance.
-        Missing keys remain visible in unknown.
+        Unknown keys are omitted from the rendered text and listed in unknown.
 
     Raises
     ------
     TypeError
         The specification is not a dictionary or contains unserializable values.
     ValueError
-        A key is blank, a method and a fit are both present or the request has no citation
-        source.
-    RuntimeError
-        The requested reference list cannot be rendered.
+        The request is empty, method and fit both appear, or a key, credit or model
+        metadata violates the input limits.
 
     Sources
     -------
+    - Example method from Golub and Reinsch (1970). Singular Value Decomposition and Least
+      Squares Solutions.
+      https://doi.org/10.1007/BF02163027
+
     docs/REFERENCES.md#shared-econometric-workflows
 
     Examples
@@ -1068,11 +1116,18 @@ def dataset(spec: DatasetSpec) -> DatasetFit:
     Parameters
     ----------
     spec : DatasetSpec
-        Omit all fields to list thirteen entries. Supply key to filter and vintage for an
-        exact edition. To load, supply both plus file containing normalized UTF-8 CSV bytes,
-        lowercase SHA-256, source, licence, permitted_uses and a synthetic flag. Provide
-        ordered variables with units and transformation metadata for FRED and PWT. Blank
-        numeric fields preserve permitted missing observations.
+        Pass an empty dictionary for the catalogue or a case-sensitive key to inspect one entry. To
+        load data supply key, exact vintage and file with bytes, sha256 (lowercase hexadecimal
+        digest of those exact bytes), source, licence, permitted_uses and synthetic flag. Use
+        unquoted UTF-8 CSV up to 16 MiB with key and vintage before the axes and measurements on
+        each row. Blank numeric cells preserve permitted gaps. Supply bytes as a list of integers
+        from 0 through 255.
+
+        For FRED and PWT supply variables in header order with distinct case-sensitive labels,
+        units and transformation strings. FRED requires eligible series, code "1" through "7" and
+        agency BEA, BLS, Census, DOL, FRB, Treasury or FHFA. Omit agency for PWT. Omit variables
+        for fixed layouts. Transformation codes are recorded without transforming the
+        observations.
 
     Returns
     -------
@@ -1087,12 +1142,15 @@ def dataset(spec: DatasetSpec) -> DatasetFit:
     TypeError
         The specification is not a dictionary or contains unserializable values.
     ValueError
-        The vintage, file digest, provenance, layout or variable metadata is invalid.
-    RuntimeError
-        The dataset cannot be decoded into a representable table.
+        The key, vintage, file size, digest, provenance, layout, data or codebook is invalid.
 
     Sources
     -------
+    - McCracken and Ng (2016). FRED-MD: A Monthly Database for Macroeconomic Research.
+      https://doi.org/10.1080/07350015.2015.1086655
+    - McCracken and Ng (2020). FRED-QD: A Quarterly Database for Macroeconomic Research.
+      https://doi.org/10.3386/w26872
+
     docs/REFERENCES.md#shared-econometric-workflows
 
     Examples
@@ -1114,6 +1172,8 @@ def exhibit(spec: ExhibitSpec) -> ExhibitFit:
         Supply title, source, x_label, x_unit and data. Use series rows with variable, unit,
         optional shock and group, strictly increasing x, y with None for gaps and an optional
         band containing kind, level and paired lower and upper endpoints with None for gaps.
+        Optional x_labels give one distinct category per coordinate. Shared categorical
+        axes must use the same coordinates and labels.
         Choose confidence, prediction, credible or simultaneous with a level in (0, 1), or
         sensitivity without a level. For model-derived coordinates supply one data key
         with its complete fit and any required units, labels and view. Regression
@@ -1128,8 +1188,8 @@ def exhibit(spec: ExhibitSpec) -> ExhibitFit:
         panels to variable (default), shock, group, series or overlay. Set shared_x
         or shared_y to True for common ranges. A shared vertical axis requires like
         units. A requested level must already be present in every selected series.
-        Optional annotations carry x, text and a variable label. All text is plain
-        Unicode and requires escaping by renderers.
+        Annotations carry text and x within the displayed range. Omit variable to
+        annotate every panel. Renderers must escape plain Unicode labels.
 
     Returns
     -------
@@ -1144,9 +1204,7 @@ def exhibit(spec: ExhibitSpec) -> ExhibitFit:
         The specification is not a dictionary or contains unserializable values.
     ValueError
         A selector is unknown, shared axes use incompatible units or coordinates or bands
-        disagree.
-    RuntimeError
-        A plot range cannot be represented numerically.
+        disagree, or a panel has no finite vertical range.
 
     Sources
     -------
@@ -1168,19 +1226,24 @@ def expectation(spec: ExpectationSpec) -> ExpectationFit:
     Parameters
     ----------
     spec : ExpectationSpec
-        Supply law as normal with a mean vector and symmetric positive definite
-        covariance or unit_uniform with a dimension. Each term has one integer
-        power from 0 to 24 per coordinate. Optional tilt coefficients multiply
-        coordinates in the exponent. Set order to 5, 7, 10, 15 or 20 for Gaussian
-        quadrature or 2, 4, 8 or 16 for uniforms. Omit tolerance for a fixed order.
-        A positive tolerance requests increasing orders until each change is within
-        tolerance times the larger of one and the last magnitude.
+        Specify 1 to 19 coordinates. Set law to normal with a finite mean vector and matching
+        symmetric positive definite covariance, or unit_uniform with a dimension for independent
+        draws on [0, 1]. Supply at least one term with one integer power from 0 through 24 per
+        coordinate. Optional tilt gives one finite loading per coordinate. The integrand
+        multiplies the monomial by the exponential of the dot product of tilt and the draw.
+
+        Choose order 5, 7, 10, 15 or 20 for normal shocks and 2, 4, 8 or 16 for uniforms. Each
+        grid is limited to one million joint nodes. Omit tolerance for a single grid. A finite
+        positive tolerance requires a higher available order. Refinement stops when every
+        absolute change is within tolerance times the larger of one and the new estimate
+        magnitude.
 
     Returns
     -------
     ExpectationFit
         Moment values in input order, final order, total nodes evaluated and
-        changes from the preceding order if adaptive.
+        absolute changes from the preceding order, or None for a fixed order. The changes
+        measure agreement between grids and provide no guaranteed error bound.
 
     Raises
     ------
@@ -1193,6 +1256,9 @@ def expectation(spec: ExpectationSpec) -> ExpectationFit:
 
     Sources
     -------
+    - Golub and Welsch (1969). Calculation of Gauss Quadrature Rules.
+      https://doi.org/10.1090/S0025-5718-69-99647-1
+
     docs/REFERENCES.md#shared-econometric-workflows
 
     Examples
@@ -1212,7 +1278,8 @@ def generate_batch(spec: GeneratorBatchSpec) -> GeneratorBatchFit:
     ----------
     spec : GeneratorBatchSpec
         Supply a generate_sample request under sample with a seeded source.
-        Its decimal unsigned 64-bit seed and zero-based replicate identify
+        Its unsigned 64-bit seed string (decimal digits without signs or leading
+        zeros) and zero-based unsigned 32-bit replicate identify
         the first stream. Set replications to the positive number of streams
         and chunk_size to the number scheduled together, from one through
         replications. Chunk boundaries do not change the streams.
@@ -1221,7 +1288,8 @@ def generate_batch(spec: GeneratorBatchSpec) -> GeneratorBatchFit:
     -------
     GeneratorBatchFit
         Seed, failed count and ordered outcomes. Each includes its replicate
-        index and either a simulated sample or a draw-specific error.
+        index and either a simulated sample or a draw-specific computation error.
+        Invalid inputs abort the entire batch.
 
     Raises
     ------
@@ -1231,6 +1299,14 @@ def generate_batch(spec: GeneratorBatchSpec) -> GeneratorBatchFit:
         The design or batch controls are invalid, the source uses fixed draws,
         the final replicate exceeds the unsigned 32-bit range or the batch
         exceeds the resource limits.
+
+    Sources
+    -------
+    - O’Neill (2014). PCG: A Family of Simple Fast Space-Efficient Statistically Good Algorithms
+      for Random Number Generation.
+      https://pcg-random.org/pdf/hmc-cs-2014-0905.pdf
+
+    docs/REFERENCES.md#econometrics
 
     Examples
     --------
@@ -1252,13 +1328,17 @@ def generate_sample(spec: GeneratorSpec) -> GeneratorFit:
     Parameters
     ----------
     spec : GeneratorSpec
-        Provide a design with family and parameters, a positive observations count and
-        optional burn_in (default zero). Choose cross, propensity, hac, panel, staggered,
-        time, vector, factors, multivariate_garch, policy_effects or structural. Use
-        source kind fixed with one standard-normal innovation row per date including
-        burn-in, or seeded with a decimal unsigned 64-bit seed string and zero-based
-        replicate. An optional Boolean mask has one row per retained observation and
-        one column per output, True to retain.
+        Supply design with family and parameters. Set observations to the positive retained row
+        count and burn_in to the number of discarded initial rows (default zero). Families cross,
+        propensity, panel and staggered require zero burn-in. Other families are hac, time,
+        vector, factors, multivariate_garch, policy_effects and structural.
+
+        Use source kind fixed for a finite standard-normal innovation row per simulated row
+        including burn-in, in the design’s driver order. For kind seeded use an unsigned 64-bit
+        decimal seed string such as "0" or "42" without signs or leading zeros, and a zero-based
+        unsigned 32-bit replicate. The optional boolean mask has one row per retained observation
+        and one column per output. A False flag hides a value without changing subsequent draws.
+        Selection and quarterly aggregation can still create gaps.
 
     Returns
     -------
@@ -1278,6 +1358,10 @@ def generate_sample(spec: GeneratorSpec) -> GeneratorFit:
 
     Sources
     -------
+    - O’Neill (2014). PCG: A Family of Simple Fast Space-Efficient Statistically Good Algorithms
+      for Random Number Generation.
+      https://pcg-random.org/pdf/hmc-cs-2014-0905.pdf
+
     docs/REFERENCES.md#shared-econometric-workflows
 
     Examples
@@ -1296,13 +1380,17 @@ def matrix_diagnostics(spec: MatrixDiagnosticsSpec) -> MatrixDiagnosticsFit:
     Parameters
     ----------
     spec : MatrixDiagnosticsSpec
-        Supply nonempty finite rectangular matrix rows. Optional relative_cutoff in (0,1) is
-        floored at machine epsilon times the larger dimension. An optional rhs must identify a
-        unique solution of the original square matrix. Choose inverse as strict, pseudo (also
-        rectangular) or a ridge object such as {'ridge': 0.5}. Choose cholesky as strict,
-        pivoted for positive semidefinite matrices or a jitter object such as {'jitter': 0.5}.
-        Each positive diagonal addition is in matrix units and applies only to its requested
-        operation.
+        Supply a finite nonempty rectangular matrix with rows for equations and columns for
+        unknowns. Rank counts singular values strictly above relative_cutoff times the largest.
+        The optional fraction in (0, 1) defaults to, and cannot effectively fall below, machine
+        epsilon times the larger dimension. Supplying rhs with one finite value per row requests
+        a solve on the original full-rank square matrix.
+
+        Omit inverse and cholesky to skip them. For inverse choose strict (full-rank square),
+        pseudo (also rectangular) or a ridge object with a positive ridge field for a square
+        matrix. For symmetric square inputs choose cholesky strict (positive definite), pivoted
+        (positive semidefinite) or a jitter object with a positive jitter field. Each shift adds
+        to the diagonal in matrix units only for its requested operation.
 
     Returns
     -------
@@ -1319,10 +1407,16 @@ def matrix_diagnostics(spec: MatrixDiagnosticsSpec) -> MatrixDiagnosticsFit:
     ValueError
         Dimensions or policies disagree, or the requested solve or strict inverse is singular.
     RuntimeError
-        The numerical factorization or residual calculation fails.
+        Factorization fails or the residual exceeds 1e-8 relative to the largest target
+        magnitude (absolute for a zero target).
 
     Sources
     -------
+    - Golub and Reinsch (1970). Singular value decomposition and least squares solutions.
+      https://doi.org/10.1007/BF02163027
+    - Penrose (1955). A generalized inverse for matrices.
+      https://doi.org/10.1017/S0305004100030401
+
     docs/REFERENCES.md#shared-econometric-workflows
 
     Examples
@@ -1341,23 +1435,33 @@ def prepare_sample(spec: PreparationSpec) -> PreparationFit:
     Parameters
     ----------
     spec : PreparationSpec
-        Supply rows with unique id, entity, integer period, period_end and available days
-        since 1970-01-01. Map each column name to its original unit and one values dictionary
-        tagged float, integer or boolean. Use None for missing cells or False in the optional
-        present mask. Integer magnitudes cannot exceed 2^53−1. Set peers, positive
-        observations-per-year frequency, origin period and inclusive data_cutoff and as_of
-        days. Positive lag and lead default to one. Select columns in select order or omit for
-        lexical order. Each column may specify rename, description, FRED code from 1 through 7
-        (default 1, levels) and a nonnegative hp_lambda. Choose missing as keep (default),
-        interpolate, group_mean or factors with positive rank. Set common_sample to True to
-        remove incomplete rows from the dense view.
+        Supply one row per release with unique id, entity, integer period and two dates in days
+        since 1970-01-01. Select peers and set inclusive limits origin for the period,
+        data_cutoff for period_end and as_of for available. The latest eligible revision replaces
+        the entire row, including gaps. Set frequency to positive periods per year. Positive lag
+        and lead default to one period.
+
+        Give each column its original unit and one values array tagged float, integer or boolean
+        in release order. Use None for gaps or False in the optional present mask. Integer
+        magnitudes must not exceed 2^53−1. Use select for column order or omit for lexical order.
+        Optional column metadata includes rename, description and nonnegative hp_lambda for
+        separate two-sided HP components.
+
+        Set missing to keep (default), interpolate, group_mean or a factors object with positive
+        rank below the selected column count. Repair runs within each entity before
+        transformation. Column code 1 keeps levels (default), 2–3 difference levels once or
+        twice, 4 takes logs, 5–6 difference logs once or twice and 7 differences decimal growth
+        rates. Codes 4–7 require positive levels. Gaps restart the transformation. Set
+        common_sample to True to remove incomplete rows from the dense view only.
 
     Returns
     -------
     PreparationFit
         Calendar of levels and exact shifts, transformed matrix with aligned None entries, row
         labels, column summaries, cell repairs, inverse paths, group and balance diagnostics,
-        optional dense rows and historical components.
+        optional dense rows and historical components. Each usable cell dates the latest
+        release required for that transformed value. The retained indices refer to the
+        calendar, while source_rows maps calendar rows to original inputs.
 
     Raises
     ------
@@ -1371,6 +1475,11 @@ def prepare_sample(spec: PreparationSpec) -> PreparationFit:
 
     Sources
     -------
+    - McCracken and Ng (2016). FRED-MD: A Monthly Database for Macroeconomic Research.
+      https://doi.org/10.1080/07350015.2015.1086655
+    - Hodrick and Prescott (1997). Postwar U.S. Business Cycles: An Empirical Investigation.
+      https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation
+
     docs/REFERENCES.md#shared-econometric-workflows
 
     Examples
@@ -1389,17 +1498,20 @@ def prepared_table(fit: PreparationFit) -> ArrowTable:
     Parameters
     ----------
     fit : PreparationFit
-        A complete prepare_sample result in its original selected row order. Keep the
-        calendar, labels, variables and transformed matrix together. This view includes rows
-        with missing cells even when common_sample selects a smaller dense block.
+        A complete prepare_sample result in its original selected row order. Keep the calendar,
+        labels, variables and transformed matrix together. This view includes rows with missing cells
+        even when common_sample selects a smaller dense block. For a decision date, prepare the as-of
+        vintage and check each transformed cell against fit['usable'][row][column]. Review
+        uses_future for retrospective operations and retained for estimation membership.
 
     Returns
     -------
     ArrowTable
-        The Arrow columns id, entity, period, period_end, available, revision, source_row and
-        label, then each transformed series in selected order. Source rows are zero-based.
-        Missing labels and observations remain null. Use to_pyarrow() to obtain a PyArrow
-        table when PyArrow is installed.
+        The Arrow columns id, entity, period, period_end, available, revision, source_row and label,
+        then each transformed series in selected order. Source rows are zero-based. The available day
+        dates the source observation alone. Interpolation and other transformations may require later
+        publications. Missing labels and observations remain null. Use to_pyarrow() to obtain a
+        PyArrow table when PyArrow is installed.
 
     Raises
     ------
@@ -1430,37 +1542,41 @@ def report(spec: ReportSpec) -> ReportFit:
     Parameters
     ----------
     spec : ReportSpec
-        Supply model with a kind and a response label for scalar outcomes.
-        Linear and logit require fit, the original flat row-major predictors x
-        without an implicit intercept, response y and any original linear weights.
-        Linear, logit, robust and quantile accept new flat rows in predict.
-        Count, censored and choice take the original spec. Set robust for HC0 count
-        covariance. For iv pass spec, controls, treatment, instruments and y.
-        For fixed_effects use spec, x and y in the original panel order.
+        Supply model with a kind and a response label for scalar outcomes. For linear and logit
+        supply fit, the original flat row-major x excluding the implicit constant, y and any
+        original positive linear weights. Robust and quantile also take fit. These four models
+        accept new flat rows in predict in the original slope order. Count, censored and choice
+        rerun the original spec. Set robust for HC0 count covariance. For iv supply spec, y, flat
+        controls, treatment and flat instruments. For fixed_effects use spec, flat x and y. Use
+        the original panel order before pruning. Pass typed fits directly in the model
+        dictionary.
 
-        ARDL takes spec, flat x, nullable y, integer quarter periods and optional
-        predict with history, drivers and end. SARIMA uses spec including its level.
-        Kalman and linear_state take spec, measurement names and states with fixed
-        measurement equations. Kalman also needs nullable y in date-major order.
-        Regime and pca take fit and report point estimates. Use arima for level
-        forecasts or garch with a forecast specification for variance in squared
-        return units. VAR requires the original flat x and accepts replacement
-        history of exactly the last lag block in chronological order. BVAR requires
-        retained draws to change predictive coverage from 80%. Pass typed fits
-        directly in the model dictionary where a fit is required.
+        ARDL takes spec, flat x, nullable y, integer quarter periods and optional predict with
+        history, drivers and end. SARIMA uses spec including its level. Kalman and linear_state
+        take spec, measurement names and states with fixed observation loadings. Kalman needs
+        nullable date-major y. Omit observation_path for linear_state. Regime and pca take fit
+        for point estimates. Use arima with fit for level forecasts or garch with fit and
+        forecast for variance in squared return units. VAR takes fit and original flat x, with
+        optional replacement history of exactly the last lag block in chronological order. BVAR
+        needs fit and at least two retained draws to change marginal predictive coverage from
+        80%.
 
-        Optional options and call-local scope overrides set level in (0,1), terms as a
-        permutation, digits from 0 to 15, simultaneous Bonferroni coverage where supported,
-        replication details and log diagnostics. Linear and bootstrap results retain
-        their stored levels. Other regressions default to 90%, classical time series
-        to 68% and BVAR to 80%. Stored bootstrap percentiles cannot change coverage.
+        Fields in scope override options individually. Set level in (0, 1). Linear, iv,
+        fixed_effects and sarima default to their supplied level. Stored bootstrap percentiles
+        require the original pointwise level. Other micro models default to 90%, BVAR to 80% and
+        remaining models to 68%. Optional terms permute all labels. Presentation digits range
+        from 0 to 15 (default four). Set simultaneous for separate Bonferroni adjustments within
+        each table where supported. It defaults off, as do replication details and the diagnostic
+        log.
 
     Returns
     -------
     ReportFit
         Full precision coefficients and predictions, retained sample and design when
         available, fit criteria, uncertainty conventions and diagnostics. CSV retains
-        numerical precision. Text, HTML and LaTeX use presentation digits.
+        numerical precision. Text, HTML and LaTeX use presentation digits. State models
+        count calendar dates including gaps. Check warnings for observed cell counts.
+        Linear state fitted signals use full-sample smoothing and can depend on later data.
         Call result.plot() for coefficients or result.plot.predictions() for forecasts.
 
     Raises
@@ -1475,6 +1591,9 @@ def report(spec: ReportSpec) -> ReportFit:
 
     Sources
     -------
+    - Dunn (1961). Multiple Comparisons among Means.
+      https://doi.org/10.1080/01621459.1961.10482090
+
     docs/REFERENCES.md#shared-econometric-workflows
 
     Examples
@@ -1493,25 +1612,27 @@ def restore_sample(spec: RestorationSpec) -> RestorationFit:
     Parameters
     ----------
     spec : RestorationSpec
-        Supply paths by name, entity and original unit, code from 1 through 7, first
-        transformed period, consecutive finite values and chronological original-level
-        anchors. Codes 1 and 4 need zero anchors, 2 and 5 one and the rest two. Append
-        transformed forecasts to extend a history.
+        Supply one nonempty path per variable, entity and uninterrupted spell. Keep the original
+        unit and code (1 through 7) fixed for each variable across entities. Set first to the
+        first transformed period. Give consecutive finite transformed values and the original
+        level anchors immediately preceding first, oldest first. Codes 1 and 4 need zero anchors,
+        2 and 5 one, and 3, 6 and 7 two. Code 7 uses changes in decimal growth rates. Append
+        forecasts in transformed units. Output periods for one variable and entity must be
+        disjoint.
 
     Returns
     -------
     RestorationFit
         Restored paths in request order with original names, entities, units, consecutive
-        periods and recursively recovered levels.
+        periods and recursively recovered levels. Anchor observations are excluded.
 
     Raises
     ------
     TypeError
         The specification is not a dictionary or contains unserializable values.
     ValueError
-        A path has an invalid code, missing anchors or inconsistent level units.
-    RuntimeError
-        A restored level or period cannot be represented.
+        A path is empty, overlaps another, has invalid units, code or anchors, or
+        produces an unrepresentable period or level. Codes 4–7 require positive levels.
 
     Sources
     -------
@@ -1533,23 +1654,26 @@ def study_archive(spec: StudyArchiveSpec) -> StudyArchiveFit:
     Parameters
     ----------
     spec : StudyArchiveSpec
-        Select one operation with a single key. The pack operation requires a name and
-        nonempty entries of key and input. Each input uses one key from regression,
-        logit, robust, quantile, pca, arima, ardl, kalman, garch, data, series, posterior,
-        structural, generator or report. Store training observations in estimation order
-        and any prediction inputs in their original units. Optional compress uses zlib.
-        The read operation takes bytes and optional keys in return order. Omit
-        keys for all records or pass an empty list to inspect the directory only.
-        The compare operation takes bytes, other archive bytes and optional timestamps. The
-        verify operation takes bytes, entries and optional sources to check. Supply archive
-        bytes as unsigned integers in 0 through 255. Limit archives and total expanded records
-        to 16 MiB each and studies to 256 entries. Files remain host-owned.
+        Select one operation by key. For pack supply a name and 1–256 entries in directory order,
+        each with a unique key and an input tagged regression, logit, robust, quantile, pca,
+        arima, ardl, kalman, garch, data, series, posterior, structural, generator or report.
+        Store training observations in estimation order and predictions in original units. Set
+        compress for zlib per record (default off). Optional sources contribute names and hashes
+        only.
+
+        Other operations require complete bytes as integers from 0 through 255 and the exact
+        engine version used for packing. Limit archives and total expanded records to 16 MiB
+        each. For read omit keys for all records, pass distinct keys in return order or an empty
+        list for inspection only. For compare supply other archive bytes and set timestamps to
+        include time labels (default off). For verify provide available entries and sources.
+        Omitted inputs are reported as missing. Files remain host-owned.
 
     Returns
     -------
     StudyArchiveFit
-        Archive bytes on pack, ordered keys, typed selected records, JSON and TOML manifests,
-        replication examples and separate missing inputs and differences.
+        Reference manifest, all directory keys, JSON and TOML manifests and replication
+        examples. Only pack fills bytes and only read fills records. Compare and verify
+        can succeed with discrepancies. Check both missing and differences.
 
     Raises
     ------
@@ -1558,7 +1682,7 @@ def study_archive(spec: StudyArchiveSpec) -> StudyArchiveFit:
     ValueError
         An archive, entry key, source fingerprint or requested operation is invalid.
     RuntimeError
-        Compression, serialization or a requested study fails.
+        A requested study fails numerically.
 
     Sources
     -------

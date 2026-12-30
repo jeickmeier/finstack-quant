@@ -1,4 +1,6 @@
-//! Historical decomposition examples on a common regular sample.
+//! Historical decomposition examples on a common regular grid. The Hamilton forecast
+//! horizon and the two-sided filter endpoints determine which dates can receive estimates.
+
 use crate::{
     BaxterKingSpec, BeveridgeNelsonSpec, BoostedHpSpec, CorrelatedComponentsSpec, HamiltonSpec,
     HpStopping, SarimaMethod,

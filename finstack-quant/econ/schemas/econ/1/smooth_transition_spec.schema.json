@@ -2,10 +2,10 @@
   "$defs": {
     "RegimeForecastSpec": {
       "additionalProperties": false,
-      "description": "Recursive residual bootstrap conditional on estimated autoregression parameters.",
+      "description": "Recursive residual bootstrap conditional on the fitted autoregression.\n\nCoefficients, transition rules and supplied predictor and driver paths stay\nfixed. Threshold fits draw centered residuals from the active regime.\nSmooth fits draw from one centered pool across the estimation sample.\nWith a self-exciting trigger, simulated outcomes can change later regimes.",
       "properties": {
         "draws": {
-          "description": "Number of simulation paths, at least two.",
+          "description": "Number of stochastic paths for means and quantiles, at least two.\nThe zero-innovation path is evaluated separately.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -38,7 +38,7 @@
         },
         "level": {
           "default": 0.95,
-          "description": "Central prediction interval probability, default 0.95.",
+          "description": "Central equal-tail coverage in (0, 1) at each future date, default 0.95.",
           "format": "double",
           "type": "number"
         },
@@ -66,7 +66,7 @@
         },
         {
           "const": "lstr1",
-          "description": "Increasing logistic with one location.",
+          "description": "Increasing logistic with equal weight on both equations at its single location.",
           "type": "string"
         },
         {
@@ -197,7 +197,7 @@
     "family": {
       "$ref": "#/$defs/TransitionFamily",
       "default": "auto",
-      "description": "Transition family or automatic selection by sequential tests."
+      "description": "Transition family, defaulting to automatic selection between ESTR and\nLSTR1. Request LSTR2 explicitly for two ordered locations."
     },
     "forecast": {
       "anyOf": [
@@ -224,7 +224,7 @@
       "type": "integer"
     },
     "y": {
-      "description": "Consecutive finite levels, oldest first.",
+      "description": "Consecutive finite outcomes in a common unit, oldest first.",
       "items": {
         "format": "double",
         "type": "number"

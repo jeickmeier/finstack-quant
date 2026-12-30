@@ -18,7 +18,7 @@
   ],
   "properties": {
     "restrictions": {
-      "description": "One independent row of R per hypothesis, with one entry per fitted coefficient.",
+      "description": "Nonempty matrix of finite weights with one row per linearly independent\nrestriction and one column per fitted term, including any constant.",
       "items": {
         "items": {
           "format": "double",
@@ -29,7 +29,7 @@
       "type": "array"
     },
     "targets": {
-      "description": "Right-hand side r in the same order and units as the linear combinations.",
+      "description": "One finite null value per row of `restrictions`, in the units of that linear\ncombination.",
       "items": {
         "format": "double",
         "type": "number"

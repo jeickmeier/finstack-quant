@@ -5,13 +5,13 @@
       "description": "Partial pooling of one issuer's deviation from the fitted population.",
       "properties": {
         "count": {
-          "description": "Number of retained issuer observations.",
+          "description": "Number of training observations contributing to the issuer mean residual.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "issuer": {
-          "description": "Training issuer identifier.",
+          "description": "Training identifier used to retrieve this offset at prediction time.",
           "type": "string"
         },
         "offset": {
@@ -78,10 +78,10 @@
     },
     "MixedEffectsFit": {
       "additionalProperties": false,
-      "description": "REML estimates conditional on a fixed set of exogenous predictors.",
+      "description": "REML estimates conditional on a fixed set of exogenous predictors.\n\nThe first sector supplies the reference intercept and slopes. Each\nsubsequent sector contributes an intercept contrast followed by slope\ncontrasts for the interaction predictors in their requested order.",
       "properties": {
         "coefficients": {
-          "description": "Fixed effects in original units.",
+          "description": "One coefficient per entry of `terms`, in outcome units for intercepts and\noutcome units per predictor unit for slopes and their contrasts.",
           "items": {
             "format": "double",
             "type": "number"
@@ -89,7 +89,7 @@
           "type": "array"
         },
         "interactions": {
-          "description": "Predictors with sector-specific slopes.",
+          "description": "Training labels of predictors with sector-specific slopes, empty for common slopes.",
           "items": {
             "type": "string"
           },
@@ -218,10 +218,10 @@
   "properties": {
     "fit": {
       "$ref": "#/$defs/MixedEffectsFit",
-      "description": "Frozen fit, estimated before the prediction date."
+      "description": "Frozen output of [`crate::mixed_effects()`], estimated before\nprediction. Retain its term order and all issuer offsets."
     },
     "issuer": {
-      "description": "Stable borrower ID. Unseen borrowers receive zero offset.",
+      "description": "Stable borrower ID. Unseen borrowers use the population mean with no offset.",
       "type": "string"
     },
     "names": {

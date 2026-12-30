@@ -62,7 +62,7 @@
           "type": "array"
         },
         "log_evidence": {
-          "description": "Log marginal likelihood from an independent estimation sample, e.g. bridge evidence.",
+          "description": "Additive log marginal likelihood from an independent estimation sample.\nOmit for a zero log adjustment, avoiding reuse of the empirical target.",
           "format": "double",
           "type": [
             "number",
@@ -70,7 +70,7 @@
           ]
         },
         "name": {
-          "description": "Unique model identifier.",
+          "description": "Unique candidate identifier carried into the model probability report.",
           "type": "string"
         },
         "outcomes": {
@@ -81,12 +81,12 @@
           "type": "array"
         },
         "prior": {
-          "description": "Strictly positive prior mass.",
+          "description": "Positive finite model mass before combining evidence and normalizing over candidates.",
           "format": "double",
           "type": "number"
         },
         "units": {
-          "description": "Unit per policy column.",
+          "description": "Unit per policy column, matching the reference menu exactly.",
           "items": {
             "type": "string"
           },
@@ -106,10 +106,10 @@
     },
     "ForecastBootstrap": {
       "additionalProperties": false,
-      "description": "Moving-block uncertainty for common-date cohort loss differences.",
+      "description": "Block resampling settings shared by forecast and projection studies.\n\nCohort inference samples whole issuer panels by date. Projection bands\nuse circular date blocks. Each caller imposes additional support rules.",
       "properties": {
         "block_length": {
-          "description": "Positive number of consecutive fiscal periods in one block.",
+          "description": "Positive number of consecutive dates per draw, measured in fiscal\nperiods for forecasts or on the observation grid for projections.\nForecast contrasts need blocks at least as long as verified depth.\nProjection bands need blocks longer than every requested horizon.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -121,7 +121,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "Seed for deterministic resampling of aligned issuer panels.",
+          "description": "Seed for drawing the same block sequence across the columns of\na joint sample. Fix this and the data order for reproducible draws.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -139,7 +139,7 @@
       "description": "Local directional expansion in multiples of the supplied sequence of news.",
       "properties": {
         "assets_linear": {
-          "description": "First derivative of end-of-period assets.",
+          "description": "First derivative of end-of-period assets by date with respect to path scale.",
           "items": {
             "format": "double",
             "type": "number"
@@ -181,10 +181,10 @@
     },
     "HouseholdFit": {
       "additionalProperties": false,
-      "description": "Household policies are indexed first by income and then by increasing assets.",
+      "description": "Household policies are indexed first by income and then by increasing assets.\n\nUse `refinement` to compare node and midpoint Euler errors across grids. The\ndistribution and policy arrays use the last grid. Sequence derivatives are partial\nresponses, whereas the transition can also include asset-market clearing.",
       "properties": {
         "assets": {
-          "description": "Aggregate end-of-period assets.",
+          "description": "Average end-of-period household wealth in units of the consumption good.",
           "format": "double",
           "type": "number"
         },
@@ -202,12 +202,12 @@
           ]
         },
         "consumption": {
-          "description": "Aggregate consumption.",
+          "description": "Mean real consumption per person under the invariant distribution.",
           "format": "double",
           "type": "number"
         },
         "consumption_policy": {
-          "description": "Stationary consumption policy.",
+          "description": "Consumption in goods by current income and inherited asset node.",
           "items": {
             "items": {
               "format": "double",
@@ -248,10 +248,10 @@
               "type": "null"
             }
           ],
-          "description": "Optional second-order directional expansion."
+          "description": "Directional coefficients by path date, absent without a requested curvature\nstep."
         },
         "grid": {
-          "description": "Final asset grid.",
+          "description": "Increasing liquid asset nodes after all requested refinement passes.",
           "items": {
             "format": "double",
             "type": "number"
@@ -300,7 +300,7 @@
           "type": "integer"
         },
         "rate": {
-          "description": "Net decimal real return.",
+          "description": "Per-period net real return, at the clearing rate when a market was supplied.",
           "format": "double",
           "type": "number"
         },
@@ -312,7 +312,7 @@
           "type": "array"
         },
         "savings": {
-          "description": "Stationary asset choices.",
+          "description": "End-of-period asset choices by current income and inherited asset node.",
           "items": {
             "items": {
               "format": "double",
@@ -331,7 +331,7 @@
           "type": "array"
         },
         "transition": {
-          "description": "Current-to-next income probabilities at stationarity.",
+          "description": "Stationary transition matrix with current income states in rows and next states\nin columns.",
           "items": {
             "items": {
               "format": "double",
@@ -375,12 +375,12 @@
       "description": "One stationary solution before or after midpoint refinement.",
       "properties": {
         "assets": {
-          "description": "Aggregate asset holdings.",
+          "description": "Average savings in goods under this grid's invariant distribution.",
           "format": "double",
           "type": "number"
         },
         "consumption": {
-          "description": "Aggregate consumption.",
+          "description": "Mean real consumption per person under the invariant distribution.",
           "format": "double",
           "type": "number"
         },
@@ -400,7 +400,7 @@
           "type": "number"
         },
         "nodes": {
-          "description": "Asset nodes per income state.",
+          "description": "Number of nodes on the common asset grid at this refinement.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -433,12 +433,12 @@
       "oneOf": [
         {
           "const": "rate",
-          "description": "Current asset return.",
+          "description": "Net decimal return on assets inherited at the input date.",
           "type": "string"
         },
         {
           "const": "transfer",
-          "description": "Uniform income transfer.",
+          "description": "Transfer in goods to all households at the input date.",
           "type": "string"
         },
         {
@@ -448,17 +448,17 @@
         },
         {
           "const": "finding",
-          "description": "Job finding probability.",
+          "description": "One-period finding probability from unemployed to employed. Requires\nexactly two income states.",
           "type": "string"
         },
         {
           "const": "separation",
-          "description": "Separation probability.",
+          "description": "Probability of losing a job before the next period. Requires exactly two\nincome states.",
           "type": "string"
         },
         {
           "const": "productivity",
-          "description": "Match productivity, including all hiring and wage feedback.",
+          "description": "Match productivity in a search market, including hiring and wage feedback.",
           "type": "string"
         }
       ]
@@ -468,7 +468,7 @@
       "description": "Fake-news response matrices in levels, each row an outcome date, each column an input date.",
       "properties": {
         "assets": {
-          "description": "Aggregate end-of-period saving derivatives.",
+          "description": "End-of-period assets per person per unit input, by response date then input\ndate.",
           "items": {
             "items": {
               "format": "double",
@@ -479,7 +479,7 @@
           "type": "array"
         },
         "consumption": {
-          "description": "Aggregate consumption derivatives.",
+          "description": "Consumption per person per unit input, by response date then input date.",
           "items": {
             "items": {
               "format": "double",
@@ -516,37 +516,37 @@
           "type": "number"
         },
         "filling": {
-          "description": "Probability of filling a vacancy.",
+          "description": "One-period probability that a posted vacancy results in a match.",
           "format": "double",
           "type": "number"
         },
         "finding": {
-          "description": "Probability of finding employment.",
+          "description": "One-period job finding probability conditional on current unemployment.",
           "format": "double",
           "type": "number"
         },
         "hires": {
-          "description": "Hires per person.",
+          "description": "New matches per person entering employment next period.",
           "format": "double",
           "type": "number"
         },
         "separations": {
-          "description": "Separations per person.",
+          "description": "Jobs lost per person before the next period.",
           "format": "double",
           "type": "number"
         },
         "unemployment": {
-          "description": "Unemployed population fraction before hiring.",
+          "description": "Share of the population available for matching before current hires.",
           "format": "double",
           "type": "number"
         },
         "vacancies": {
-          "description": "Posted vacancies per person.",
+          "description": "Number of vacancies posted per member of the entire population.",
           "format": "double",
           "type": "number"
         },
         "value": {
-          "description": "Value of a filled job.",
+          "description": "Employer continuation value of a filled job in goods.",
           "format": "double",
           "type": "number"
         },
@@ -575,7 +575,7 @@
       "description": "Aggregate quantities at one date.",
       "properties": {
         "assets": {
-          "description": "End-of-period assets.",
+          "description": "Average asset position chosen at this date for the next period.",
           "format": "double",
           "type": "number"
         },
@@ -593,7 +593,7 @@
           ]
         },
         "consumption": {
-          "description": "Current consumption.",
+          "description": "Mean real household consumption over the current period.",
           "format": "double",
           "type": "number"
         },
@@ -606,7 +606,7 @@
               "type": "null"
             }
           ],
-          "description": "Search outcomes when enabled."
+          "description": "Current labor market flows and matching probabilities, absent without search."
         },
         "next_rate": {
           "description": "Net return on newly chosen assets, payable one period later even on the last path date.",
@@ -632,7 +632,7 @@
           "type": "array"
         },
         "wage": {
-          "description": "Current wage or endowment multiplier.",
+          "description": "Real pay per unit of efficiency or multiplier applied to endowments.",
           "format": "double",
           "type": "number"
         }
@@ -661,7 +661,7 @@
         },
         "covariance": {
           "default": [],
-          "description": "Empirical covariance of the stacked estimates, before taper and ridge.",
+          "description": "Square positive semidefinite covariance in target order. Omit only\nwhen providing `target_draws`. The tapered matrix with ridge added\nmust be positive definite for the restricted loading fit.",
           "items": {
             "items": {
               "format": "double",
@@ -672,7 +672,7 @@
           "type": "array"
         },
         "loading_columns": {
-          "description": "Permitted instrument columns of the shock loading. Excluded entries are fixed at zero.",
+          "description": "Nonempty list of distinct zero-based instrument columns allowed to\nload on the shock. Other loadings are zero. The selected design must\nhave full column rank at every support point.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -681,7 +681,7 @@
           "type": "array"
         },
         "models": {
-          "description": "Candidate economies in reporting order.",
+          "description": "Nonempty set of candidate economies, each with nonempty weighted support.",
           "items": {
             "$ref": "#/$defs/BankModel"
           },
@@ -714,7 +714,7 @@
           "type": "integer"
         },
         "target": {
-          "description": "Stacked estimated responses to one identified unit shock.",
+          "description": "One estimated response to the identified unit shock per selected row, in `rows` order.",
           "items": {
             "format": "double",
             "type": "number"
@@ -722,7 +722,7 @@
           "type": "array"
         },
         "target_draws": {
-          "description": "Optional paired empirical target draws in place of a supplied covariance.",
+          "description": "At least two paired draws in empirical target order. Leave `covariance`\nempty when using these draws to estimate it.",
           "items": {
             "items": {
               "format": "double",
@@ -753,7 +753,7 @@
       "description": "One joint response and forecast observation, with positive probability mass.",
       "properties": {
         "baseline": {
-          "description": "Paired baseline in the original outcome units or the common fixed baseline.",
+          "description": "Paired dated path in original outcome units. Omit to reuse the common baseline.",
           "items": {
             "format": "double",
             "type": "number"
@@ -788,10 +788,10 @@
     },
     "PolicyFit": {
       "additionalProperties": false,
-      "description": "Policy of all variables in deviations from the reported steady state.\nThe transition multiplies the previous deviation and impact multiplies\nthe current innovation. Neither matrix is emitted for a nonunique graph.",
+      "description": "Policy of all variables in deviations from the reported steady state.\nThe transition multiplies the previous deviation and impact multiplies\nthe current innovation. Neither matrix is emitted for a nonunique graph.\n\nA successful solve can return diagnostics alone. Both unique and marginal graphs\nsupply the policy matrices. Only a stationary graph supports unconditional second\nmoments under [`crate::dynamics()`].",
       "properties": {
         "anticipation": {
-          "description": "n by n propagation of anticipated future deviations, row-major.",
+          "description": "Row-major n by n effect of anticipated next-period deviations on current\nvariables. Absent without a unique graph.",
           "items": {
             "format": "double",
             "type": "number"
@@ -818,7 +818,7 @@
           "type": "integer"
         },
         "impact": {
-          "description": "Unique n by k impact on the declared innovations, row-major.",
+          "description": "Row-major n by k response to current innovations in shock order. Absent without\na unique graph.",
           "items": {
             "format": "double",
             "type": "number"
@@ -835,7 +835,7 @@
           "type": "integer"
         },
         "levels": {
-          "description": "Steady-state levels in model units.",
+          "description": "Steady-state levels to add back to propagated deviations, in variable order.",
           "items": {
             "format": "double",
             "type": "number"
@@ -844,7 +844,7 @@
         },
         "method": {
           "$ref": "#/$defs/PolicyMethod",
-          "description": "Chosen graph construction."
+          "description": "Requested graph construction, including on diagnostic fits."
         },
         "near_boundary": {
           "description": "Number of roots within the requested sensitivity band.",
@@ -865,7 +865,7 @@
           "type": "integer"
         },
         "residual": {
-          "description": "Maximum normalized transition and innovation equation discrepancy.",
+          "description": "Maximum normalized discrepancy across transition, impact and anticipation\nequations. Absent without a unique graph.",
           "format": "double",
           "type": [
             "number",
@@ -880,7 +880,7 @@
           "type": "array"
         },
         "schur_residual": {
-          "description": "Maximum normalized backward error of the generalized Schur pair.",
+          "description": "Maximum normalized backward error of the generalized Schur pair. Absent for a\nsingular pencil.",
           "format": "double",
           "type": [
             "number",
@@ -901,7 +901,7 @@
           "type": "integer"
         },
         "stable_projector": {
-          "description": "Real orthogonal projector onto admissible right coordinates, row-major.\nAxes are the lifted lags followed by current variables. Unreduced\nsystems append unused lags after the requested states.",
+          "description": "Real orthogonal projector onto admissible right coordinates, row-major. Absent\nfor a singular pencil.\nAxes are the lifted lags followed by current variables. Unreduced\nsystems append unused lags after the requested states.",
           "items": {
             "format": "double",
             "type": "number"
@@ -929,7 +929,7 @@
           "description": "Classification of the generalized eigenvalue and rank conditions."
         },
         "transition": {
-          "description": "Unique n by n transition on deviations, row-major, including zero lag columns.",
+          "description": "Row-major n by n transition on lagged deviations, including unused zero\ncolumns. Absent without a unique graph.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1012,12 +1012,12 @@
       "description": "Quadratic loss applied to dated deviations from a fixed target.",
       "properties": {
         "discount": {
-          "description": "Per-period discount in (0,1], applied from the first date.",
+          "description": "Per-period discount in `(0, 1]`. The first forecast period has unit\nweight regardless of the order in which dates are supplied.",
           "format": "double",
           "type": "number"
         },
         "target": {
-          "description": "Date-by-outcome target path. Defaults to zero.",
+          "description": "One target per baseline entry in matching outcome units and date order. Defaults to zero.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1104,7 +1104,7 @@
           "type": "array"
         },
         "vintage": {
-          "description": "Latest admissible input vintage for this revision.",
+          "description": "Input vintage no earlier than the previous vintage and no later than\nthis revision’s decision date.",
           "format": "int32",
           "type": "integer"
         }
@@ -1139,7 +1139,7 @@
           ]
         },
         "real": {
-          "description": "Real part, absent at infinity.",
+          "description": "Real coordinate of the generalized root. All three coordinates are absent for\nan infinite root.",
           "format": "double",
           "type": [
             "number",
@@ -1151,10 +1151,10 @@
     },
     "PolicyRule": {
       "additionalProperties": false,
-      "description": "Policy equations A y + D u = b, with optional exact enforcement.",
+      "description": "Policy equations `A y + D u = b`, with optional exact enforcement.\n\nHere `y` stacks outcomes by forecast date and `u` holds one shift per\ninstrument. Use `outcomes` for `A`, `direct` for `D` and `rhs` for `b`.\nAll three must share the same nonempty equation axis.",
       "properties": {
         "direct": {
-          "description": "Direct effects of choices on equations. Defaults to zero.",
+          "description": "Rule rows by instrument columns. Omit for zero direct effects of choices.",
           "items": {
             "items": {
               "format": "double",
@@ -1168,7 +1168,7 @@
           ]
         },
         "exact": {
-          "description": "Reject a nonzero residual instead of reporting the nearest attainable path.",
+          "description": "Require every support point’s largest absolute rule residual to be\nat most `1e-9 × (1 + max_abs(rhs))`. When false, report residuals\nat the least-squares choice even if the rule cannot be attained.",
           "type": "boolean"
         },
         "outcomes": {
@@ -1183,7 +1183,7 @@
           "type": "array"
         },
         "rhs": {
-          "description": "Equation right-hand sides.",
+          "description": "One target per rule equation in row order, in the equation’s units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1210,7 +1210,7 @@
               "properties": {
                 "fit": {
                   "$ref": "#/$defs/PolicyFit",
-                  "description": "Solved graph in deviation units."
+                  "description": "Unique solved policy graph whose response rows use model deviation units."
                 },
                 "shocks": {
                   "description": "Named innovation for each column, repeated for different news tenors.",
@@ -1244,7 +1244,7 @@
                   "description": "Solved household model with a Jacobian for each requested input."
                 },
                 "inputs": {
-                  "description": "Household inputs in instrument order.",
+                  "description": "One input per instrument, each matching a unique Jacobian covering\nthe horizon. Supported outcome names are `consumption` and `assets`.",
                   "items": {
                     "$ref": "#/$defs/HouseholdInput"
                   },
@@ -1336,7 +1336,7 @@
       "oneOf": [
         {
           "const": "unique",
-          "description": "Unique stationary policy.",
+          "description": "The lag and innovation responses are unique and the policy is stationary.",
           "type": "string"
         },
         {
@@ -1366,12 +1366,12 @@
       "description": "Two-sided interval in outcome units per unit of shock.",
       "properties": {
         "lower": {
-          "description": "Lower bound.",
+          "description": "Lower confidence limit at the requested fractional coverage.",
           "format": "double",
           "type": "number"
         },
         "upper": {
-          "description": "Upper bound.",
+          "description": "Upper confidence limit at the same coverage as the lower limit.",
           "format": "double",
           "type": "number"
         }
@@ -1384,10 +1384,10 @@
     },
     "ProjectionFit": {
       "additionalProperties": false,
-      "description": "Local or issuer fixed-effects responses in requested horizon order, false state before true.",
+      "description": "Local or issuer fixed-effects responses in requested horizon order, false state before true.\n\nEach requested state and horizon keeps its place even if a fit fails.\nThe single critical value applies to the complete requested family.",
       "properties": {
         "band_unavailable": {
-          "description": "Reason requested simultaneous bands could not be estimated on common origins.",
+          "description": "Reason requested simultaneous bands could not be estimated on common origins.\nAbsent on success and when no bootstrap was requested.",
           "type": [
             "string",
             "null"
@@ -1426,10 +1426,10 @@
     },
     "ProjectionResponse": {
       "additionalProperties": false,
-      "description": "One response conditional on a horizon and optional pre-shock state.",
+      "description": "One response conditional on a horizon and optional pre-shock state.\n\nA reported effect may lack conventional inference. Inspect\n`unavailable` before using its standard error. Weak identification may\nleave the Anderson–Rubin test available even without pointwise bands.",
       "properties": {
         "ar_p_value": {
-          "description": "Two-sided HAC Anderson–Rubin p-value for a zero response in the IV design.",
+          "description": "Two-sided HAC Anderson–Rubin p-value for a zero response, absent outside supported IV tests.",
           "format": "double",
           "type": [
             "number",
@@ -1437,13 +1437,13 @@
           ]
         },
         "bandwidth": {
-          "description": "Effective Bartlett lag in periods.",
+          "description": "Effective Bartlett lag, the larger of horizon and requested bandwidth.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "dates": {
-          "description": "Distinct retained shock dates.",
+          "description": "Number of distinct shock dates, counting a shared panel date once.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1457,7 +1457,7 @@
           ]
         },
         "first_stage_wald": {
-          "description": "HAC Wald statistic for a zero first-stage instrument slope in the IV design.",
+          "description": "HAC Wald statistic for the zero instrument slope, absent outside IV or without support.",
           "format": "double",
           "type": [
             "number",
@@ -1479,7 +1479,7 @@
               "type": "null"
             }
           ],
-          "description": "Asymptotic normal interval for this response."
+          "description": "Pointwise normal interval, absent when the standard error is withheld."
         },
         "rows": {
           "description": "Zero-based shock-row indices retained after lag, lead and fixed-effect exclusions.",
@@ -1534,10 +1534,10 @@
     },
     "ProjectionSpec": {
       "additionalProperties": false,
-      "description": "Horizon grid, conditioning and uncertainty for a local projection.",
+      "description": "Horizon grid, conditioning and uncertainty for a local projection.\n\nSupply at least one horizon. For a response at h the estimator pairs\nthe shock at t with the outcome at t + h. Cumulative responses also\nneed every intervening date within the same series or entity.",
       "properties": {
         "bandwidth": {
-          "description": "Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.",
+          "description": "Minimum Bartlett HAC lag, below the input row count. Each horizon h\nuses at least h to cover possible overlap.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1551,7 +1551,7 @@
               "type": "null"
             }
           ],
-          "description": "Circular blocks of calendar dates for simultaneous bands. Use more than the largest\nhorizon and at most half the date range as the block length."
+          "description": "Circular blocks of calendar dates for simultaneous bands. Use more than the largest\nhorizon and at most half the date range as the block length. Request\nat least two replications B and a level no greater than B / (B + 1).\nOmit to request pointwise inference only."
         },
         "cumulative": {
           "description": "Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.",
@@ -1567,14 +1567,14 @@
           "type": "array"
         },
         "identification": {
-          "description": "Caller-supplied justification for external identification. Omit for associations.",
+          "description": "Optional nonblank explanation of external identification. It is\nrecorded with the settings and does not change the fitted model.\nOmit when reporting conditional associations.",
           "type": [
             "string",
             "null"
           ]
         },
         "lags": {
-          "description": "Number of consecutive past periods of the outcome and shock to control for.",
+          "description": "Number of consecutive past periods of the outcome and shock to\ncontrol for. Use zero for no automatic lags. Origins without all\nrequested lags on the entity's calendar are excluded.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1596,10 +1596,10 @@
     },
     "ProxyDiagnostics": {
       "additionalProperties": false,
-      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.",
+      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.\n\nCheck the sets even when the relevance statistic is large. One\ncoordinate can have a disconnected or unbounded confidence set.\nInstrument exclusion remains an assumption of the analysis.",
       "properties": {
         "level": {
-          "description": "Pointwise coverage used for inversion.",
+          "description": "Pointwise coverage probability used for Fieller confidence set inversion.",
           "format": "double",
           "type": "number"
         },
@@ -1650,7 +1650,7 @@
     },
     "ShockAccounting": {
       "additionalProperties": false,
-      "description": "Historical paths after conditioning on the initial lag window.",
+      "description": "Historical paths after conditioning on the initial lag window.\n\nThe reconstructed levels combine initial conditions, deterministic\nterms and cumulative effects of successive innovation dates. Event\npaths isolate parts of those effects and must not be added a second time.",
       "properties": {
         "contributions": {
           "description": "Contributions of all past and current shocks, date by response by shock.",
@@ -1692,7 +1692,7 @@
           "type": "array"
         },
         "periods": {
-          "description": "Response dates in chronological order.",
+          "description": "Consecutive innovation period ordinals after the initial lag window.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -1730,7 +1730,7 @@
     },
     "ShockEvent": {
       "additionalProperties": false,
-      "description": "Contributions at all response dates from one date's structural innovations.",
+      "description": "Contributions at all response dates from one date's structural innovations.\n\nA single event isolates the propagation of one innovation row. Its\ncontributions span the full history even if the impulse report uses\na shorter horizon.",
       "properties": {
         "contributions": {
           "description": "Date by response by shock, zero before the event.",
@@ -1754,7 +1754,7 @@
     },
     "ShockFit": {
       "additionalProperties": false,
-      "description": "Structural impulse paths, generalized shares, frequency and historical decompositions.",
+      "description": "Structural impulse paths, generalized shares, frequency and historical decompositions.\n\nThe fastest index in each impulse or variance array is the shock or\ninnovation column. Generalized responses allow correlated innovations.\nTheir raw shares need not sum to one, so use `normalized` for row shares.",
       "properties": {
         "cumulative": {
           "description": "Whether reported impulse responses are running sums.",
@@ -1800,7 +1800,7 @@
               "type": "null"
             }
           ],
-          "description": "Historical accounting in original units for the selected identification."
+          "description": "Historical accounting in original units, absent for a fixed model without history."
         },
         "impact": {
           "description": "Standard-deviation impact matrix, response by shock before normalization.",
@@ -1819,7 +1819,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional structural confidence bands."
+          "description": "Structural confidence bands in reported units, absent unless inference was requested."
         },
         "multipliers": {
           "description": "Applied structural shock sizes in standard-deviation units.",
@@ -1877,7 +1877,7 @@
     },
     "ShockFrequency": {
       "additionalProperties": false,
-      "description": "Structural and generalized finite-horizon variance shares for one frequency range.",
+      "description": "Structural and generalized finite-horizon variance shares for one frequency range.\n\nAll share vectors contain one square response-by-shock block. Compare\nfull-spectrum contributions across bands or within-band weights across\nshocks. Overlapping requested bands count their overlap repeatedly.",
       "properties": {
         "band": {
           "description": "Lower and upper angular frequencies in radians per period.",
@@ -1975,7 +1975,7 @@
     },
     "ShockIntervals": {
       "additionalProperties": false,
-      "description": "Pointwise structural IRF and variance share confidence bounds.",
+      "description": "Pointwise structural IRF and variance share confidence bounds.\n\nResponse bounds include impact. Forecast variance bounds start at\none step. Bootstrap refit counts and path counts can differ when\nseveral admissible rotations are retained per refit.",
       "properties": {
         "attempts": {
           "description": "Number of synthetic samples attempted, including rejected fits.",
@@ -2061,7 +2061,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -2074,7 +2074,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -2111,7 +2111,7 @@
           "type": "array"
         },
         "impulses": {
-          "description": "Baseline response path per innovation, starting at impact.",
+          "description": "Matrix of dated outcome rows by innovation columns, with impact at the first forecast date.",
           "items": {
             "items": {
               "format": "double",
@@ -2136,7 +2136,7 @@
           ]
         },
         "weight": {
-          "description": "Unnormalized positive probability mass.",
+          "description": "Positive finite weight normalized across Wold draws before averaging moments.",
           "format": "double",
           "type": "number"
         }
@@ -2160,7 +2160,7 @@
           "type": "array"
         },
         "history": {
-          "description": "Chronological realized innovations, optionally including future conditional shocks.",
+          "description": "Nonempty date-by-innovation rows for optional history reconstruction. Omit to skip convolution.",
           "items": {
             "items": {
               "format": "double",
@@ -2174,7 +2174,7 @@
           ]
         },
         "signals": {
-          "description": "Shock combinations visible in the forecast, one row per signal.",
+          "description": "One row per visible signal and one column per innovation. Omit to skip the sufficiency test.",
           "items": {
             "items": {
               "format": "double",
@@ -2252,7 +2252,7 @@
           "type": "null"
         }
       ],
-      "description": "Finite-support alternatives in place of ordinary posterior draws."
+      "description": "Optional finite-support alternatives. When supplied, leave `draws` empty.\nWithout either source the projection uses the reference point alone."
     },
     "baseline": {
       "description": "Forecast under the old rule, date by outcome, in levels or deviations.",
@@ -2263,7 +2263,7 @@
       "type": "array"
     },
     "comparison": {
-      "description": "Comparison policy directions to test against the response span, in path rows.",
+      "description": "One column per comparison direction, with rows stacked by date then outcome as\nin the baseline. Omit to skip the spanning test.",
       "items": {
         "items": {
           "format": "double",
@@ -2298,7 +2298,7 @@
       "type": "array"
     },
     "implementation": {
-      "description": "Implementation periods in instrument order, default the first forecast date.",
+      "description": "One forecast date per instrument. Defaults to `decision + 1` even if\nthe caller permutes the date blocks.",
       "items": {
         "format": "int32",
         "type": "integer"
@@ -2317,7 +2317,7 @@
           "type": "null"
         }
       ],
-      "description": "Anticipation operators for a full date-by-date news menu."
+      "description": "Optional anticipation transformation. Requires exactly one instrument\nper implementation date with matching units. Omit to retain raw responses."
     },
     "instruments": {
       "description": "Unique labels for the policy directions (including news tenor if applicable).",
@@ -2335,7 +2335,7 @@
           "type": "null"
         }
       ],
-      "description": "Response confidence endpoints for sign-aware propagation of the chosen shifts."
+      "description": "Optional response box in final policy units. Endpoints propagate signed\nshifts from the common baseline without reoptimizing the policy."
     },
     "loss": {
       "anyOf": [
@@ -2346,7 +2346,7 @@
           "type": "null"
         }
       ],
-      "description": "Discounted quadratic objective. Default sum of squared outcome levels."
+      "description": "Discounted quadratic objective. Default sum of squared baseline or intervention path entries."
     },
     "lower": {
       "description": "Instrument floors in the stated units. Omit for no lower bounds.",
@@ -2395,7 +2395,7 @@
           "type": "null"
         }
       ],
-      "description": "Alternative rule. Omit to minimize expected loss."
+      "description": "Optional linear equations determining the choice instead of minimizing\nexpected loss. Losses are still reported at the rule-implied choice."
     },
     "source": {
       "anyOf": [
@@ -2406,17 +2406,17 @@
           "type": "null"
         }
       ],
-      "description": "Model or empirical adapter in place of explicit responses."
+      "description": "Model or empirical adapter supplying the unit responses. Omit when providing\nthe response matrix directly."
     },
     "units": {
-      "description": "Physical unit of a unit shift in each instrument.",
+      "description": "Nonblank unit label per instrument. Use the same scaling for responses\nand shift bounds, for example one percentage point per rate shift.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "upper": {
-      "description": "Instrument caps. Identical floors and caps impose fixed choices.",
+      "description": "One cap per instrument in shift units. Omit for no upper bounds.\nIdentical floors and caps impose fixed choices.",
       "items": {
         "format": "double",
         "type": "number"
@@ -2440,7 +2440,7 @@
           "type": "null"
         }
       ],
-      "description": "Innovation histories, second moments and observable forecast information."
+      "description": "Optional innovation histories, moments and forecast signals. Requires\nan unbounded policy, so omit both `lower` and `upper`."
     }
   },
   "required": [

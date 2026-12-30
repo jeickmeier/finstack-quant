@@ -1,4 +1,8 @@
 //! Public conventions for dynamic principal components.
+//!
+//! Dates refer to the original observation grid. Factor extraction can remove
+//! an initial level or a pilot window. Use the returned period labels to
+//! align recovered components and the supplied levels.
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -12,9 +16,11 @@ pub struct DynamicRankSpec {
     pub max_rank: usize,
     /// Interior bin from one to the Bartlett bandwidth, excluding zero frequency.
     pub bin: usize,
-    /// Positive maximum-ratio cutoff from the complex edge law for this alternative width and size.
+    /// Optional positive maximum-ratio cutoff for the chosen alternative width.
+    /// Supply exactly one of `critical_value` and `size`.
     pub critical_value: Option<f64>,
-    /// Upper-tail size 0.10, 0.05 or 0.01 for one to eight alternative ranks. Supply either this or a cutoff.
+    /// Optional upper-tail probability 0.10, 0.05 or 0.01. The tabulated
+    /// cutoffs support one through eight alternative ranks.
     pub size: Option<f64>,
 }
 
@@ -35,6 +41,10 @@ pub struct DynamicRankFit {
 }
 
 /// Generalized dynamic factors from a single panel vintage.
+///
+/// Omit both window settings for one full-sample filter, specify `local_window`
+/// for rolling endpoints, or let `auto_window` choose a span using a pilot.
+/// In each case the caller determines which releases enter the vintage.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GeneralizedFactorsSpec {
@@ -50,22 +60,27 @@ pub struct GeneralizedFactorsSpec {
     pub bandwidth: usize,
     /// Divide each centered series by its observed population standard deviation.
     pub standardize: bool,
-    /// Estimate on first differences and accumulate fitted changes from an observed level.
+    /// Estimate on first differences and accumulate fitted changes from an
+    /// observed level. Requires all series to have a first-row anchor.
     pub integrated: bool,
     /// Optional trailing estimation span of at least three transformed rows. Emit each endpoint.
     pub local_window: Option<usize>,
-    /// At least two distinct trailing spans of three or more rows, instead of local_window.
+    /// Optional set of at least two distinct trailing spans of three or more
+    /// rows, mutually exclusive with `local_window`.
     /// The longest span plus its floored square root forms a pilot excluded from reported endpoints.
     pub auto_window: Option<Vec<usize>>,
     /// Optional Johansen system on an ordered subset of reconstructed integrated common levels.
     pub cointegration: Option<crate::JohansenSpec>,
     /// Optional singular block VAR lag order from one through the effective bandwidth.
     pub block_lags: Option<usize>,
-    /// Inclusive frequency interval in cycles per period in [0, 0.5]. Omit for all bins.
+    /// Inclusive frequency interval in cycles per period between zero and 0.5.
+    /// Include at least one grid frequency `k / (2 × bandwidth + 1)` for
+    /// the effective bandwidth. Omit for all bins.
     pub band: Option<[f64; 2]>,
     /// Number of lagged panel rows to include in the one-sided projection. Defaults to zero.
     pub history: Option<usize>,
-    /// Positive number of generalized directions for one-sided projection. Omit for all estimable directions.
+    /// Positive number of generalized directions for one-sided projection,
+    /// bounded by the number of series. Omit for all estimable directions.
     pub static_rank: Option<usize>,
     /// Optional spacing-ratio test applied to the final window.
     pub rank_test: Option<DynamicRankSpec>,

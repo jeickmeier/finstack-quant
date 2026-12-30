@@ -1,3 +1,7 @@
+//! Directional forecast encompassing regressions on the shared fiscal calendar.
+//! An ordered pair uses the same matched dates as every other pair in its group.
+//! The covariance and multiplicity adjustments answer different questions.
+
 use crate::{
     Covariance, ForecastEvaluationSpec, ForecastMatch, HacKernel, LinearSpec, PValueAdjustment,
     adjust_p_values,
@@ -12,6 +16,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Matched fiscal sample for one issuer, target, horizon, scenario and update slot.
+///
+/// Cohort and post-close status also separate groups. Join both index fields
+/// to the original schedule. Even an empty sample retains its group identity.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComparisonSample {
@@ -21,7 +28,9 @@ pub struct ComparisonSample {
     pub rows: Vec<usize>,
     /// Count excluded by the common forecast evaluation, including pending outcomes.
     pub excluded: usize,
-    /// Verified common reporting span in fiscal periods, absent without support.
+    /// Common steps from verified base to target. Absent for post-close or
+    /// current-period estimates, mixed or unknown depths, or a matched count
+    /// no greater than that depth.
     pub tested_depth: Option<usize>,
 }
 
@@ -47,20 +56,29 @@ pub(super) fn prediction(
 }
 
 /// Directional tests for whether a competing point forecast adds information.
+///
+/// The evaluation supplies the sample. The regression uses point errors
+/// regardless of loss selection and runs no cohort bootstrap.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EncompassingSpec {
-    /// Frozen forecast schedule, at least two named models and dated outcomes.
+    /// Archive with a nonempty forecast schedule, at least two named models
+    /// and dated actuals. The order of the names fixes the test order.
+    /// A missing model excludes the comparison from every regression.
     pub evaluation: ForecastEvaluationSpec,
 }
 
 /// Incremental value of one challenger after allowing constant bias in the baseline.
+///
+/// A zero slope means the challenger contributes no linear adjustment to
+/// this baseline. Reversing the order changes both the regressor and response.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EncompassingTest {
     /// Model whose actual-minus-forecast error is the response.
     pub baseline: String,
-    /// Model supplying the challenger-minus-baseline regressor.
+    /// Competing model whose point forecast minus the baseline prediction
+    /// supplies the regressor in target units.
     pub challenger: String,
     /// Bias term in target units, absent for an unidentified regression.
     pub intercept: Option<f64>,
@@ -68,7 +86,8 @@ pub struct EncompassingTest {
     pub slope: Option<f64>,
     /// Bartlett HAC standard error of the weight when supported.
     pub std_error: Option<f64>,
-    /// Two-sided Student t test of a zero weight with N minus two degrees of freedom.
+    /// Two-sided Student t probability for a zero weight with N minus two
+    /// degrees of freedom. Absent without a supported standard error.
     pub p_value: Option<f64>,
     /// Holm step-down probability across this group's available tests, absent when `p_value` is absent.
     pub adjusted_p_value: Option<f64>,
@@ -82,7 +101,7 @@ pub struct EncompassingTest {
 pub struct EncompassingGroup {
     /// Common origins for all directions and models.
     pub sample: ComparisonSample,
-    /// Ordered model pairs. Empty if no origins matched.
+    /// Baseline then challenger in model order, excluding self-pairs. Empty without matches.
     pub tests: Vec<EncompassingTest>,
 }
 
@@ -90,7 +109,7 @@ pub struct EncompassingGroup {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EncompassingFit {
-    /// Each group uses one issuer and reporting calendar.
+    /// One entry per scheduled series through the cutoff, including unmatched groups.
     pub groups: Vec<EncompassingGroup>,
 }
 
@@ -116,10 +135,29 @@ fn apply_holm(tests: &mut [EncompassingTest]) -> Result<()> {
 /// The slope test allows an additive bias and applies Holm step-down adjustment
 /// across each group's available pairwise tests to populate `adjusted_p_value`.
 ///
+/// # References
+///
+/// Harvey, Leybourne and Newbold (1998), [Tests for Forecast Encompassing](https://doi.org/10.1080/07350015.1998.10524759).
+/// Here the regression includes an intercept and the family correction is
+/// [Holm's step-down procedure](https://www.jstor.org/stable/4615733) (1979).
+///
 /// # Arguments
 ///
-/// * `spec` - Frozen predictions, target-unit releases, fiscal schedule and inclusive
-///   evaluation date. Calendar days are signed offsets since 1970-01-01.
+/// * `spec` - An [`crate::EncompassingSpec`] containing the archive used by
+///   [`crate::evaluate_forecasts()`]. Provide at least two named models and
+///   point predictions in the same units as each target release. The release
+///   policy and inclusive `as_of` day determine the observed responses.
+///   All directions use dates matched across the full model list. Include
+///   the named base release for each prediction to support inference. The
+///   paired loss choice and cohort resampling do not enter the regressions.
+///
+/// # Returns
+///
+/// Groups in [`crate::evaluate_forecasts()`] summary order, each with its
+/// source rows and both directions of every distinct model pair if matched.
+/// A fitted weight can remain available when its standard error and both
+/// probabilities are missing. Inspect each test's `unavailable` reason.
+/// See [`crate::evaluate_forecasts()`] for a worked example.
 ///
 /// # Errors
 ///

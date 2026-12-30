@@ -1,3 +1,7 @@
+//! First-order equilibrium classification and construction of a policy graph. State
+//! reduction acts on lag coordinates internally. The returned matrices restore
+//! declared variable order for propagation.
+
 use super::{
     PolicyFit, PolicyMethod, PolicySpec, PolicyStatus,
     schur::{C, Matrix, Pencil, backward, decompose, rank, resolution},
@@ -286,16 +290,62 @@ impl System {
 ///
 /// # Arguments
 ///
-/// * `spec` - Model declarations, policy method, permutation of lagged names,
-///   reduction and numerical thresholds. Innovations enter in model units.
-///   A graph maps previous deviations and current innovations to deviations
-///   in variable order. A unit root permits a marginal graph only.
+/// * `spec` - [`crate::PolicySpec`]. Declare dated equations and a steady-state problem
+///   in [`crate::ModelSpec`]. The default reduced Klein solve drops unused lag
+///   coordinates. An explicit state order must name each variable with a nonzero lag
+///   derivative exactly once, even for an unreduced solve. The root sensitivity band
+///   flags proximity to unit modulus without changing the stability test. The numerical
+///   tolerance controls the residual checks. Innovations enter in declared model units
+///   and the graph acts on deviations from steady state.
+///
+/// # Returns
+///
+/// A [`crate::PolicyFit`] reporting the equilibrium status, root counts and available
+/// diagnostics. Check `unique` before reading transition and impact matrices and
+/// `stationary` before requesting unconditional moments.
 ///
 /// # Errors
 ///
 /// Returns a validation error for invalid models, state order, controls or
 /// work limits and a computation error for failed numerical qualification.
 /// Nonexistence, indeterminacy and singular pencils return diagnostic fits.
+///
+/// # References
+///
+/// - Blanchard and Kahn (1980), [The Solution of Linear Difference Models under
+///   Rational Expectations](https://doi.org/10.2307/1912186). Relates unstable
+///   directions to forward-looking variables.
+/// - Klein (2000), [Using the generalized Schur form to solve a multivariate linear
+///   rational expectations
+///   model](https://www.sciencedirect.com/science/article/abs/pii/S0165188999000457).
+///   The default method extracts a graph from the admissible right subspace.
+/// - Sims (2002), [Solving Linear Rational Expectations
+///   Models](https://doi.org/10.1023/A:1020517101123). Motivates the forecast-error
+///   restrictions used by the Sims option.
+///
+/// # Examples
+///
+/// Solve a scalar autoregression and check that the graph supports stationary moments.
+///
+/// ```
+/// use finstack_quant_econ::{ModelEquation, ModelOp::*, ModelSpec, ModelVariable,
+///     PolicySpec, PolicyStatus, solve_policy};
+///
+/// let model = ModelSpec::builder()
+///     .variable(ModelVariable { name: "x".into(), ..Default::default() })
+///     .shock("e")
+///     .equation(ModelEquation {
+///         label: "law".into(),
+///         residual: vec![Current("x".into()), Lag("x".into()), Constant(0.5),
+///                        Mul, Sub, Shock("e".into()), Sub],
+///         ..Default::default()
+///     });
+/// let fit = solve_policy(&PolicySpec::new(model))?;
+/// assert_eq!(fit.status, PolicyStatus::Unique);
+/// assert!(fit.stationary);
+/// assert!(fit.transition.is_some());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn solve_policy(spec: &PolicySpec) -> Result<PolicyFit> {
     if !(spec.boundary > 0. && spec.boundary < 1. && spec.tolerance > 0. && spec.tolerance <= 1e-4)
     {

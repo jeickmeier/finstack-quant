@@ -1,3 +1,5 @@
+//! Matrix tests cover spectrum, linear solves and explicit inverse and factorization
+//! policies under rank loss.
 //! Independent R, LAPACK and exact controls in tests/golden/numerics.md.
 use finstack_quant_econ::{
     BoundOptimizer, BoundedRegressionSpec, CholeskyPolicy, InversePolicy, MatrixDiagnosticsSpec,

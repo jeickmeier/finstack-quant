@@ -1,3 +1,6 @@
+//! Counterfactual gap example over two dates. A single rate instrument is measured in
+//! percentage points and its response path determines the effect on the gap.
+
 pub(super) fn spec() -> crate::CounterfactualSpec {
     crate::CounterfactualSpec {
         dates: vec![1, 2],

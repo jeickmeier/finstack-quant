@@ -1,3 +1,10 @@
+//! Ordered grades conditional on surviving one quarter.
+//!
+//! Grade zero is best. Training uses the starting grade and named inputs in
+//! their original economic units. Prediction preserves that order, composes
+//! the survivor transitions with external default hazards, and appends an
+//! absorbing default state. Calendar cutoffs and horizon steps are distinct.
+
 use crate::{
     ExitCause, PredictSurvivalFit, RiskPopulation, check_names, check_workspace,
     checks::map_core_numeric,
@@ -30,7 +37,8 @@ pub struct MigrationRow {
     pub x: Vec<f64>,
     /// Next grade index, number of performing grades for default, null for incomplete follow-up.
     pub end: Option<usize>,
-    /// First quarter the outcome was available, required exactly for observed outcomes.
+    /// Release quarter, at least `origin + 1`. Supply it exactly when the
+    /// next grade or a default was observed. Late releases stay pending.
     pub available: Option<i32>,
 }
 
@@ -38,7 +46,7 @@ pub struct MigrationRow {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MigrationSpec {
-    /// Performing grade names from best to worst. Reserve "default" for the absorbing state.
+    /// Two to 32 distinct performing grades, best to worst. Reserve `default` for the absorbing state.
     pub grades: Vec<String>,
     /// Additional predictor names in order. Starting grade enters automatically.
     pub names: Vec<String>,
@@ -52,6 +60,11 @@ pub struct MigrationSpec {
 }
 
 /// Ordered-probit estimate for survivors at the next quarterly close.
+///
+/// Use this equation for changes among surviving performing grades.
+/// The likelihood excludes defaults. Supply a separate conditional
+/// default path to [`crate::predict_migration()`] for unconditional grade
+/// probabilities including default.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MigrationFit {
@@ -71,11 +84,11 @@ pub struct MigrationFit {
     pub defaults: usize,
     /// Rows with incomplete or unpublished follow-up at the cutoff.
     pub unavailable: usize,
-    /// Applied penalty on standardized slopes.
+    /// Ridge multiplier applied to half the squared standardized slope norm on summed loss.
     pub ridge: f64,
     /// Summed probit log likelihood excluding regularization.
     pub log_likelihood: f64,
-    /// Accepted quasi-Newton updates.
+    /// Number of accepted quasi-Newton updates before the fit converged.
     pub iterations: usize,
 }
 
@@ -223,16 +236,33 @@ fn require_overlap(x: &[f64], y: &[usize], beta: &[f64], cuts: &[f64]) -> Result
 ///
 /// # Arguments
 ///
-/// * `spec` - Best-to-worst grade order, predictor labels, nonnegative ridge,
-///   quarterly borrower rows and inclusive release cutoff. Rows must use
-///   exposures known at their origin. Censored, pending and default rows
-///   are excluded from conditional estimation.
+/// * `spec` - Order two to 32 performing grades from best to worst in
+///   [`crate::MigrationSpec`]. For each borrower and origin give a zero-based
+///   starting grade and finite exposures known then, in predictor order without a
+///   constant or starting-grade column. Encode next-quarter default as the number of
+///   performing grades. Only surviving outcomes released by the inclusive `as_of`
+///   cutoff enter estimation. Set nonnegative ridge shrinkage on standardized slopes,
+///   zero for an unpenalized fit.
+///
+/// # Returns
+///
+/// The survivor equation in original predictor units, increasing latent
+/// cutpoints, input row indices used for estimation and separate counts
+/// of defaults and unavailable outcomes. The estimated starting-grade
+/// effect uses the order supplied in `spec.grades`.
 ///
 /// # Errors
 ///
 /// Rejects invalid dates, duplicate decisions, conflicting borrower states, missing
 /// surviving categories, unidentifiable ordinary estimates, constant inputs,
 /// more than 32 parameters or an unresolved numerical fit.
+///
+/// # References
+///
+/// Nickell, Perraudin and Varotto (2001), [Stability of ratings
+/// transitions](https://www.bankofengland.co.uk/-/media/boe/files/working-paper/2001/stability-of-ratings-transitions.pdf)
+/// provides background on ordered rating transitions. Here the ordered
+/// equation is conditional on survival and default enters separately.
 pub fn migration(spec: &MigrationSpec) -> Result<MigrationFit> {
     check_scale(&spec.grades)?;
     check_names(&spec.names, true)?;
@@ -432,7 +462,7 @@ pub struct PredictMigrationSpec {
 pub struct PredictMigrationFit {
     /// Ordered grades including the absorbing default state last.
     pub grades: Vec<String>,
-    /// Origin quarter ordinal.
+    /// Projection origin in calendar quarters, matching the training and hazard cutoffs.
     pub as_of: i32,
     /// Scenario used for all quarterly inputs.
     pub scenario: String,
@@ -454,14 +484,31 @@ pub(super) fn probability_mass(p: &[f64]) -> bool {
 ///
 /// # Arguments
 ///
-/// * `spec` - Ordered probit fit, scenario and exposure path paired with
-///   one default forecast for the same borrower or cohort. Supply fractional
-///   conditional default rates from the matching quarterly forecast origin.
+/// * `spec` - Use [`crate::PredictMigrationSpec`] to pair the fitted survivor
+///   equation with a borrower-only default forecast at the same cutoff and under the
+///   same named scenario. Supply one finite exposure row per consecutive future
+///   quarter starting at step one, in fitted predictor order and units. Match the
+///   length of the default path and supply conditional quarterly default
+///   probabilities as fractions.
+///
+/// # Returns
+///
+/// Cumulative transition matrices at horizons one through the supplied
+/// path length. Each row conditions on the grade at the original forecast
+/// date. Columns give the current grade with default last. For a realized
+/// endpoint, pass the corresponding row to [`crate::evaluate_migration()`].
 ///
 /// # Errors
 ///
 /// Rejects a facility curve, incompatible cutoff, scenario, horizon or
 /// exposures, inconsistent hazard and survival probabilities or invalid fit.
+///
+/// # References
+///
+/// Nickell, Perraudin and Varotto (2001), [Stability of ratings
+/// transitions](https://www.bankofengland.co.uk/-/media/boe/files/working-paper/2001/stability-of-ratings-transitions.pdf)
+/// provides background on ordered rating transitions. Here the ordered
+/// equation is conditional on survival and default enters separately.
 pub fn predict_migration(spec: &PredictMigrationSpec) -> Result<PredictMigrationFit> {
     let fit = &spec.fit;
     fit.validate()?;

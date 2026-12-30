@@ -90,7 +90,7 @@ The maximum absolute log discrepancy times 100 was 0.00242855.
 Tolerances of 2e−6 on coefficients, 2e−7 on levels and 2e−5 on the
 percentage discrepancy allow for the separate policy and capital solves.
 
-The [Den Haan](https://doi.org/10.1016/j.jedc.2009.07.001) audit also
+The [Den Haan](https://doi.org/10.1016/j.jedc.2008.12.009) audit also
 has a standalone drift check. Initial capital is two and the perceived
 law preserves it. Actual levels four and two imply absolute log errors
 in percent of 69.31471805599453 and zero. An audit that resets the

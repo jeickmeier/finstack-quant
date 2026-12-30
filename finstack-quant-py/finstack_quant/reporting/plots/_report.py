@@ -120,7 +120,9 @@ class ReportFitPlots(_ObjectPlots):
 
         Args:
             equation: Exact equation name. Omit to show all equations in report order.
-            terms: One term or distinct terms in display order. Omit to preserve report order.
+            terms: One exact term name or a nonempty sequence of distinct names
+                in display order. Each must occur in every selected equation.
+                Omit to use ``report.terms`` in report order.
             ax: Existing axes for the chart. Omit to create a new figure.
 
         Returns:
@@ -175,7 +177,9 @@ class ReportFitPlots(_ObjectPlots):
 
         Returns:
             Axes: Estimates by one-based prediction row or forecast step in response units
-                (conditional variance for GARCH). Missing means or intervals leave gaps.
+                (conditional variance for GARCH). A complete multi-step forecast
+                interval forms a ribbon. Other bounds appear as vertical segments,
+                including where a mean is unavailable.
 
         Raises:
             ModuleNotFoundError: If Matplotlib is unavailable.
@@ -235,6 +239,9 @@ class ReportFitPlots(_ObjectPlots):
         Returns:
             Axes: Fitted values in response units (conditional variance for GARCH) by
                 original zero-based row. Reports without observations show only the fit.
+                Linear state reports show retrospective smoothed signals across
+                all calendar positions, including dates without measurements.
+                Basic Kalman reports omit fitted values.
 
         Raises:
             ModuleNotFoundError: If Matplotlib is unavailable.

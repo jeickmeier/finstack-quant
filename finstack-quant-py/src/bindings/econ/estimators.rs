@@ -67,14 +67,14 @@ pub(super) fn logit<'py>(
     x: &Bound<'py, PyAny>,
     y: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyLogitFit> {
     let spec: econ::LogitSpec = py_to_serde(py, spec, "LogitSpec")?;
     let y = vector(y, "y")?;
     let x = design(x, "x", y.len(), spec.names.len())?;
     let fit = py
         .detach(|| econ::logit(&x, &y, &spec))
         .map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyLogitFit { inner: fit })
 }
 
 #[doc = pydoc!("finstack_quant.econ._estimators", "quantile")]
@@ -84,14 +84,14 @@ pub(super) fn quantile<'py>(
     x: &Bound<'py, PyAny>,
     y: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyQuantileFit> {
     let spec: econ::QuantileSpec = py_to_serde(py, spec, "QuantileSpec")?;
     let y = vector(y, "y")?;
     let x = design(x, "x", y.len(), spec.names.len())?;
     let fit = py
         .detach(|| econ::quantile(&x, &y, &spec))
         .map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyQuantileFit { inner: fit })
 }
 
 #[doc = pydoc!("finstack_quant.econ._estimators", "robust")]
@@ -101,14 +101,14 @@ pub(super) fn robust<'py>(
     x: &Bound<'py, PyAny>,
     y: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyRobustFit> {
     let spec: econ::RobustSpec = py_to_serde(py, spec, "RobustSpec")?;
     let y = vector(y, "y")?;
     let x = design(x, "x", y.len(), spec.names.len())?;
     let fit = py
         .detach(|| econ::robust(&x, &y, &spec))
         .map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyRobustFit { inner: fit })
 }
 
 fn prediction_design(x: &Bound<'_, PyAny>, columns: usize) -> PyResult<Vec<f64>> {
@@ -141,13 +141,12 @@ pub(super) fn predict<'py>(
 #[pyfunction]
 pub(super) fn predict_logit<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyDict>,
+    fit: &super::results::PyLogitFit,
     x: &Bound<'py, PyAny>,
     names: Vec<String>,
 ) -> PyResult<Vec<f64>> {
-    let fit: econ::LogitFit = py_to_serde(py, fit, "LogitFit")?;
     let x = prediction_design(x, names.len())?;
-    py.detach(|| econ::predict_logit(&fit, &x, &names))
+    py.detach(|| econ::predict_logit(&fit.inner, &x, &names))
         .map_err(core_to_py)
 }
 
@@ -155,14 +154,13 @@ pub(super) fn predict_logit<'py>(
 #[pyfunction]
 pub(super) fn predict_quantile<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyDict>,
+    fit: &super::results::PyQuantileFit,
     x: &Bound<'py, PyAny>,
     names: Vec<String>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let fit: econ::QuantileFit = py_to_serde(py, fit, "QuantileFit")?;
     let x = prediction_design(x, names.len())?;
     let prediction = py
-        .detach(|| econ::predict_quantile(&fit, &x, &names))
+        .detach(|| econ::predict_quantile(&fit.inner, &x, &names))
         .map_err(core_to_py)?;
     serde_to_py(py, &prediction)
 }
@@ -171,13 +169,12 @@ pub(super) fn predict_quantile<'py>(
 #[pyfunction]
 pub(super) fn predict_robust<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyDict>,
+    fit: &super::results::PyRobustFit,
     x: &Bound<'py, PyAny>,
     names: Vec<String>,
 ) -> PyResult<Vec<f64>> {
-    let fit: econ::RobustFit = py_to_serde(py, fit, "RobustFit")?;
     let x = prediction_design(x, names.len())?;
-    py.detach(|| econ::predict_robust(&fit, &x, &names))
+    py.detach(|| econ::predict_robust(&fit.inner, &x, &names))
         .map_err(core_to_py)
 }
 
@@ -342,13 +339,4 @@ pub(super) fn rd<'py>(
         .detach(|| econ::rd(&score, &y, treatment.as_deref(), &spec))
         .map_err(core_to_py)?;
     serde_to_py(py, &fit)
-}
-
-#[doc = pydoc!("finstack_quant.econ._estimators", "quantile_table")]
-#[pyfunction]
-pub(super) fn quantile_table(
-    py: Python<'_>,
-    fit: &Bound<'_, PyDict>,
-) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    super::input::table(py, fit, "QuantileFit", econ::QuantileFit::to_table)
 }

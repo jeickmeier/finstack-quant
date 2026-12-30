@@ -20,17 +20,19 @@ def nonlinear_gmm(spec: MomentSpec, model: Callable[[list[float]], MatrixInput])
     Parameters
     ----------
     spec : MomentSpec
-        Supply finite observed rows in chronological order, unique moment and parameter
-        names, initial coefficients and optional strict lower or upper bounds per parameter.
-        Choose weighting 'identity', 'supplied' with a positive definite weight, 'optimal'
-        with a consistent initial pilot, 'two_step', 'iterated' or 'cue'. By default scores
-        are uncentered and Bartlett bandwidth is zero. Require at most 32 parameters, at
-        least as many moments (up to 128) and more observations than parameters.
+        Supply finite observed rows in chronological order, unique moment and parameter names,
+        and initial coefficients strictly inside any supplied bounds in parameter order. Choose
+        weighting 'identity', 'supplied', 'optimal' with a consistent initial pilot, 'two_step',
+        'iterated' or 'cue'. Only 'supplied' takes a weight matrix, which must be symmetric
+        positive definite and square in moment order. By default scores are uncentered and Bartlett
+        bandwidth is zero. For n observations, p parameters and q moments require 1 <= p <= 32, p <=
+        q <= 128, n > p and nonnegative Bartlett bandwidth below n.
     model : callable
-        Synchronous deterministic function of a fresh list of structural coefficients.
-        Return one finite implied row per observation, in observed column order, up to one
-        million cells. Rust subtracts implied from observed. With zero observed rows, return
-        the negatives of the desired contributions. Callback exceptions propagate unchanged.
+        Synchronous deterministic function of a fresh list of structural coefficients. Return one
+        finite implied row per observation, in observed column order and units, up to one million cells. Rust
+        subtracts implied from observed. To supply contributions directly, set observed to an n by q
+        matrix of zeros and return the negated contributions. Callback exceptions propagate
+        unchanged.
 
     Returns
     -------
@@ -50,6 +52,12 @@ def nonlinear_gmm(spec: MomentSpec, model: Callable[[list[float]], MatrixInput])
 
     Sources
     -------
+    - Hansen (1982). Large Sample Properties of Generalized Method of Moments Estimators.
+      https://larspeterhansen.org/wp-content/uploads/2016/11/Hansen-econometrica-GMM.pdf
+    - Hansen, Heaton and Yaron (1996). Finite-Sample Properties of Some Alternative GMM
+      Estimators.
+      https://doi.org/10.1080/07350015.1996.10524656
+
     docs/REFERENCES.md#econ-gmm
 
     Examples
@@ -77,11 +85,13 @@ def smm(spec: SmmSpec, simulator: Callable[[list[float], list[float]], MatrixInp
         Nested model as in nonlinear_gmm with 'identity' or 'two_step' weighting. Supply
         positive simulation_length after burn_in, a nonnegative count of discarded leading
         periods. Provide either an unsigned 32-bit seed for standard normal draws or a
-        finite innovations vector covering all periods, including burn-in.
+        finite innovations vector of exactly burn_in + simulation_length entries. Omit the
+        unused source. SMM centers scores regardless of the nested center setting.
     simulator : callable
         Synchronous deterministic function receiving fresh lists of structural parameters
-        and innovations. Return one finite simulated row per innovation including burn-in,
-        in moment order, up to one million cells. Callback exceptions propagate unchanged.
+        and innovations as two positional arguments. Return one finite simulated row per
+        innovation including burn-in, in moment order, up to one million cells. Callback
+        exceptions propagate unchanged.
 
     Returns
     -------
@@ -102,6 +112,9 @@ def smm(spec: SmmSpec, simulator: Callable[[list[float], list[float]], MatrixInp
 
     Sources
     -------
+    - Duffie and Singleton (1993). Simulated Moments Estimation of Markov Models of Asset Prices.
+      https://doi.org/10.2307/2951768
+
     docs/REFERENCES.md#econ-gmm
 
     Examples

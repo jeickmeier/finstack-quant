@@ -1,4 +1,9 @@
 //! Caller-owned normalized CSV. Acquisition is deliberately outside the solver.
+//!
+//! Check the exact byte digest before parsing the header and enforcing
+//! the edition's ordered axes. A valid caller pin and a match to an independent
+//! catalogue reference are distinct outcomes.
+
 use super::{
     catalogue::{KEYS, entry},
     types::{DatasetData, DatasetEntry, DatasetFile, DatasetFit, DatasetSpec},
@@ -138,10 +143,46 @@ fn load(file: &DatasetFile, entry: &DatasetEntry, name: &str) -> Result<DatasetD
 ///
 /// # Arguments
 ///
-/// * `spec` - Omit all fields to list the catalogue. Give a key to inspect
-///   an edition and its required fields. Loading requires that key, its exact
-///   vintage and a file with unquoted UTF-8 bytes, SHA-256, source, permissions
-///   and synthetic status. FRED and PWT also require an ordered codebook.
+/// * `spec` - Use an empty [`crate::DatasetSpec`] to list the catalogue or
+///   select one key to inspect its edition, row count and ordered axes.
+///   To load data, supply that key, the exact catalogue vintage and a
+///   [`crate::DatasetFile`] containing the unquoted UTF-8 CSV, independent
+///   SHA-256 pin, provenance, usage declarations and synthetic status.
+///   FRED and PWT require one [`crate::DatasetVariable`] per numeric
+///   column in header order. Leave the codebook empty for fixed layouts.
+///
+/// # Returns
+///
+/// A [`crate::DatasetFit`] listing the requested entries. Metadata queries
+/// leave `data` absent. A file request returns axes, nullable values,
+/// ordered variable definitions and file provenance. The supplied digest
+/// checks the exact bytes. Inspect `reference_match` separately for a match
+/// to an independent catalogue pin. A successful load does not verify the
+/// declared source, rights or agency.
+///
+/// # Examples
+///
+/// Inspect the expected layout before supplying any measurements.
+///
+/// ```
+/// use finstack_quant_econ::{DatasetKey, DatasetSpec, dataset};
+/// # fn main() -> finstack_quant_core::Result<()> {
+/// let result = dataset(&DatasetSpec { key: Some(DatasetKey::Nile), ..Default::default() })?;
+/// assert!(result.data.is_none());
+/// assert_eq!(result.catalogue[0].axes, ["period"]);
+/// assert_eq!(result.catalogue[0].columns, 1);
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # References
+///
+/// For the FRED codebooks see McCracken and Ng (2016),
+/// [FRED-MD: A Monthly Database for Macroeconomic Research](https://doi.org/10.1080/07350015.2015.1086655),
+/// and McCracken and Ng (2020),
+/// [FRED-QD: A Quarterly Database for Macroeconomic Research](https://doi.org/10.3386/w26872).
+/// The catalogue describes a restricted selection of series. The transformation
+/// codes travel with the data and [`crate::prepare_sample()`] can apply them.
 ///
 /// # Errors
 ///

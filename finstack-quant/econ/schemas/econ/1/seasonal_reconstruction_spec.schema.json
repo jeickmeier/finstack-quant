@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "additive",
-          "description": "Add effects in observation units.",
+          "description": "Add trend, seasonal, irregular and calendar effects in observation units.",
           "type": "string"
         },
         {

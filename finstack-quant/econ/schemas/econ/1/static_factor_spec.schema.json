@@ -5,7 +5,7 @@
       "description": "Series that share a PCA eigenspace.",
       "properties": {
         "cap": {
-          "description": "Positive upper bound on retained factors.",
+          "description": "Positive upper bound on retained factors, at most the smaller of the\nblock width and the number of dates minus one.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -53,7 +53,7 @@
           "type": "integer"
         },
         "lags": {
-          "description": "Number of preceding score vectors in each equation.",
+          "description": "Positive number of previous score vectors per equation. These initial\ndates condition the VAR and leave the forecast origin unchanged.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -116,17 +116,17 @@
         },
         {
           "const": "eigen_ratio",
-          "description": "Maximum successive eigenvalue ratio, candidates starting at one.",
+          "description": "Maximum successive eigenvalue ratio from rank one. Requires one\npositive eigenvalue beyond the cap.",
           "type": "string"
         },
         {
           "const": "growth_ratio",
-          "description": "Maximum ratio of successive log residual variance reductions.",
+          "description": "Maximum ratio of successive log residual variance reductions.\nRequires two positive eigenvalues beyond the cap.",
           "type": "string"
         },
         {
           "const": "onatski",
-          "description": "Iterated Onatski edge gaps with five eigenvalues per edge fit.",
+          "description": "Iterated Onatski edge gaps. Requires at least five positive eigenvalues\nbeyond the cap for the initial edge fit.",
           "type": "string"
         }
       ]
@@ -148,7 +148,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "Seed for PCG64 stream zero.",
+          "description": "PCG64 seed for reproducing the sequence of sampled block starts.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"

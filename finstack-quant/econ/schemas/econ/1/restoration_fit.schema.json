@@ -5,11 +5,11 @@
       "description": "Original-scale observations covering the transformed portion of a path.",
       "properties": {
         "entity": {
-          "description": "Entity for this path.",
+          "description": "Peer identifier shared by every observation on this path.",
           "type": "string"
         },
         "levels": {
-          "description": "Inverted levels excluding input anchors.",
+          "description": "One level per period in original units, excluding input anchors.",
           "items": {
             "format": "double",
             "type": "number"
@@ -17,11 +17,11 @@
           "type": "array"
         },
         "name": {
-          "description": "Output variable name.",
+          "description": "Output column label identifying the variable across spells.",
           "type": "string"
         },
         "periods": {
-          "description": "Consecutive periods in input order.",
+          "description": "Consecutive period ordinals starting at the path's first transformed date.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -29,7 +29,7 @@
           "type": "array"
         },
         "unit": {
-          "description": "Original level unit.",
+          "description": "Measurement unit of the source levels before transformation.",
           "type": "string"
         }
       },
@@ -66,7 +66,7 @@
   ],
   "properties": {
     "paths": {
-      "description": "Reconstructed paths in request order.",
+      "description": "One reconstructed path per requested spell, preserving request order.",
       "items": {
         "$ref": "#/$defs/RestoredPath"
       },

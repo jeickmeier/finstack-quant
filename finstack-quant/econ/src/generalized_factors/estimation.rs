@@ -1,4 +1,8 @@
 //! Window validation, transformations and reconstruction in input units.
+//!
+//! Fit each trailing window in its own centered coordinates and restore
+//! original units before concatenating endpoints. For integrated inputs retain
+//! the level anchor when accumulating estimated changes.
 use super::{
     GeneralizedFactorsFit, GeneralizedFactorsSpec,
     projection::Recovery,
@@ -134,6 +138,22 @@ pub(super) struct Window {
 }
 
 impl Window {
+    /// Transform one validated window while keeping the input missingness mask.
+    ///
+    /// # Arguments
+    ///
+    /// * `spec` - Panel levels, integration flag and scaling convention.
+    /// * `start` - First input row in this window, at least one for differences.
+    /// * `w` - Number of transformed rows within the validated sample bounds.
+    ///
+    /// # Returns
+    ///
+    /// Centered rows and the training moments needed to restore levels. A
+    /// difference is absent if either of its two source observations is missing.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unobserved or constant columns and unrepresentable transformations.
     pub fn prepare(spec: &GeneralizedFactorsSpec, start: usize, w: usize) -> Result<Self> {
         let p = spec.names.len();
         let mut x = spec.values[start..start + w].to_vec();
@@ -277,15 +297,58 @@ impl Paths {
 ///
 /// # Arguments
 ///
-/// * `spec` - One vintage of time-by-series levels with optional missing cells,
-///   consecutive periods, dynamic and optional static ranks, lag width, optional
-///   band in cycles per period and forecast horizon in sampling periods.
+/// * `spec` - [`crate::GeneralizedFactorsSpec`] describes one vintage with consecutive
+///   periods and at least two series in column order. Supply chronological levels,
+///   marking missing cells with `None`. Integration requires a complete initial row.
+///   Choose a positive dynamic rank below the series count and a band in cycles per
+///   period if desired. The forecast horizon plus projection history cannot exceed the
+///   effective Bartlett lag limit.
+///
+/// # Returns
+///
+/// Recovered rows aligned to `periods`, including two-sided common levels,
+/// one-sided estimates and the panel completed only at missing cells.
+/// Spectral diagnostics and future common levels refer to the last window.
+/// `min_overlap` covers all windows, ordered series pairs and fitted lags.
 ///
 /// # Errors
 ///
 /// Rejects invalid dimensions, nonfinite inputs, gaps in dates, absent lag
 /// overlaps, constant series, unidentifiable ranks, invalid spectral tests,
 /// missing integrated anchors, excessive work or numerical failure.
+///
+/// # References
+///
+/// Forni, Hallin, Lippi and Reichlin (2000), [The Generalized Dynamic-Factor
+/// Model: Identification and Estimation](https://doi.org/10.1162/003465300559037),
+/// motivate dynamic principal components. Econ handles missing cells through
+/// overlap corrections and one-sided recovery. The optional spectral rank
+/// test follows Onatski (2009), [Testing Hypotheses About the Number of Factors
+/// in Large Factor Models](https://doi.org/10.3982/ECTA6964).
+///
+/// # Examples
+///
+/// Recover the common components of four series and project two periods.
+///
+/// ```
+/// use finstack_quant_econ::{GeneralizedFactorsSpec, generalized_factors};
+///
+/// let values = [
+///     [1., 5., 9., 2.], [3., 6., 8., 3.], [2., 2., 6., 1.], [4., 4., 2., 4.],
+///     [7., 3., 1., 7.], [8., 1., 3., 9.], [6., 8., 5., 6.], [5., 7., 7., 8.],
+///     [9., 5., 6., 4.], [7., 9., 4., 3.], [8., 10., 6., 7.], [12., 7., 1., 8.],
+/// ].into_iter().map(|row| row.map(Some).to_vec()).collect();
+/// let fit = generalized_factors(&GeneralizedFactorsSpec {
+///     names: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+///     values, periods: None, rank: 2, static_rank: Some(2), bandwidth: 2,
+///     standardize: true, integrated: false, local_window: None, history: None,
+///     auto_window: None, cointegration: None, block_lags: None,
+///     band: Some([0.15, 0.25]), rank_test: None, horizon: 2,
+/// })?;
+/// assert_eq!(fit.periods.len(), 12);
+/// assert_eq!(fit.forecasts.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn generalized_factors(spec: &GeneralizedFactorsSpec) -> Result<GeneralizedFactorsFit> {
     let (selected, pilot_end) = super::choice::select(spec)?;
     let spec = selected.as_ref().unwrap_or(spec);

@@ -1,7 +1,7 @@
 {
   "$defs": {
     "ForecastLaw": {
-      "description": "Conditional distribution of the forecast coordinates.",
+      "description": "Conditional distribution in 1 to 19 dimensions. The node budget\nfurther limits which dimensions are feasible at each order.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -11,7 +11,7 @@
               "additionalProperties": false,
               "properties": {
                 "covariance": {
-                  "description": "Symmetric positive definite covariance in products of those units, by row.",
+                  "description": "Finite symmetric positive definite square matrix in products of\ncoordinate units. Both axes follow the order of `mean`.",
                   "items": {
                     "items": {
                       "format": "double",
@@ -22,7 +22,7 @@
                   "type": "array"
                 },
                 "mean": {
-                  "description": "Conditional mean of each series in input order.",
+                  "description": "One finite conditional mean per series, in input order and original units.",
                   "items": {
                     "format": "double",
                     "type": "number"
@@ -50,7 +50,7 @@
               "additionalProperties": false,
               "properties": {
                 "dimension": {
-                  "description": "Number of independent uniform coordinates.",
+                  "description": "Number of independent unit-uniform coordinates, from 1 through 19.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -71,10 +71,10 @@
     },
     "ForecastMoment": {
       "additionalProperties": false,
-      "description": "One raw moment, optionally multiplied by exp(tilt · x).",
+      "description": "Product of coordinate powers, optionally multiplied by exp(tilt · x).\nThe tilt is inside the expectation and has no normalizing denominator.\nWith all powers zero the tilted term gives the moment-generating function.",
       "properties": {
         "powers": {
-          "description": "Nonnegative integer exponent per coordinate, each at most 24.",
+          "description": "One integer exponent from 0 through 24 per coordinate. Use zero\nfor any coordinate excluded from the polynomial part of the moment.",
           "items": {
             "format": "uint8",
             "maximum": 255,
@@ -84,7 +84,7 @@
           "type": "array"
         },
         "tilt": {
-          "description": "Optional exponential loadings in inverse coordinate units. Omit for raw moments.",
+          "description": "One finite exponential loading per coordinate in inverse coordinate\nunits, in the same order as `powers`. Omit for a raw moment.",
           "items": {
             "format": "double",
             "type": "number"
@@ -164,7 +164,7 @@
       "type": "array"
     },
     "tolerance": {
-      "description": "Positive absolute/relative refinement target. Omit for a fixed rule.",
+      "description": "Omit for a fixed rule. A finite positive tolerance requires each\nsuccessive estimate to change by at most this fraction of the\nlarger of one and its absolute size. Starting at the highest order\nleaves no second estimate and cannot establish convergence.",
       "format": "double",
       "type": [
         "number",

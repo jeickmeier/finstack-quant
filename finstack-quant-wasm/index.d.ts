@@ -3476,13 +3476,25 @@ export interface CurveFitNamespace {
 
 /**
  * Inspect the specification and result schemas for econometric models.
+ *
+ * Use `index().artifacts` to find an input or result by `type_name`. Pass its
+ * `path` or `$id` to `get` for field descriptions and examples. Use the
+ * `"bundled"` profile for a validator without access to the registry.
+ * `validate` accepts an object or JSON text and returns an array of failures.
+ * An empty array confirms the document shape. Sample size, rank and other
+ * data-dependent checks still run when you call the estimator.
+ *
+ * Descriptions use Rust names. Look up `crate::LinearSpec` as `LinearSpec`
+ * in the index or a nested type in the enclosing schema's `$defs`. Call
+ * functions in camelCase, such as `econ.selectLags` for `select_lags`.
+ * Object keys and enum strings retain their exact JSON spellings.
  * @example
  * ```typescript
  * import init, { econ } from "finstack-quant-wasm";
  * await init();
  * const spec = { names: ["cost"], intercept: true, covariance: "hc0", level: 0.95 };
  * const failures = econ.schema.validate("linear_spec.schema.json", spec);
- * console.log(failures.length);
+ * if (failures.length) throw new Error(failures[0].message);
  * ```
  */
 export interface EconSchemaNamespace {
@@ -3521,8 +3533,21 @@ export interface EconSchemaNamespace {
 /**
  * Econometric estimation, inference and macroeconomic models.
  *
- * Numeric matrices accept rows or flat row-major buffers. Supply observation
- * arrays in one common order and use the Rust schema's field names in specs.
+ * Supply observations in one common order. A matrix argument may accept rows
+ * or a flat row-major buffer. For a NumericArray use a number array or
+ * Float64Array. Inside a specification use the declared shape and snake_case
+ * field names. Pass a plain object to the estimator. Use explicit nulls for
+ * missing cells where permitted. A fiscal period is an ordinal, distinct
+ * from the day a release becomes available.
+ *
+ * Read fitted fields directly on the returned object. Pass that object to
+ * a prediction or table function such as predict or coefficientTable.
+ * Use econ.schema.get("linear_spec.schema.json") for the field descriptions
+ * and an example of the object accepted by linear.
+ *
+ * Invalid host types can throw TypeError. Engine validation and computation
+ * failures throw an Error named FinstackError with a kind and optional code.
+ * Exceptions from user callbacks propagate unchanged.
  * @example
  * ```typescript
  * import init, { core, econ } from "finstack-quant-wasm";
@@ -3583,51 +3608,65 @@ export interface EconNamespace {
   readonly schema: EconSchemaNamespace;
   /**
    * Build chronological training and validation folds with an issuer holdout.
-   * @param spec - Observation periods, outcome ends and publication dates on one ordinal grid, validation origins, holdout names and gap in periods.
-   * @returns Original training and validation row positions and exclusions for each cutoff.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply nonempty `rows` with unique entity and decision period pairs on one integer grid. Set `through` to the last outcome period and `available` to its release period or null if pending. List strictly increasing `origins` through the inclusive scoring cutoff `as_of`, or [] for refit alone. Training ends at origin minus one minus `gap` (default zero). Optional positive `window` limits history in periods. Optional `holdouts` exclude named entities from training and validation.
+   * @returns Zero-based input indices for training, purged, validation and pending rows per origin, plus all reserved rows and a final refit partition through `as_of` without the gap. Empty partitions are allowed.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for empty or duplicate decisions, dates violating period <= through <= available, unknown or repeated holdouts, invalid origins, gap or window, or excessive workspace.
+   * @see Hyndman and Athanasopoulos (2021). Forecasting: Principles and Practice, 3rd ed. https://otexts.com/fpp3/
    */
   readonly folds: typeof wasm.folds;
   /**
    * Select a ridge, lasso or elastic net regression on ordered validation folds.
-   * @param spec - Row-aligned predictors and outcomes, fold settings, mixing fraction from zero for ridge to one for lasso, penalties and training-only imputation choice.
-   * @returns Validation errors and a refitted model with original-unit coefficients and training transformations.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply a `folds` specification in `splits` with one `x` row and `y` value per split record, including holdouts. List distinct predictor names in column order and omit the intercept. Use original units. Only unused responses may be null. Set `impute` (default false) to fill null predictors with training means. Set `alpha` from zero (ridge) to one (lasso) and supply strictly decreasing positive `lambdas` on standardized slopes with the response unscaled. Use one penalty without validation origins.
+   * @returns Partitions and refitted path with zero-based `selected` index minimizing equal-fold average validation MSE, preferring stronger penalties on ties. The selected model stores original-unit coefficients and any fitted imputation means.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for invalid splits, labels, shapes, missing required values, empty training columns, fewer than two training outcomes, empty validation folds, invalid penalties, nonconvergence or numerical failure.
+   * @see Friedman, Hastie and Tibshirani (2010). Regularization Paths for Generalized Linear Models via Coordinate Descent. https://doi.org/10.18637/jss.v033.i01
    */
   readonly penalized: typeof wasm.penalized;
   /**
    * Apply a fitted penalized regression to new observations.
-   * @param spec - Saved model, matching column names and new rows in training units. Missing cells require fitted imputation.
-   * @returns Predictions in response units in input order.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply the selected `model` from `penalized`, its `names` in exact training order and one or more `x` rows in original predictor units without an intercept. Null predictors require saved training means.
+   * @returns One conditional mean per row in `mean`, in response units and input order. Saved imputation means stay fixed.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for invalid model coefficients or means, mismatched names or row widths, empty observations, missing predictors without imputation or arithmetic overflow.
    */
   readonly predictPenalized: typeof wasm.predictPenalized;
   /**
    * Test whether residuals from one forecast contain information from another.
-   * @param spec - Frozen forecasts, matched release history and named models on a common fiscal ordinal schedule.
-   * @returns Directional regression estimates and evidence for each matched sample, including Holm step-down `adjusted_p_value` across each group's available tests. Unverified depths suppress inference.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Set `evaluation` to an `evaluateForecasts` archive with at least two distinct models in comparison order, scheduled predictions and actuals in common target units. Release policy and inclusive `as_of` day since 1970-01-01 determine the response. Identify base releases known at issue for inference. All pairs use the dates matched across every model, independent of loss choice and cohort bootstrap.
+   * @returns For each ordered pair, regress actual minus baseline on a constant and challenger minus baseline. The slope test uses Bartlett HAC with verified depth minus one lags and reports raw and within-group Holm probabilities. Inspect `unavailable` for unsupported tests even when coefficients exist.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed forecast records, inconsistent dates or release references, excessive work or overflow in matched errors.
+   * @see Harvey, Leybourne and Newbold (1998). Tests for Forecast Encompassing. https://doi.org/10.1080/07350015.1998.10524759
+   * @see Holm (1979). Step-down procedure. https://www.jstor.org/stable/4615733
    */
   readonly encompassing: typeof wasm.encompassing;
   /**
    * Identify models retained by a range test for equal predictive accuracy.
-   * @param spec - Named forecasts, outcomes, confidence level and block bootstrap settings. Block lengths count consecutive origins.
-   * @returns Model elimination sequence and retained competitors on matched dates, or reasons the test is unavailable.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Set coverage `level` in (0, 1) and supply an `evaluateForecasts` archive in `evaluation` with at least two models, absolute (default) or squared loss and a mandatory moving-block `bootstrap`. Use an unsigned 32-bit seed, at least two replications and positive `block_length` in fiscal periods covering the common verified depth. Require consecutive matched origins spanning at least two blocks per group.
+   * @returns Sequential studentized range tests and surviving names in input order. Every step uses the same dates. Ties follow input pair order. Gaps, unsupported depth, too few blocks or unresolved losses yield an empty retained list and an `unavailable` reason.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for invalid forecast archives, missing or invalid bootstrap settings, invalid coverage, excessive work or arithmetic overflow.
+   * @see Hansen, Lunde and Nason (2011). The Model Confidence Set. https://doi.org/10.3982/ECTA5771
    */
   readonly modelConfidenceSet: typeof wasm.modelConfidenceSet;
   /**
    * Estimate asymmetric forecast bounds from comparable earlier errors.
-   * @param spec - A forecast archive for one model, current schedule identifier, comparable month masks and lags, window and minimum sample sizes.
-   * @returns Original and calibrated intervals in outcome units with support counts and missing-result reasons.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply a one-model `archive` without bootstrap, `as_of` equal to the current cutoff in days since 1970-01-01, the current `schedule_id`, one `vintages` record per schedule and `2 <= min_errors <= window`. Prior outcomes must match issuer, target, units, scenario, slot, cohort, horizon and post-close status. Require verified base releases at equal step depth, matching feed names, three-month masks and positive quarterly lags, and uncrossed quantiles with matching tail availability. Without P10 and P90 the point supplies both endpoints.
+   * @returns Original forecast, optional central 80% adjusted bounds in target units, and paired zero-based schedule `rows` and `actual_rows`, oldest first. An ineligible current forecast, insufficient support or a crossing adjustment yields null `adjusted` and an `unavailable` reason.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed archives, a missing current attempt, invalid windows, inconsistent cutoffs, missing vintage records, duplicate feed names or arithmetic overflow.
+   * @see Hyndman and Fan (1996). Sample Quantiles in Statistical Packages. https://robjhyndman.com/publications/quantiles/
    */
   readonly recalibrate: typeof wasm.recalibrate;
   /**
    * Measure signal decay against benchmark returns across holding horizons.
-   * @param spec - Dated security signals and decimal returns, benchmark and exit information, and holding horizons in periods.
+   * @param spec - Supply dated signals in names order, including membership as known at each decision. Select one signal for sorting. Use simple decimal returns of at least -1 for securities, benchmark and cash, including exit proceeds in the last security return. The latest return revisions and exits available by as_of determine outcomes. Specify distinct positive horizons and distinct nonnegative entry delays in periods, at least two quantiles and level in (0, 1). Missing returns leave outcomes unavailable and never imply an exit.
    * @returns Correlations, bucket returns and slopes by horizon. Terminal proceeds earn cash after exit. Arithmetic excess returns can fall below -1. Automatic Parzen inference uses a Student approximation and requires 16 disjoint holding windows, six effective date blocks and more dates than the bandwidth. Unsupported tests are null with a reason.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws when names, release dates or vintages conflict, an exit repeats, a return is below -1 or the horizons, delays, quantiles or confidence level are invalid. Also throws if compounding or cross-sectional estimates exceed numerical range.
+   * @see Fama and MacBeth (1973). Risk, Return, and Equilibrium: Empirical Tests. https://doi.org/10.1086/260061
    */
   readonly evaluateSignals: typeof wasm.evaluateSignals;
   /**
@@ -3635,212 +3674,266 @@ export interface EconNamespace {
    *
    * Free-function twin of Python `EvaluateSignalsFit.to_arrow` (Rust
    * `EvaluateSignalsFit::to_table`).
-   * @param fit - `EvaluateSignalsFit` returned by `evaluateSignals`.
-   * @returns `TableEnvelope` with columns `horizon`, `delay`, `dates`, `ic`, `rank_ic`, `bottom`, `top`, `spread` (decimal returns per holding period) and `spread_p_value`; absent estimates are `null`.
+   * @param fit - `EvaluateSignalsFit` returned by `evaluateSignals`. Keep the horizon summaries with their original entry delays and missing estimates.
+   * @returns `TableEnvelope` with columns `horizon`, `delay`, `dates`, `ic`, `rank_ic`, `bottom`, `top`, `spread` (decimal returns per holding period) and `spread_p_value`; missing estimates are `null`. Rows follow requested horizon order, then ascending delay.
+   * @throws TypeError - The fit must be a plain object. Arrays and JSON strings are invalid.
    * @throws Error - Throws if `fit` does not match the `EvaluateSignalsFit` schema.
    */
   readonly signalsTable: typeof wasm.signalsTable;
   /**
    * Measure abnormal returns around issuer announcements.
-   * @param spec - Ordered trading sessions, aligned decimal market and issuer returns, announcement dates and estimation and event windows in sessions.
-   * @returns Daily and cumulative abnormal returns, their mean and overlap diagnostics. The mean test, standard error and bounds are null with a reason in unavailable when issuer and date clusters or the original return precision cannot resolve the variance.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply strictly increasing trading sessions and aligned market and issuer simple decimal total returns of at least -1. Use null for a missing issuer return. Map each announcement to the first affected session, moving after-close news to the next session. Use at least three estimation sessions, a nonnegative gap before the event window, nonnegative before and after counts around the announcement and level in (0, 1).
+   * @returns Daily abnormal returns and their sums in decimals by issuer and announcement. The mean includes overlapping complete windows. Missing observations invalidate affected windows. If issuer and session clusters or return precision cannot resolve variance, inference fields are null and unavailable gives the reason.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws when issuers or announcements within an issuer repeat, a session is unknown, no event is supplied or the returns, windows or confidence level are invalid. Also throws if market-model fitting or cumulative abnormal returns exceed numerical range.
+   * @see MacKinlay (1997). Event Studies in Economics and Finance. https://ideas.repec.org/a/aea/jeclit/v35y1997i1p13-39.html
    */
   readonly eventStudy: typeof wasm.eventStudy;
   /**
    * Tabulate an event study: one row per announcement.
    *
    * Free-function twin of Python `econ.event_study_table` (Rust `EventStudyFit::to_table`).
-   * @param fit - `EventStudyFit` returned by `eventStudy`.
-   * @returns `TableEnvelope` with columns `issuer`, `session`, `overlaps`, `alpha` and `beta` (market model), `car` (cumulative abnormal return, decimal) and `unavailable`; absent estimates are `null`.
+   * @param fit - `EventStudyFit` returned by `eventStudy`. Include announcements without an estimate so their exclusion reasons remain visible.
+   * @returns `TableEnvelope` with columns `issuer`, `session`, `overlaps`, `alpha` and `beta` (market model), `car` (cumulative abnormal return, decimal) and `unavailable` (reason for exclusion from the mean). Rows follow asset and announcement order. Missing estimates are `null`.
+   * @throws TypeError - The fit must be a plain object. Arrays and JSON strings are invalid.
    * @throws Error - Throws if `fit` does not match the `EventStudyFit` schema.
    */
   readonly eventStudyTable: typeof wasm.eventStudyTable;
   /**
    * Test return predictability with persistent predictors and evaluate historical forecasts.
-   * @param spec - N additive decimal returns, N+1 consecutive predictor rows, holding horizon in periods and zero-based first_forecast origin. Use log returns for multi-period growth.
-   * @returns Full-sample IVX estimates, direct OLS forecasts and historical means. A perfect or numerically unresolved historical-mean benchmark leaves out_of_sample_r2 null with a reason in comparison_unavailable. Dated forecasts remain available.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - For N additive decimal returns supply N+1 consecutive integer periods and finite x rows with p named columns (p >= 1). Row i is frozen before return i. Use log returns for multi-period growth. For positive horizon h in periods choose the zero-based first_forecast origin from h + p + 1 through N - h.
+   * @returns Full-sample IVX estimates for inference and expanding-window direct OLS forecasts against historical means. The unavailable field explains missing IVX uncertainty. A perfect or unresolved benchmark leaves out_of_sample_r2 as null with a separate reason in comparison_unavailable.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws when the calendar has gaps, predictor rows or names are invalid, forecast windows lack support or the instruments or training design lose rank. Also throws if IVX estimation or forecast error calculations exceed numerical range.
+   * @see Kostakis, Magdalinos and Stamatogiannis (2023). Taking Stock of Long-Horizon Predictability Tests: Are Factor Returns Predictable?. https://doi.org/10.1016/j.jeconom.2022.10.009
    */
   readonly predictive: typeof wasm.predictive;
   /**
    * Tabulate the walk-forward forecasts of a predictive test: one row per origin.
    *
    * Free-function twin of Python `econ.predictive_table` (Rust `PredictiveFit::to_table`).
-   * @param fit - `PredictiveFit` returned by `predictive`.
-   * @returns `TableEnvelope` with columns `origin`, `target`, `training`, `forecast` (direct OLS), `benchmark` (expanding historical mean) and `actual` (realized sum), in additive return units, oldest origin first.
+   * @param fit - `PredictiveFit` returned by `predictive`. Keep the stored forecasts and expanding historical benchmarks paired by forecast origin.
+   * @returns `TableEnvelope` with columns `origin`, `target`, `training`, `forecast` (direct OLS), `benchmark` (expanding historical mean) and `actual` (realized sum), oldest origin first. The last three columns use additive return units.
+   * @throws TypeError - The fit must be a plain object. Arrays and JSON strings are invalid.
    * @throws Error - Throws if `fit` does not match the `PredictiveFit` schema.
    */
   readonly predictiveTable: typeof wasm.predictiveTable;
   /**
    * Estimate sector effects and partially pooled issuer intercepts by restricted maximum likelihood.
-   * @param spec - Complete observations with stable sector labels and exogenous predictors in consistent units. Include repeated observations and issuer contrasts within sectors.
-   * @returns Fixed slopes, squared outcome variances and shrunken issuer effects. The random.competitors list reports other minima within two criterion units that change an offset by at least 0.1 residual standard deviations.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Give complete rows with a nonblank issuer ID, one stable sector per issuer, finite outcome `y` and finite predictor vector `x` in unique `names` order. Omit the intercept and use empty names and predictors for sector means alone. Optional `interactions` lists distinct predictors with sector-specific slopes and requires multiple sectors. Omit it for common slopes. Include repeated observations, more issuers than sectors and more rows than fixed coefficients.
+   * @returns Fixed coefficients in `terms` order, issuer and residual variances in squared outcome units and shrunken issuer offsets in outcome units. The `random.competitors` list reports other minima within two criterion units that change an offset by at least 0.1 residual standard deviations.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or sector assignments conflict, interaction labels are invalid, support or rank is insufficient, or the restricted likelihood minimum cannot be resolved within the search budget. Also throws if the estimated variances or issuer effects overflow.
+   * @see Bates, Mächler, Bolker and Walker (2015). Fitting Linear Mixed-Effects Models Using lme4. https://doi.org/10.18637/jss.v067.i01
    */
   readonly mixedEffects: typeof wasm.mixedEffects;
   /**
    * Predict outcomes for established and unseen borrowers under partial pooling.
-   * @param spec - Live or serialized mixed fit, one predictor row in training order, issuer name and represented sector. Retain the fitted sector for a known issuer.
-   * @returns Population and conditional means in outcome units. Unseen issuers receive the population mean without an issuer offset.
-   * @throws Error - Throws for invalid labels, sectors, dimensions or estimates, including issuer weights inconsistent with counts and variances at the precision of the 12-digit examples.
+   * @param spec - Pass the complete `mixedEffects` result as `fit`, preserving its coefficient order and issuer effects. Match the training `names` exactly and supply one finite predictor vector `x` in that order and units without intercept or interactions. Give a nonblank issuer ID and a represented sector. A known issuer must retain its fitted sector.
+   * @returns Population and conditional means in outcome units. For a known issuer, `offset` is the fitted adjustment, possibly zero. For an unseen issuer it is null and both means coincide.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or labels, sectors, dimensions or fitted values are invalid. Also throws if issuer weights disagree with counts and variances at the precision of the 12-digit examples or if adding the issuer offset overflows.
+   * @see Bates, Mächler, Bolker and Walker (2015). Fitting Linear Mixed-Effects Models Using lme4. https://doi.org/10.18637/jss.v067.i01
    */
   readonly predictMixed: typeof wasm.predictMixed;
   /**
    * Search a regression history for changes in fitted coefficients.
-   * @param spec - Chronological responses and design rows, minimum segment support and bootstrap settings for the trimmed scan.
-   * @returns Estimated change locations, segment fits and search-adjusted evidence.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Give consecutive period ordinals, finite first-release outcomes `y` and one `x` row per period in `names` order. Omit the intercept and use empty rows for a change in mean. Supply nondecreasing publication days `available` and inclusive cutoff `as_of`, both in days since 1970-01-01. Require `min_segment` above the coefficient count including the intercept, and enough visible rows for `max_breaks + 1` segments with at least one break allowed. Choose sequential false alarm probability `alpha` in (0, 1). Supply at least two Gaussian bootstrap replications and an unsigned 32-bit seed for the single-look test.
+   * @returns BIC by break count, first period of each new segment in the selected partition, intercept-first coefficients, CUSUM and a bootstrap p-value for the best single split. The separate sequential monitor reports the first alert in `alarm`, or null if none.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or periods have gaps, releases are out of order, the cutoff leaves too few rows, a segment lacks rank, a partition has zero residual variance or the search exceeds its budget. Also throws if the bootstrap F statistic cannot be represented.
+   * @see Bai and Perron (2003). Computation and Analysis of Multiple Structural Change Models. https://doi.org/10.1002/jae.659
    */
   readonly breaks: typeof wasm.breaks;
   /**
    * Estimate asymmetric responses to increases and decreases in economic drivers.
-   * @param spec - Ordered outcome and predictor levels with autoregressive and distributed lag orders measured in periods.
-   * @returns Signed response paths, symmetry tests and supported long-run effects in outcome units per driver unit.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Use consecutive fiscal quarter ordinals in `periods` (Q1 divisible by four). Supply one outcome `y` per quarter, using null before release. Missing outcomes exclude affected lags without closing gaps. Supply complete finite driver levels in rows of `x` in `dynamics.names` order, with both increases and decreases. Set `dynamics.orders` to unique pairs of nonnegative lag counts `p` (outcomes) and `q` (last driver lag, zero for current only). Optional `dynamics.seasonal` adds quarterly indicators, off by default. Set `horizon` in quarters, zero for impact only. The first supplied quarter anchors the signed sums and sample window. Slice the histories before calling `nardl` to change the window. It ignores `dynamics.start`.
+   * @returns Stable equation selected by BIC and signed responses to permanent +1 and −1 steps per driver, from impact through the horizon in outcome units. Symmetry tests condition on the selected order. Check driver warnings for unavailable tests or long-run effects.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or the calendar has gaps, drivers are incomplete, no outcome has been released, no stable identified lag order fits or the requested path is too large. Also throws if accumulating signed changes or propagating the response path overflows.
+   * @see Shin, Yu and Greenwood-Nimmo (2014). Modelling Asymmetric Cointegration and Dynamic Multipliers in a Nonlinear ARDL Framework. https://doi.org/10.1007/978-1-4899-8008-3_9
    */
   readonly nardl: typeof wasm.nardl;
   /**
    * Estimate a dynamic panel by Arellano–Bond difference GMM.
-   * @param spec - Issuer and period keys, outcomes, regressors, instrument lag bounds and estimation settings. Gaps remain missing.
-   * @returns Lag and driver slopes, instrument counts, raw sampling covariance and specification tests. A standard error is null if deleting one issuer removes identification of that term. See uncertainty_unavailable for the affected names and reasons.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply one finite level `y` per unique integer entity and period, in any row order. Flatten strictly exogenous levels `x` by row in `names` order. Exclude the constant and automatic `lag_y`. Use empty names and data without controls. Gaps restart histories. Require `2 <= min_lag <= max_lag` below the row count, with a continuous history reaching the last lag. Contributing issuers must outnumber instruments. Level instruments collapse by lag. Set `two_step` to true for efficient weighting with Windmeijer correction or false for one step without correction. Use `systemGmm` for independent choices.
+   * @returns Slopes, issuer-robust covariance, instrument counts and differenced residuals in entity-period order. Use `rows` to locate original inputs. Hansen inference requires an overidentified two-step fit. If deleting an issuer loses identification, affected standard errors are null with reasons in `uncertainty_unavailable`.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or keys repeat, the lag window lacks support, instruments outnumber or equal contributing issuers, or the moment covariance or design is singular. Also throws if the covariance, serial test or Hansen statistic overflows.
+   * @see Arellano and Bond (1991). Some Tests of Specification for Panel Data: Monte Carlo Evidence and an Application to Employment Equations. https://doi.org/10.2307/2297968
+   * @see Windmeijer (2005). A finite sample correction for the variance of linear efficient two-step GMM estimators. https://doi.org/10.1016/j.jeconom.2004.02.005
    */
   readonly dynamicPanel: typeof wasm.dynamicPanel;
   /**
    * Estimate nonparametric survival and cumulative incidence with competing exits.
-   * @param spec - Dated risk histories with observed exit causes and censoring. Use one time grid and one risk population.
-   * @returns Risk counts, survival and cause-specific cumulative probabilities by period.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Use population borrower with default alone, or facility with distinct causes from default, maturity, refinancing and prepayment. Supply one history per issuer (and loan ID for facilities), one-based entry age and consecutive quarter ordinals through first exit. Set x to [], known before period and available at or after period. Training stops before the first outcome released after as_of. A final observed non-exit counts as censored.
+   * @returns Risk and censoring counts by age, conditional hazards, survival and cumulative incidence in cause order. Probabilities condition on survival to the earliest observed age. Histories with no released first quarter count as pending.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws when an entity repeats, ages are disconnected, timing or causes are invalid, observations continue after exit or no quarter is resolved by the cutoff.
+   * @see Aalen and Johansen (1978). An Empirical Transition Matrix for Non-Homogeneous Markov Chains Based on Censored Observations. https://www.math.ku.dk/bibliotek/arkivet/preprints-fra-ims/1977/preprint_1977_-_no_6_aalen__odd__johansen__s_ren_-_an_empirical_transition_matrix_for_non-homogeneous---.pdf
    */
   readonly survival: typeof wasm.survival;
   /**
    * Fit conditional exit probabilities for borrowers or individual facilities.
-   * @param spec - At-risk observations, outcome causes and predictors available at the start of each period. Keep borrower and facility histories separate.
-   * @returns Multinomial hazard coefficients and estimation diagnostics relative to continued exposure.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply a survival sample with one finite x row per quarter in names order, known before the quarter. Set duration to include log age in quarters. Use nonnegative ridge on the raw slopes (zero disables shrinkage). For fixed-term facilities, set positive maturity_age in quarters and include maturity and at least one other cause. Omit maturity_age to estimate every exit.
+   * @returns Log odds relative to continued exposure. Rows follow cause order, excluding deterministic maturity. Each row lists the intercept, named slopes and optional log-age slope. Counts start with continued exposure and include all causes.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws when histories violate release or term rules, predictors do not match names, training lacks a reference outcome or fitted cause, or unpenalized outcomes are separated. Also throws if the hazard optimizer fails to converge or fitted scores exceed finite range.
+   * @see Heyard et al. (2019). Dynamic clinical prediction models for discrete time-to-event data with competing risks. https://doi.org/10.1002/bimj.201700259
    */
   readonly competingRisks: typeof wasm.competingRisks;
   /**
    * Accumulate conditional hazards along a future predictor path.
-   * @param spec - A fitted hazard model and ordered scenario predictors in training units for each projection period.
-   * @returns Conditional exit probabilities, survival and cumulative incidence for each cause.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply a competingRisks fit, a nonblank scenario and one-based entry age in quarters no later than any fixed maturity. Repeat the fitted names and provide one finite x row per future quarter in those units and order. Omit the intercept and log age from x. Use empty rows if there are no named predictors.
+   * @returns Conditional hazards, survival and cumulative incidence as fractions in fitted cause order, starting at step one. At fixed maturity, remaining exposure pays off. Later hazards and survival are zero.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws when the fitted counts or coefficients are invalid, the scenario is blank, the opening age is invalid or the predictor path is empty, nonfinite or misaligned. Also throws if a projected logit score exceeds finite range.
+   * @see Heyard et al. (2019). Dynamic clinical prediction models for discrete time-to-event data with competing risks. https://doi.org/10.1002/bimj.201700259
    */
   readonly predictSurvival: typeof wasm.predictSurvival;
   /**
    * Combine borrower default and survivor-only loan exits for an open facility.
-   * @param spec - Matching issuer and owner, loan ID, first risk quarter ordinal, one-based opening age and term in quarters. Both paths use the same origin, scenario and horizon. Supply default alone for the borrower and refinancing then prepayment for the facility, conditional on borrower survival before contractual maturity. Probabilities are fractions.
+   * @param spec - Matching issuer and owner, loan ID, first risk quarter ordinal, one-based opening age and term in quarters. Set entry to borrower as_of + 2 - start and at most maturity_age. Both paths use the same origin, scenario and horizon. Supply default alone for the borrower and refinancing then prepayment for the facility, conditional on borrower survival before contractual maturity. Probabilities are fractions.
    * @returns Quarterly exposure and cumulative incidence in default, maturity, refinancing and prepayment order. Default takes precedence at maturity. Exposure remains zero after payoff.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for inconsistent identifiers, ages, dates, cause order, path dimensions or probabilities.
+   * @see Underlying survival model from Heyard et al. (2019). Dynamic clinical prediction models for discrete time-to-event data with competing risks. https://doi.org/10.1002/bimj.201700259
    */
   readonly facilityPath: typeof wasm.facilityPath;
   /**
    * Compare survival predictions with observed events and censored histories.
-   * @param spec - Dated probability forecasts and follow-up through the scoring cutoff with issuer identifiers for repeated observations.
-   * @returns Horizon-specific calibration and discrimination with censoring and support diagnostics.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Use one risk population and cause, a positive horizon in quarters and one probability per risk entity and origin. Borrower forecasts require `default`. Keep censored records and consistent event histories across origins. An observation enters only when `origin + horizon <= as_of` and `available <= as_of`, using quarter ordinals.
+   * @returns Mature and pending counts, calibration, discrimination and issuer uncertainty. Events precede censoring at a tied close. The forecast mean includes mature censored rows. Missing censoring support withholds outcome scores. Inspect `warnings` for missing scores and standard errors.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws when a probability or follow-up length is out of range, an entity and origin repeat, training uses future data, release precedes follow-up or first exits conflict. Also throws if the forecast mean or censoring-adjusted scores overflow.
+   * @see Van Geloven et al. (2022). Validation of prediction models in the presence of competing risks: a guide through modern methods. https://doi.org/10.1136/bmj-2021-069249
    */
   readonly evaluateSurvival: typeof wasm.evaluateSurvival;
   /**
    * Estimate ordered borrower grade changes conditional on survival.
-   * @param spec - Borrower observations, surviving grades ordered best to worst, starting grades, predictors and training cutoff.
-   * @returns Ordered probit slopes, grade thresholds and estimation evidence.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - List 2 to 32 performing grades from best to worst. Supply one row per issuer and origin quarter with zero-based start and finite x in names order. The starting grade enters automatically. Pair the next grade end (default follows the last grade) with available at or after origin + 1, or omit both. Only survivors released by as_of enter estimation. Set nonnegative ridge on standardized slopes, zero for no penalty.
+   * @returns Ordered probit slopes in original units, starting grade first, increasing cutpoints, zero-based training indices and counts of excluded defaults and pending outcomes.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws when borrower histories conflict, predictors are incomplete, an ending grade lacks surviving observations or the design lacks support. Also throws if the probit optimizer fails to converge or scores lose precision in the original units.
+   * @see Nickell, Perraudin and Varotto (2001). Stability of ratings transitions. https://www.bankofengland.co.uk/-/media/boe/files/working-paper/2001/stability-of-ratings-transitions.pdf
    */
   readonly migration: typeof wasm.migration;
   /**
    * Project rating probabilities with an absorbing default state.
-   * @param spec - Fitted grade model and future paths with matching borrower population and default probabilities in decimal units.
-   * @returns Transition probabilities by horizon including default.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply a migration fit and one finite x row per future quarter, in fitted names order and units. Use a borrower default_risk path from predictSurvival with matching as_of quarter, nonblank scenario and horizon. Its only cause must be default. Use conditional hazards in [0, 1] shared across performing grades.
+   * @returns Cumulative transition matrices starting at one quarter. Rows index original grades, columns index horizon grades and default is last on both axes and absorbing.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws when the fit, labels, exposures or path dimensions disagree, or survival is inconsistent with the default hazards. Also throws if projection loses probability mass or a grade score exceeds finite range.
+   * @see Nickell, Perraudin and Varotto (2001). Stability of ratings transitions. https://www.bankofengland.co.uk/-/media/boe/files/working-paper/2001/stability-of-ratings-transitions.pdf
    */
   readonly predictMigration: typeof wasm.predictMigration;
   /**
    * Evaluate frozen rating forecasts against matured borrower outcomes.
-   * @param spec - Grade distributions, observed transitions and issuer identifiers on the same ordered rating scale.
-   * @returns Transition counts, probabilistic scores and calibration diagnostics.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply 2 to 32 performing grades, best first, and one forecast per issuer and origin quarter. Use zero-based start and end indices and probabilities summing to one with default last. Set a positive horizon in quarters. Supply end and available together, with release at or after origin + horizon. Only outcomes released by as_of enter scores.
+   * @returns Observed and expected counts by starting and ending grade, scored row indices, Brier loss with issuer-clustered uncertainty, log loss in nats and downgrade AUC. A zero probability on a realized grade increments impossible and leaves log_loss as null. AUC requires both classes.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws when grade histories conflict, a decision repeats, a release precedes maturity or the probability vector is invalid. Also throws if losses or clustered uncertainty cannot be represented.
+   * @see Brier (1950). Verification of Forecasts Expressed in Terms of Probability. https://journals.ametsoc.org/view/journals/mwre/78/1/1520-0493_1950_078_0001_vofeit_2_0_co_2.xml
    */
   readonly evaluateMigration: typeof wasm.evaluateMigration;
   /**
    * Estimate responses at successive horizons after a dated shock.
-   * @param spec - Dated observations, shock and outcome units, lags, horizons and inference settings. Supply the current state on each row. Rust uses the preceding period.
-   * @returns Horizon-specific responses per unit shock, sample support and uncertainty. Unsupported tests and bands are null with a reason.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Give one row per observed integer period in any order, using consistent units throughout. Each row needs a finite shock and outcome. Keep predetermined controls in the same order, excluding intercept and automatic lags. Supply an instrument for every row for IV or omit throughout. Optional current states on every row split responses by the preceding period’s state. In the nested `spec`, choose distinct nonnegative calendar horizons, past shock and outcome lag count, level in (0, 1) and Bartlett bandwidth below row count. Set `cumulative` to sum outcome increments from impact through each horizon. Gaps exclude incomplete paths. For simultaneous bands, request circular bootstrap blocks longer than every horizon with at least two draws. Keep blocks at most half the date range and level at most B / (B + 1) for B draws.
+   * @returns Responses in outcome units per unit shock, conditional on the controls. Each horizon and state reports retained rows and pointwise inference. Unsupported estimates and bands carry reasons. Failure of joint support preserves marginal results.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or periods repeat, data columns are inconsistent, or horizon, lag, confidence or bootstrap settings are invalid. Also throws if the cumulative outcome or a simultaneous confidence bound overflows.
+   * @see Jordà (2005). Estimation and Inference of Impulse Responses by Local Projections. https://doi.org/10.1257/0002828053828518
    */
   readonly localProjection: typeof wasm.localProjection;
   /**
    * Estimate responses to shocks across issuers with fixed effects.
-   * @param spec - Labelled panel observations on a common period grid, shocks, controls and projection settings. Supply the current state on each row. Rust uses the preceding period.
-   * @returns Responses in outcome units per shock unit and dependence-aware inference by horizon. Unsupported tests and bands are null with a reason.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply one integer code in `entities` for each input row. Use unique entity-period pairs in any order and consistent units across issuers. Each row needs a finite shock and outcome. Keep predetermined controls in the same order, excluding intercept and automatic lags. Supply an instrument for every row for IV or omit throughout. Optional current states on every row split responses by the preceding period’s state. In the nested `spec`, choose distinct nonnegative calendar horizons, past shock and outcome lag count, level in (0, 1) and Bartlett bandwidth below row count. Set `cumulative` to sum outcome increments from impact through each horizon. Gaps exclude incomplete paths. For simultaneous bands, request circular bootstrap blocks longer than every horizon with at least two draws. Keep blocks at most half the date range and level at most B / (B + 1) for B draws.
+   * @returns Issuer fixed-effects responses in outcome units per unit shock. Scores are pooled by date before HAC estimation. Each horizon and state reports retained rows and pointwise inference. Unsupported estimates and bands carry reasons. Failure of joint support preserves marginal results.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or entity codes are misaligned, entity-period keys repeat, data columns are inconsistent, or horizon, lag, confidence or bootstrap settings are invalid. Also throws if the cumulative outcome or a simultaneous confidence bound overflows.
+   * @see Driscoll and Kraay (1998). Consistent Covariance Matrix Estimation with Spatially Dependent Panel Data. https://doi.org/10.1162/003465398557825
    */
   readonly panelProjection: typeof wasm.panelProjection;
   /**
    * Estimate monthly latent factors from staggered monthly and quarterly releases.
-   * @param spec - Series names, measurement rules, release dates, month ordinals, cutoff, factor count and convergence controls.
-   * @returns Fitted loadings, factor dynamics and states using the selected vintage.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply ordered series with distinct names and aggregation monthly, stock, sum, average or growth. Quarterly observations use month 3q + 2 for quarter q. Growth uses unannualized decimal log changes. Include pending months on the inclusive `first_month` to `last_month` grid of at least three months. Each release has a unique ID, series name, month, finite value and publication day `available` since 1970-01-01. The latest release through the inclusive cutoff wins. Require a positive factor count below the monthly indicator count, at least `factors + 2` visible cells per series, positive `max_iterations` and relative likelihood tolerance in (0, 1).
+   * @returns Loadings, persistence, residual variances and monthly filtered and smoothed states at the selected vintage. The flat `source_ids` array follows month then series order, with null for missing cells. Smoothing uses later observations visible at the cutoff.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or a release ID or dated revision repeats, a series or quarter end is invalid, the grid or rank lacks support, or a visible series is constant. Also throws if EM exhausts its iteration budget or the measurement variance is numerically unresolved.
+   * @see Bańbura and Modugno (2014). Maximum likelihood estimation of factor models on datasets with arbitrary pattern of missing data. https://doi.org/10.1002/jae.2306
+   * @see Mariano and Murasawa (2003). A new coincident index of business cycles based on monthly and quarterly series. https://doi.org/10.1002/jae.695
    */
   readonly dynamicFactor: typeof wasm.dynamicFactor;
   /**
    * Estimate a target from the information available at a supplied cutoff.
-   * @param spec - Mixed-frequency factor specification, target series name and target month ordinal. Quarter ends use month three of the quarter.
-   * @returns Target estimate and conditional variance in original and squared units with release evidence.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Use a `dynamicFactor` specification as `model` with the pending period included. Give the exact declared series name as `target` and its reference `month` within the grid, using month 3q + 2 for quarter q. The inclusive `model.cutoff` is a publication day since 1970-01-01.
+   * @returns Target estimate and conditional variance in original and squared units, plus the fitted model. If already published by the cutoff, the target uses its observed value with zero variance and the release ID in `observed_id`. Otherwise that ID is null.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or the model has invalid releases or insufficient support, the target is unknown, or the month is outside the grid or incompatible with its aggregation. Also throws if factor fitting fails to converge or the conditional variance cannot be resolved.
+   * @see Giannone, Reichlin and Small (2008). Nowcasting: The real-time informational content of macroeconomic data. https://doi.org/10.1016/j.jmoneco.2008.05.010
    */
   readonly factorNowcast: typeof wasm.factorNowcast;
   /**
    * Explain a factor nowcast revision between two vintages.
-   * @param spec - Target nowcast request and earlier information cutoff in the same release calendar.
-   * @returns Changes attributable to historical revisions, incoming observations and model refitting in target units.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Give a `nowcast` request containing the target, reference month, archive and current cutoff. Set `previous_cutoff` to a strictly earlier day since 1970-01-01. Both inclusive cutoffs must support factor estimation on the same archive.
+   * @returns Prior and current estimates, revisions at fixed parameters, news from newly visible observations and the remaining refit effect in target units. Contributions follow reference month then series order.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or cutoffs are reversed or equal, the target or archive is invalid, or either vintage lacks enough observations. Also throws if factor estimation fails to converge or the contributions cannot be reconciled numerically.
+   * @see Bańbura and Modugno (2014). Maximum likelihood estimation of factor models on datasets with arbitrary pattern of missing data. https://doi.org/10.1002/jae.2306
    */
   readonly news: typeof wasm.news;
   /**
    * Fit a two-state Markov switching regression with changing means and variances.
-   * @param spec - Chronological response levels, explanatory rows, lag count and initial training length (`train_rows`). Supports intercept-only series with `names: []`, `x: []`, `lags: 0`.
-   * @returns State estimates ordered by increasing conditional mean at training averages (variance breaking ties), expected durations in periods, transition probabilities, and predicted, filtered (non-lookahead), and retrospective smoothed (full-sample including holdout) probabilities.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply consecutive finite outcomes `y`, oldest first, and flatten known `x` by date in `names` order including initial lag dates. Exclude the automatic intercept and outcome lags. Use empty names and predictors for a pure autoregression, with zero lags for an intercept alone. For p predictors plus lags combined (at most 13), `train_rows` includes lag history and must leave between `max(8, 2*p + 6)` and 100,000 training observations after lags.
+   * @returns State coefficients, conditional variances, transitions and expected durations in periods. States are ordered by increasing mean at training-average predictors, breaking ties by variance. After training, predicted and filtered probabilities update with parameters fixed. Smoothed probabilities use all observations, including the holdout.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or predictors are misaligned, training support is insufficient, a training column is constant or the slope or row limit is exceeded. Also throws if the switching likelihood has no resolved optimum or the probability recursion fails numerically.
+   * @see Hamilton (1989). A New Approach to the Economic Analysis of Nonstationary Time Series and the Business Cycle. https://doi.org/10.2307/1912559
    */
   readonly regime: typeof wasm.regime;
   /**
    * Fit a threshold regression by searching admissible sample splits.
-   * @param spec - Ordered outcomes and threshold design, with lag and trimming constraints to preserve regime support.
-   * @returns Selected threshold, regime coefficients and fit diagnostics.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply consecutive finite `y`, oldest first, and flat row-major `x` including lag history in `names` order. Exclude the automatic intercept and outcome lags. Use empty predictors and names without controls. Set `lags` to zero for static regression or a positive autoregressive order. Supply either a full-length finite external driver with empty delays or distinct positive outcome delays without a driver. Set `trim` strictly between zero and one half for the minimum fitted fraction in each regime.
+   * @returns Minimum-loss cutoff in driver units, selected delay (null for an external driver), lower and upper coefficients, counts and residual sum of squares. State zero covers values at or below the cutoff and one covers values above it.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or driver and delay choices conflict, trimming is invalid, no full-rank split retains enough observations or the search exceeds the work limit. Also throws if the split loss overflows.
+   * @see Hansen (2000). Sample Splitting and Threshold Estimation. https://doi.org/10.1111/1468-0262.00124
    */
   readonly threshold: typeof wasm.threshold;
   /**
    * Estimate changing factor exposures with random-walk coefficients.
-   * @param spec - Ordered responses, dated predictors and prior moments. Null observations skip the update.
-   *   Supplying train_rows fits variances on that prefix. Zero process variance fixes a coefficient,
-   *   while a positive start allows estimation including a supported optimum at zero.
-   * @returns Filtered and retrospective smoothed exposures and one-step predictions with strictly positive measurement noise.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Supply one `y` per consecutive period, oldest first. Null skips the update. Flatten known finite `x` by date in `names` order, including missing-response dates. Supply a constant explicitly for an intercept. Give one initial mean and nonnegative process variance per coefficient, a flat row-major positive semidefinite initial covariance and a positive measurement variance in squared response units. Omit `train_rows` to use these variances or give a prefix length to estimate them by likelihood. Zero process variance fixes the latent coefficient over time, though its estimate may update. Positive starts allow an optimum at zero.
+   * @returns Filtered and retrospective smoothed exposures, one-step predictions in response units and predictive variances including measurement noise. Estimated variances remain fixed after training.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or the design, priors or variances are invalid, or variance fitting has over 31 changing terms, insufficient observed rows or unidentified effects. Also throws if the variance optimum or a forecast variance cannot be resolved.
+   * @see Kalman (1960). A New Approach to Linear Filtering and Prediction Problems. https://doi.org/10.1115/1.3662552
    */
   readonly dynamicRegression: typeof wasm.dynamicRegression;
   /**
    * Estimate error correction around a fitted pairwise long-run relationship.
-   * @param spec - Aligned chronological levels, deterministic terms, lag settings and forecast inputs in original units.
-   * @returns Equilibrium residuals, adjustment speed and short-run responses with forecast evidence.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Align finite dependent levels `y` and hedge levels `x` on equally spaced consecutive dates, oldest first. Use `relation.regression` of constant or trend and set `relation.lags` for the residual unit-root test. Separately set `lags` to the nonnegative number q of past changes of each series, requiring more than 3q + 4 pairs. Supply one future hedge level per step in `future_x` in the original units or an empty list for estimation only. Conditional forecasts assume weak exogeneity of the hedge.
+   * @returns Fitted relation, adjustment speed, impact of the current hedge change, lagged responses and conditional level forecasts. Forecasts are null with a reason in `unavailable` if the 5% Engle–Granger test fails to reject no cointegration or adjustment is unstable.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or the history or scenario is invalid, the relation has no intercept, lag support is insufficient or the design lacks rank. Also throws if the stability calculation or recursive level forecast fails numerically.
+   * @see Engle and Granger (1987). Co-Integration and Error Correction: Representation, Estimation, and Testing. https://doi.org/10.2307/1913236
    */
   readonly ecm: typeof wasm.ecm;
   /**
    * Estimate a reduced-rank vector error correction model.
-   * @param spec - `levels` as one row per consecutive date (oldest first) with one value per series in `system.names` order, plus the lag order, cointegrating rank and forecast horizon in periods.
-   * @returns Cointegrating relations, adjustment coefficients, short-run dynamics and level forecasts.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Give finite `levels` with one row per consecutive date, oldest first, in `system.names` order (2 to 12 distinct labels). Set `system.lags` to positive levels order p for p − 1 lagged changes. Choose `system.regression` of none, constant or trend for unrestricted deterministic terms. Set rank strictly between zero and series count and horizon in periods, zero for estimation only.
+   * @returns Cointegrating relations, adjustment coefficients, short-run dynamics and level forecasts flattened by step then series. Forecasts are null with a reason in `unavailable` if imposed rank differs from the sequential 5% trace rank or transitory dynamics are unstable.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or the rank or lag order is invalid, levels lack support, equations are rank deficient or residual covariance is not positive definite. Also throws if the eigensystem, stability calculation or forecast path cannot be resolved numerically.
+   * @see Johansen (1991). Estimation and Hypothesis Testing of Cointegration Vectors in Gaussian Vector Autoregressive Models. https://doi.org/10.2307/2938278
    */
   readonly vecm: typeof wasm.vecm;
   /**
    * Tabulate VECM level forecasts: one row per step ahead.
    *
    * Free-function twin of Python `econ.vecm_table` (Rust `VecmFit::to_table`).
-   * @param fit - `VecmFit` returned by `vecm`.
+   * @param fit - `VecmFit` returned by `vecm`. Keep the level forecasts in complete steps with one value per series in `relation.spec.names` order. Missing forecasts give no rows.
    * @returns `TableEnvelope` with columns `step` (from one) and one column per series label holding the forecast level in original units; no rows when the forecast is withheld.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `VecmFit` schema, the forecasts are not whole rows of the series, or a series is named `step`.
    */
   readonly vecmTable: typeof wasm.vecmTable;
@@ -3848,8 +3941,9 @@ export interface EconNamespace {
    * Tabulate a VAR variance decomposition: one row per horizon and response.
    *
    * Free-function twin of Python `VarFit.to_arrow` (Rust `VarFit::to_fevd_table`).
-   * @param fit - `VarFit` returned by `var`.
+   * @param fit - Complete result of `econ.var` with decimal variance shares in horizon, response, shock order.
    * @returns `TableEnvelope` with columns `horizon` (from one), `response` and one column per shock in `spec.names` order holding its decimal share of the response's forecast error variance.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `VarFit` schema, the shares are not whole horizons, or a series is named `horizon` or `response`.
    */
   readonly varFevdTable: typeof wasm.varFevdTable;
@@ -3857,8 +3951,9 @@ export interface EconNamespace {
    * Tabulate a penalized fit's path: one row per penalty, strongest first.
    *
    * Free-function twin of Python `econ.penalized_table` (Rust `PenalizedFit::to_table`).
-   * @param fit - `PenalizedFit` returned by `penalized`.
-   * @returns `TableEnvelope` with columns `lambda`, `selected`, `validation_mse` (null without validation), `objective`, `intercept` and one slope column per predictor in `model.names` order.
+   * @param fit - `PenalizedFit` returned by `penalized`. Keep the full regularization path and its selected index together. The selected model alone omits the other penalties.
+   * @returns `TableEnvelope` with columns `lambda`, `selected`, `validation_mse` (equal-fold mean in squared outcome units, null without validation), `objective`, `intercept` and one slope per predictor in `model.names` order. Coefficients use original units.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `PenalizedFit` schema, a path point does not hold one slope per predictor, or a predictor repeats a key column.
    */
   readonly penalizedTable: typeof wasm.penalizedTable;
@@ -3866,8 +3961,9 @@ export interface EconNamespace {
    * Tabulate forecast encompassing tests: one row per group and ordered model pair.
    *
    * Free-function twin of Python `econ.encompassing_table` (Rust `EncompassingFit::to_table`).
-   * @param fit - `EncompassingFit` returned by `encompassing`.
+   * @param fit - `EncompassingFit` returned by `encompassing`. Each group contains ordered baseline and challenger comparisons, including pairs for which inference was unavailable.
    * @returns `TableEnvelope` with one row per group and model pair: `group`, `baseline`, `challenger`, `intercept`, `slope`, `std_error`, `p_value`, `adjusted_p_value` (Holm within the group) and `unavailable`.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `EncompassingFit` schema.
    */
   readonly encompassingTable: typeof wasm.encompassingTable;
@@ -3875,8 +3971,9 @@ export interface EconNamespace {
    * Tabulate the elimination steps of a model confidence set.
    *
    * Free-function twin of Python `econ.model_confidence_set_table` (Rust `ModelConfidenceSetFit::to_table`).
-   * @param fit - `ModelConfidenceSetFit` returned by `modelConfidenceSet`.
+   * @param fit - `ModelConfidenceSetFit` returned by `modelConfidenceSet`. Each group supplies its own range tests in elimination order. Preserve the final stopping decision when no model was removed.
    * @returns `TableEnvelope` with one row per group and range test: `group`, `step` (from one), `statistic`, `p_value`, `adjusted_p_value` and `eliminated` (null when the test stopped).
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `ModelConfidenceSetFit` schema.
    */
   readonly modelConfidenceSetTable: typeof wasm.modelConfidenceSetTable;
@@ -3884,8 +3981,9 @@ export interface EconNamespace {
    * Tabulate the issuer effects of a mixed-effects fit.
    *
    * Free-function twin of Python `econ.mixed_effects_table` (Rust `MixedEffectsFit::to_table`).
-   * @param fit - `MixedEffectsFit` returned by `mixedEffects`.
+   * @param fit - `MixedEffectsFit` returned by `mixedEffects`. The issuer counts, shrinkage weights and offsets come from `random.effects` in training issuer order.
    * @returns `TableEnvelope` with one row per training issuer: `issuer`, `sector`, `count`, `weight` (shrinkage weight) and `offset` (outcome units).
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `MixedEffectsFit` schema.
    */
   readonly mixedEffectsTable: typeof wasm.mixedEffectsTable;
@@ -3893,8 +3991,9 @@ export interface EconNamespace {
    * Tabulate the release contributions of a nowcast news decomposition.
    *
    * Free-function twin of Python `econ.news_table` (Rust `NewsFit::to_table`).
-   * @param fit - `NewsFit` returned by `news`.
+   * @param fit - `NewsFit` returned by `news`. Each entry in `contributions` identifies a changed cell and its previous release, if any. Preserve chronological and series order.
    * @returns `TableEnvelope` with one row per changed cell: `id`, `previous_id` (null for a new observation), `surprise`, `weight` and `impact` (target units).
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `NewsFit` schema.
    */
   readonly newsTable: typeof wasm.newsTable;
@@ -3902,94 +4001,123 @@ export interface EconNamespace {
    * Tabulate the release used for each month and series of a dynamic factor fit.
    *
    * Free-function twin of Python `econ.dynamic_factor_table` (Rust `DynamicFactorFit::to_table`).
-   * @param fit - `DynamicFactorFit` returned by `dynamicFactor`.
+   * @param fit - `DynamicFactorFit` returned by `dynamicFactor`. Keep the monthly `source_ids` grid aligned with `first_month` and `names`, including empty cells for unpublished values.
    * @returns `TableEnvelope` with `month` (monthly ordinal from `first_month`) and one nullable text column per series in `names` order holding the release id.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `DynamicFactorFit` schema, the ids are not whole months, or a series is named `month`.
    */
   readonly dynamicFactorTable: typeof wasm.dynamicFactorTable;
   /**
+   * Tabulate binary logit coefficients and their stored Fisher standard errors.
+   * @param fit - Complete result of `logit` with its original labels, ridge setting and training diagnostics.
+   * @returns A `TableEnvelope` with one row per `term` in fitted order. The optional intercept `estimate` is in log odds and slopes measure log-odds changes per predictor unit. The `std_error` column uses the same units and is null when ridge penalizes slopes. An intercept-only fit retains its error.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for a malformed LogitFit, inconsistent coefficient labels, invalid training diagnostics or standard errors inconsistent with the ridge setting.
+   */
+  readonly logitTable: typeof wasm.logitTable;
+  /**
+   * Tabulate Huber regression coefficients and stored pointwise bootstrap intervals.
+   * @param fit - Complete result of `robust` with its original term order and optional bootstrap summaries.
+   * @returns A `TableEnvelope` with one row per `term`, intercept first if fitted. Each `estimate` is in original coefficient units, as are the bootstrap `std_error`, `lower` and `upper`. These three columns are null without resampling or when inference was suppressed.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for a malformed RobustFit or when term labels, estimates or bootstrap summaries are misaligned.
+   */
+  readonly robustTable: typeof wasm.robustTable;
+  /**
    * Tabulate quantile regression coefficients and bootstrap errors.
    *
-   * Free-function twin of Python `econ.quantile_table` (Rust `QuantileFit::to_table`).
-   * @param fit - `QuantileFit` returned by `quantile`.
-   * @returns `TableEnvelope` with one row per quantile and term: `quantile`, `term`, `estimate`, and the bootstrap `std_error`, `lower` and `upper` (null without a bootstrap).
-   * @throws Error - Throws if `fit` does not match the `QuantileFit` schema or the coefficients are not one value per term and quantile.
+   * The corresponding Python method is `QuantileFit.to_arrow()`.
+   * @param fit - Complete quantile result with matching quantile and term order in coefficients and any flattened bootstrap summaries.
+   * @returns `TableEnvelope` with one row per quantile and term: `quantile`, `term`, `estimate`, and the bootstrap `std_error`, `lower` and `upper` (null without a bootstrap or when inference is suppressed).
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for a malformed QuantileFit, incomplete bootstrap summaries or a mismatch between the coefficient and quantile axes.
    */
   readonly quantileTable: typeof wasm.quantileTable;
   /**
    * Tabulate coefficient estimates in original units by window end period.
-   * @param fit - Complete RollingFit record with the original ordering and units.
-   * @returns A TableEnvelope of coefficient estimates in original units by window end period.
+   * @param fit - Result of rollingLinear with one coefficient row for each entry of end_periods and one column per name.
+   * @returns One row per completed window, with end_period followed by one coefficient column per name in original units.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for a malformed RollingFit or incompatible table dimensions.
    */
   readonly rollingLinearTable: typeof wasm.rollingLinearTable;
   /**
    * Tabulate event-time effects and nullable intervals in outcome units.
-   * @param fit - Complete DidFit record with the original ordering and units.
-   * @returns A TableEnvelope of event-time effects and nullable intervals in outcome units.
+   * @param fit - Result of did containing event-time aggregates relative to each cohort’s adoption date.
+   * @returns One row per event_time with estimate, std_error, lower and upper in outcome units. Unavailable uncertainties are null.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for a malformed DidFit or incompatible table dimensions.
    */
   readonly didTable: typeof wasm.didTable;
   /**
    * Tabulate autocorrelations, covariances and pair counts by lag, starting at zero.
-   * @param fit - Complete CorrelogramFit record with the original ordering and units.
-   * @returns A TableEnvelope of autocorrelations, covariances and pair counts by lag, starting at zero.
-   * @throws Error - Throws for a malformed CorrelogramFit or incompatible table dimensions.
+   * @param fit - Complete result of correlogram with aligned pair counts, correlations and autocovariances starting at lag zero.
+   * @returns One TableEnvelope row per lag with columns lag, pairs, acf, pacf and autocovariance. The correlations are dimensionless and covariance uses squared series units.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the CorrelogramFit is malformed or the lag vectors have different lengths.
    */
   readonly correlogramTable: typeof wasm.correlogramTable;
   /**
    * Tabulate conditional variances in squared input units and standardized residuals by observation.
-   * @param fit - Complete GarchFit record with the original ordering and units.
-   * @returns A TableEnvelope of conditional variances in squared input units and standardized residuals by observation.
+   * @param fit - Complete result of `garch`. Keep the conditional variances and standardized residuals aligned by observation.
+   * @returns A TableEnvelope in input order with zero-based row, variance in squared return units and dimensionless standardized_residual.
+   * @throws TypeError - The fit must be a plain object. Arrays and JSON strings are invalid.
    * @throws Error - Throws for a malformed GarchFit or incompatible table dimensions.
    */
   readonly garchTable: typeof wasm.garchTable;
   /**
    * Tabulate two-state probabilities by modeled row, starting after the lag history.
-   * @param fit - Complete RegimeFit record with the original ordering and units.
-   * @returns A TableEnvelope of two-state probabilities by modeled row, starting after the lag history.
+   * @param fit - Complete result of `regime`. Keep the predicted, filtered and smoothed probabilities aligned from the first modeled row.
+   * @returns A TableEnvelope with zero-based `row` starting at `first`. Columns `predicted_0`, `filtered_0` and `smoothed_0` give state-zero probabilities before, after and including later readings. Matching `_1` columns cover state one.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for a malformed RegimeFit or incompatible table dimensions.
    */
   readonly regimeTable: typeof wasm.regimeTable;
   /**
    * Tabulate predicted, filtered and smoothed means in state units by period and state.
-   * @param fit - Complete KalmanFit record with the original ordering and units.
-   * @returns A TableEnvelope of predicted, filtered and smoothed means in state units by period and state.
-   * @throws Error - Throws for a malformed KalmanFit or incompatible table dimensions.
+   * @param fit - Complete result of kalman with one predicted, filtered and smoothed mean per date and state, including dates without observations.
+   * @returns A TableEnvelope ordered by zero-based period then state, with filtered, smoothed and predicted columns in state units. Only smoothing uses future observations.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the KalmanFit is malformed, the state count is zero or the mean vectors disagree with the declared dimensions.
    */
   readonly kalmanTable: typeof wasm.kalmanTable;
   /**
    * Tabulate conditional means and variances by forecast horizon, starting at one.
-   * @param fit - Complete ArimaFit record with the original ordering and units.
-   * @returns A TableEnvelope of conditional means and variances by forecast horizon, starting at one.
-   * @throws Error - Throws for a malformed ArimaFit or incompatible table dimensions.
+   * @param fit - Complete result of arima with one forecast and corresponding forecast error variance for each step ahead.
+   * @returns A TableEnvelope with horizon starting at one, forecast in original series units and variance in squared original units.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the ArimaFit is malformed or the forecast and variance vectors differ in length.
    */
   readonly arimaTable: typeof wasm.arimaTable;
   /**
    * Tabulate model errors in target units and fractional interval coverage.
-   * @param fit - Complete ForecastSummary record with the original ordering and units.
-   * @returns A TableEnvelope of model errors in target units and fractional interval coverage.
+   * @param fit - One entry from `evaluateForecasts` summaries, preserving its model score map.
+   * @returns One `TableEnvelope` row per model in score-map order with `model`, `bias` (forecast minus actual), `mae` and `rmse` in target units and fractional `coverage` (null without interval scores).
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for a malformed ForecastSummary or incompatible table dimensions.
    */
   readonly forecastSummaryTable: typeof wasm.forecastSummaryTable;
   /**
-   * Tabulate sector output changes split into demand and technology effects in output units.
-   * @param fit - Complete DecompositionFit record with the original ordering and units.
-   * @returns A TableEnvelope of sector output changes split into demand and technology effects in output units.
-   * @throws Error - Throws for a malformed DecompositionFit or incompatible table dimensions.
+   * Tabulate sector output changes split into demand and technology effects.
+   * @param fit - Complete result of decompose, with both periods and all main effects in base sector order.
+   * @returns One TableEnvelope row per sector with base_output and current_output in table units. The change, technology, final_demand and residual columns use table units for additive effects or dimensionless ratios for multiplicative effects.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the DecompositionFit is malformed or an output or effect vector has the wrong sector count.
    */
   readonly decomposeTable: typeof wasm.decomposeTable;
   /**
    * Tabulate training and holdout spreads by period with nullable holdout z-scores.
-   * @param fit - Complete SpreadStudy record with the original ordering and units.
-   * @returns A TableEnvelope of training and holdout spreads by period with nullable holdout z-scores.
+   * @param fit - Complete result of `spreadStudy`. Preserve the training and holdout segments and the holdout scores computed from frozen training moments.
+   * @returns A TableEnvelope with period and spread in input order. The z_score column is null for training periods and uses frozen training moments for later observations.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for a malformed SpreadStudy or incompatible table dimensions.
    */
   readonly spreadStudyTable: typeof wasm.spreadStudyTable;
   /**
    * Tabulate realized returns or P&L, tail forecasts, breaches and failures by period.
-   * @param fit - Complete RiskReplay record with the original ordering and units.
-   * @returns A TableEnvelope of realized returns or P&L, tail forecasts, breaches and failures by period.
+   * @param fit - Complete result of `riskReplay`. Include failed forecasts alongside successful ones so every target period retains its original position.
+   * @returns A TableEnvelope in target period order. The actual, var and es columns share signed return or P&L units. A missing forecast leaves breached null and records the reason in failure.
+   * @throws TypeError - The fit must be a plain object. Arrays and JSON strings are invalid.
    * @throws Error - Throws for a malformed RiskReplay or incompatible table dimensions.
    */
   readonly riskReplayTable: typeof wasm.riskReplayTable;
@@ -3997,8 +4125,9 @@ export interface EconNamespace {
    * Tabulate principal component loadings: one row per original series.
    *
    * Free-function twin of Python `PcaFit.to_arrow` (Rust `PcaFit::to_table`).
-   * @param fit - `PcaFit` returned by `pca`.
+   * @param fit - Complete result of `pca`, with one loading row per variable in the original column order.
    * @returns `TableEnvelope` with `name` and `pc1` through `pcK` loadings in decreasing variance order.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `PcaFit` schema or a loading row does not hold one value per component.
    */
   readonly pcaTable: typeof wasm.pcaTable;
@@ -4006,8 +4135,9 @@ export interface EconNamespace {
    * Tabulate a simulated equilibrium path: one row per period.
    *
    * Free-function twin of Python `econ.equilibrium_table` (Rust `EquilibriumFit::to_table`).
-   * @param fit - `EquilibriumFit` returned by `equilibrium`.
-   * @returns `TableEnvelope` with `period` (zero on impact) and one column per variable holding its simulated level.
+   * @param fit - Complete result of `equilibrium`, with one simulation level per variable per period in chronological order.
+   * @returns `TableEnvelope` with `period` (zero on impact) and one column per variable holding its simulated level in original units. Empty innovations give zero rows.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `EquilibriumFit` schema, the simulation is not whole periods, or a variable is named `period`.
    */
   readonly equilibriumTable: typeof wasm.equilibriumTable;
@@ -4015,8 +4145,9 @@ export interface EconNamespace {
    * Tabulate a balanced flow matrix: one row per supplier.
    *
    * Free-function twin of Python `econ.balance_table` (Rust `BalanceFit::to_table`).
-   * @param fit - `BalanceFit` returned by `balance`.
-   * @returns `TableEnvelope` with `sector`, one column per purchaser holding the balanced flow, `row_target` and `row_residual`.
+   * @param fit - Complete result of `balance`, with a transaction row, sales target and residual for each supplier.
+   * @returns `TableEnvelope` with `sector`, one column per purchaser holding the balanced flow, `row_target` for required sales and `row_residual` for achieved minus targeted sales, all in table units.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `BalanceFit` schema, a row does not hold one flow per purchaser, or a purchaser repeats a key column.
    */
   readonly balanceTable: typeof wasm.balanceTable;
@@ -4024,8 +4155,9 @@ export interface EconNamespace {
    * Tabulate a forecast explanation's update and error breakdowns.
    *
    * Free-function twin of Python `ForecastExplanation.to_arrow` (Rust `ForecastExplanation::to_table`).
-   * @param fit - `ForecastExplanation` returned by `explainForecast`.
+   * @param fit - `ForecastExplanation` returned by `explainForecast`. The optional update and error breakdowns determine which sections appear.
    * @returns Long `TableEnvelope` with `section` (`update` or `error`), `component` and `value` (target units, null when absent).
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `ForecastExplanation` schema.
    */
   readonly explainForecastTable: typeof wasm.explainForecastTable;
@@ -4033,8 +4165,9 @@ export interface EconNamespace {
    * Tabulate mean holdout losses of a DCC fit against its benchmarks.
    *
    * Free-function twin of Python `econ.dcc_scores_table` (Rust `DccFit::to_scores_table`).
-   * @param fit - `DccFit` returned by `dcc`.
+   * @param fit - `DccFit` returned by `dcc`. The table averages the stored one-step losses in `scores` for the fitted model and three benchmarks. Without a holdout the means are unavailable.
    * @returns `TableEnvelope` with one row per covariance model (`model`, `ewma`, `shrinkage`, `historical`): `model`, `periods`, mean `qlike` and mean `negative_log_score` (null without a holdout).
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `DccFit` schema or a loss is nonfinite.
    */
   readonly dccScoresTable: typeof wasm.dccScoresTable;
@@ -4042,109 +4175,135 @@ export interface EconNamespace {
    * Tabulate a joint metric test: one row per metric.
    *
    * Free-function twin of Python `econ.joint_metric_table` (Rust `JointMetricTest::to_table`).
-   * @param fit - `JointMetricTest` returned by `jointMetricTest`.
+   * @param fit - Complete jointMetricTest result with one summary per callback label and bounds in each metric’s original units.
    * @returns `TableEnvelope` with `name`, `estimate`, `null_value`, `std_error`, `statistic`, `p_value`, `adjusted_p_value`, `lower`, `upper`, `simultaneous_lower` and `simultaneous_upper` (null when unbounded).
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `JointMetricTest` schema.
    */
   readonly jointMetricTable: typeof wasm.jointMetricTable;
   /**
    * Measure the cross-trial dispersion of per-period Sharpe ratios for `deflatedSharpe`.
-   * @param returns - Decimal excess returns as one row per period (oldest first) with one value per trial; at least two trials of four finite nonconstant returns.
-   * @returns Sample standard deviation (divisor T - 1) of the trials' per-period Sharpe ratios, computed as `deflatedSharpe` reports each one; pass it as `trial_std_dev`.
+   * @param returns - Decimal excess returns as one row per period, oldest first, with one column per trial. Supply at least two trials of at least four finite observations at a common frequency, with nonzero volatility in every column. Include unsuccessful trials.
+   * @returns Sample standard deviation of per-period Sharpe ratios across T trials, using divisor T − 1. Use it as `trial_std_dev` in `deflatedSharpe`.
+   * @throws TypeError - Pass an array of numeric rows. A single flat buffer has no trial boundaries.
    * @throws Error - Throws for fewer than two trials or four periods, ragged rows, or nonfinite or constant returns.
+   * @see Bailey and López de Prado (2014). The Deflated Sharpe Ratio: Correcting for Selection Bias, Backtest Overfitting and Non-Normality. https://doi.org/10.3905/jpm.2014.40.5.094
    */
   readonly trialStdDev: typeof wasm.trialStdDev;
   /**
    * Forecast conditional covariance using fitted volatility margins and constant or dynamic correlation.
-   * @param spec - Aligned decimal returns on consecutive integer dates, common marginal specification and forecast horizon in periods. Set constant for CCC or corrected for Aielli's corrected DCC. Both flags default to false for ordinary DCC and are mutually exclusive. Optional evaluation excludes trailing observations from all estimates and initial states.
-   * @returns Fitted margins, persistence, initial correlation target, dated training history, forecasts and optional holdout scores. Matrices are row-major and covariance uses squared decimal returns.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Give distinct asset names, a frequency label and a row of finite simple decimal returns in name order for each consecutive integer period. Use at least two assets. Apply the same `marginal` settings separately to each asset. Set `constant` for CCC or `corrected` for Aielli's DCC. Both default to false and are mutually exclusive. In `forecast`, specify a positive horizon in observation periods, an unsigned 32-bit seed and at least two simulations (default 999). The exact one-step result uses zero paths. Longer horizons require Gaussian margins. Optional `evaluation` reserves a positive trailing `holdout` count and sets EWMA decay in (0, 1). Keep at least 12 training rows and more rows than assets.
+   * @returns Margins, persistence, target matrix, training history, forecasts and optional one-step holdout scores. Matrices are row-major. Covariances use squared decimal returns without annualization. Holdout observations update states only after scoring and do not enter parameter estimation or initialization.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or the return panel, horizon, margins, holdout or correlation settings are incompatible, required matrices lack positive definiteness or the workload is excessive. Also throws if volatility or correlation estimation fails to find a feasible optimum.
+   * @see Engle (2002). Dynamic Conditional Correlation: A Simple Class of Multivariate Generalized Autoregressive Conditional Heteroskedasticity Models. https://doi.org/10.1198/073500102288618487
+   * @see Aielli (2013). Dynamic Conditional Correlation: On Properties and Estimation. https://doi.org/10.1080/07350015.2013.771027
    */
   readonly dcc: typeof wasm.dcc;
   /**
    * Forecast a vector autoregression with conjugate shrinkage and posterior simulation.
-   * @param spec - Observation-major series, lag and prior settings, training scales, predictive horizon, seed and draw count.
-   * @returns Posterior estimates, draws, quantiles, stability counts and optional holdout scores. Horizon-major mean cells are null from posterior df minus the series count plus one onward. The forecast_unavailable array gives one reason per unsupported horizon and null otherwise. Draws, quantiles and scores remain available.
-   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   * @param spec - Flatten finite, consecutive training rows `x` by date, oldest first, in `model.names` order. Set the intercept flag, positive lag count and positive horizon H in periods. Give one first own-lag prior mean per series in `own_lag`, a nonempty grid of positive `tightness` multipliers and nonnegative lag decay. Omit `scales` to estimate innovation standard deviations from training AR(1) residuals, or give positive scales in series units. Supply an unsigned 32-bit seed and at least two draws. Set `retain_draws` to keep paths (default false). Optional `actuals` contains H subsequent rows flattened in the same order for scoring only.
+   * @returns Posterior moments at the first evidence-maximizing tightness, stability counts, optional draws, horizon-major forecasts and 10th, 50th and 90th percentiles in series units. Mean cells are null from posterior degrees of freedom minus series count plus one onward. See `forecast_unavailable` for the reason at each unsupported step. Quantiles, retained paths and optional holdout log score and coverage remain available.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if fields are malformed or training rows do not exceed the lag count, dimensions or priors are invalid, a scale estimate degenerates or the simulation exceeds its budget. Also throws if posterior factorization, predictive simulation or scoring fails numerically.
+   * @see Litterman (1986). Forecasting With Bayesian Vector Autoregressions—Five Years of Experience. https://doi.org/10.1080/07350015.1986.10509491
+   * @see Bank of England. BVAR framework. https://bank-of-england.github.io/bvar/methods/bvar_framework/
    */
   readonly bvar: typeof wasm.bvar;
   /**
    * Select the latest available revision per entity and period and compute exact-period changes.
-   * @param spec - Named columns, matching units, peers, positive lag and lead distances, and complete row revisions. Use signed days since 1970-01-01 for period ends, release dates and inclusive cutoffs. Periods are integer ordinals. Missing cells are null.
-   * @returns Selected rows, zero-based source positions, the left-out releases in input order as `{ source_row, id, reason }`, presence masks, lags, leads, differences and reasons for unavailable cells. Missing periods remain gaps.
+   * @param spec - Supply distinct column names, matching units, unique peer IDs and complete releases with unique IDs. Use signed days since 1970-01-01 for period ends, publication days, inclusive period-end limit `data_cutoff` and inclusive publication cutoff `as_of`. Hold period end fixed and increase revision with publication day per entity and integer period. Use null for missing cells. Lag and lead are positive period counts. Leads can postdate their row, so freeze a separate vintage per historical decision.
+   * @returns Latest eligible rows sorted by entity then period. `source_rows` holds their zero-based input indices. `positions` maps each input row to a selected position or null. Exclusions follow input order. Masks, shifts, current minus lagged differences in original units and missing reasons follow selected row and column order. Gaps stay missing.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid labels, dates, revision order, dimensions or distances, duplicate keys, nonfinite values or arithmetic overflow.
+   * @see Croushore and Stark (2001). A real-time data set for macroeconomists. https://doi.org/10.1016/S0304-4076(01)00072-0
    */
   readonly sample: typeof wasm.sample;
   /**
    * Select and fit a stationary quarterly ARDL equation by BIC on one common sample.
-   * @param x - Finite driver matrix rows or flat row-major values matching `spec.names`.
-   * @param y - Outcome values aligned with `x`, using `null` for missing quarters.
-   * @param periods - Strictly increasing integer fiscal quarter ordinals aligned with `x` and `y` (Q1 divisible by 4).
-   * @param spec - Driver names, candidate lag orders `(p, q)`, optional `seasonal` flag and optional `start` quarter ordinal.
+   * @param x - One finite row per quarter in `spec.names` order, even when the outcome is missing, or equivalent flat row-major values. Keep driver units fixed and omit intercept and lags.
+   * @param y - One finite value in target units per row of `x`. Explicit null in an ordinary array removes that outcome and rows requiring it as a lag.
+   * @param periods - Distinct signed 32-bit fiscal quarter ordinals aligned with `x` and `y` in any order. Gaps never shorten lags. Q1 is divisible by four.
+   * @param spec - Supply distinct driver names and a nonempty list of unique orders. Each order sets `p` previous outcomes and driver lags zero through `q`, both nonnegative. Maximum lags determine the common sample. Optional `start` bounds target and lag quarters inclusively. Set `seasonal` (default false) for Q2–Q4 indicators. Order breaks stable BIC ties.
    * @returns Selected stable lag order, terms, regression coefficients, design rank, dated residuals, excluded quarters, autoregressive spectral radius and candidate BIC scores.
-   * @throws Error - Throws for invalid containers, non-numeric outcomes, non-integer periods, masked or misaligned rows, or if no candidate has stationary dynamics.
+   * @throws TypeError - Supply numeric predictor rows or a flat buffer, numeric or null outcomes, integer periods and a specification object.
+   * @throws Error - Throws for invalid containers, nonfinite values, repeated or invalid periods, misaligned rows, invalid orders, rank loss, insufficient common support, unstable candidates only or numerical failure.
+   * @see Schwarz (1978). Estimating the Dimension of a Model. https://doi.org/10.1214/aos/1176344136
    */
   readonly ardl: typeof wasm.ardl;
   /**
    * Project deterministic conditional mean forecasts forward from a fitted ARDL equation.
-   * @param fit - Frozen ARDL fit returned by `ardl`.
-   * @param spec - Observed `(period, value)` history anchoring the recursion, `(period, values)` driver rows in fitted driver order and inclusive terminal quarter ordinal `end`.
+   * @param fit - Frozen ARDL fit returned by `ardl`. Preserve the selected lag orders, coefficient vector and original driver order. Prediction holds them fixed.
+   * @param spec - Supply unique quarters in `history` as [period, value] in target units and `drivers` as [period, values] in fitted column order and units. Include the required outcome lags and all driver rows from the earliest lag through inclusive `end`, strictly after the latest observed outcome.
    * @returns Chronological projected quarter ordinals and conditional mean forecasts in target units.
+   * @throws TypeError - Both `fit` and `spec` must be plain objects.
    * @throws Error - Throws for malformed inputs, incomplete history or drivers, nonfinite values, invalid terminal period or recursion overflow.
+   * @see Hyndman and Athanasopoulos (2021), *Forecasting: Principles and Practice*, 3rd ed. Forecasting with regression. https://otexts.com/fpptr/forecasting-regression.html
    */
   readonly predictArdl: typeof wasm.predictArdl;
   /**
    * Estimate quarterly bridge equations (or mixed-frequency macro factors) on ragged monthly indicators with vintage matching.
-   * @param spec - Target names, quarterly and monthly release archives, bridge aggregation rules (or optional `factor` settings paired with empty `rules`), requested quarter range `first`..`last`, closing day `period_end`, cutoffs in epoch days and minimum history and error counts.
-   * @returns Ordered means, optional joint sample covariance, optional fitted `factor` state, per-row equation diagnostics and updates, historical refit `attempts`, matured error counts and excluded error periods.
-   * @throws Error - Throws for invalid labels, dates, rules, aggregation weights, sample thresholds or numerical failure.
+   * @param spec - Supply entity, ordered quarterly targets, dated quarterly releases and monthly indicators, inclusive quarter ordinals `first` through `last`, and `period_end` for the final quarter. Use whole days since 1970-01-01 for period ends, publication dates, inclusive `cutoff` and optional earlier `previous_cutoff`. Set `first` equal to `last` or its predecessor. Set `min_history` to at least four and `min_errors` to at least two. Omit the quarterly training `window` for expanding history. For bridges, specify aggregation `rules`. For a factor fit, use empty `rules` and `factor` with every quarterly driver, more monthly indicators than factors and at least `factors + 2` visible releases per series.
+   * @returns Means in quarter then target order, row diagnostics, historical refit `attempts` and optional fitted factor state. Unsupported bridge means are null. Covariance is zero when all targets are observed. Check `reason` when joint uncertainty is missing. Historical factor convergence or numerical failures withhold covariance even if enough other refits succeed.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for invalid dates, conflicting releases, incompatible rules or thresholds, insufficient current factor history or current EM nonconvergence. Historical refit failures have individual statuses.
+   * @see Angelini et al. (2008). Short-term forecasts of euro area GDP growth. https://www.ecb.europa.eu/pub/pdf/scpwps/ecbwp949.pdf
    */
   readonly nowcast: typeof wasm.nowcast;
   /**
    * Tabulate a nowcast: one row per quarterly target estimate.
    *
    * Free-function twin of Python `econ.nowcast_table` (Rust `NowcastFit::to_table`).
-   * @param fit - `NowcastFit` returned by `nowcast`.
+   * @param fit - `NowcastFit` returned by `nowcast`. Keep each target row with its observation status and the covariance entries used for its standard error.
    * @returns `TableEnvelope` with columns `period`, `target`, `value`, `observed`, `months_observed` (most visible months among the target's equations), `std_error` (square root of the covariance diagonal) and `reason`; absent values are `null`.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `NowcastFit` schema.
    */
   readonly nowcastTable: typeof wasm.nowcastTable;
   /**
    * Fit a quarterly VAR by BIC and condition baseline paths on optional driver scenarios.
-   * @param spec - Driver names, consecutive released `(period, values)` history, optional Gaussian prior moments, decision ordinal `current`, terminal ordinal `end`, `max_lags` (default 1) and named scenario restrictions.
-   * @returns Baseline `"base"` macro path followed by successfully conditioned scenario paths and warnings for scenarios that could not be conditioned.
-   * @throws Error - Throws for gapped or nonfinite history, invalid prior moments, unstable VAR dynamics, duplicate scenario keys or conditioning failure.
+   * @param spec - Supply distinct driver names and consecutive released [period, values] rows in that order ending by `current`. Supply `initial` exactly when history ends early, with joint means by quarter then driver through `current` and row-major covariance. Set inclusive `end >= current` and positive `max_lags` (default 1). Optional scenarios need distinct names other than "base" and unique driver and horizon pairs per scenario. Horizon zero means current. Give a level or additive shift (`relative: true`) in driver units and variance in squared units, zero for hard guidance.
+   * @returns Unrestricted "base" path followed by successfully conditioned paths. Paths start with the first pending quarter or the observed current quarter. Covariance axes follow quarter then driver. Restrictions beyond end can affect earlier means. Failed individual conditioning attempts appear in warnings.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for gapped or nonfinite history, inconsistent prior moments, invalid lag limits, unstable VAR dynamics, malformed restrictions, duplicate scenario keys or a failed baseline solve.
+   * @see Waggoner and Zha (1998). Conditional forecasts in dynamic multivariate models. https://fraser.stlouisfed.org/title/working-papers-federal-reserve-bank-atlanta-8586/conditional-forecasts-dynamic-multivariate-models-656664/fulltext
    */
   readonly conditionalVar: typeof wasm.conditionalVar;
   /**
    * Tabulate conditional VAR driver means: one row per path and fiscal quarter.
    *
    * Free-function twin of Python `econ.conditional_var_table` (Rust `ConditionalVarFit::to_table`).
-   * @param fit - `ConditionalVarFit` returned by `conditionalVar`.
+   * @param fit - `ConditionalVarFit` returned by `conditionalVar`. Include the base path and scenario paths with quarterly means in the same driver order. Each path starts at its own `first` quarter.
    * @returns `TableEnvelope` with columns `path` (scenario name, `"base"` first), `period` (fiscal quarter ordinal from each path's `first`) and one column per driver label holding its mean in original units; rows run in path order, then ascending quarter.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `ConditionalVarFit` schema, the paths disagree on drivers, a path's means are not whole quarters, or a driver is named `path` or `period`.
    */
   readonly conditionalVarTable: typeof wasm.conditionalVarTable;
   /**
    * Estimate forecast combination weights and aggregate point or empirical mixture forecasts.
-   * @param spec - Combination rule (`equal`, `inverse_mse` or `granger_ramanathan`, window length), the last fitting nonnegative unit-sum least-squares weights without intercept, historical decisions with realized outcomes and predictions, optional current point forecasts, optional predictive draws and optional quantile probabilities.
-   * @returns Estimated weights, model MSEs, retained and excluded decisions, combined point forecast, mixture quantiles and negative-outcome probability when available.
+   * @param spec - Set `combination` to at least two distinct model names, a positive window of complete decisions (default eight) and method equal, inverse_mse or granger_ramanathan (nonnegative unit-sum least squares without intercept). Use one target, horizon, unit and model order. Optional history records contain unique decision days since 1970-01-01, actual and forecasts with null for unavailable values. Supply all current model forecasts for a point or nonempty finite draws per model for a mixture. Only with draws, supply increasing probabilities in (0, 1), default [0.1, 0.5, 0.9].
+   * @returns Weights, MSEs in squared target units, retained and excluded days, optional point and mixture quantiles in target units and probability strictly below zero. Each model spreads its weight evenly over its own draws. Equal weights need no history. Other methods return empty weights and a reason without a full window, leaving point and mixture absent.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid model labels, window lengths, probabilities, decisions, forecasts or numerical overflow.
+   * @see Granger and Ramanathan (1984). Improved methods of combining forecasts. https://doi.org/10.1002/for.3980030207
    */
   readonly combineForecasts: typeof wasm.combineForecasts;
   /**
    * Simulate predictive ARDL distributions combining Gaussian macro draws and block-bootstrapped shocks.
-   * @param spec - Frozen `ardl` fit, observed outcome history, pre-scenario historical drivers, joint `MacroPath` covering `path.first` through `end`, optional macro innovations and simulation settings (`seed`, `replications`, `retain_draws`).
-   * @returns Chronological forecast steps with quantiles (`p10`, `p50`, `p90`), negative-outcome frequency, draw diagnostics and optional residual-dependence summary.
+   * @param spec - Supply a frozen `ardl` fit, [quarter, outcome] history and [quarter, values] driver rows in fitted order before `path.first`. Match the Gaussian path to fitted drivers by name and cover inclusive `end` after the latest outcome. Optional dated macro innovations affect only dependence diagnostics. Set `simulation` to an unsigned 32-bit seed, at least two replications and optional `retain_draws` (default false). Supply at least one complete four-quarter residual block. Gaps may separate blocks. Centering counts each supported date once.
+   * @returns Chronological P10, median and P90 in target units, share below zero, diagnostics and optional historical dependence. A failed recursion counts against every step, suppressing quantiles, negative frequencies and retained draws across the path.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid fits, incomplete history or path coverage, invalid covariances, missing four-quarter blocks, bad simulation options or numerical failure.
+   * @see Künsch (1989). The Jackknife and the Bootstrap for General Stationary Observations. https://doi.org/10.1214/aos/1176347265
    */
   readonly simulateArdl: typeof wasm.simulateArdl;
   /**
    * Tabulate an ARDL simulation: one row per simulated forecast quarter.
    *
    * Uses the same Rust projection as Python `ArdlSimulation.to_arrow()`.
-   * @param simulation - `ArdlSimulation` returned by `simulateArdl`.
+   * @param simulation - `ArdlSimulation` returned by `simulateArdl`. Keep the full sequence of quarterly steps, including those with missing percentiles after a failed draw.
    * @returns `TableEnvelope` with columns `period`, `p10`, `p50` and `p90` (simulated percentiles in target units, `null` when a replication failed), `negative_frequency` (share of draws below zero), `replications` and `successful`.
+   * @throws TypeError - Pass `simulation` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `simulation` does not match the `ArdlSimulation` schema.
    */
   readonly ardlSimulationTable: typeof wasm.ardlSimulationTable;
@@ -4156,7 +4315,9 @@ export interface EconNamespace {
    * has no row, and a series missing from a quarter is null in that row.
    * @param spec - `ReleasesAsOfSpec`: unsorted dated `releases` of any entity and series, the `entity` to select, distinct series `names` in output column order, inclusive last fiscal quarter ordinal `last` and inclusive information `cutoff` in whole days since 1970-01-01.
    * @returns One row per quarter in increasing order. `values` (in series units), source `ids` and publication days `available` follow `names`, with null where nothing was published by the cutoff.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for a blank entity, blank or repeated names, and archives with blank labels, repeated source IDs, nonfinite values, inconsistent quarter ends or two releases of one series and quarter on the same day. Also throws when the table of visible quarters by names exceeds the workspace limit.
+   * @see Croushore and Stark (2001). A real-time data set for macroeconomists. https://www.sciencedirect.com/science/article/pii/S0304407601000720
    * @example
    * ```ts
    * import { econ } from "finstack-quant-wasm";
@@ -4170,11 +4331,12 @@ export interface EconNamespace {
   /**
    * Append one macro path's mean driver rows to the released driver rows.
    *
-   * The result is the `drivers` input of `predictArdl` for that scenario: the
+   * Use the result as `drivers` in `predictArdl` for this scenario. It contains the
    * released rows unchanged, then one row per quarter from `path.first` through
    * `end` holding the path's means, reordered from `path.names` to `names`.
    * @param spec - `DriverSpliceSpec`: output driver `names` (for example a frozen ARDL fit's `spec.names`), released `drivers` rows as `[period, values]` strictly before `path.first`, one `path` from `conditionalVar` and the inclusive last quarter ordinal `end` inside the path.
    * @returns Driver rows as `[period, values]` pairs in `names` order: the released rows, then the path's means through `end`.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for unknown or repeated names, released rows of the wrong width, nonfinite values, released periods that do not increase or reach `path.first`, and an `end` outside the path.
    * @example
    * ```ts
@@ -4184,7 +4346,7 @@ export interface EconNamespace {
    *   history: Array.from({ length: 12 }, (_, i) => [i + 1, [((3 * (i + 1) + 1) % 7) * 0.01]]),
    *   current: 12, end: 13, scenarios: [],
    * });
-   * // fit.paths[0].first is 12, the pending decision quarter.
+   * // fit.paths[0].first is 12, the observed decision quarter.
    * const rows = econ.spliceDrivers({ names: ["orders"], drivers: [[11, [0.06]]], path: fit.paths[0], end: 13 });
    * console.log(rows.map(([period]) => period)); // [11, 12, 13]
    * ```
@@ -4192,809 +4354,1098 @@ export interface EconNamespace {
   readonly spliceDrivers: typeof wasm.spliceDrivers;
   /**
    * Explain a weighted forecast error or change between two borrower decisions.
-   * @param spec - Target, fiscal period ordinal, decision day and named contributions with nonnegative weights summing to one. Supply actual releases, a later update or both. Express forecasts, realized-driver reruns and intermediate revised, news and assumption levels in the same target units. Use signed days since 1970-01-01, with each decision before the first release.
+   * @param spec - Target, fiscal period ordinal, decision day and named contributions with nonnegative weights summing to one. Supply actual releases, a later update or both. Express forecasts, realized-driver reruns and intermediate revised, news and assumption levels in the same target units. Use signed days since 1970-01-01, with each decision before the first release. For a dynamic model supply `projection` with contiguous history and ordered drivers, then `paths` for intermediate levels. Realized drivers start at the first unreported quarter.
    * @returns Weighted forecast and per-model contributions, plus grouped `update` (later forecast and sequential revisions, news, assumptions, refit, reweight and membership changes) and `error` (`first_error`, optional `latest_error`, `driver_error`, `residual_error`, `unattributed` and release `revision`) breakdowns when requested.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid weights, inconsistent model labels, incomplete releases, invalid timing, nonfinite values or arithmetic overflow.
+   * @see Hyndman and Athanasopoulos (2021), *Forecasting: Principles and Practice*, 3rd ed. Forecasting with regression. https://otexts.com/fpptr/forecasting-regression.html
    */
   readonly explainForecast: typeof wasm.explainForecast;
   /**
    * Compare scheduled forecasts from named models using the same decisions and realized outcomes.
    * @param spec - Two or more ordered model names (unique, nonblank, excluding "__proto__"), a consecutive integer fiscal schedule, predictions and actual releases. Use fiscal period ordinals and days since 1970-01-01 for dates including origin_end, period_end and as_of. Issue by the cutoff before the decision. Forward decisions must fall on or before origin_end. Supply a value in target units or a failure reason. Keep crossed true if retaining only the median of crossed forecasts. For inference supply base_period before origin, base_id of the matching release in actuals available by issue and steps equal to target period minus base_period. Select first or latest (default) release and absolute (default) or squared loss. Optional moving-block bootstrap takes a seed, at least two replications and a positive block length in periods.
    * @returns Scheduled coverage, exclusions, source rows, quantile scores, calibration tests, pairwise comparisons and equal-issuer cohort summaries. Errors are forecast minus actual. A negative Diebold–Mariano loss difference favours the first model. Bartlett covariance includes calendar lags through tested_depth minus one. Nowcasts, post-close estimates and samples without a common verified depth receive descriptive scores only.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid schedule keys, model names, dates, predictions, inconsistent depth or release references, duplicate releases, malformed intervals, nonfinite values or arithmetic overflow.
+   * @see Diebold and Mariano (1995). Comparing Predictive Accuracy. https://doi.org/10.1080/07350015.1995.10524599
+   * @see Harvey, Leybourne and Newbold (1997). Testing the Equality of Prediction Mean Squared Errors. https://doi.org/10.1016/S0169-2070%2896%2900719-4
    */
   readonly evaluateForecasts: typeof wasm.evaluateForecasts;
   /**
    * Tabulate forecast accuracy: one row per comparison summary and model.
    *
    * Free-function twin of Python `ForecastEvaluation.to_arrow` (Rust `ForecastEvaluation::to_scores_table`).
-   * @param evaluation - `ForecastEvaluation` returned by `evaluateForecasts`.
-   * @returns `TableEnvelope` with columns `issuer`, `target`, `unit`, `slot`, `scenario`, `horizon`, `matched`, `model`, `bias` (mean forecast minus actual), `mae`, `rmse` (target units) and `coverage` (`null` without intervals); rows follow the summaries, then model order.
+   * @param evaluation - `ForecastEvaluation` returned by `evaluateForecasts`. Keep the full comparison archive with its original release policy, model order and matched sample.
+   * @returns `TableEnvelope` with columns `issuer`, `target`, `unit`, `slot`, `scenario`, `horizon`, `matched`, `model`, `bias` (mean forecast minus actual), `mae`, `rmse` (target units) and `coverage` (`null` without intervals); rows follow the summaries, then model order. Unmatched summaries have no rows.
+   * @throws TypeError - Pass `evaluation` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `evaluation` does not match the `ForecastEvaluation` schema.
    */
   readonly forecastScoresTable: typeof wasm.forecastScoresTable;
   /**
-   * Tabulate forecast errors: one row per scheduled comparison and model.
+   * Tabulate forecasts, selected releases and errors by schedule ID and model.
    *
    * Free-function twin of Python `ForecastEvaluation.to_errors_table` (Rust `ForecastEvaluation::to_errors_table`).
-   * @param evaluation - `ForecastEvaluation` returned by `evaluateForecasts`.
-   * @returns `TableEnvelope` with columns `schedule`, `issuer`, `target`, `period`, `horizon`, `model`, `error` (prediction minus the actual chosen by the release policy, target units; `null` when not scored), `reason`, `actual` (scored actual id) and `exclusion` (`null` when scored).
+   * @param evaluation - `ForecastEvaluation` returned by `evaluateForecasts`. Keep the full comparison archive with its original release policy, model order and matched sample.
+   * @returns `TableEnvelope` with one row per visible `schedule` and `model`. The `issued` and `actual_available` days count from 1970-01-01. Missing and failed attempts have a `reason` and null `prediction`. The `policy` determines the release ID in `actual` and the value in `actual_value`. The `error` is prediction minus actual in target units when both exist. Only rows with null `exclusion` enter the scores.
+   * @throws TypeError - Pass `evaluation` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `evaluation` does not match the `ForecastEvaluation` schema.
    */
   readonly forecastErrorsTable: typeof wasm.forecastErrorsTable;
   /**
    * Evaluate event probabilities and review decisions on outcomes known by the cutoff.
-   * @param spec - Outcome label, positive capacity per decision date and entity decisions with probabilities in [0, 1], policy flags and documented overrides. Use YYYY-MM-DD dates. Outcome availability defaults to maturity and censored defaults to false.
+   * @param spec - Outcome label, positive capacity per decision date and inclusive `as_of` cutoff. Supply one row per entity and decision day with probability in [0, 1], maturity, segment, vintage and policy flag. Pair overrides with a reason. Training must precede the decision. Use YYYY-MM-DD dates. Outcome availability defaults to maturity and censored defaults to false.
    * @returns Overall, segment, vintage and grade scores and decisions. Group labels are own enumerable object keys. Highest probabilities win, with ties and policy flags ordered by entity. Pending outcomes retain capacity but are excluded from scores. Lead times are in days. Unavailable metrics are null.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid labels, dates, probability, capacity, duplicate decisions, undocumented overrides or arithmetic overflow.
+   * @see Basel Committee on Banking Supervision (2005). Studies on the Validation of Internal Rating Systems. https://www.bis.org/publications/studies-validation-internal-rating-systems-revised
    */
   readonly evaluateEvents: typeof wasm.evaluateEvents;
   /**
    * Tabulate review outcomes of an event evaluation: one row per group and selection rule.
    *
    * Free-function twin of Python `econ.event_reviews_table` (Rust `EventEvaluation::to_table`).
-   * @param evaluation - `EventEvaluation` returned by `evaluateEvents`.
+   * @param evaluation - `EventEvaluation` returned by `evaluateEvents`. Keep the overall, segment, vintage and grade summaries together so each review rule uses the same decision cutoff.
    * @returns `TableEnvelope` with columns `dimension` (`overall`, `segment`, `vintage` or `grade`), `group` (`all` for overall), `rule` (`model`, `policy` or `overridden`), `reviewed`, `hits`, `false_alerts`, `missed`, `precision`, `recall` and `mean_lead_days` (`null` without hits).
+   * @throws TypeError - Pass `evaluation` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `evaluation` does not match the `EventEvaluation` schema.
    */
   readonly eventReviewsTable: typeof wasm.eventReviewsTable;
   /**
    * Estimate ordinary or analytically weighted least squares with coefficient inference.
-   * @param x - Finite predictor rows or a flat row-major buffer. Supply one column per name and omit the intercept.
+   * @param x - Finite predictor rows or a flat row-major buffer with one column per name. Omit the constant. Use [] for an intercept-only fit. The full design needs independent columns and more observations than coefficients.
    * @param y - Finite outcomes in predictor row order, one per observation.
-   * @param spec - Ordered predictor names, intercept flag, covariance rule, confidence level in (0, 1) and optional positive weights. Supply signed 32-bit codes in clusters for cr0 or cr1 and in both clusters and other_clusters for cr0_two_way or cr1_two_way. For HAC use {hac: {bandwidth: 1, kernel: "bartlett"}} or choose parzen, tukey_hanning or quadratic_spectral. Zero bandwidth gives HC0. Positive b sets scale b + 1 with all pairs retained for quadratic spectral. Optional strictly increasing HAC period ordinals preserve calendar gaps.
-   * @returns Named estimates, covariance, tests, residuals and diagnostics, including marginal and intersection counts for two-way clustering. For each term with zero or numerically unresolved variance, statistics, p_values, lower and upper contain null and a warning identifies the term. The estimate and standard error remain available.
+   * @param spec - Unique slope names, intercept flag, level in (0, 1) and optional positive inverse variance weights per row. Set covariance to "classical" or "hc0" through "hc3" without clusters. Supply one signed 32-bit group code per row in clusters for "cr0" or "cr1" and in both clusters and other_clusters for "cr0_two_way" or "cr1_two_way". Each axis needs at least two groups. For HAC use {hac: {bandwidth: 1, kernel: "bartlett"}} or choose "parzen", "tukey_hanning" or "quadratic_spectral". Bandwidth must be below sample size. Zero gives HC0. Positive b sets scale b + 1 with all pairs retained for quadratic spectral. Only HAC accepts strictly increasing signed 32-bit periods to preserve gaps. Omit for consecutive observations.
+   * @returns Named estimates, covariance, tests, residuals and diagnostics, including marginal and intersection counts for two-way clustering. For each term with zero or numerically unresolved variance, statistics, p_values, lower and upper contain null and a warning identifies the term. The estimate and standard error remain available. A null `cooks_distance` means the whole diagnostic is unavailable. Null cells inside it identify rows with an exact fit, zero scale, near-unit leverage or unrepresentable distance.
+   * @throws TypeError - Pass x as numeric rows or a flat buffer, y as a numeric vector and spec as a plain object.
    * @throws Error - Throws for invalid types, mismatched or nonfinite inputs, rank loss, invalid inference options or numerical failure.
+   * @see Wooldridge (2010). Econometric Analysis of Cross Section and Panel Data, 2nd ed. https://mitpress.mit.edu/9780262232586/econometric-analysis-of-cross-section-and-panel-data/
+   * @see MacKinnon and White (1985). Some Heteroskedasticity-Consistent Covariance Matrix Estimators with Improved Finite Sample Properties. https://doi.org/10.1016/0304-4076(85)90158-7
+   * @see Cook (1977). Detection of Influential Observation in Linear Regression. https://doi.org/10.1080/00401706.1977.10489493
    */
   readonly linear: typeof wasm.linear;
   /**
    * Estimate time-varying exposures with trailing regressions and HAC uncertainty.
-   * @param x - Finite predictor rows or a flat row-major buffer in chronological order with one column per slope label.
+   * @param x - Finite chronological predictor rows or a flat row-major buffer with one column per slope label. Omit the constant. Use [] for an intercept-only fit.
    * @param y - Finite observed outcomes aligned to the predictor rows in the original outcome units.
-   * @param spec - Slope labels, intercept flag, observation window, confidence level, lag bandwidth and kernel. Optional strictly increasing period ordinals preserve gaps.
-   * @returns Coefficients and pointwise intervals in each complete window, labelled by its last period.
+   * @param spec - Unique slope names, intercept flag and level in (0, 1). Set window in observations above the coefficient count and at most the sample size. Choose "bartlett", "parzen", "tukey_hanning" or "quadratic_spectral" with bandwidth in periods below window. Zero gives HC0. Positive b sets scale b + 1, retaining all pairs for quadratic spectral. Strictly increasing signed 32-bit periods preserve gaps in lag distances. Omit periods for consecutive zero-based dates.
+   * @returns One row per complete window labelled by its ending period, with coefficients, HAC standard errors and pointwise bounds in name order, intercept first if present. Bounds are null for unresolved variance.
+   * @throws TypeError - Pass x as numeric rows or a flat buffer, y as a numeric vector and spec as a plain object.
    * @throws Error - Throws for invalid dimensions, dates, window or covariance settings, loss of rank or numerical failure.
+   * @see Newey and West (1987). A Simple, Positive Semi-Definite, Heteroskedasticity and Autocorrelation Consistent Covariance Matrix. https://doi.org/10.2307/1913610
    */
   readonly rollingLinear: typeof wasm.rollingLinear;
   /**
    * Test one or more joint linear restrictions on a fitted coefficient vector.
    * @param fit - Stored linear result with coefficient names and covariance in the same order.
-   * @param spec - Independent restriction rows in coefficient order and a target for each row. Include the intercept column first if present in the fit.
+   * @param spec - One to K independent rows in restrictions with K finite weights each in coefficient order, any intercept first. Supply one finite target in the units of each weighted sum. Use zero weights on terms with undefined inference.
    * @returns Wald statistic, reference degrees of freedom and p-value under classical F or robust chi-squared inference.
+   * @throws TypeError - Both `fit` and `spec` must be plain objects.
    * @throws Error - Throws for a malformed fit, incompatible or redundant restrictions, unsupported covariance or numerical failure.
+   * @see Wald (1943). Tests of Statistical Hypotheses Concerning Several Parameters When the Number of Observations Is Large. https://doi.org/10.1090/S0002-9947-1943-0012401-3
    */
   readonly waldTest: typeof wasm.waldTest;
   /**
    * Test one OLS coefficient with one-way wild cluster bootstrap inference.
    * @param x - Finite predictor rows or flat row-major values without the constant. Use [] for an intercept alone.
    * @param y - One finite unweighted outcome per row, aligned with the predictors.
-   * @param spec - Slope names, intercept flag, signed 32-bit cluster codes (two or more groups), term name, increasing nulls in coefficient units, level in (0, 1) and restricted pilot flag. For exact sign enumeration use weights "exact" and empty draws. For Rademacher or Webb supply at least two draws in ascending cluster order or leave draws empty and specify an unsigned 32-bit seed and at least two replications. Simulations use equiprobable codes with replacement from PCG64 stream zero and reuse draws across nulls. Rademacher codes are ±1. Webb codes ±1, ±2 and ±3 give signed square roots of 0.5, 1 and 1.5.
+   * @param spec - Slope names, intercept flag, signed 32-bit cluster codes (two or more groups), exact term name and a nonempty, strictly increasing grid of nulls in coefficient units. Set level in (0, 1) and restricted to true to impose each null or false to reuse OLS residuals. For exact sign enumeration use weights "exact" and empty draws. For "rademacher" or "webb" supply at least two draws with one code per cluster in ascending ID order or leave draws empty and specify an unsigned 32-bit seed and at least two replications. Omit seed and replications for exact and supplied schedules. Simulations use equiprobable codes with replacement from PCG64 stream zero and reuse draws across nulls. Rademacher codes are ±1. Webb codes ±1, ±2 and ±3 give signed square roots of 0.5, 1 and 1.5.
    * @returns CR1 statistics, inclusive absolute tail counts and fractions without a pseudocount, and membership at each null where p exceeds one minus level. No interpolation.
+   * @throws TypeError - Pass x as numeric rows or a flat buffer, y as a numeric vector and spec as a plain object.
    * @throws Error - Throws for invalid design, group, schedule or grid, excessive work, rank loss, undefined statistics or numerical failure.
+   * @see MacKinnon, Nielsen and Webb (2023). Cluster-Robust Inference: A Guide to Empirical Practice. https://pure.au.dk/ws/portalfiles/portal/391370322/1-s2.0-S0304407622000781-main.pdf
    */
   readonly wildCluster: typeof wasm.wildCluster;
   /**
    * Fit a stationary fractional ARIMA and forecast in level units.
-   * @param spec - Supply finite regularly spaced levels y, optional consecutive integer periods, ordinary orders p and q, mean to estimate a stationary mean, positive horizon and positive truncation covering q and, for durbin_levinson, p. Use method conditional for zero-history fractional differencing or durbin_levinson for stationary prediction with a truncated ARMA impulse response. Set d in (-0.5, 0.5) or null to estimate it. Optional fixed requires d and supplies stable ar, invertible positive-sign ma, stationary mean (zero if disabled) and positive innovation variance. Fixed d zero selects ordinary ARMA.
-   * @returns AR and MA coefficients by increasing lag, fractional order, mean, innovation variance, Gaussian likelihood and criteria, sample innovations and fitted levels from start, and forecasts and error variances from horizon one.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply finite regularly spaced levels y, optional consecutive integer periods, nonnegative AR and MA orders p and q, mean to estimate a stationary mean, positive horizon and positive truncation covering q and, for durbin_levinson, p. Use method conditional for zero-history fractional differencing or durbin_levinson for stationary prediction with a truncated ARMA impulse response. Set d in (-0.5, 0.5) to fix the fractional order, or omit d to estimate it. Optional fixed requires d and supplies stable ar, invertible positive-sign ma, stationary mean (zero if disabled) and positive innovation variance. Fixed d zero selects ordinary ARMA.
+   * @returns AR and MA coefficients by increasing lag, fractional order, mean, innovation variance, Gaussian likelihood and criteria, sample innovations and fitted levels from zero-based start, and forecasts and error variances from horizon one.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the grid has gaps, the orders exceed the available history or the supplied coefficients violate stationarity or invertibility. Also throws if the innovation variance cannot be resolved or the fractional score fails to converge.
+   * @see Hosking (1981). Fractional differencing. https://doi.org/10.1093/biomet/68.1.165
    */
   readonly arfima: typeof wasm.arfima;
   /**
    * Sample a Bayesian VAR, predict future paths and optionally identify and decompose each draw.
-   * @param spec - Supply x as complete finite chronological rows flattened in model.names order. Set model.lags and model.horizon positive, and model.intercept to include a constant. Prior is diffuse, normal_inverse_wishart (equation-major mean with any intercept first, row-major term_covariance and scale, df above series count plus one), or minnesota (first own_lag means and positive innovation SD scales by series, positive tightness, nonnegative SD decay, optional positive sum_of_coefficients and co_persistence dummy scales, optional positive cross multiplier for independent Gibbs). Use optional calibration grid of positive tightnesses or mode with positive log_sd for conjugate Minnesota. Set sampler direct or gibbs, unsigned 32-bit seed, draws at least two per chain, positive chains and thin (both default one), nonnegative burn_in (default zero), optional retain_draws and stable_only flags (default false). Optional identification uses the structural shock methods and zero-based innovation dates.
-   * @returns Posterior moments when conjugate, calibration results, chain settings, stability counts and pointwise median and tenth and ninetieth percentiles for parameters, predictive paths and requested structural responses, variance shares and historical contributions. Arrays use equation-major coefficients, row-major covariance, horizon then series for forecasts and time then response then shock for decompositions. Invalid or singular inputs, failed identification, excessive work or fewer than two accepted draws fail.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply x as complete finite chronological rows flattened in model.names order. Set model.lags and model.horizon positive, and model.intercept to include a constant. Use prior diffuse for full-rank data with at least two more residual degrees of freedom than series, normal_inverse_wishart (equation-major mean with any intercept first, positive definite row-major term_covariance and scale, df above series count plus one), or minnesota (first own_lag means and positive innovation SD scales by series, positive tightness, nonnegative SD decay, optional positive sum_of_coefficients and co_persistence dummy scales, optional positive cross multiplier for independent coefficients requiring Gibbs). Use optional calibration grid of positive tightnesses or mode with positive log_sd for conjugate Minnesota. Set sampler direct or gibbs, unsigned 32-bit seed, draws at least two per chain, positive chains and thin (both default one), nonnegative burn_in (default zero), optional retain_draws and stable_only flags (default false). Optional identification applies to each retained draw. Historical indices start at zero on the first fitted date. Rotation restrictions require one admissible impact.
+   * @returns Posterior moments when conjugate, calibration results, chain settings, stability counts and pointwise 10th, 50th and 90th percentiles for parameters, predictive paths and requested structural responses, variance shares and historical contributions. Arrays use equation-major coefficients, row-major covariance, horizon then series for forecasts and time then response then shock for decompositions. Stability selection affects empirical summaries only. Analytic posterior moments precede the screen.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the diffuse design lacks rank, prior scales or sampling controls are invalid, or stability selection leaves fewer than two draws. Also throws if the calibration mode fails its optimality check or a posterior draw cannot be factored.
+   * @see Giannone, Lenza and Primiceri (2015). Prior Selection for Vector Autoregressions. https://doi.org/10.1162/REST_a_00483
    */
   readonly bayesianVar: typeof wasm.bayesianVar;
   /**
    * Filter or estimate scalar or diagonal BEKK conditional covariance for dated innovations.
-   * @param spec - Supply distinct names, consecutive integer periods, period-by-series zero-mean decimal innovations, model scalar or diagonal and positive forecast horizon. Use at most five series. Optional initial is a symmetric positive definite covariance in squared return units, defaulting to the uncentered sample second moment. Supply parameters for filtering, or omit to estimate by Gaussian likelihood. Factor is a square lower triangle with positive diagonal. Shock and lag have one loading each for scalar or one per series for diagonal. Squared shock plus squared lag must be below one per series.
+   * @param spec - Supply distinct names, consecutive integer periods, period-by-series zero-mean decimal innovations, model scalar or diagonal and positive forecast horizon. Supply two to five series with at least two rows and variation in every column. Estimation requires more rows than free parameters. Optional initial is a symmetric positive definite covariance in squared return units, defaulting to the uncentered second moment of all supplied innovations even when parameters are fixed. The path is evaluated before each shock, but this initialization can use later data. For historical decisions provide initial covariance and parameters known then, or fit on successive available prefixes. Supply parameters for filtering, or omit to estimate by Gaussian likelihood. The factor matrix is lower triangular with positive diagonal and defines the intercept as the factor times its transpose. Signed shock and lag arrays have one loading each for scalar or one per series for diagonal. Squared shock plus squared lag must be below one per series.
    * @returns Dated conditional covariance and correlation matrices, Cholesky-standardized innovations, initial variance matrix, fitted parameters, maximum persistence, Gaussian log likelihood, iterations and forecast covariances. Matrix axes follow name order and covariance uses squared decimal returns per period.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the panel has constant columns, an initial covariance is singular or a pair of feedback coefficients violates the persistence bound. Also throws if estimation cannot locate a stationary optimum.
+   * @see Engle and Kroner (1995). Multivariate Simultaneous Generalized ARCH. https://doi.org/10.1017/S0266466600009063
    */
   readonly bekk: typeof wasm.bekk;
   /**
    * Fit local levels, local linear trends, drifting regressions or custom linear systems by Gaussian prediction-error likelihood.
-   * @param spec - Choose model.kind level, trend or drifting and supply data with a chronological scalar y (null skips updating), initial_mean, row-major initial_covariance, measurement_variance and one process_variance per state. Variances are per period in squared units. Initialization defaults to explicit and horizon to zero. Drifting needs state names and one finite x row per observed, missing and future period, with an explicit constant column for an intercept. For custom models supply kind custom, state names and a linear state spec. The default fits measurement variance and positive process variances of built-in models, holding zero process variances fixed. Custom models require one to 32 named parameters. Each has a finite start, optional lower and upper bounds strictly enclosing it, and targets with matrix, zero-based flat row-major index, scale (default one) and offset (default zero). Each target receives offset plus scale times its parameter. Covariance targets also set the symmetric entry. Explicit parameters fix all untargeted entries.
-   * @returns State names, estimates and scores in parameter order, fitted state specification, Gaussian likelihood, iteration and evaluation diagnostics, and conditional state and forecast paths. Likelihood omits missing cells and honors the requested initialization. Inference conditions on the fitted parameters.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Choose model.kind level, trend or drifting and supply data with a chronological vector y (null skips measurement updating but advances time), one initial_mean per state, row-major initial_covariance, positive measurement_variance and one nonnegative process_variance per state. Trend orders level before slope. Variances are per period in squared units. Initialization defaults to explicit and horizon to zero. Drifting needs state names and one finite x row per observed, missing and future period, with an explicit constant column for an intercept. For custom models supply kind custom, state names and a LinearStateSpec under model.spec. For omitted or empty parameters, the default fits measurement variance and positive process variances of built-in models, holding zero process variances fixed. Custom models require one to 32 named parameters. Each has a finite start, optional lower and upper bounds strictly enclosing it, and targets with matrix, zero-based flat row-major index, scale (default one) and offset (default zero). Each target receives offset plus scale times its parameter. Covariance targets also set the symmetric entry. Explicit parameters fix all untargeted entries.
+   * @returns State names, estimates and scores in parameter order, fitted state specification, Gaussian likelihood, iteration and evaluation diagnostics, and conditional state and forecast paths. Likelihood omits missing cells and honors the requested initialization. Inspect at_bound before interpreting the score. Inference conditions on the fitted parameters.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the observations cannot support the free parameters, targets overlap or initial moments are invalid. Also throws if the likelihood optimum has unresolved curvature or its final filter pass disagrees with the fit.
+   * @see Harvey (1989). Forecasting, Structural Time Series Models and the Kalman Filter. https://www.cambridge.org/core/books/forecasting-structural-time-series-models-and-the-kalman-filter/CE5E112570A56960601760E786A5E631
    */
   readonly components: typeof wasm.components;
   /**
    * Filter or estimate univariate conditional variance models and diagnose standardized shocks.
-   * @param spec - Supply finite y in return units and optionally aligned increasing integer periods (default zero-based consecutive rows), a mean in return units, positive initial_variance and omega in variance units (log variance for exponential families, volatility to power delta for APARCH). Set model.kind to arch, garch, gjr, egarch or aparch with lag-ordered alpha and, except ARCH, beta arrays. GJR, EGARCH and APARCH require gamma aligned to alpha. APARCH also requires positive delta. Alternatively use igarch with scalar alpha (beta is one minus alpha), component with scalar alpha, beta, rho, phi and positive initial_component, figarch with phi, beta, d and positive truncation, or fiegarch with alpha, gamma, beta, d and positive truncation. Set distribution.kind to normal, student_t with nu above two, or generalized_error with positive shape. Omit estimation for filtering or supply estimation with booleans estimate_mean and estimate_shape to fit the dynamics and optionally location and non-Gaussian shape. Provide positive horizon and news as replacement final residuals. Nonlinear forecasts use optional integer seed and paths (defaults 0 and 4096). Invalid persistence, missing moments, nonpositive states and failed optimization raise errors.
+   * @param spec - Supply one finite return y per model step, mean in return units and positive initial_variance in squared units. Optional strictly increasing integer periods label the steps (default zero-based). Gaps in labels do not add steps. Use positive omega in variance units, or volatility to power delta for APARCH. IGARCH also permits zero. Log variance models allow either sign. Set model.kind to arch, garch, gjr, egarch or aparch with lag-ordered alpha and, except ARCH, beta arrays. GJR, EGARCH and APARCH require gamma aligned to alpha. APARCH also requires positive delta. Alternatively use igarch with scalar alpha (beta is one minus alpha), component with scalar alpha, beta, rho, phi and positive initial_component, figarch with phi, beta, d and positive truncation, or fiegarch with alpha, gamma, beta, d and positive truncation. Set distribution.kind to normal, student_t with nu above two, or generalized_error with positive shape. Omit estimation for filtering or supply estimation with booleans estimate_mean and estimate_shape to fit the dynamics and optionally location and non-Gaussian shape. Estimation needs at least twelve varying returns. Provide positive horizon and news as alternative final residuals in return units, or [] to skip news analysis. The unsigned 32-bit seed defaults to zero. Request at least one path with paths (default 4096), including for analytic forecasts, which use zero paths.
    * @returns Dated in-sample variances, standardized residuals, fitted parameters, persistence or fractional integration index, conditional likelihood, variance forecasts by horizon and next-step news impact in squared return units. Divergent exponential forecasts are null. Hessian and robust standard errors, score stability statistics and joint sign bias are reported when identifiable, with warnings for unavailable diagnostics.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if lag vectors disagree, required moments do not exist, persistence is inadmissible or the sample cannot support estimation. Also throws if the likelihood fails to converge or the variance recursion exceeds numerical range.
+   * @see Engle (1982). Autoregressive Conditional Heteroscedasticity with Estimates of the Variance of United Kingdom Inflation. https://doi.org/10.2307/1912773
+   * @see Bollerslev (1986). Generalized autoregressive conditional heteroskedasticity. https://doi.org/10.1016/0304-4076(86)90063-1
+   * @see Baillie, Bollerslev and Mikkelsen (1996). Fractionally integrated generalized autoregressive conditional heteroskedasticity. https://doi.org/10.1016/S0304-4076(95)01749-6
+   * @see Engle and Ng (1993). Measuring and Testing the Impact of News on Volatility. https://doi.org/10.1111/j.1540-6261.1993.tb05127.x
    */
   readonly conditionalVariance: typeof wasm.conditionalVariance;
   /**
    * Fit restricted monthly factors to a dated release archive and project identified shocks into measured series.
-   * @param spec - Supply model with ordered series, dated releases, inclusive first_month and last_month, cutoff as epoch days, factor count and EM limits. Quarterly reports occur in months congruent to two modulo three. Select method two_step or em, a series-by-factor allowed loading mask, one autoregressive flag per series, horizon in months and fractional interval level. Set transition_lags to a positive integer for a full monthly factor VAR with correlated innovations. Omit for independent AR(1) factors. An optional orthogonal rotation postmultiplies the lower innovation Cholesky factor.
+   * @param spec - Supply model with ordered series, dated releases, inclusive first_month and last_month, inclusive cutoff in days since 1970-01-01, factor count and EM limits. Quarterly reports occur in months congruent to two modulo three. Select method two_step or em, a series-by-factor allowed mask with at least one true per row (false fixes a loading at zero), one autoregressive flag per series for monthly AR(1) idiosyncratic dynamics, horizon in months and level strictly between zero and one. Set transition_lags to a positive integer below the monthly panel length for a full monthly factor VAR with correlated innovations. Omit for independent AR(1) factors with unit innovation variance. An optional orthogonal rotation postmultiplies the lower innovation Cholesky factor.
    * @returns Training means and scales, selected release identifiers, filtered and smoothed factors, original-unit loadings, conditional cell estimates, innovation variances, factor transition coefficients by lag, response and predictor, innovation covariance, companion stability, latent forecasts with covariance, observation forecasts and intervals, latent and measured responses from impact. White errors enter at observation frequency and autoregressive errors aggregate from monthly states.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the release calendar or loading mask is invalid, a series lacks training data or the rotation is not orthogonal. Also throws if EM decreases the likelihood or exhausts its iteration budget.
+   * @see Bańbura and Modugno (2014). Maximum likelihood estimation of factor models on datasets with arbitrary pattern of missing data. https://doi.org/10.1002/jae.2306
    */
   readonly factorSystem: typeof wasm.factorSystem;
   /**
    * Estimate factor-augmented vector autoregressions and map responses to panel series.
-   * @param spec - Set panel to finite, complete, equally spaced chronological values by date and series with unique names and positive rank below both dimensions. Provide observed_names and aligned observed policy or macro rows, positive lags and positive horizon in periods. Use method two_step for PCA after projecting out observables, {gibbs: {burn, draws, seed, tightness}} with nonnegative burn, at least two draws, u32 seed and positive Minnesota scale, {quantile: {quantiles, iterations, tolerance}} for alternating quantile factors or {variational: {quantiles, iterations, tolerance, scale}} for asymmetric Laplace mean-field estimation with positive fixed scale. Quantiles must increase within (0,1), iterations must be positive and tolerance in (0,1). Gibbs anchors the first rank panel series. Supply comparable units.
-   * @returns System order, estimates and paths by probability or a single Gaussian path. Forecasts start at step one, responses at impact by horizon, response and shock. Latent factors precede observables in recursive shock order. Separate panel projections retain original units. Gibbs reports posterior means and draws. Quantile models report raw scenario crossings before any rearrangement.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Set panel to finite, complete, equally spaced chronological values by date and series with unique names and positive rank below both dimensions. Provide observed_names and aligned observed policy or macro rows, positive lags and positive horizon in periods. Use method two_step for PCA after projecting out observables, {gibbs: {burn, draws, seed, tightness}} with nonnegative burn, at least two draws, unsigned 32-bit seed and positive Minnesota scale, {quantile: {quantiles, iterations, tolerance}} for alternating quantile factors or {variational: {quantiles, iterations, tolerance, scale}} for asymmetric Laplace mean-field estimation with positive fixed scale. Quantiles must increase within (0,1), iterations must be positive and tolerance in (0,1). Gibbs anchors the first rank panel series. Supply comparable units.
+   * @returns Post-lag observation count, system order, estimates and paths by probability or a single Gaussian path. Forecasts start at step one, responses at impact by horizon, response and shock. Latent factors precede observables in recursive shock order. Separate panel projections retain original units. Gibbs reports posterior means and draws. Quantile models report raw scenario crossings before any rearrangement.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the panel and observed series do not align or the requested rank or lag order exceeds available support. Also throws if the factor system is numerically singular or a conditional fit fails.
+   * @see Bernanke, Boivin and Eliasz (2004). Measuring the Effects of Monetary Policy: A Factor-Augmented Vector Autoregressive (FAVAR) Approach. https://www.nber.org/papers/w10220
    */
   readonly factorVar: typeof wasm.factorVar;
   /**
    * Decompose dated innovation variance into short GARCH and slow MIDAS components.
-   * @param spec - Supply strictly increasing integer periods, aligned zero-mean decimal returns, lags from 2 to 120, positive initial_short and a later forecast_period. Macro driver releases give consecutive slow period codes, available dates and values. Use only publications strictly before each target. Rolling uses window consecutive returns per daily realized sum. Fixed uses one increasing block code per date and treats the last block as complete at forecast. Optional closes with an initial price replace the realized proxy by close-to-close log returns. Supply parameters for filtering (log variance intercept, loading per driver unit, shape at least one, nonnegative alpha and beta summing below one), or omit to estimate by Gaussian likelihood.
+   * @param spec - Supply strictly increasing integer periods, aligned zero-mean decimal returns, lags from 2 to 120, positive initial_short and a later forecast_period. Use the same integer calendar for periods, forecast_period and publication days. Macro driver releases give consecutive slow period codes, available dates and values. Use only publications strictly before each target. For rolling, set window from one through the return count for overlapping sums. For fixed, supply blocks as nondecreasing integer codes, one per date, and treats the last block as complete at forecast. For either realized sum, supply one positive close per return plus an initial price in closes to sum squared log price ratios instead of squared input returns. After warm-up, filtering requires two or more nonconstant returns and estimation needs at least six with variation in magnitude. Supply parameters for filtering (log variance intercept, loading per driver unit, shape at least one, nonnegative alpha and beta summing below one), or omit to estimate by Gaussian likelihood.
    * @returns Periods with full driver history, lag values and publication dates newest first, normalized beta weights, long-run variance in squared return units, dimensionless short multipliers, conditional variances and standardized residuals, one-step forecast, parameters, log likelihood and iteration count. No annualization.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the retained history is too short, publications are ambiguous or the short-run coefficients violate stationarity. Also throws if the slow variance exceeds numerical range or no stationary optimum is found.
+   * @see Engle, Ghysels and Sohn (2013). Stock Market Volatility and Macroeconomic Fundamentals. https://doi.org/10.1162/REST_a_00300
    */
   readonly garchMidas: typeof wasm.garchMidas;
   /**
    * Recover generalized dynamic factors and ragged-panel nowcasts with Bartlett spectra.
-   * @param spec - Supply values as oldest-first rows of finite levels in unique names order, using null for unavailable measurements. Optional periods must be consecutive increasing signed 32-bit integers. Set integrated to difference first (requires complete initial levels), standardize for observed population deviations, and optionally local_window for trailing fits in transformed rows. At least three transformed rows and a bandwidth smaller than the window (zero selects automatically) are required. Each lag and series pair needs overlap. Set rank from one through series count minus one, optional history for preceding rows in a Wiener-Kolmogorov projection (default zero), optional static_rank for truncating generalized components, horizon for forecasts (nonnegative history plus horizon at most bandwidth), and optional band as inclusive [low, high] in cycles per period from zero through 0.5. Optional rank_test gives null_rank, max_rank, positive interior bin and either externally calibrated positive critical_value or size of 0.10, 0.05 or 0.01 for one to eight alternative ranks for the maximum spectral spacing ratio. The odd frequency grid has twice bandwidth plus one bins. Deficient ranks and ties at retained boundaries fail. Optional auto_window lists at least two distinct candidate spans instead of local_window. It reserves the longest span plus its floored square root as an initial validation period. Optional block_lags from one to the selected bandwidth fits a structural singular block VAR. Integrated fits may provide cointegration with names (two to twelve distinct panel labels), positive levels lags and regression of none, constant or trend.
+   * @param spec - Supply values as oldest-first rows of finite levels in unique names order, using null for unavailable measurements. Optional periods must be consecutive increasing signed 32-bit integers. Set integrated to difference first (requires complete initial levels), standardize for observed population deviations, and optionally local_window for trailing fits in transformed rows. At least three transformed rows and a bandwidth smaller than the window (zero selects automatically) are required. Each lag and series pair needs overlap. Set rank from one through series count minus one, optional history for preceding rows in a Wiener-Kolmogorov projection (default zero), optional static_rank for truncating generalized components, horizon for forecasts (nonnegative history plus horizon at most bandwidth), and optional band as inclusive [low, high] in cycles per period from zero through 0.5. Optional rank_test gives null_rank, max_rank, positive interior bin and either externally calibrated positive critical_value or size of 0.10, 0.05 or 0.01 for one to eight alternative ranks for the maximum spectral spacing ratio. The odd frequency grid has twice bandwidth plus one bins. Do not cut through tied eigenvalues at a retained rank. Optional auto_window lists at least two distinct candidate spans instead of local_window. It reserves the longest span plus its floored square root as an initial validation period. Optional block_lags from one to the selected bandwidth fits a structural singular block VAR. Integrated fits may provide cointegration with names (two to twelve distinct panel labels), positive levels lags and regression of none, constant or trend.
    * @returns Time rows in names order give two-sided common components, one-sided common nowcasts and completed observations in original units, two-sided cycles and one-sided band_nowcasts as band-limited deviations in transformed units and a standardized coincident index. Integrated paths start from the initial row or local anchor. Final-window spectra, projectors, common covariance, optional rank decision, overlap and positive-semidefinite corrections describe the fit. Forecast rows begin one period after the final row. The fit records the resolved bandwidth and selected window. Optional cointegration gives normalized Johansen directions on common levels. Optional block_var gives block slopes, principal shock impacts and dynamic responses through the forecast horizon in input units (changes for integrated panels).
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if dates have gaps, lagged observations do not overlap, a required initial level is missing or the rank is unidentified. Also throws if the spectral eigensolver fails or the factor covariance overflows.
+   * @see Forni, Hallin, Lippi and Reichlin (2000). The Generalized Dynamic-Factor Model: Identification and Estimation. https://doi.org/10.1162/003465300559037
+   * @see Onatski (2009). Testing Hypotheses About the Number of Factors in Large Factor Models. https://doi.org/10.3982/ECTA6964
    */
   readonly generalizedFactors: typeof wasm.generalizedFactors;
   /**
    * Reconcile publication groups against a mixed-frequency nowcast revision.
-   * @param spec - Pass two ordered inclusive cutoff days since 1970-01-01 in vintages, one monthly grid, the target and estimation controls, and one nonblank group label per model series. Repeated labels pool releases. Attribution freezes the earlier scaling and coefficients through historical revisions and simultaneous new releases.
-   * @returns Individual publication weights, surprises, impacts and refitting effect, plus group totals in first appearance order, change and reconciliation residual in original target units.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply a shared grid, target and archive in vintages.nowcast. Set vintages.previous_cutoff strictly before vintages.nowcast.model.cutoff. Both cutoffs are inclusive days since 1970-01-01. Give one nonblank entry in groups per model series, including the target. Repeated labels pool releases. Attribution freezes the earlier scaling and coefficients through historical revisions and simultaneous new releases.
+   * @returns Individual publication weights, surprises, impacts and refitting effect, plus group totals in first appearance order including unchanged groups, change and reconciliation residual in original target units.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if labels are missing, the cutoffs are reversed or identical, or the archive cannot support the requested nowcast. Also throws if the group totals and refit fail to reconcile with the nowcast change.
+   * @see Giannone, Reichlin and Small (2008). Nowcasting: The real-time informational content of macroeconomic data. https://doi.org/10.1016/j.jmoneco.2008.05.010
    */
   readonly groupedNews: typeof wasm.groupedNews;
   /**
    * Filter, smooth and forecast a masked linear Gaussian system with correlated disturbances.
-   * @param spec - Supply system as row-major KalmanSpec matrices, finite date-major measurements y and equal-length boolean observed. Set initialization to explicit, stationary, large_variance with positive variance, or diffuse with zero-based states. Optional cross is Cov(w[t], v[t]) in state by observation order where w[t] drives the next transition and v[t] the current measurement. Optional observation_path stacks a full measurement loading matrix at each date including forecasts. Set regularization to a nonnegative addition to each measurement variance, usually zero. Diffuse directions must all be identified.
-   * @returns Date-major Kalman states, observation forecasts, conditional log likelihood and counted terms, prior moments, per-date information and conditioning diagnostics. Diffuse initialization uses flat initial coordinates and reports unresolved directions separately.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply system as row-major KalmanSpec matrices, date-major measurements y and an equal-length boolean mask observed. Use finite placeholders even for missing cells. Each true flag includes a cell in the update. A fully missing date still advances time. Set initialization to explicit, stationary, large_variance with positive variance, or diffuse with distinct zero-based states. Optional cross defaults to zero and represents Cov(w[t], v[t]) in state by observation order where w[t] drives the next transition and v[t] the current measurement. Optional observation_path stacks a full measurement loading matrix at each date including forecasts, with measurements in rows and states in columns. Set regularization to a nonnegative addition to each measurement variance, usually zero. Diffuse directions must all be identified.
+   * @returns Date-major Kalman states, observation forecasts, conditional log likelihood and counted terms, prior moments, per-date information and conditioning diagnostics. During diffuse initialization the state covariance gives only the finite part. The smoothed signal includes unobserved cells and uses the full sample.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the mask or loadings have the wrong dimensions, covariances are indefinite or the sample leaves diffuse states unidentified. Also throws if the innovation condition number cannot be resolved.
+   * @see Kalman (1960). A New Approach to Linear Filtering and Prediction Problems. https://doi.org/10.1115/1.3662552
+   * @see Rauch, Tung and Striebel (1965). Maximum likelihood estimates of linear dynamic systems. https://doi.org/10.2514/3.3166
+   * @see Francke, Koopman and de Vos (2008). Likelihood Functions for State Space Models with Diffuse Initial Conditions. https://www.econstor.eu/bitstream/10419/86977/1/08-040.pdf
    */
   readonly linearStates: typeof wasm.linearStates;
   /**
    * Filter, smooth, fit and forecast a Gaussian Markov switching regression or centered autoregression.
-   * @param spec - Provide consecutive finite y, names and flat chronological predictors x (automatic intercept), regimes K at least two, and nonnegative lags p. Optional periods are consecutive integer labels for all rows. The conditional mean uses each lagged outcome minus its own historical state regression. Enable switching_variance for separate state variances and switching_ar for separate current-state AR slopes at positive p. Supply fixed parameters as K coefficient rows (constant first), zero, one or K AR rows, one or K variances and row-stochastic transition probabilities. Optional initial probabilities on the first input row require fixed parameters and default to stationarity. Omit parameters to fit on train_rows (defaults to all) with EM then likelihood refinement, up to 32 free parameters. Optional forecast requires a positive horizon, chronological future x, central level in (0,1) and simulation with 32-bit seed, at least two replications and optional retain_draws. Excessive state histories, workspace or work are rejected.
+   * @param spec - Provide consecutive finite y, names and flat chronological predictors x (automatic intercept), regimes K at least two, and nonnegative lags p. Optional periods are consecutive integer labels for all rows. The conditional mean uses each lagged outcome minus its own historical state regression. Enable switching_variance for separate state variances and switching_ar for separate current-state AR slopes at positive p. Supply fixed parameters as K coefficient rows (constant first), empty ar without lags or one shared or K switching rows in lag order, one shared or K positive variances and transition probabilities by previous then next state. Each transition row must sum to one. Optional initial probabilities on the first input row require fixed parameters and default to stationarity. Omit parameters to fit on train_rows (including conditioning lags, defaults to all) with EM then likelihood refinement, up to 32 free parameters. Optional forecast requires a positive horizon, flat chronological future x in training column order, central level in (0,1) and simulation with 32-bit seed, at least two replications and optional retain_draws. Forecasts start after the last observation, even with a shorter training prefix.
    * @returns Model parameters, training likelihood and diagnostics, modeled periods, predicted, filtered and smoothed probabilities by date and state, the next state prior and optional simulated forecast summaries in outcome units. The smoother conditions on all rows. Estimated labels ascend by the regression mean at training-average predictors. Fixed labels follow supplied order. Retained draws are replication by horizon.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if probabilities are invalid, predictor rows are incomplete or the training sample cannot identify the free coefficients. Also throws if likelihood refinement fails to converge or a prediction exceeds numerical range.
+   * @see Hamilton (1989). A New Approach to the Economic Analysis of Nonstationary Time Series and the Business Cycle. https://doi.org/10.2307/1912559
    */
   readonly markovSwitching: typeof wasm.markovSwitching;
   /**
    * Estimate fractional memory by log-periodogram regression or local Whittle likelihood.
-   * @param spec - Supply finite regularly spaced levels y, optional consecutive integer periods, method gph or local_whittle, null fractional order in (-0.5, 0.5), bandwidth as the highest positive Fourier bin below Nyquist, and trim as the number of lowest bins skipped. Retain at least three bins with resolved spectral power.
-   * @returns Fractional estimate d, bin settings and retained count, asymptotic standard error, two-sided normal test against null and regression standard error for GPH. Local Whittle reports boundary optima at ±0.5 without a normal test.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply finite regularly spaced levels y, optional consecutive integer periods, method gph or local_whittle, the proposed fractional order under the "null" key in (-0.5, 0.5), bandwidth as the highest positive Fourier bin below Nyquist, and trim as the number of lowest bins skipped. Retain at least three bins with resolved spectral power.
+   * @returns Fractional estimate d, bin settings and retained count, asymptotic standard error, two-sided normal test against the proposed order and regression standard error for GPH. Local Whittle reports boundary optima at ±0.5 with statistic and p_value set to null.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if dates have gaps, fewer than three eligible bins remain or the retained bins contain unresolved power. Also throws if the GPH regression or Fourier transform fails numerically.
+   * @see Geweke and Porter-Hudak (1983). The Estimation and Application of Long Memory Time Series Models. https://doi.org/10.1111/j.1467-9892.1983.tb00371.x
+   * @see Robinson (1995). Gaussian Semiparametric Estimation of Long Range Dependence. https://doi.org/10.1214/aos/1176324317
    */
   readonly memoryTest: typeof wasm.memoryTest;
   /**
    * Fit a monthly VAR under exact mixed-frequency releases and nowcast an optional target.
-   * @param spec - Supply ordered series with name and aggregation monthly, stock, sum, average or growth. Quarterly measurements close in month 3q+2 and growth maps decimal monthly log changes with weights (1,2,3,2,1)/3. Releases have unique id, name, month, available day since 1970 and finite value. Latest available through cutoff wins. Supply first_month through last_month inclusive, initial complete date-major monthly values covering at least lags rows at the beginning of this grid, positive lags and horizon, intercept flag and parameters. Fixed requires coefficients by equation then optional constant and lag blocks plus row-major positive definite covariance. Minnesota takes a MinnesotaPrior with fixed scales, own_lag means, positive tightness, nonnegative decay and optional positive cross multiplier for independent Litterman instead of conjugate. Supply positive draws, unsigned 32-bit seed, optional burn_in (zero), retain_draws (false), and optional target with name and eligible month on the grid or forecast path. Observed aggregates must have all component months on the grid.
-   * @returns Monthly conditional means and mapped observations from first_month through last_month plus horizon, dated source IDs, ordered Cholesky responses from impact at the first forecast month, corresponding aggregate responses, maximum absolute release error, optional target nowcast with predictive variance in squared mapped units and empirical percentiles and optional posterior paths. Numeric arrays are flat, date-major then series, with shock varying fastest for responses. Mapping returns null outside eligible dates or when the initial history is incomplete. Draws include parameter, latent and future innovation uncertainty.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply ordered series with name and aggregation monthly, stock, sum, average or growth. Quarterly measurements close in month 3q+2 and growth maps decimal monthly log changes with weights (1,2,3,2,1)/3. Releases have unique id, name, month, available day since 1970-01-01 and finite value. Latest available through cutoff wins. Supply first_month through last_month inclusive, initial complete date-major monthly values covering at least lags rows at the beginning of this grid, positive lags and horizon, intercept flag and parameters. Fixed requires coefficients by equation then optional constant and lag blocks plus row-major positive definite covariance. Minnesota takes a MinnesotaPrior with fixed scales, own_lag means, positive tightness, nonnegative decay and optional positive cross multiplier for independent Litterman instead of conjugate. Supply positive draws, unsigned 32-bit seed, optional burn_in (zero), retain_draws (false), and optional target with name and eligible month on the grid or forecast path. Observed aggregates must have all component months on the grid.
+   * @returns Monthly conditional means and mapped observations from first_month through last_month plus horizon, dated source IDs, ordered Cholesky responses from impact at the first forecast month, corresponding aggregate responses, maximum absolute release error, optional target nowcast with predictive variance in squared mapped units and empirical percentiles and optional posterior paths. Numeric arrays are flat, date-major then series, with shock varying fastest for responses. Mapped responses use reference months from last_month + 1 through last_month + 1 + horizon, including impact at horizon zero. Publication delays do not shift responses. Pre-impact changes contribute zero, and ineligible months give null. Saved paths are null when retain_draws is false. Draws include parameter, latent and future innovation uncertainty.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if releases conflict, monthly history is incomplete or the target month is ineligible. Also throws if a simulated monthly path fails to reproduce an observed release within tolerance.
+   * @see Schorfheide and Song (2015). Real-Time Forecasting With a Mixed-Frequency VAR. https://doi.org/10.1080/07350015.2014.954707
+   * @see Durbin and Koopman (2002). A simple and efficient simulation smoother for state space time series analysis. https://doi.org/10.1093/biomet/89.3.603
    */
   readonly mixedVar: typeof wasm.mixedVar;
   /**
    * Extract quantile-specific factors and forecast growth at risk.
-   * @param spec - Supply panel with unique names, finite chronological values by date and series in comparable units, and positive rank below both dimensions. Use strictly increasing quantiles in (0,1), solver exact or {smooth: {kernel}} with gaussian, logistic or epanechnikov kernel. Set positive iterations, relative tolerance in (0,1), positive residual bandwidth in panel units and nonnegative hac_lags below sample length. No constant or automatic scaling. Optional covariates are date by series by regressor, with shared slopes. Optional block_test specifies replications, block_length in dates and u32 seed for a circular paired block bootstrap comparing endpoint loading spaces. Optional growth supplies aligned target, positive horizon in periods, alpha inside the quantile grid and rearrange for monotone sorting.
-   * @returns Fits in probability order with normalized scores, loadings, fitted values, conditional sandwich errors, rank criteria, PCA spanning diagnostics, convergence, original crossings, optional block test and direct growth quantiles, growth at risk and expected shortfall. Nonconverged iteration limits are reported. Unordered growth forecasts without rearrangement suppress tail summaries.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply panel with unique names, finite chronological values by date and series in comparable units, and positive rank below both dimensions. Use strictly increasing quantiles in (0,1), solver exact or {smooth: {kernel}} with gaussian, logistic or epanechnikov kernel. Set positive iterations, relative tolerance in (0,1), positive residual bandwidth in panel units and nonnegative hac_lags below sample length. No constant or automatic scaling. Optional covariates are date by series by regressor, with shared slopes. Optional block_test specifies replications, block_length in dates and unsigned 32-bit seed for a circular paired block bootstrap comparing endpoint loading spaces. Optional growth supplies aligned target, positive horizon in periods, alpha inside the quantile grid and rearrange for monotone sorting.
+   * @returns Fits in probability order with normalized scores, loadings, fitted values, conditional sandwich errors, rank criteria, PCA spanning diagnostics, convergence, original crossings, optional block test and direct growth quantiles, growth at risk and expected shortfall. The fit reports nonconvergence at the iteration cap. A block test requires converged endpoint and bootstrap fits. Unordered growth forecasts without rearrangement suppress tail summaries.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if quantiles are unordered, the requested rank exceeds panel support or bandwidth and bootstrap controls are invalid. Also throws if a conditional factor solve is numerically singular.
+   * @see Chen, Dolado and Gonzalo (2021). Quantile Factor Models. https://doi.org/10.3982/ECTA15746
    */
   readonly quantileFactors: typeof wasm.quantileFactors;
   /**
    * Solve the discrete steady-state prediction covariance with a stability check.
-   * @param spec - Supply a fixed row-major KalmanSpec system with complete observation rows and positive state dimension. Initial covariance starts iteration. Optional cross is state by measurement Cov(w[t], v[t]) with shocks driving the next transition. Set regularization to the nonnegative addition to measurement variance, tolerance to a positive relative residual below one and max_iterations to a positive cap. Means, offsets and horizon have no effect on steady-state covariance.
-   * @returns Row-major limiting prior and filtered covariances, filtered and one-step prediction gains, innovation covariance, iteration count, relative residual and closed-loop spectral radius. Failure to converge or stabilize is an error.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply a fixed row-major KalmanSpec system with complete observation rows and positive state dimension. Initial covariance starts iteration. Optional cross defaults to zero and gives state by measurement Cov(w[t], v[t]) with shocks driving the next transition. Set regularization to the nonnegative addition to measurement variance, tolerance to a positive relative residual below one and max_iterations to a positive cap. Means, offsets and horizon have no effect on steady-state covariance.
+   * @returns Row-major limiting prior and filtered covariances, filtered and one-step prediction gains, innovation covariance, iteration count, relative residual and closed-loop spectral radius. Both gains have one row per state and one column per measurement.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if system dimensions disagree, the noise covariance is indefinite or the tolerance lies outside (0, 1). Also throws if the covariance iteration exhausts its budget or the fixed point fails to stabilize prediction errors.
+   * @see Kalman (1960). A New Approach to Linear Filtering and Prediction Problems. https://doi.org/10.1115/1.3662552
    */
   readonly riccati: typeof wasm.riccati;
   /**
    * Fit or evaluate a multiplicative seasonal ARIMA with optional level regressors and forecast restored levels.
-   * @param spec - Supply consecutive finite levels y, optional row-wise level regressors x and matching future_x rows for each forecast, a positive horizon, a prediction level in (0,1), and a nonempty orders list. Each order specifies p, d, q and seasonal_p, seasonal_d, seasonal_q. All candidates must share d in 0..2 and seasonal_d in 0..1. Use period 1 for ordinary models or an integer at least 2 for seasonal terms. Select method css (conditional least squares with earlier shocks zero), exact (stationary Gaussian likelihood after differencing) or css_exact (conditional start followed by exact likelihood), term none, intercept (equation constant) or drift (mean after one difference), search grid or stepwise from the first listed order, and criterion aic, aicc, bic or hq. Optional fixed supplies increasing-lag ar, positive-sign ma, seasonal_ar and seasonal_ma factors, regression slopes, constant in term convention and positive innovation variance for one order. Optional differencing treats the common ordinary and seasonal orders as upper bounds (at least one positive), excluding fixed fits. Supply Bartlett bandwidth below each tested sample length, simulation count simulations and a 32-bit unsigned seed. A positive seasonal bound uses a 5% joint HEGY test (period 2 to 12, at least 19 simulations), followed by 5% level KPSS tests up to the ordinary bound. The tests operate on regression residuals.
-   * @returns Selected order, coefficients and expanded polynomials, conditional regression uncertainty, aligned one-step innovations and variances starting at zero-based start, likelihood, information criteria, candidate diagnostics and forecast means, variances and Gaussian pointwise limits in original units. Intervals condition on fixed coefficients and future regressors. Invalid dimensions, unresolved innovations, inadmissible roots or no successful candidate cause failure. The seasonal_test and ordinary_tests fields report the selection statistics when requested.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply consecutive finite levels y, optional row-wise level regressors x and matching future_x rows for each forecast, a positive horizon, a prediction level in (0,1), and a nonempty orders list. Omit both regressor matrices or leave both empty for a univariate model. Each order specifies p, d, q and seasonal_p, seasonal_d, seasonal_q. Require distinct candidates sharing d from 0 through 2 and seasonal_d of 0 or 1. The sum of p, q, seasonal_p and seasonal_q cannot exceed 32 per candidate. Use period 1 for ordinary models or an integer at least 2 for seasonal terms. Select method css (conditional least squares with earlier shocks zero), exact (stationary Gaussian likelihood after differencing) or css_exact (conditional start followed by exact likelihood), term none, intercept (equation constant) or drift (mean after one difference), search grid or stepwise starting with the first successful order, and criterion aic, aicc, bic or hq. Optional fixed supplies increasing-lag ar, positive-sign ma, seasonal_ar and seasonal_ma factors, regression slopes, constant in term convention and positive innovation variance for one order. Optional differencing treats the common ordinary and seasonal orders as upper bounds (at least one positive), excluding fixed fits. Supply Bartlett bandwidth below each tested sample length, simulation count simulations and a 32-bit unsigned seed. A positive seasonal bound uses a 5% joint HEGY test (period 2 to 12, at least 19 simulations), followed by 5% level KPSS tests up to the ordinary bound. The tests operate on regression residuals.
+   * @returns Selected order, coefficients and expanded polynomials, conditional regression uncertainty, aligned one-step innovations and variances starting at zero-based start, likelihood, information criteria, candidate diagnostics and forecast means, variances and Gaussian pointwise limits in original units. Intervals condition on fixed coefficients and future regressors. Ties favor the earlier order. Rejected candidates carry failure reasons. The seasonal_test and ordinary_tests fields report the selection statistics when requested.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if orders are incompatible, regressors do not align or no candidate has admissible roots and a defined score. Also throws if the joint seasonal test statistic cannot be computed.
+   * @see Hyndman and Athanasopoulos (2021). Forecasting: Principles and Practice. https://otexts.com/fpp3/arima.html
+   * @see Hyndman and Khandakar (2008). Automatic Time Series Forecasting: The forecast Package for R. https://www.jstatsoft.org/article/view/v027i03
    */
   readonly sarima: typeof wasm.sarima;
   /**
    * Adjust a complete monthly or quarterly series using regression with SARIMA errors and X-11 moving averages or canonical SEATS extraction.
-   * @param spec - Supply at least four full years of finite consecutive levels y, Gregorian start_year and one-based start_period, period 4 or 12, method x11 or seats, transform additive, log (positive levels) or auto (Jacobian-adjusted likelihood), and horizon in periods. Set estimation css, exact or css_exact, term none, intercept or drift, search grid or stepwise and criterion aic, aicc, bic or hq. Supply SARIMA orders or an empty list for automatic airline-family candidates. Optional fixed supplies positive-sign MA parameters, slopes, constant and variance for one order. Optional calendar enables trading_days (six Sunday contrasts), leap_year and easter_days from 1 to 25 before Easter. List interventions by year, period and kind additive_outlier, level_shift or temporary_change with decay in (0,1) for temporary changes only. Optional detect supplies positive threshold, limit and decay for iterative outlier screening. Set revise true to refit without the final year. Optional differencing treats the common ordinary and seasonal orders as upper bounds (at least one positive), excluding fixed fits. Supply Bartlett bandwidth below each tested sample length, simulation count simulations and a 32-bit unsigned seed. A positive seasonal bound uses a 5% joint HEGY test (period 2 to 12, at least 19 simulations), followed by 5% level KPSS tests up to the ordinary bound. The tests operate on regression residuals. For method x11, omit x11 to use fixed symmetric filters. Otherwise set asymmetric to select one-sided endpoint weights, optional seasonal_span (3, 5 or 9) and trend_span (5 or 7 quarterly, 9, 13 or 23 monthly). Omitted spans use moving seasonality and irregular-to-cycle ratios. Optional sigma supplies increasing positive lower and upper thresholds for downweighting extremes. SEATS requires a model admitting canonical signal extraction.
+   * @param spec - Supply at least four years of finite consecutive levels y (five for revision analysis, at most 120,000 rows), Gregorian start_year from 1600 through 9999 and one-based start_period, period 4 or 12, method x11 or seats, transform additive, log (positive levels) or auto (Jacobian-adjusted likelihood), and horizon in periods. Set estimation css, exact or css_exact, term none, intercept or drift, search grid or stepwise and criterion aic, aicc, bic or hq. Supply SARIMA orders or an empty list for automatic airline-family candidates. Optional fixed supplies positive-sign MA parameters, slopes, constant and variance for one order. Optional calendar enables trading_days (six Sunday contrasts), leap_year and easter_days from 1 to 25 before Easter. List interventions by year, period and kind additive_outlier, level_shift or temporary_change with decay in (0,1) for temporary changes only. Optional detect supplies positive threshold, limit and decay for iterative outlier screening. Set revise true to refit without the final year. Optional differencing treats the common ordinary and seasonal orders as upper bounds (at least one positive), excluding fixed fits. Supply Bartlett bandwidth below each tested sample length, simulation count simulations and a 32-bit unsigned seed. A positive seasonal bound uses a 5% joint HEGY test (period 2 to 12, at least 19 simulations), followed by 5% level KPSS tests up to the ordinary bound. The tests operate on regression residuals. For method x11, omit x11 for symmetric 3-by-5 seasonal and Henderson trend filters (5 quarterly or 13 monthly) without irregular downweighting. Otherwise set asymmetric to select one-sided endpoint weights, optional seasonal_span (3, 5 or 9) and trend_span (5 or 7 quarterly, 9, 13 or 23 monthly). Omitted spans use moving seasonality and irregular-to-cycle ratios. Optional sigma supplies increasing positive lower and upper thresholds for downweighting extremes. SEATS requires a model admitting canonical signal extraction.
    * @returns Fitted SARIMA and selection details, dated effects and preadjusted series, chronological forecasts and backcasts, actual method and components on the original scale. Logs use multiplicative factors and median predictions. Calendar and seasonality are removed from adjusted values. Revision differences use full minus earlier adjusted values. Failed extraction returns a diagnostic without substituted components. X-11 diagnostics give actual spans, selection ratios and observation weights.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the date grid is invalid, the series is too short or the regressors cannot identify the requested model. Also throws if no eligible transformation remains or prediction overflows or underflows.
+   * @see U.S. Census Bureau (2017). X-13ARIMA-SEATS Reference Manual. https://www.census.gov/library/working-papers/2017/adrm/docx13ashtml.html
    */
   readonly seasonalAdjustment: typeof wasm.seasonalAdjustment;
   /**
    * Recombine aligned trend, seasonal, irregular and optional calendar components.
-   * @param spec - Supply scale additive or multiplicative and nonempty aligned finite arrays trend, seasonal and irregular. Calendar defaults to the neutral element. Additive components use level units. Multiplicative trend uses positive levels and all other components are positive factors.
-   * @returns Components, reconstructed original values and adjusted levels with seasonality and calendar effects removed.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply scale additive or multiplicative and nonempty aligned finite arrays trend, seasonal and irregular. Omit calendar for zeros under addition or ones under multiplication. Additive components use level units. Multiplicative trend uses positive levels and all other components are positive factors.
+   * @returns Components, reconstructed original values and adjusted levels combining trend and irregular alone, all in input date order.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the arrays are empty, nonfinite or misaligned, or any multiplicative component is nonpositive. Also throws if the reconstructed original or adjusted series exceeds representable levels.
+   * @see U.S. Census Bureau (2017). X-13ARIMA-SEATS Reference Manual. https://www.census.gov/library/working-papers/2017/adrm/docx13ashtml.html
    */
   readonly seasonalReconstruction: typeof wasm.seasonalReconstruction;
   /**
    * Draw complete conditional Gaussian state paths with the Durbin–Koopman simulation smoother.
-   * @param spec - Supply model in linear_states layout with an explicit, stationary, large-variance or exact diffuse start, finite measurements, observed mask and optional time-varying loadings. Every diffuse coordinate must be identified by the observed sample. Matrices use row-major order. Conditional paths cover the sample only. Supply sampling with positive chains, positive draws per chain, nonnegative burn_in, positive thin, unsigned 32-bit seed and retain for storing individual paths. Each stream uses a zero-based chain identifier.
-   * @returns Exact smoothed means and same-date covariance blocks, draw moments in date then state order, lag-one covariance blocks ordered current state then previous state, chain diagnostics and optional paths in chain then draw order. Batch means give Monte Carlo errors and effective sample sizes. Undefined diagnostics are null.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply model in LinearStateSpec layout with an explicit, stationary, large-variance or exact diffuse start, finite measurements including placeholders for missing cells, an observed mask in the same order and optional time-varying loadings. Every diffuse coordinate must be identified by the observed sample. Matrices use row-major order. Conditional paths cover the sample only. Supply sampling with positive chains, positive draws per chain, nonnegative burn_in, positive thin, unsigned 32-bit seed and retain for storing individual paths. Each stream uses a zero-based chain identifier.
+   * @returns Exact smoothed means and same-date covariance blocks, draw moments in date then state order, lag-one covariance blocks ordered current state then previous state, chain diagnostics and optional paths in chain then draw order. Batch means give Monte Carlo errors and effective sample sizes. Undefined diagnostics are null. A single pooled draw leaves lag_covariance unavailable.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the initial effects remain unidentified, the noise covariance cannot be factored or the sampling schedule is empty. Also throws if a conditional smoothing solve fails numerically.
+   * @see Durbin and Koopman (2002). A simple and efficient simulation smoother for state space time series analysis. https://doi.org/10.1093/biomet/89.3.603
+   * @see Jarociński (2015). A note on implementing the Durbin and Koopman simulation smoother. https://doi.org/10.1016/j.csda.2015.05.001
    */
   readonly simulationSmoother: typeof wasm.simulationSmoother;
   /**
    * Fit a profiled smooth-transition autoregression and run third-order linearity and family-selection tests.
-   * @param spec - Supply consecutive finite levels y, positive autoregressive order lags, and either a full-length external driver or a positive self-exciting delay (default one when driver is absent). Choose family lstr1, lstr2, estr or auto (default), which selects exponential when the conditional quadratic test has the smallest probability and single-location logistic otherwise. Grid specifies the initial number of speed and location nodes per axis (default seven, 3 to 20). Speed is dimensionless and the transition uses the driver sample standard deviation. Optional forecast supplies horizon periods, at least two bootstrap paths (draws), an integer seed from zero through 2^53 - 1 and central level in (0, 1) (default 0.95). For an external driver supply forecast.future_driver with one finite value per forecast period. Omit for self-exciting models. Leave future_x empty.
-   * @returns Regime coefficients ordered by intercept and newest lag first, driver locations in input units, speed, weights, fitted levels, residuals, linearity and sequential tests, numerical diagnostics and optional recursive bootstrap forecast bands. Model selection uses the common fitted rows. Undefined auxiliary regressions and non-convergence fail the request.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply consecutive finite levels y, positive autoregressive order lags, and either a full-length external driver or a positive self-exciting delay (default one when driver is absent). Choose family lstr1, lstr2, estr or auto (default), which selects exponential when the conditional quadratic test has the smallest probability and single-location logistic otherwise. The grid setting specifies the initial number of speed and location nodes per axis (default seven, 3 to 20). Speed is dimensionless and the transition uses the driver sample standard deviation. Optional forecast supplies horizon periods, at least two bootstrap paths (draws), an integer seed from zero through 2^53 - 1 and central level in (0, 1) (default 0.95). For an external driver supply forecast.future_driver with one finite value per forecast period. Omit for self-exciting models. Leave future_x empty. Forecast paths hold fitted parameters and any supplied future driver fixed, drawing centered residuals from a single pool.
+   * @returns Regime coefficients ordered by intercept and newest lag first, driver locations in input units, speed, weights, fitted levels, residuals, linearity and sequential tests, numerical diagnostics and optional recursive bootstrap forecast bands. Model selection uses the common fitted rows. The recommended family is reported separately from the fitted family.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the driver and delay conflict, transition values lack variation or the auxiliary design is singular. Also throws if the profile refinement fails to converge or the recursive forecast overflows.
+   * @see Teräsvirta (1994). Specification, Estimation, and Evaluation of Smooth Transition Autoregressive Models. https://doi.org/10.1080/01621459.1994.10476462
    */
   readonly smoothTransition: typeof wasm.smoothTransition;
   /**
    * Extract block principal components with rank diagnostics and optional panel forecasts.
-   * @param spec - Supply complete finite chronological rows x, distinct names in column order and a standardize flag for sample scaling after centering. Partition zero-based columns into blocks with a positive cap and fixed rank or select by Bai–Ng, eigenvalue ratio, growth ratio or Onatski edge gaps. Optional forecast uses positive VAR lags and horizon, fractional interval level and optional seeded residual bootstrap.
-   * @returns Ranks and spectra by block, scores by date, original-unit loadings by series, reconstructed levels and residuals. Optional forecasts include pointwise intervals and recursive panel responses to score innovations.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply complete finite chronological rows x, distinct names in column order and a standardize flag for sample scaling after centering. Partition zero-based columns into blocks. Each cap is positive and cannot exceed the block width or the number of dates minus one. Use method fixed with a positive rank up to cap, bai_ng1, bai_ng2, bai_ng3, eigen_ratio, growth_ratio or onatski. The last three need respectively one, two or five positive eigenvalues beyond cap. Optional forecast takes positive VAR lags and horizon, interval level in (0, 1) and optional bootstrap with unsigned 32-bit seed, at least two draws and positive block_length in residual dates. Omit bootstrap for Gaussian bands.
+   * @returns Ranks and spectra by block, scores by date, original-unit loadings by series, reconstructed levels and residuals. Optional forecasts include pointwise intervals and recursive panel responses from impact through horizon, ordered by step, series and factor.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if blocks omit or repeat columns, the retained rank splits tied axes or bootstrap settings are invalid. Also throws if the reconstruction or forecast exceeds numerical range.
+   * @see Bai and Ng (2002). Determining the Number of Factors in Approximate Factor Models. https://doi.org/10.1111/1468-0262.00273
    */
   readonly staticFactors: typeof wasm.staticFactors;
   /**
    * Fit stationary Gaussian or Student-t stochastic volatility with leverage and simulate future shocks.
-   * @param spec - Supply finite centered residuals y in consistent units, a nonnegative prediction horizon and sampling controls for positive chains, retained draws per chain, burn_in, thin, unsigned 32-bit seed and retain. Give prior centers mean of log variance, persistence in (-1,1), positive sigma of log variance shocks, leverage in (-1,1) between the Gaussian return driver and next volatility shock, and optional nu above two for unit-variance Student-t returns. Prior widths are independent normal standard deviations on mean, Fisher persistence, log sigma, Fisher leverage and optionally log(nu minus two). Use zero to hold a coordinate fixed.
+   * @param spec - Supply finite centered residuals y in consistent units, a nonnegative prediction horizon and sampling controls for positive chains, positive draws per chain, nonnegative burn_in, positive thinning interval thin, unsigned 32-bit seed and a retain flag to keep individual paths. Give prior centers mean of log variance, persistence in (-1,1), positive sigma of log variance shocks, leverage in (-1,1) between the Gaussian return driver and next volatility shock, and optional nu above two for unit-variance Student-t returns. Prior widths are independent normal standard deviations on mean, Fisher persistence, log sigma, Fisher leverage and optionally log(nu minus two). Use zero to hold a coordinate fixed.
    * @returns Parameter, latent log variance, conditional variance and predictive moments, standardized residuals and lag-one diagnostics. Retained rows run by chain then draw with parameters in prior order, log variance by date and future returns by horizon. Chain summaries give proposal failures. Batch-mean Monte Carlo errors, effective sample sizes and classical between-chain diagnostics are null when unavailable.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if observations are empty or nonfinite, prior widths are incompatible with the shock law or the chain schedule is invalid. Also throws if the log likelihood exceeds numerical range.
+   * @see Kim, Shephard and Chib (1998). Stochastic Volatility: Likelihood Inference and Comparison with ARCH Models. https://doi.org/10.1111/1467-937X.00050
    */
   readonly stochasticVolatility: typeof wasm.stochasticVolatility;
   /**
    * Fit a trimmed threshold regression or SETAR and test linearity over every admissible split.
-   * @param spec - Supply model with consecutive finite levels y, exogenous names and flat row-major x (both empty without predictors), nonnegative lag count lags, trim in (0, 0.5), and either a full-length driver with empty delays or distinct positive SETAR delays without driver. The intercept is automatic. Supply positive replications and an integer seed from zero through 2^53 - 1. The Hansen confidence level defaults to 0.95. Optional bandwidth in driver units enables Gaussian-kernel variance scaling. Optional forecast requests horizon periods of recursive predictions with at least two bootstrap paths (draws), seed and central level in (0, 1) (default 0.95). With an external driver supply forecast.future_driver with one finite value per forecast period, otherwise omit it. Supply forecast.future_x as finite row-major predictor values in names order for each horizon, empty without predictors.
+   * @param spec - Supply model with consecutive finite levels y, exogenous names and flat row-major x (both empty without predictors), nonnegative lag count lags, trim in (0, 0.5), and either a full-length driver with empty delays or distinct positive SETAR delays without driver. The intercept is automatic. Supply positive replications and an integer seed from zero through 2^53 - 1. Set the Hansen confidence level in (0, 1), default 0.95. Optional positive bandwidth in driver units enables Gaussian-kernel variance scaling. Omit for constant variance in the confidence set. Optional forecast requests horizon periods of recursive predictions with at least two bootstrap paths (draws), seed and central level in (0, 1) (default 0.95). With an external driver supply forecast.future_driver with one finite value per forecast period, otherwise omit it. Supply forecast.future_x as finite row-major predictor values in names order for each horizon, empty without predictors. Forecast paths hold fitted parameters and supplied drivers fixed and draw centered residuals from the active regime.
    * @returns Least-squares fit on the common lag and delay sample, residuals, robust supremum LM and Wald tests with Gaussian multiplier probabilities, and the inverted profile likelihood-ratio confidence set conditional on the selected delay. Low states include the cutoff. The profile preserves disconnected accepted cells. Forecasts use fixed parameters and centered regime residual draws.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if trimming leaves no valid split, the residual variance is unidentified or the future predictor rows are incomplete. Also throws if the profile likelihood ratio or recursive forecast overflows.
+   * @see Hansen (1996). Inference When a Nuisance Parameter Is Not Identified under the Null Hypothesis. https://users.ssc.wisc.edu/~behansen/papers/ecnmt_96.html
+   * @see Hansen (2000). Sample Splitting and Threshold Estimation. https://doi.org/10.1111/1468-0262.00124
    */
   readonly thresholdTest: typeof wasm.thresholdTest;
   /**
    * Estimate a time-varying parameter VAR with optional stochastic covariance.
-   * @param spec - Supply model names in shock order, positive lags and horizon, intercept flag, and finite x flattened by date then series. The first training rows initialize OLS slopes and innovation covariance. Set coefficients to null for fixed training slopes or supply positive initial_sd and innovation_sd for Gaussian random walks in coefficient units. Set volatility to null for fixed covariance or supply stationary log-variance persistence, positive sigma and optional loading_drift with the same two scales for recursive loadings. An optional integer innovation_df above the block dimension plus one estimates random-walk covariance under an inverse-Wishart prior. An optional integer sigma_df above two estimates log variance shock variances. Omit or set these degrees to null to fix variances at the squared scales. Supply increasing zero-based response_dates after training, stability all, terminal or every_date, unsigned 32-bit seed, nonnegative burn_in, positive thin and draws, and retain_draws for paths.
-   * @returns Training parameters, smoothed posterior means by date, posterior state innovation covariances, stability frequencies, recursive responses and FEVD at requested dates, conditional forecasts with terminal parameters frozen, predictive summaries with future shocks and state variation, retention counts and optional paths. Response axes are horizon from zero, response and shock. An empty stability selection fails.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply model names in shock order, positive lags and horizon, intercept flag, and finite x flattened by date then series. The first rows, counted by training, initialize OLS slopes and innovation covariance. Set coefficients to null for fixed training slopes or supply positive initial_sd and innovation_sd for Gaussian random walks in coefficient units. Set volatility to null for fixed covariance or supply log-variance persistence in (-1, 1), positive sigma and optional loading_drift with the same two scales for recursive loadings. An optional integer innovation_df above the block dimension plus one estimates random-walk covariance under an inverse-Wishart prior. An optional integer sigma_df above two estimates log variance shock variances. Omit or set these degrees to null to fix variances at the squared scales. Supply strictly increasing zero-based response_dates from training through the last row (empty skips responses), stability all, terminal or every_date, unsigned 32-bit seed, nonnegative burn_in, positive thin and draws, and retain_draws for paths.
+   * @returns Training parameters, smoothed posterior means by date, posterior state innovation covariances, stability frequencies, recursive responses and FEVD at requested dates, conditional forecasts with terminal parameters frozen, predictive summaries with future shocks and state variation, retention counts and optional paths. Response axes are horizon from zero, response and shock. Variance shares use the same axes starting at step one. Selection filters whole post-training draws and leaves simulated future paths unrestricted.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if training data are rank deficient, response dates lie outside the post-training sample or stability selection rejects every path. Also throws if a state covariance factorization or innovation simulation fails numerically.
+   * @see Primiceri (2005). Time Varying Structural Vector Autoregressions and Monetary Policy. https://doi.org/10.1111/j.1467-937X.2005.00353.x
+   * @see Del Negro and Primiceri (2015). Time Varying Structural Vector Autoregressions and Monetary Policy: A Corrigendum. https://doi.org/10.1093/restud/rdv024
    */
   readonly tvpVar: typeof wasm.tvpVar;
   /**
    * Estimate a quarterly target from lagged monthly indicators visible at one publication cutoff.
-   * @param spec - Supply series in target-first order, monthly releases with publication days since 1970-01-01, inclusive cutoff, first_month and closing month (quarter ends at month 2 modulo 3). Set one month lag per indicator, interpolate for internal gaps, carry for maximum trailing months, nonnegative raw ridge on each slope and min_history of at least three matched quarters. Use consistent units per series.
-   * @returns Monthly source IDs in row order, interpolation and carry dates, training quarters, fitted coefficients, exclusions and the median estimate in target units, null without eligible equations.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Place the unpublished quarterly target first in series, followed by monthly indicators. Supply releases with publication days since 1970-01-01, inclusive cutoff, first_month and closing month (2 modulo 3). Set one nonnegative lag in months per indicator in lags. Enable interpolate for internal gaps between observations visible by cutoff. Set carry to the maximum trailing months to fill. Use nonnegative ridge on squared slopes only and min_history of at least three matched quarters per indicator. Use consistent units per series.
+   * @returns Monthly source IDs in row order, interpolation and carry dates, training quarters, fitted coefficients, exclusions and the median estimate in target units, null without eligible equations. Interpolation can use a later observation within the chosen vintage.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws if the target has already been released, publications are ambiguous or the lags extend outside the monthly grid. Also throws if interpolation or a bridge prediction exceeds numerical range.
+   * @see Angelini et al. (2008). Short-term forecasts of euro area GDP growth. https://www.ecb.europa.eu/pub/pdf/scpwps/ecbwp949.pdf
    */
   readonly vintageBridge: typeof wasm.vintageBridge;
   /**
    * Estimate the stationary spectrum of an autoregression by conditional least squares.
-   * @param spec - Supply finite y in chronological order, optional consecutive integer periods, positive order, intercept flag and strictly increasing frequency in cycles per observation from 0 to 0.5. Allow at least one residual degree of freedom after lag conditioning. A nonstationary fit, singular design or zero innovation variance fails.
-   * @returns Estimated autoregressive coefficients in lag order, optional constant, conditional maximum likelihood innovation variance, number of fitted rows and the transfer response including two-sided spectral density per cycle per observation. The constant affects the level only.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply finite y in chronological order, optional consecutive integer periods, positive order, intercept flag and strictly increasing frequency grid in cycles per observation from 0 to 0.5. Allow at least one residual degree of freedom after lag conditioning. A nonstationary fit, singular design or zero innovation variance fails.
+   * @returns AR coefficients in lag order, optional constant, fitted row count and transfer response with two-sided spectral density per cycle per observation. The innovation variance divides the residual sum of squares by the fitted row count. The constant affects the level only.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The dates have gaps, the frequency grid is invalid or the requested order leaves a singular, degenerate or unstable fit. The innovation variance or spectral response cannot be resolved numerically.
+   * @see Brockwell and Davis (2016). Introduction to Time Series and Forecasting. https://doi.org/10.1007/978-3-319-29854-2
    */
   readonly arSpectrum: typeof wasm.arSpectrum;
   /**
    * Select a linear or asymmetric ARDL and test for a conditional levels relationship.
-   * @param spec - Supply finite consecutive y and row-wise x levels in names order. Each candidate order has p >= 1 and one q >= 0 per original driver. Use criterion aic, bic or hq, case none, restricted_constant, constant, restricted_trend or trend, and a nonnegative step horizon. Optional asymmetric labels split changes by sign. Set known_i2 if any series is I(2), which precludes bounds testing. Supply alpha in (0, 0.5) and reference kind critical with matched f and optional t pairs in I(0), I(1) order, asymptotic for a 50,000-draw large-sample approximation (1–10 expanded drivers at 1%, 5%, 10%), or simulation with draws and seed, optionally periods for a different null sample size.
+   * @param spec - Supply finite consecutive y and row-wise x levels in names order. Each candidate order has p >= 1 and one q >= 0 per original driver. Use criterion aic, bic or hq, case none, restricted_constant, constant, restricted_trend or trend, and a nonnegative step horizon. List driver names in asymmetric to split changes by sign. Omit for a linear model. The default assumes no I(2) series. Setting known_i2 rejects bounds testing. Supply alpha in (0, 0.5) and reference kind critical with matched f and optional t pairs in I(0), I(1) order, asymptotic for a 50,000-draw large-sample approximation (1–10 expanded drivers at 1%, 5%, 10%), or simulation with draws and seed, optionally periods for a different null sample size.
    * @returns Selected order, common-sample scores, error correction terms, level coefficients and aligned predictions, long-run slopes, standard errors, step multipliers, symmetry and bounds decisions. A restricted constant or trend precludes t bounds. An unresolved adjustment fails the fit.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The orders or critical bounds are invalid, an I(2) series is flagged, the design loses rank or the adjustment cannot be identified. The long-run estimates, standard errors or simulated null statistics exceed numerical range.
+   * @see Pesaran, Shin and Smith (2001). Bounds testing approaches to the analysis of level relationships. https://doi.org/10.1002/jae.616
    */
   readonly ardlBounds: typeof wasm.ardlBounds;
   /**
    * Extract a symmetric Baxter–King band-pass cycle.
    * @param spec - Supply finite chronological levels y and optional consecutive integer periods (default zero-based). Set low and high to the shortest and longest periods in samples with 2 <= low < high, and order to the positive truncation length on each side. At least one full window is required.
    * @returns Zero-sum weights ordered from earliest to latest, interior periods, cycle and remaining trend in level units, and endpoint losses. This is a two-sided historical decomposition.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Dates have gaps, the cutoff periods cannot be distinguished or fewer than 2 × order + 1 observations are available. A weighted cycle or implied trend exceeds finite range.
+   * @see Baxter and King (1999). Measuring Business Cycles: Approximate Band-Pass Filters for Economic Time Series. https://doi.org/10.1162/003465399558454
    */
   readonly baxterKing: typeof wasm.baxterKing;
   /**
    * Compute a Beveridge–Nelson trend from an ARIMA growth model.
    * @param spec - Supply finite chronological levels y, optional consecutive integer periods (default zero-based), nonnegative AR and MA orders p and q of first differences, and intercept to include a constant. Choose method css (zero initial shocks), exact (stationary initial state), or css_exact (conditional start for exact estimation). Growth must be stationary with invertible positive-sign MA terms. Optional fixed supplies ar, ma, constant (equation intercept, zero if disabled), positive variance, and empty seasonal_ar, seasonal_ma and regression lists. Omit fixed to estimate on the full sample.
    * @returns Long-horizon trend and transitory cycle in level units from the first scored innovation, periods, leading loss, drift per period, ARIMA estimates and long-run innovation loading. Each projection uses the filtered growth state through that date.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Dates have gaps, the ARIMA parameters are inadmissible or the long-run denominator is unresolved. ARIMA estimation fails numerically or the long-run loading overflows.
+   * @see Beveridge and Nelson (1981). A new approach to decomposition of economic time series into permanent and transitory components with particular attention to measurement of the ‘business cycle’. https://doi.org/10.1016/0304-3932(81)90040-4
    */
   readonly beveridgeNelson: typeof wasm.beveridgeNelson;
   /**
    * Select a boosted HP pass count by modified BIC or a residual ADF rule.
    * @param spec - Supply at least three finite levels y with optional consecutive integer periods (default zero-based), positive lambda on squared second differences, and positive max_iterations including the first HP fit. Set stopping to bic for minimum Phillips–Shi criterion, or to an adf object containing test (lags and regression none, constant or trend) and alpha strictly between zero and one. Degenerate cycles are invalid.
    * @returns Chosen two-sided HP decomposition, selection rule and scores by pass. BIC searches the entire grid, preferring earlier ties. ADF stops at the first MacKinnon p-value below alpha, or retains the final pass if none qualifies. These probabilities are stopping diagnostics.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The penalty, stopping rule or dates are invalid, or a residual cycle or ADF design is degenerate. An HP solve fails numerically or the stopping score overflows.
+   * @see Phillips and Shi (2019, revised 2020). Boosting: Why You Can Use the HP Filter. https://arxiv.org/abs/1905.00175
    */
   readonly boostedHp: typeof wasm.boostedHp;
   /**
    * Test for explosive episodes with fixed-start SADF and moving-start GSADF and date sustained exceedances.
    * @param spec - Supply y as consecutive finite levels, first as the initial signed 32-bit integer period (default zero), and min_window as the minimum number of usable ADF regression rows, greater than lags + 2. The intercept and number of lagged differences (lags, default zero) are fixed across windows. Duration is the minimum run of consecutive significant endpoints (duration, default one). Choose calibration gaussian_walk (default), wild_normal or wild_rademacher for independent normal increments or observed increments multiplied by independent normal or random sign weights. Supply a nonnegative integer seed through 2^53 - 1 and at least two replications. The upper critical probability level defaults to 0.95 and must lie in (0, replications / (replications + 1)].
    * @returns Right-tail unit-root tests with simulated critical values and inclusive add-one p-values, the dated expanding and backward-supremum paths and pointwise critical sequences. Episodes are inclusive intervals on each path meeting duration, without conditioning on the global decision. Singular windows and excessive scans fail the request.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The window is too short, the requested quantile is unattainable, dates or seed are out of range or the scan exceeds the work limit. A recursive ADF statistic cannot be resolved or a simulated null path fails.
+   * @see Phillips, Wu and Yu (2011). Explosive Behavior in the 1990s Nasdaq: When Did Exuberance Escalate Asset Values?. https://doi.org/10.1111/j.1468-2354.2010.00625.x
+   * @see Phillips, Shi and Yu (2015). Testing for Multiple Bubbles: Historical Episodes of Exuberance and Collapse in the S&P 500. https://doi.org/10.1111/iere.12132
    */
   readonly bubbleScan: typeof wasm.bubbleScan;
   /**
    * Estimate a stationary autoregressive spectrum by Burg recursion with optional AIC order selection.
-   * @param spec - Supply finite nonconstant chronological y, optional consecutive integer periods, a positive order below sample size, aic to compare orders zero through order or fit the fixed order, and increasing frequency in cycles per observation from zero through 0.5. The mean is removed before the forward and backward error updates. Unresolved or unstable steps fail.
+   * @param spec - Supply finite nonconstant chronological y, optional consecutive integer periods, a positive order below sample size, aic enabled to compare orders zero through order or disabled to use the fixed order, and increasing frequency grid in cycles per observation from zero through 0.5. The mean is removed before the forward and backward error updates. Unresolved or unstable steps fail.
    * @returns Selected lag order, autoregressive coefficients, innovation variance, AIC differences and the innovation response with two-sided spectral density per cycle per observation.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The series lacks variation, dates have gaps, the order exceeds available history or the frequency grid is invalid. The recursion or spectral calculation cannot produce a finite result.
+   * @see Burg (1975). Maximum Entropy Spectral Analysis. https://sep.sites.stanford.edu/publications/theses/maximum-entropy-spectral-analysis-sep-6-1975
    */
   readonly burgSpectrum: typeof wasm.burgSpectrum;
   /**
    * Freeze fiscal vintages and separate edge losses from gaps on each entity calendar.
-   * @param spec - Supply positive frequency in periods per year, inclusive integer origin and sample with complete unsorted releases, labels, units, peers, positive lag and lead distances and inclusive data_cutoff and as_of in days since 1970. Revisions replace earlier values including nulls.
+   * @param spec - Supply positive frequency in periods per year, inclusive integer origin and sample with release rows in any order, names, units, peers and positive lag and lead distances. The fiscal end must be on or before data_cutoff and the publication date on or before as_of, both in days since 1970-01-01. Frequency labels the grid without resampling. A revision can replace a value with a missing cell.
    * @returns Selected rows, input positions and cell masks with original units plus separate counts for endpoints, interior gaps, missing values and retained cells per shift and column.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Frequency is zero or the sample contains malformed rows, even among releases beyond the cutoff. A difference between selected values is outside the finite range.
+   * @see Croushore and Stark (2001). A real-time data set for macroeconomists. https://www.sciencedirect.com/science/article/pii/S0304407601000720
    */
   readonly calendarSample: typeof wasm.calendarSample;
   /**
    * Estimate a long-run relationship among integrated series with FMOLS, CCR or DOLS.
-   * @param spec - Supply data with a finite level vector y and observation-major rows x of integrated regressors, aligned oldest first at equal intervals. Choose regression none, constant or trend, method fmols, ccr or dols, nonnegative bandwidth in periods and kernel. Specify nonnegative lags and leads for DOLS changes, including the current change. Both must be zero otherwise. Use complete series and a full-rank design.
-   * @returns Original-row indices, deterministic coefficients, slopes in input order, structural residuals in y units, long-run covariance corrections and slope covariance. The DOLS sample drops boundary rows without every requested change.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply data with a finite level vector y and observation-major rows x of integrated regressors, aligned oldest first at equal intervals. Choose regression none, constant or trend, method fmols, ccr or dols, nonnegative bandwidth in periods and kernel (bartlett, parzen, tukey_hanning or quadratic_spectral). Specify nonnegative lags and leads for DOLS changes, including the current change. Both must be zero otherwise. Use complete series and a full-rank design.
+   * @returns Zero-based original row indices, deterministic coefficients, slopes in input order, structural residuals in y units, long-run covariance corrections and slope covariance. DOLS drops boundary rows without every requested change. Its reported level residuals exclude short-run difference terms.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The difference window is incompatible with the estimator, the design loses rank or conditional variance is nonpositive. A numerical solve or covariance calculation fails.
+   * @see Phillips and Hansen (1990). Statistical Inference in Instrumental Variables Regression with I(1) Processes. https://doi.org/10.2307/2297545
+   * @see Park (1992). Canonical Cointegrating Regressions. https://doi.org/10.2307/2951679
+   * @see Stock and Watson (1993). A Simple Estimator of Cointegrating Vectors in Higher Order Integrated Systems. https://doi.org/10.2307/2951763
    */
   readonly cointegratingRegression: typeof wasm.cointegratingRegression;
   /**
    * Filter and smooth correlated permanent and transitory components of a level series.
    * @param spec - Supply finite chronological levels y, optional consecutive integer periods (default zero-based), random-walk drift per period, two stable AR coefficients ar for the cycle, positive trend_sd and cycle_sd in level units and shock correlation strictly between minus and plus one. Supply initial_mean for trend, cycle and lagged cycle at the first date, and their row-major 3 by 3 initial_covariance in squared level units.
    * @returns Filtered and full-sample smoothed trend and cycle in level units for every period, with Gaussian log likelihood conditional on the supplied prior and parameters. Observations are the exact sum of the two states.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The cycle is unstable, shock or initial covariance is invalid, or observations are nonfinite or irregular. The state update or smoothing pass fails numerically.
+   * @see Morley, Nelson and Zivot (2003). Why Are the Beveridge-Nelson and Unobserved-Components Decompositions of GDP So Different?. https://doi.org/10.1162/003465303765299765
    */
   readonly correlatedComponents: typeof wasm.correlatedComponents;
   /**
    * Evaluate idealized trend and cycle filter responses.
-   * @param spec - Supply increasing frequency in cycles per observation from zero to 0.5 and a filter object. Use hp_cycle or hp_trend with nonnegative lambda, baxter_king with shortest and longest periods low and high in observations and positive truncation order, or hamilton_difference with positive horizon in observations. The difference response is a benchmark, independent of fitted Hamilton slopes.
-   * @returns Signed real and imaginary weights, absolute gain and phase in radians for each frequency. Phase is unavailable at transfer zeros. Symmetric negative responses carry phase pi.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply increasing frequency grid in cycles per observation from zero to 0.5 and a filter object. Use a single key, such as {"hp_cycle": {"lambda": 1600}}. Choose hp_cycle or hp_trend with nonnegative lambda, baxter_king with shortest and longest periods low and high in observations and positive truncation order, or hamilton_difference with positive horizon in observations. The difference response is a benchmark, independent of fitted Hamilton slopes.
+   * @returns Signed real and imaginary weights, absolute gain and phase in radians for each frequency. Phase is null at zero gain. Symmetric negative responses carry phase pi.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The frequency grid, HP penalty, band-pass window or difference horizon is invalid, or the request exceeds the work limit. A response weight cannot be accumulated within numerical range.
+   * @see Brockwell and Davis (2016). Introduction to Time Series and Forecasting. https://doi.org/10.1007/978-3-319-29854-2
+   * @see Hodrick and Prescott (1997). Postwar U.S. Business Cycles: An Empirical Investigation. https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation
+   * @see Baxter and King (1999). Measuring Business Cycles: Approximate Band-Pass Filters for Economic Time Series. https://doi.org/10.1162/003465399558454
    */
   readonly filterResponse: typeof wasm.filterResponse;
   /**
    * Compare point forecasts on matched vintages with seasonal scaling and nested tests.
-   * @param spec - Supply evaluation with ordered models, schedule, frozen forecasts, dated actuals and as_of day as in evaluate_forecasts. Use days since 1970 and integer fiscal ordinals. Choose positive season in periods and optional nested pairs [restricted, enclosing] for Clark–West. The first cutoff freezes training.
-   * @returns Evaluation audit and group-order MAPE and sMAPE in percent, MASE, Theil U1 and U2 relative to unchanged issue-time base, error fractions and one-sided adjusted tests. Undefined ratios and unsupported tests are absent.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply evaluation with ordered models, schedule, frozen forecasts, dated actuals and as_of day as in evaluateForecasts. Use days since 1970 and integer fiscal ordinals. Set season to the positive lag in periods for MASE. Include actuals before the first target, available by the earliest scheduled cutoff, and verified base release IDs for Theil U2. Optional nested pairs [restricted, enclosing] use exact model names for Clark–West tests. Omit nested to skip the tests.
+   * @returns Evaluation audit and group scores in summary order. MAPE and sMAPE are percentages. MASE uses exact seasonal pairs. Theil U1 divides RMSE by the sum of forecast and actual RMS. U2 compares RMSE with an unchanged issue-time base. Undefined ratios and unsupported one-sided test statistics are null. Groups without common matches retain their training scale and have empty metrics.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The archive is invalid, season is zero or a nested pair is duplicated or uses an unknown model. The Theil error decomposition cannot be resolved numerically.
+   * @see Hyndman and Koehler (2006). Another Look at Measures of Forecast Accuracy. https://doi.org/10.1016/j.ijforecast.2006.03.001
+   * @see Clark and West (2006). Approximately Normal Tests for Equal Predictive Accuracy in Nested Models. https://www.nber.org/papers/t0326
    */
   readonly forecastAccuracy: typeof wasm.forecastAccuracy;
   /**
    * Reconstruct a historical band of a regularly sampled series by Fourier projection.
    * @param spec - Supply at least three finite y values in time order and optional consecutive integer periods. Set low and high to inclusive cutoffs in cycles per observation with 0 <= low <= high <= 0.5. The band must contain a Fourier bin. This full-sample circular filter uses future observations and is unsuitable for real-time signals.
    * @returns Filtered component and remainder in original units and input order, plus the retained nonnegative frequency bins and their frequencies. A zero lower cutoff retains the sample mean.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Dates have gaps, the frequency band excludes all Fourier bins or the transform exceeds the work limit. A reconstructed component or remainder exceeds finite range.
+   * @see Brockwell and Davis (2016). Introduction to Time Series and Forecasting. https://doi.org/10.1007/978-3-319-29854-2
    */
   readonly fourierFilter: typeof wasm.fourierFilter;
   /**
    * Test Wold innovation predictability and information sufficiency.
    * @param spec - Supply innovations as complete, centered Wold residual rows in chronological order. Choose a Bartlett bandwidth greater than one and smaller than the observation count for the Chen–Choi–Escanciano Gaussian-kernel spectral test. Optionally supply factors as aligned complete information-factor rows and positive lags for Forni–Gambetti shock regressions with a constant. Use lags zero when factors are absent. Degenerate variance, rank loss, misalignment and excessive work raise errors.
    * @returns Upper-tail asymptotic normal p-value and centered spectral statistic for fundamentalness under independent non-Gaussian shocks. When factors are present, also returns one joint F test of all lagged factor coefficients per innovation, in column order. Rejection indicates remaining predictability.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Innovations and factors are misaligned, bandwidth or lags are invalid or an auxiliary regression is singular. The standardized spectral statistic cannot be represented.
+   * @see Chen, Choi and Escanciano (2017). Testing for fundamental vector moving average representations. https://doi.org/10.3982/QE393
+   * @see Forni and Gambetti (2014). Sufficient information in structural VARs. https://doi.org/10.1016/j.jmoneco.2014.04.005
    */
   readonly fundamentalness: typeof wasm.fundamentalness;
   /**
    * Separate a historical trend from Hamilton regression errors.
-   * @param spec - Supply finite chronological levels y and optional consecutive integer periods (default zero-based). The positive horizon is the lead in periods, and positive lags counts levels starting at the forecast origin. OLS includes an intercept and requires full rank and residual degrees of freedom.
+   * @param spec - Supply finite chronological levels y and optional consecutive integer periods (default zero-based). Set horizon to the positive lead in periods and lags to the positive number of consecutive levels ending at the forecast origin. OLS includes an intercept and requires full rank and residual degrees of freedom.
    * @returns Fitted trend and residual cycle in level units at retained target periods, leading count lost_start, and coefficients in intercept then newest-first lag order. The full-sample coefficients use future data.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Dates have gaps, a lead or lag count is zero, or the trimmed design lacks rank or residual degrees of freedom. A coefficient, residual or trend overflows during rescaling.
+   * @see Hamilton (2017, working paper). Why You Should Never Use the Hodrick-Prescott Filter. https://public.econ.duke.edu/~boller/Econ.883/Hamilton_wp_17.pdf
    */
   readonly hamilton: typeof wasm.hamilton;
   /**
    * Identify structural shocks and admissible impulse responses from a reduced-form VAR.
-   * @param spec - Supply spec with ordered series names, positive lags, intercept indicator and final response horizon. Give flat row-major coefficients by equation (optional intercept first, then each lag block), positive definite covariance and optional aligned innovation rows flattened by date. Method is 'cholesky', 'long_run' or one object for supplied, system, rotations, proxy, horizon_share or frequency_share. Use zero-based series, shock and horizon indices, one-standard-deviation shocks and radians per period. Optional consecutive integer periods label innovation rows and narrative dates, defaulting to zero-based row indices. Free A or B cells are null. Require stable dynamics for long-run and spectral criteria. Use finite explicit search budgets for restrictions, and align the proxy instrument with innovations.
+   * @param spec - Supply the nested spec with ordered series names, positive lags, intercept indicator and final response horizon. Give flat row-major coefficients by equation (optional intercept first, then each lag block), positive definite covariance and optional aligned innovation rows flattened by date. Method is 'cholesky', 'long_run' or one object for supplied, system, rotations, proxy, horizon_share or frequency_share. Use zero-based series, shock and horizon indices, one-standard-deviation shocks and radians per period. Optional consecutive integer periods label innovation rows and narrative dates, defaulting to zero-based row indices. Free A or B cells are null. Require stable dynamics for long-run and spectral criteria. Use finite explicit search budgets for restrictions, and align the proxy instrument with innovations.
    * @returns Selected row-major impact factor, admissible factors and orthogonal rotations, unit shock scales, response envelopes from zero through H in horizon, response, shock order, restriction rejection counts, structural system coefficients, maximum share or proxy relevance and confidence sets where applicable. Sampled envelopes describe the retained draws only. Only the target column is identified by a single proxy or maximum-share criterion.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Dimensions or restrictions conflict, covariance is singular or the identification criterion requires stability and the VAR is unstable. A rotation, proxy statistic or response calculation fails numerically.
+   * @see Arias, Rubio-Ramírez and Waggoner (2014). Inference Based on SVARs Identified with Sign and Zero Restrictions: Theory and Applications. https://www.federalreserve.gov/pubs/ifdp/2014/1100/default.htm
+   * @see Montiel Olea, Stock and Watson (2021). Inference in Structural Vector Autoregressions identified with an external instrument. https://doi.org/10.1016/j.jeconom.2020.05.014
    */
   readonly identify: typeof wasm.identify;
   /**
    * Estimate a multivariate long-run covariance with optional first-order VAR prewhitening.
    * @param spec - Supply names in series order, flat row-major finite scores, optional increasing integer periods, demean and prewhiten flags, and bandwidth from zero through the effective row count minus one. Kernel choices are bartlett, parzen, tukey_hanning and quadratic_spectral. Positive bandwidth sets the scale to bandwidth plus one periods. Use divisor rows, rows_minus_one or sum. Prewhitening requires consecutive periods and a stable nonsingular no-constant VAR fitted after any centering.
    * @returns The symmetric covariance matrix in name order, effective row count and applied divisor, optional equation-by-lag coefficient matrix and companion radius. Prewhitening drops one leading row and restores the long-run response after weighting the residuals. Gaps otherwise use exact calendar offsets. No positive semidefinite projection is applied.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Scores and periods are misaligned, bandwidth exceeds the available lags or prewhitening encounters gaps, rank loss or instability. The weighted covariance or inverse prewhitening adjustment exceeds finite range.
+   * @see Andrews (1991). Heteroskedasticity and Autocorrelation Consistent Covariance Matrix Estimation. https://personal.utdallas.edu/~d.sul/Econo2/andrews91.pdf
+   * @see Andrews and Monahan (1992). An Improved Heteroskedasticity and Autocorrelation Consistent Covariance Matrix Estimator. https://doi.org/10.2307/2951574
    */
   readonly longRunCovariance: typeof wasm.longRunCovariance;
   /**
    * Estimate mixed-frequency distributed lags and recursive forecasts at one dated information cutoff.
-   * @param spec - Supply integer cutoff and consecutive low-frequency periods with increasing anchor ordinals for the latest high-frequency observation. Each observed y requires a publication day available, otherwise omit both for forecasting. Drivers need a unique name, positive lags count, weight (unrestricted, almon, exponential_almon, beta or beta3), optional polynomial degree (default 2 for Almon families) and releases with high-frequency period, available day and finite value. All publication days and cutoff use the same integer calendar. Set ar to the nonnegative number of outcome lags. Each high-frequency lag must be visible by cutoff. A positive lead (default 1) locates the most recent outcome lag, with anchors set explicitly at the intended horizon. Prediction level is a probability in (0,1), default 0.95.
+   * @param spec - Supply integer cutoff and consecutive low-frequency periods with increasing anchor ordinals for the latest high-frequency observation. For each observed y, set available to its publication day. Omit both for forecasting. Drivers need a unique name, a positive lag count (lags), weight (unrestricted, almon, exponential_almon, beta or beta3), optional polynomial degree (default 2 for Almon families) and releases with high-frequency period, available day and finite value. All publication days and cutoff use the same integer calendar. Set ar to the nonnegative number of outcome lags. At every anchor, each driver must be visible by cutoff from anchor − lags + 1 through anchor. A positive lead (default 1) locates the most recent outcome lag, with anchors set explicitly at the intended horizon. Prediction level is a probability in (0,1), default 0.95.
    * @returns Estimated intercept, autoregressive coefficients, driver lag coefficients from newest to oldest, shape parameters, selected release days, residuals and recursive conditional forecasts in original outcome units. Unsupported lags, rank failures and gaps in the visible calendar fail the fit. Pointwise normal prediction intervals include linearized parameter and independent innovation uncertainty.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Releases are duplicated, visible lags are incomplete, polynomial degrees are infeasible or the design lacks rank. No starting shape converges or forecast uncertainty exceeds finite range.
+   * @see Ghysels, Sinko and Valkanov (2007). MIDAS Regressions: Further Results and New Directions. https://doi.org/10.1080/07474930600972467
    */
   readonly midas: typeof wasm.midas;
   /**
    * Test heterogeneous Granger non-causality with Dumitrescu–Hurlin statistics.
-   * @param spec - Supply panel names and finite values by observation and series with aligned integer entities and consecutive periods per issuer. Supply distinct cause and response labels and positive lags for both series. Each issuer needs more than five plus three times the lag count observations.
+   * @param spec - Supply panel with unique names in column order, finite values in observation rows and aligned integer entities and consecutive periods per issuer. Supply distinct cause and response labels and positive lags for both series. Each issuer needs more than five plus three times the lag count observations.
    * @returns Issuer-specific Wald statistics in increasing ID order, their mean, the finite-time standardized statistic and two-sided normal probability. The large-time statistic is available for balanced samples.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Issuer dates repeat or have gaps, labels coincide or are missing, or an issuer lacks enough rows for a nonsingular Wald test. A regression solve or standardized statistic fails numerically.
+   * @see Dumitrescu and Hurlin (2012). Testing for Granger non-causality in heterogeneous panels. https://doi.org/10.1016/j.econmod.2012.02.014
    */
   readonly panelCausality: typeof wasm.panelCausality;
   /**
    * Estimate panel long-run slopes or test for panel cointegration on a common time axis.
-   * @param spec - Supply balanced units with finite equally spaced levels y and aligned regressor rows x in matching column order. Select mean_group or pooled with fmols, ccr or dols, or a pedroni, kao, westerlund or fisher_johansen test. Specify regression none, constant or trend, nonnegative difference lags and leads, kernel and bandwidth in periods. Optional bootstrap specifies seed, replications and circular block length. Fisher requires bootstrap for rank-zero probabilities.
+   * @param spec - Supply balanced units with finite equally spaced levels y and aligned regressor rows x in matching column order. Select mean_group or pooled with fmols, ccr or dols, or a pedroni, kao, westerlund or fisher_johansen test. Specify regression none, constant or trend, nonnegative difference lags and leads, kernel (bartlett, parzen, tukey_hanning or quadratic_spectral) and bandwidth in periods. Optional bootstrap specifies seed, replications and circular block length. Fisher requires bootstrap for rank-zero probabilities.
    * @returns Long-run slopes or named test statistics, individual contributions in input order, rejection tails, bootstrap settings and available probabilities. Panel bootstrap samples common time blocks. Fisher combines unit probabilities under cross-unit independence.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The panel is unbalanced, a design loses rank or bootstrap and test options conflict. Estimation or bootstrap calibration fails numerically.
+   * @see Pedroni (2004). Panel Cointegration: Asymptotic and Finite Sample Properties of Pooled Time Series Tests with an Application to the PPP Hypothesis. https://doi.org/10.1017/S0266466604203073
+   * @see Westerlund (2007). Testing for Error Correction in Panel Data. https://doi.org/10.1111/j.1468-0084.2007.00477.x
    */
   readonly panelCointegration: typeof wasm.panelCointegration;
   /**
    * Test unit roots or stationarity across a balanced panel with finite-sample simulation.
-   * @param spec - Supply unique series names, consecutive ascending integer periods and finite levels by series then period. Choose method llc, ips, breitung, fisher, hadri, cips, moon_perron or panic. Set regression to constant or trend, or none for zero-mean ADF combinations, LLC and Breitung. Moon–Perron and PANIC require constant. Set lags to a nonnegative fixed autoregressive augmentation order or Bartlett bandwidth for Hadri and Moon–Perron. Set factors to the positive number of common components below the innovation rank for Moon–Perron and PANIC, zero otherwise. Supply at least 19 replications and an unsigned 32-bit seed for Gaussian null calibration. Excess work or insufficient support is rejected.
+   * @param spec - Supply unique series names, consecutive ascending integer periods and finite levels by series then period. Choose method llc, ips, breitung, fisher, hadri, cips, moon_perron or panic. Set regression to constant or trend, or none for zero-mean ADF combinations, LLC and Breitung. Moon–Perron and PANIC require constant. Set lags to a nonnegative fixed autoregressive augmentation order or Bartlett bandwidth for Hadri and Moon–Perron. Set factors to the positive number of common components below the innovation rank for Moon–Perron and PANIC, zero otherwise. Supply at least 19 replications and an unsigned 32-bit seed for Gaussian null calibration. Excess work or insufficient support is rejected. Require at least two units and four dates. Factor rank must be below `min(N, T-1)`. Moon–Perron requires `lags < T-1`. CIPS requires residual degrees of freedom in each augmented regression.
    * @returns Raw statistic and its components, effective dates, test direction, null, simulation calibration and upper or lower tail probability with a finite simulation floor. Hadri tests stationarity. PANIC tests idiosyncratic unit roots and reports separate factor diagnostics.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The panel has gaps or constant units, regression terms are unsupported or the factor count exceeds available rank. A simulated or observed root statistic cannot be standardized numerically.
+   * @see Levin, Lin and Chu (2002). Unit root tests in panel data: asymptotic and finite-sample properties. https://doi.org/10.1016/S0304-4076(01)00098-7
+   * @see Im, Pesaran and Shin (2003). Testing for unit roots in heterogeneous panels. https://doi.org/10.1016/S0304-4076(03)00092-7
+   * @see Breitung (2000). The local power of some unit root tests for panel data. https://doi.org/10.1016/S0731-9053(00)15006-6
+   * @see Maddala and Wu (1999). A Comparative Study of Unit Root Tests with Panel Data and a New Simple Test. https://doi.org/10.1111/1468-0084.0610s1631
+   * @see Hadri (2000). Testing for stationarity in heterogeneous panel data. https://doi.org/10.1111/1368-423X.00043
+   * @see Pesaran (2007). A simple panel unit root test in the presence of cross-section dependence. https://doi.org/10.1002/jae.951
+   * @see Moon and Perron (2004). Testing for a unit root in panels with dynamic factors. https://doi.org/10.1016/j.jeconom.2003.10.020
+   * @see Bai and Ng (2004). A PANIC Attack on Unit Roots and Cointegration. https://doi.org/10.1111/j.1468-0262.2004.00528.x
    */
   readonly panelRoots: typeof wasm.panelRoots;
   /**
    * Estimate a panel vector autoregression using equation-wise dynamic GMM.
-   * @param spec - Supply panel names and finite values by observation and series with aligned integer entities and periods. Gaps restart history. Use transform fd for first differences or fod for forward orthogonal deviations. Enable system for extra level moments, collapse to pool dates, two_step for efficient weighting and windmeijer for two-step corrections. Supply models with positive lags and inclusive instrument windows min_lag through max_lag from two onward, selection aic, bic or hq, positive horizon and bootstrap as an array of complete issuer ID resamples or an empty array. More issuers than instruments are required. Multiple models require two-step weighting.
+   * @param spec - Supply panel with unique names in column order, finite values in observation rows and aligned integer entities and periods. Gaps restart history. Use transform fd for first differences or fod for forward orthogonal deviations. Enable system for extra level moments, collapse to pool dates, two_step for efficient weighting and windmeijer for two-step corrections. Supply models with positive lags and inclusive instrument windows min_lag through max_lag from two onward, selection aic, bic or hq, positive horizon and bootstrap as an array of complete issuer ID resamples or an empty array. More issuers than instruments are required. Multiple models require two-step weighting.
    * @returns Selected zero-based candidate index, scores, equation fits, instrument matrix, stability and Wald tests, Cholesky responses through the requested horizon and variance shares by step, response and shock. Bootstrap draws refit the selected model using complete issuers. Singular resamples fail the request.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The calendar, resample or instrument window is invalid, there are too few issuers or the shock covariance is singular. A candidate solve or bootstrap refit fails numerically.
+   * @see Andrews and Lu (2001). Consistent model and moment selection procedures for GMM estimation with application to dynamic panel data models. https://doi.org/10.1016/S0304-4076(00)00077-4
    */
   readonly panelVar: typeof wasm.panelVar;
   /**
    * Test a dominant periodic component and cumulative spectral departures from Gaussian white noise.
    * @param spec - Supply at least five finite observations y and optional consecutive integer periods in chronological order. Both tests use the demeaned raw periodogram at strictly positive frequencies below Nyquist, without tapering or padding. Zero interior power fails.
    * @returns Interior frequencies in cycles per observation, normalized cumulative power, first peak, Fisher g and its finite-sample upper tail. Includes both the cumulative deviation from the uniform frequency grid and the two-sided uniform empirical CDF distance, each with its own asymptotic bridge probability.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Dates have gaps, there are fewer than five observations or no power is resolved between zero and Nyquist. A Fourier sum or tail probability cannot be evaluated numerically.
+   * @see Fisher (1929). Tests of significance in harmonic analysis. https://doi.org/10.1098/rspa.1929.0151
+   * @see SAS Institute. The SPECTRA Procedure, White Noise Test. https://support.sas.com/documentation/cdl/en/etsug/68148/HTML/default/etsug_spectra_details05.htm
    */
   readonly periodogramTest: typeof wasm.periodogramTest;
   /**
    * Estimate dated local projections with horizon-specific support and joint inference.
-   * @param spec - Supply rows with unique integer period, finite outcome, shock and optional predetermined controls without a constant. Set unique nonnegative horizons, lags of both outcome and shock, cumulative for sums through each horizon, and fractional level in (0, 1). Use inference white, {hac: {bandwidth}} for one series or {driscoll_kraay: {bandwidth}} with aligned integer entities for fixed effects. Bandwidth is the Bartlett lag in calendar periods. Use method linear, {iv: {grid}} with instrument on every row and ascending candidate effects, {joint_gmm: {instruments}} with nested instrument rows, {smooth: {knots, penalty}} with increasing interior horizon knots and positive second-difference penalty, {logistic: {states, midpoint, slope}} with aligned numeric states lagged once and positive slope, or {propensity: {augmented, probabilities}} with binary shocks and optional probabilities strictly between zero and one. Omit probabilities to estimate logit. Propensity is for one series. Omit row state.
+   * @param spec - Supply rows with integer period, finite outcome and shock, and optional predetermined controls without a constant. Periods must be unique within each entity, or across all rows for a single series. Missing lag dates exclude that origin. Set unique nonnegative horizons, lags of both outcome and shock, cumulative for sums through each horizon, and fractional level in (0, 1). Use inference white, {hac: {bandwidth}} for one series or {driscoll_kraay: {bandwidth}} with aligned integer entities for fixed effects. Bandwidth is the maximum Bartlett lag in calendar periods, below the row count and common to all horizons. Use method linear, {iv: {grid}} with instrument on every row and ascending candidate effects, {joint_gmm: {instruments}} with nested instrument rows, {smooth: {knots, penalty}} with increasing interior horizon knots and positive second-difference penalty, {logistic: {states, midpoint, slope}} with aligned numeric states lagged once and positive slope, or {propensity: {augmented, probabilities}} with binary shocks and optional probabilities strictly between zero and one. Omit probabilities to estimate logit. Propensity is for one series. Omit row state.
    * @returns Effects per shock unit or treatment contrasts, labels, original retained rows, uncertainty, joint covariance across supported responses, grid-based Anderson–Rubin sets for IV, and reasons for unavailable horizons. Intervals use normal critical values and condition on the supplied identification assumptions.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Keys repeat, rows are misaligned, inference conflicts with the sample structure or a required joint system is unidentified. A projection or joint covariance calculation exceeds finite range.
+   * @see Jordà (2005). Estimation and Inference of Impulse Responses by Local Projections. https://doi.org/10.1257/0002828053828518
+   * @see Barnichon and Brownlees (2019). Impulse Response Estimation by Smooth Local Projections. https://doi.org/10.1162/rest_a_00778
    */
   readonly projections: typeof wasm.projections;
   /**
    * Fit recursive conditional quantile systems and trace structural unit shocks.
    * @param spec - Supply distinct names in recursive order, finite values by equally spaced date and series, positive lags and horizon, and strictly increasing quantiles inside (0, 1). Each equation has an intercept and all lags plus the earlier contemporaneous series.
    * @returns Equation-wise quantile regressions, crossing diagnostics and one path per quantile. Forecasts are recursive plug-in paths in outcome units. Responses are indexed by horizon from zero, response and one-unit structural shock in supplied order.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Quantiles are unordered or outside the open unit interval, the sample is too short or the design loses rank. A quantile optimization or structural solve fails, or a recursive path overflows.
+   * @see Koenker and Bassett (1978). Regression Quantiles. https://people.eecs.berkeley.edu/~jordan/sail/readings/koenker-bassett.pdf
    */
   readonly quantileVar: typeof wasm.quantileVar;
   /**
    * Test a levels relationship using residuals, an unknown regime shift or parameter stability.
-   * @param spec - Supply complete equally spaced data with levels y and aligned regressor rows x. Choose test engle_granger, phillips_ouliaris, gregory_hansen with a shift model and trim fraction, hansen or park with a terminal polynomial degree. Regression is none, constant or trend. Set lags for residual ADF, kernel and bandwidth in periods. Optional bootstrap uses a seed, replications and circular block length. Specify the shift model with constant regression.
+   * @param spec - Supply complete equally spaced data with levels y and aligned regressor rows x. Choose test engle_granger, phillips_ouliaris, gregory_hansen with a shift model and trim fraction, hansen or park with a terminal polynomial degree. Regression is none, constant or trend. Set lags for residual ADF, kernel (bartlett, parzen, tukey_hanning or quadratic_spectral) and bandwidth in periods. Optional bootstrap uses a seed, replications and circular block length. Specify the shift model with constant regression.
    * @returns Named statistics, rejection tails, fitted levels slopes and residuals, candidate break profiles and selected rows. Probabilities use the supplied bootstrap or a supported reference law and are absent for uncalibrated statistics. Hansen and Park test stability under cointegration.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The test and deterministic terms conflict, a break segment lacks rank or the covariance or bootstrap window is invalid. A test statistic or bootstrap fit fails numerically.
+   * @see Engle and Granger (1987). Co-Integration and Error Correction: Representation, Estimation, and Testing. https://doi.org/10.2307/1913236
+   * @see Phillips and Ouliaris (1990). Asymptotic Properties of Residual Based Tests for Cointegration. https://doi.org/10.2307/2938339
+   * @see Gregory and Hansen (1996). Residual-Based Tests for Cointegration in Models with Regime Shifts. https://doi.org/10.1016/0304-4076(69)41685-7
    */
   readonly residualCointegration: typeof wasm.residualCointegration;
   /**
    * Estimate an independent-shock decomposition of fitted VAR innovations.
    * @param spec - Supply distinct names and flat row-major innovations in consecutive date by variable order, at least eight complete dates, two to five variables. Choose method fast_ica or jade, sobi with distinct positive lags, distance_covariance, hsic or cramer_von_mises, student with degrees above two per shock, skew_normal with a shape per shock, normal_mixture with first-component probabilities and second-to-first standard deviation ratios, pseudo_likelihood for logistic scores, higher_moments with order three or four and weighting, or lanne_luoto with weighting. GMM accepts identity or two_step. For parametric likelihoods set estimate within method to fit the supplied shapes as starting values (false fixes them). Optional covariance for likelihoods is hessian, outer_product or sandwich, default hessian except pseudo-likelihood defaults to sandwich. Set starts from 1 to 16 for deterministic rotations. The pooled covariance uses the sample size after centering.
    * @returns Impact matrix by variable and shock, centered structural shocks by date and component, whitening and unmixing matrices, criterion, method-specific inference and diagnostics for each start. Signs and permutations are conventional. Reject singular innovations and fits without a converged start.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Innovations are incomplete or singular, dimensions are unsupported or method settings are incompatible. Whitening fails numerically or no starting rotation converges.
+   * @see Cardoso and Souloumiac (1993). Blind beamforming for non-Gaussian signals. https://doi.org/10.1049/ip-f-2.1993.0054
+   * @see Hyvärinen (1999). Fast and robust fixed-point algorithms for independent component analysis. https://doi.org/10.1109/72.761722
+   * @see Lanne and Luoto (2021). GMM Estimation of Non-Gaussian Structural Vector Autoregression. https://doi.org/10.1080/07350015.2019.1629940
    */
   readonly separate: typeof wasm.separate;
   /**
    * Test structural shock independence and screen marginal Gaussianity.
    * @param spec - Supply distinct component names, finite flat date-major shocks for at least eight observations and two to five components, positive permutations up to 10000, unsigned 32-bit seed for reproducible independent column permutations and level strictly between zero and one. Input rows must be exchangeable under the independence null.
    * @returns Joint permutation tests for distance covariance, Gaussian-kernel independence and empirical distribution discrepancies, pairwise statistics, marginal Jarque–Bera tests and number of Gaussian nulls retained by Holm correction. Diagnostics condition on the supplied shocks without refitting the identification step.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The shock matrix is incomplete or contains constant components, or the permutation count or test level is invalid. A standardized component or dependence statistic cannot be evaluated numerically.
+   * @see Pfister, Bühlmann, Schölkopf and Peters (2018). Kernel-based tests for joint independence. https://doi.org/10.1111/rssb.12235
    */
   readonly shockTests: typeof wasm.shockTests;
   /**
    * Compute structural and generalized VAR impulse responses, variance shares and historical contributions.
-   * @param spec - Supply spec with ordered series names, positive lags, intercept flag and positive horizon H. Choose source estimated with flat chronological values and optional consecutive integer periods, or fixed with equation-major coefficients (constant first then lag by series), row-major innovation covariance and optional history. Fixed history supplies conditioning rows, dates and innovations with optional additive deterministic inputs. Optional events select unique observed innovation dates for separate attribution. Supply method as in identify. Narrative dates refer to innovation periods. Estimated data default to zero-based input rows, including the conditioning window. Optional scales target a specified nonzero contemporaneous response per shock. Set cumulative true to sum responses through each horizon. Bands are optional [lower, upper] angular frequency pairs within zero to pi radians per period. Inference on estimated systems accepts theoretical with level for Cholesky or bootstrap with level, draws, seed, resampling (iid, wild or block with length) and optional Kilian pilot count.
+   * @param spec - Supply the nested spec with ordered series names, positive lags, intercept flag and positive horizon H. Choose source estimated with flat chronological values and optional consecutive integer periods, or fixed with equation-major coefficients (constant first then lag by series), row-major innovation covariance and optional history. Fixed history supplies conditioning rows, dates and innovations with optional additive deterministic inputs. Optional events select unique observed innovation dates for separate attribution. Omit events and bands for no event or spectral breakdown. Supply method as in identify. Narrative dates refer to innovation periods. Estimated data default to zero-based input rows, including the conditioning window. Optional scales target a specified nonzero contemporaneous response per shock. Enable cumulative to sum responses through each horizon. The default gives individual responses. Bands are optional [lower, upper] angular frequency pairs within zero to pi radians per period. Inference on estimated systems accepts theoretical with level for Cholesky or bootstrap with level, draws, seed, resampling (iid, wild or block with length) and optional Kilian pilot count.
    * @returns Flat horizon by response by shock arrays from impact through H for impulse responses and one through H for variance shares. FEVD always uses standard-deviation shocks before response scaling or accumulation. Raw and row-normalized generalized shares are separate. Frequency results split H-step errors by band. History gives date-major initial, deterministic and shock components in original units. Pointwise inference reidentifies refits and cumulates within each draw.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - History and dates disagree, impact normalization is unresolved or the identification and inference settings conflict. Historical reconstruction fails, responses overflow or too few bootstrap refits are identified.
+   * @see Pesaran and Shin (1998). Generalized impulse response analysis in linear multivariate models. https://doi.org/10.1016/S0165-1765%2897%2900214-0
+   * @see Baruník and Křehlík (2017 revision). Measuring the frequency dynamics of financial connectedness and systemic risk. https://arxiv.org/abs/1507.01729
    */
   readonly shocks: typeof wasm.shocks;
   /**
    * Test regression stability and date multiple shifts with finite-sample conditional confidence sets.
    * @param spec - Supply data as a breaks specification with chronological finite y, observation-major x, slope names, consecutive periods, nondecreasing first-release days and inclusive as_of day since the Unix epoch. A constant is fitted. Choose min_segment greater than the coefficient count, positive max_breaks, alpha in (0,1), at least two Gaussian replications and an unsigned 32-bit seed. Optional known_period names the first new period for a fixed-date Chow test. Optional confidence_breaks fixes the number of changes for confidence sets, defaulting to the BIC count. Optional factors supplies a dynamic factor specification with matching monthly grid and vintage to append smoothed factors as changing loadings. Use a separate response series, since inference conditions on the fitted factors.
    * @returns First periods of new regimes, BIC path, recursive CUSUM and squared paths, upper-tail Andrews and score scans, optional fixed-date Chow, and conservative projected date sets conditional on a fixed break count. Simulated probabilities assume independent Gaussian errors of common variance and fixed regressors. Factor estimates use the entire vintage and suppress historical alarms.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Trimming leaves insufficient rows, dates have gaps, a segment loses rank or factor dates and vintage differ from the sample. A recursive residual, break statistic or simulated score exceeds finite range.
+   * @see Andrews (1993). Tests for Parameter Instability and Structural Change With Unknown Change Point. https://doi.org/10.2307/2951764
+   * @see Bai and Perron (2003). Computation and Analysis of Multiple Structural Change Models. https://doi.org/10.1002/jae.659
    */
   readonly stability: typeof wasm.stability;
   /**
    * Fit a multi-shock local projection system and decompose forecasts and history.
-   * @param spec - Supply finite rectangular data in evenly spaced chronological rows and unique column names, positive lags, nonnegative max_horizon including impact, Bartlett bandwidth in periods and fractional level in (0, 1). Optional shocks are aligned rows after lag trimming, one shock per series. Omit them for recursive VAR innovations in names order. Optional scenario rows contain shocks for steps one through max_horizon plus one. Omit them for zero future shocks.
+   * @param spec - Supply evenly spaced finite rows with unique column names, positive lags, nonnegative max_horizon including impact, Bartlett bandwidth in periods and fractional level in (0,1). Optional shocks follow lag-trimmed rows, one per series. Omit for recursive VAR innovations in names order. Omit scenario for direct forecasts. Explicit shock rows for steps one through max_horizon + 1 trigger convolution even when all shocks are zero, so missing impulses can withhold the scenario forecast. The first historical shock row aligns with data[lags]. Scenario shocks use the same units and column order. The name "intercept" is reserved.
    * @returns Horizon-major impulse matrices in response by shock order with conditional HAC uncertainty, direct forecasts in original units, historical contributions and unexplained remainder, and raw and delete-one bias-corrected forecast error variance shares. Unsupported horizons carry reasons. The correction is unconstrained.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Shock or scenario rows are misaligned, a lag or inference setting is invalid or the recursive system is singular. Historical contributions or scenario forecasts overflow during accumulation.
+   * @see Gorodnichenko and Lee (2020). Forecast Error Variance Decompositions with Local Projections. https://doi.org/10.1080/07350015.2019.1610661
    */
   readonly structuralProjection: typeof wasm.structuralProjection;
   /**
    * Summarize equally weighted posterior rotations and robust posterior mean bounds.
    * @param spec - Supply draws grouped by reduced-form posterior draw, with an equal positive number of admissible rotations per group. Each responses row is one complete impulse path flattened in the same position order. Give a matching vector of comparable finite structural log_density values per group and level strictly between zero and one.
-   * @returns Coordinatewise posterior mean bounds across admissible selections, Fry–Pagan standardized median target, Inoue–Kilian highest-density joint mode and envelope of the highest-density mass. All summary paths use the input coordinate order. Conditional on supplied posterior draws and their structural density measure.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @returns Coordinatewise posterior mean bounds across admissible selections, Fry–Pagan standardized median target, Inoue–Kilian highest-density joint mode and envelope of the highest-density mass. All summary paths use the input coordinate order. Each selected index gives the zero-based posterior group and rotation within that group. Conditional on supplied posterior draws and their structural density measure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Groups are empty or unequal, path or density lengths disagree or the credible mass is outside the open unit interval. A posterior summary cannot be resolved numerically.
+   * @see Fry and Pagan (2011). Sign Restrictions in Structural Vector Autoregressions: A Critical Review. https://doi.org/10.1257/jel.49.4.938
+   * @see Inoue and Kilian (2013). Inference on impulse response functions in structural VAR models. https://doi.org/10.1016/j.jeconom.2013.02.009
    */
   readonly summarizeShocks: typeof wasm.summarizeShocks;
   /**
    * Compare strong structural VARMA representations across reciprocal moving-average roots.
    * @param spec - Supply y as complete centered time rows by variable, ar and ma as lag-ordered square matrices, and impact as the nonsingular contemporaneous loading of independent unit-variance shocks. Use an empty ar list for a VMA and at least one ma lag. Set method.kind to filter for fixed coefficients, two_stage_gmm with positive first_stage_lags for a long-AR pilot followed by 2SLS and identity-weighted shock GMM, or maximum_likelihood or pseudo_likelihood for Student or logistic objective fitting. All estimators use bounded BFGS (32 parameters, 300 updates). Provide degrees_of_freedom above two, root_tolerance in (0,1), positive max_regimes and nonnegative trim rows per endpoint. Unit roots, infeasible dimensions, singular factors and failed optimization raise errors.
    * @returns Regimes enumerate ordered real Schur blocks, preserving conjugate pairs. Each contains AR and MA matrices, impact, innovation covariance and autocovariances of the AR-filtered observations, two-sided shocks after trimming, root moduli and boundary-adjusted log likelihood. Selected is the zero-based minimum objective index. Gaussian data cannot generally identify the regime. Shocks have zero initial stable and terminal explosive states. Likelihood uses the large-sample Jacobian.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Lag matrices are misaligned, the AR system is unstable, a root lies too close to unity or the regime budget is insufficient. Schur decomposition, two-sided filtering or optimization fails for a candidate regime.
+   * @see Gouriéroux, Monfort and Renne (2020). Identification and Estimation in Non-Fundamental Structural VARMA Models. https://doi.org/10.1093/restud/rdz028
    */
   readonly svarma: typeof wasm.svarma;
   /**
    * Identify permanent and transitory innovations from a fitted cointegrated system.
-   * @param spec - Provide system as a full VecmSystemSpec with stable transitory roots. Choose method kpsw for ordered long-run responses, gonzalo_ng for ordered common-trend and spread innovations or custom with a nonempty list of zeros and a u32 seed. Each zero specifies a zero-based equation, zero-based shock and long_run flag. The first series count minus rank shocks are permanent. The system horizon includes responses from impact through that horizon.
+   * @param spec - Provide system as a full VecmSystemSpec with stable transitory roots. Choose method kpsw for ordered long-run responses, gonzalo_ng for ordered common-trend and spread innovations or custom with a nonempty list of zeros and an unsigned 32-bit seed. Each zero specifies a zero-based equation, zero-based shock and long_run flag. The first series count minus rank shocks are permanent. The system horizon includes responses from impact through that horizon.
    * @returns The fitted system, permanent shock count, impact and long-run effects by response and shock, history with recovered shocks, initial conditions, deterministic terms, contributions by shock and reconstructed levels on row-major dates starting at zero after the lag window, level responses at horizons zero through H and variance shares at horizons one through H by response and shock. Custom identification reports one admissible seeded rotation and rejects conflicting restrictions.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Transitory dynamics are unstable, an exclusion conflicts with the system or trend and shock transformations are singular. A structural decomposition fails numerically or a response path overflows.
+   * @see King, Plosser, Stock and Watson (1987). Stochastic Trends and Economic Fluctuations. https://www.nber.org/papers/w2229
+   * @see Gonzalo and Ng (2001). A Systematic Framework for Analyzing the Dynamic Effects of Permanent and Transitory Shocks. https://www.columbia.edu/~sn2294/pub/jedc01.pdf
    */
   readonly svec: typeof wasm.svec;
   /**
    * Evaluate a stable linear filter and its output spectrum under white noise.
-   * @param spec - Supply numerator coefficients from lag zero and ar coefficients from lag one, using output minus lagged output on the left. An empty ar array specifies a finite filter. Set variance to the positive finite white noise variance and frequency to increasing cycles per observation in [0, 0.5]. Unstable denominators and unresolved poles are rejected.
-   * @returns The requested frequencies, real and imaginary response, gain, phase in radians and two-sided density per cycle per observation. Phase is null at response zeros. The companion radius measures stability.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply a nonempty numerator starting at lag zero and ar coefficients from lag one, using output minus lagged output on the left. An empty ar array specifies a finite filter. Set variance to the positive finite white noise variance in squared input units and frequency to a nonempty, strictly increasing grid in cycles per observation in [0, 0.5]. Unstable denominators and unresolved poles are rejected.
+   * @returns The requested frequencies, real and imaginary response, gain, phase in radians and two-sided density in squared output units per cycle per observation. Phase is null at response zeros. The companion radius measures stability.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The numerator is empty, input variance is nonpositive, the frequency grid is invalid or the feedback polynomial is unstable. A pole is unresolved or gain or spectral density exceeds numerical range.
+   * @see Brockwell and Davis (2016). Introduction to Time Series and Forecasting. https://doi.org/10.1007/978-3-319-29854-2
    */
   readonly transfer: typeof wasm.transfer;
   /**
    * Test level or trend stationarity, ordinary and seasonal unit roots, or roots with unknown breaks using reproducible finite-sample simulation.
    * @param spec - Supply at least four finite observations y in chronological level units and optional consecutive signed 32-bit periods (default zero-based). Select method adf, kpss, phillips_perron, df_gls, ers, ng_perron, hegy, zivot_andrews, two_break_adf, minimum_lm, fourier_adf or fourier_kpss. Set regression to constant or trend, or none for ADF, PP and HEGY. Break ADF and minimum LM require trend. Supply lags (fixed by default, or maximum for optional lag_search aic or bic), zero for PP and stationary-null methods. Supply bandwidth in periods only for PP and KPSS variants (Bartlett). For HEGY supply season from 2 to 12 with optional seasonal_dummies (default false, requires an intercept). For minimum LM supply breaks from 0 to 2. For positive break counts supply shift level, slope or both and optional trim fraction (default 0.15, rounded up, at least maximum lags plus three periods). For Fourier methods set frequency in cycles per sample or max_frequency for integer residual-sum-of-squares search from one, below the Nyquist frequency. Lag search compares orders on a common window, before break and Fourier searches. Supply positive simulations, unsigned 32-bit seed and significance level as a fraction strictly between zero and one with at least one attainable rejection rank.
    * @returns Null, effective period range, deterministic and lag settings and common-window scores relative to the minimum, selected frequencies and break dates, ordered statistics with rejection tails, simulated critical values, plus-one probabilities and separate decisions. Fourier methods also report the joint F statistic for excluding the selected sine and cosine. Simulations replay all searches with independent Gaussian innovations under a stationary, random-walk or seasonal random-walk null. Probabilities have resolution one over simulations plus one and are marginal for multiple statistics.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Dates have gaps, method options conflict, trimming or lag orders leave too few rows or the significance level is unattainable. An observed or simulated test statistic or lag score cannot be resolved numerically.
+   * @see Dickey and Fuller (1979). Distribution of the Estimators for Autoregressive Time Series with a Unit Root. https://doi.org/10.1080/01621459.1979.10482531
+   * @see Kwiatkowski, Phillips, Schmidt and Shin (1992). Testing the Null Hypothesis of Stationarity Against the Alternative of a Unit Root. https://doi.org/10.1016/0304-4076(92)90104-Y
+   * @see Hylleberg, Engle, Granger and Yoo (1990). Seasonal Integration and Cointegration. https://doi.org/10.1016/0304-4076(90)90080-D
    */
   readonly unitRoot: typeof wasm.unitRoot;
   /**
    * Estimate an unrestricted VAR with system diagnostics and optional predictive paths.
-   * @param spec - Supply x as a flat row-major series history in chronological order with complete consecutive periods. In model set names in series order, positive lags, intercept and positive horizon. Set diagnostic_lags above the model order and below the residual row count. Optional bootstrap takes pilot (at least two bias refits), level (central coverage between zero and one) and simulation with seed (unsigned 32-bit), replications (at least two) and retain_draws (default false). Optional conditions takes restrictions on the stacked forecast in step then series order. Each weights vector has horizon times series count entries. Set lower or upper in weighted outcome units, or both equal for an exact target. Optional conditions.simulation uses the same fields and is required for ranges. Range replications count attempts.
+   * @param spec - Supply x as a flat row-major series history in chronological order with complete consecutive periods. In model set names in series order, positive lags, intercept and positive horizon. Set diagnostic_lags above the model order and below the residual row count. Optional bootstrap takes pilot (at least two bias refits), level (central coverage between zero and one) and simulation with seed (unsigned 32-bit), replications (at least two) and retain_draws (default false). Optional conditions specifies restrictions on the stacked forecast in step then series order. Each weights vector has horizon times series count entries. Set lower or upper in weighted outcome units, or both equal for an exact target. Optional conditions.simulation uses the same fields and is required for ranges. Range replications count attempts.
    * @returns OLS fit and common-window lag scores, Gaussian likelihood, corrected innovation covariance, companion roots, residual diagnostics and requested paths. Bootstrap uses centered joint innovations and bias-corrected refits. Conditions use fixed fitted coefficients and Gaussian shocks. Paths follow step then series order and report accepted simulations. Infeasible targets and exhausted simulation budgets raise errors.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - The sample is singular, diagnostic lags are infeasible, restrictions conflict or the requested bootstrap requires a stable system. Bias correction fails, the long-run response is singular or too few conditional draws are accepted.
+   * @see Lütkepohl (2005). New Introduction to Multiple Time Series Analysis. https://doi.org/10.1007/978-3-540-27752-1
+   * @see Kilian (1998). Small-Sample Confidence Intervals for Impulse Response Functions. https://doi.org/10.1162/003465398557465
+   * @see Waggoner and Zha (1999). Conditional Forecasts in Dynamic Multivariate Models. https://doi.org/10.1162/003465399558508
    */
   readonly varAnalysis: typeof wasm.varAnalysis;
   /**
    * Identify structural shock directions from changes in innovation variances.
-   * @param spec - Supply distinct names and finite flat date-major innovations for at least eight consecutive dates and two to five variables. Choose one method. External uses consecutive zero-based regime codes in regimes. Smooth uses a transition series, finite center and positive logistic slope. Profiles uses nonnegative date-by-regime weights summing to one per date. Volatility uses finite date-by-instrument log variance paths. Markov fits a two-state Gaussian indicator. Garch fits indicator under model GarchSpec. Stochastic smooths nonzero indicator log squares using stationary persistence and positive innovation_variance around zero long-run log variance. All indicators align one-to-one with dates. Lewis uses distinct positive lags of whitened innovation products. Set tolerance strictly between zero and one for relative profile separation.
+   * @param spec - Supply distinct names and finite flat date-major innovations for at least eight consecutive dates and two to five variables. Set method to a single-key object. Use external with zero-based regimes (2 to 32 codes, each observed on at least as many dates as there are variables), smooth with transition, center and positive slope, profiles with date-by-regime weights summing to one per row, or volatility with date-by-instrument log variance paths. For an aligned indicator, use markov for a two-state Gaussian fit, garch with a GarchSpec in model, or stochastic for nonzero observations with persistence in (−1, 1) and positive innovation_variance. Use lewis with distinct positive lags, each leaving at least two pairs. Set tolerance in (0, 1) for relative profile separation.
    * @returns Estimated proxy paths in drivers where applicable, pooled unit-variance structural shocks, impact and whitening matrices, joint diagonalization residual, per-component moment profiles, pairwise separation diagnostics and an identified flag. Equal variance profiles leave directions unresolved. Gaussian variance-ratio tests apply to external regimes only.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Innovation covariance is singular, regimes or instrument rows are misaligned or the lag list is invalid. The volatility fit or joint rotation fails to converge.
+   * @see Rigobon (2003). Identification Through Heteroskedasticity. https://ideas.repec.org/a/tpr/restat/v85y2003i4p777-792.html
+   * @see Lewis (2021). Identifying Shocks via Time-Varying Volatility. https://doi.org/10.1093/restud/rdab009
    */
   readonly varianceShifts: typeof wasm.varianceShifts;
   /**
    * Test random-walk scaling jointly and by horizon using Lo–MacKinlay, Chow–Denning and Wright statistics.
    * @param spec - Supply consecutive finite levels y, first as the initial signed 32-bit integer period (default zero), distinct integer horizons from two through len(y) - 2, a nonnegative integer seed through 2^53 - 1 and at least two replications. Use log levels for log increments. The critical probability level defaults to 0.95 and must lie in (0, replications / (replications + 1)]. Optionally choose wild normal or rademacher for Kim wild-bootstrap inference on the robust variance ratios. Without wild only Wright uses simulation. Constant increments, undefined robust variances and excessive work are rejected.
    * @returns Ordered overlapping debiased variance ratios with homoskedastic and robust two-sided normal tests, both Chow–Denning maximum absolute tests with Sidak calibration, and Wright rank, normal-score and sign tests. Simulated absolute-statistic probabilities use inclusive add-one tails. Rank permutations condition on observed ties. Optional wild results include joint and horizon-specific tests.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - A horizon is out of range, the seed or dates are unsafe, variance is degenerate or the bootstrap exceeds the work limit. A wild bootstrap path fails or a statistic cannot be resolved numerically.
+   * @see Lo and MacKinlay (1987). Stock Market Prices Do Not Follow Random Walks: Evidence From a Simple Specification Test. https://www.nber.org/papers/w2168
+   * @see Chow and Denning (1993). A Simple Multiple Variance Ratio Test. https://doi.org/10.1016/0304-4076(93)90051-6
+   * @see Wright (2000). Alternative Variance-Ratio Tests Using Ranks and Signs. https://doi.org/10.1080/07350015.2000.10524842
+   * @see Kim (2006). Wild Bootstrapping Variance Ratio Tests. https://doi.org/10.1016/j.econlet.2006.01.007
    */
   readonly varianceTests: typeof wasm.varianceTests;
   /**
    * Fit a Gaussian Johansen system with rank selection, subspace restrictions and forecasts.
    * @param spec - Supply levels as finite consecutive rows in names order for two through twelve series (at most eleven with restricted deterministic terms), positive levels order lags and nonnegative forecast horizon. Case is none, restricted_constant, constant, restricted_trend or trend. Choose rank by trace or max_eigen at five percent or use fixed with rank from zero to the series count. Optional normalization names one distinct pivot per relation. Optional alpha_basis and beta_basis are full-column-rank row matrices spanning the allowed adjustment and cointegration spaces. The beta basis includes a final row for a restricted deterministic term.
    * @returns Rank statistics, estimated rank, adjustment and cointegration columns, invariant level product, restriction and weak-exogeneity likelihood ratios, conditional Granger tests, level coefficients and forecasts. Innovations use the maximum-likelihood divisor. Unstable transitory dynamics withhold forecasts.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - The specification must be a plain object.
+   * @throws Error - Levels are malformed, a system or restriction block lacks rank, normalization is singular or roots tie at the requested rank boundary. The canonical directions or orthogonal basis cannot be recovered numerically.
+   * @see Johansen (1991). Estimation and Hypothesis Testing of Cointegration Vectors in Gaussian Vector Autoregressive Models. https://doi.org/10.2307/2938278
+   * @see MacKinnon, Haug and Michelis (1999). Numerical Distribution Functions of Likelihood Ratio Tests for Cointegration. https://doi.org/10.1002/%28SICI%291099-1255%28199909/10%2914%3A5%3C563%3A%3AAID-JAE530%3E3.0.CO%3B2-R
+   * @see Osterwald-Lenum (1992). A Note with Quantiles of the Asymptotic Distribution of the Maximum Likelihood Cointegration Rank Test Statistics. https://doi.org/10.1111/j.1468-0084.1992.tb00013.x
    */
   readonly vecmSystem: typeof wasm.vecmSystem;
   /**
    * Estimate an event-time path for staggered adoption or reversible exposure.
-   * @param spec - Supply panel with integer entities and consecutive periods on a balanced grid and level strictly between zero and one, finite outcomes and boolean treated in input order starting untreated. Give increasing signed horizons omitting -1. Use group_time (optional not_yet and varying_base, both false by default), sun_abraham with never-treated comparisons, dynamic_twfe (other dates pooled into reference), imputation (leads fitted separately on untreated rows), switching for stable switches, or lp_did with projection. Optional rectangular covariates apply except for switching and sun_abraham. For projection give rule absorbing, reversible or one_off, positive stabilization and baseline lengths, first_only and balanced flags, nonnegative outcome_lags and difference_lags and either optional fixed row propensity strictly between zero and one or rectangular entry_covariates for a logit on each retained risk set. Optional unsigned seed requests cluster multiplier bands (draws default 999). Optional sensitivity uses nonnegative relative multiple and smoothness in outcome units on a full grid with a -2 lead and single fixed baseline.
-   * @returns Effects, retained input rows for local contrasts, cluster counts and covariance, equal-horizon pooled post effect, pretrend test, optional bands and conservative sensitivity intervals in outcome units. Missing support or insufficient clusters can withhold inference.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply panel.entities and panel.periods as integer keys on a balanced grid of at least two consecutive periods. Set panel.level in (0, 1). Align finite outcomes and boolean treated by row. Every unit starts untreated and at least one must enter treatment. Give increasing signed horizons in periods relative to onset, excluding -1. Set method to group_time (not_yet adds units untreated through both endpoints, varying_base uses the preceding period for leads, both default false), sun_abraham with never-treated comparisons, dynamic_twfe (other dates pooled into reference), imputation (leads fitted separately on untreated rows), switching for stable switches, or lp_did with projection. Optional rectangular covariates apply except for switching and sun_abraham. Only lp_did takes projection. Choose rule absorbing, reversible or one_off. Set stabilization to the minimum untreated history and baseline to the number of pre-entry outcomes to average, both positive. Give nonnegative counts of prior levels (outcome_lags) and changes (difference_lags). Set first_only to restrict entry to the first onset and balanced to freeze support across horizons. For control weighting supply either fixed propensity per row in (0, 1) or entry_covariates by row for a logit per risk set. Omit both for equal weights. Optional unsigned 32-bit seed requests cluster multiplier bands (draws default 999, minimum two, panel.level at most draws / (draws + 1)). Optional sensitivity bounds require inference at consecutive leads through -2 and lags from zero with a single fixed baseline. Set relative to a nonnegative multiple of the largest pretrend change and smoothness to the maximum change in trend per period in outcome units.
+   * @returns `events` preserves every requested horizon. Both covariance axes follow `supported`, restricted to horizons with cluster inference. The pooled post effect gives equal weight to every available point estimate at horizon zero or later. Its standard error is absent if any contributor lacks inference or there are no contributors. Results include retained contrast rows, pretrend tests and requested bands and sensitivity intervals.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if panel keys, exposure paths or horizons are invalid, propensity overlap fails, or requested sensitivity bounds lack inference. Also fails if a contrast or its covariance exceeds the finite range.
+   * @see Callaway and Sant’Anna (2021). Difference-in-Differences with Multiple Time Periods. https://doi.org/10.1016/j.jeconom.2020.12.001
+   * @see Sun and Abraham (2021). Estimating dynamic treatment effects in event studies with heterogeneous treatment effects. https://doi.org/10.1016/j.jeconom.2020.09.006
+   * @see Borusyak, Jaravel and Spiess (2024). Revisiting Event-Study Designs: Robust and Efficient Estimation. https://doi.org/10.1093/restud/rdae007
+   * @see de Chaisemartin and D’Haultfœuille (2022). Difference-in-Differences Estimators of Intertemporal Treatment Effects. https://www.nber.org/papers/w29873
+   * @see Dube, Girardi, Jordà and Taylor (2023). A Local Projections Approach to Difference-in-Differences. https://www.nber.org/papers/w31184
    */
   readonly adoption: typeof wasm.adoption;
   /**
    * Invert a scalar Anderson–Rubin test on a finite grid or analytically under classical covariance.
-   * @param spec - Supply finite outcome y and treatment vectors and flat row-major controls and instruments matching model labels. Set model.level to fractional coverage between zero and one. Use classical or hc1 for cross sections, or cr0 or cr1 with panel identifiers and no intercept. Supply a strictly increasing finite grid of candidate slopes or omit it for classical analytic inversion.
-   * @returns Accepted components in outcome units per treatment unit, retained row numbers and candidate tests. Missing endpoints denote proven infinite tails. Truncated components stop at a grid boundary. Grid runs describe only the tested points.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply finite outcome y and treatment vectors and flat row-major controls and instruments matching model labels. Set model.level to fractional coverage between zero and one. Use classical or hc1 for cross sections, or cr0 or cr1 with panel identifiers and no intercept. Supply a nonempty strictly increasing finite grid of candidate slopes in outcome units per treatment unit or omit it for classical analytic inversion.
+   * @returns Accepted components in outcome units per treatment unit, retained row numbers and candidate tests. Missing endpoints denote proven infinite tails. Truncated components stop at a grid boundary. Grid runs describe only the tested points. The accepted mask includes tests with p-values at least 1 minus model.level. Analytic inversion leaves accepted and tests empty.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the grid is empty or unordered, a candidate test is undefined, or analytic inversion lacks a nonsingular classical denominator. Also fails if the reduced-form scales underflow during inversion.
+   * @see Anderson and Rubin (1949). Estimation of the Parameters of a Single Equation in a Complete System of Stochastic Equations. https://www.jstor.org/stable/2236803
    */
   readonly andersonRubinSet: typeof wasm.andersonRubinSet;
   /**
    * Solve finite rational inattention with Shannon costs and optional menu deletion.
-   * @param spec - Supply distinct choices, positive state prior summing to one and a state-by-choice values matrix in utility units. Give exactly one positive price in utility per nat or interior capacity in nats. Optional omit names one choice to remove for a second solution under the same constraint.
+   * @param spec - Supply distinct choices, positive state prior summing to one and a state-by-choice values matrix in utility units. Give exactly one positive price in utility per nat or interior capacity in nats. Set omit to an existing choice label to solve a second menu without it under the same constraint. At least one choice must remain.
    * @returns Baseline policy with state probabilities, marginal shares, active choices, fixed-point diagnostics, price, information in nats and expected utility. Optional changed policy and largest absolute log-odds shift for jointly active alternatives quantify departures from IIA.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the prior, menu or utility dimensions are invalid, the price and capacity conflict, or deletion leaves no choices. Also fails if the policy fails to converge or its probabilities lose normalization.
+   * @see Matějka and McKay (2015). Rational Inattention to Discrete Choices: A New Foundation for the Multinomial Logit Model. https://doi.org/10.1257/aer.20130047
    */
   readonly attention: typeof wasm.attention;
   /**
    * Estimate common linear utility slopes for rational inattention across environments.
-   * @param spec - Supply distinct slope names, finite initial coefficients with observed choices active, fixed positive price in utility per nat and nonempty environments. Each environment has ordered choices, a positive normalized state prior, state-by-choice-by-slope x and state-by-choice nonnegative integer counts. Environments solve separate policies at common slopes.
+   * @param spec - Supply 1 to 32 distinct slope names, finite initial coefficients with observed choices active, fixed positive price in utility per nat and nonempty environments. Each environment has ordered choices, a positive normalized state prior, state-by-choice-by-slope x and state-by-choice unsigned 32-bit counts with positive total. Counts weight the likelihood independently of the prior. Environments solve separate policies at common slopes.
    * @returns Maximum-likelihood coefficients, local observed-information standard errors, log likelihood, iterations and one policy per environment in input order. Price fixes the utility scale.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if an environment has inconsistent axes, no positive counts or an observed choice that is inactive at the starting slopes. Also fails if a policy or likelihood solve fails or the local information cannot be inverted.
+   * @see Matějka and McKay (2015). Rational Inattention to Discrete Choices: A New Foundation for the Multinomial Logit Model. https://doi.org/10.1257/aer.20130047
    */
   readonly attentionLogit: typeof wasm.attentionLogit;
   /**
    * Estimate consecutive autocovariances and their observation-level influence contributions.
-   * @param spec - Supply at least two finite values ordered from oldest to newest, max_lag from zero to one less than sample size and standardized. Set standardized to true to divide every lag by the nonzero sample variance.
+   * @param spec - Supply at least two finite values on a consecutive equally spaced grid, oldest first, max_lag from zero to one less than sample size and standardized. Set standardized to true to divide every lag by the nonzero lag-zero covariance. Use false for raw autocovariances.
    * @returns Mean in input units, values from lag zero through max_lag using the full sample divisor, and an observation-by-lag influence matrix. Values and influences are in squared input units for raw estimates or unitless for standardized estimates.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the sample is too short or nonfinite, max_lag is outside the sample, standardization has zero variance, or the influence matrix exceeds the workspace limit. Also fails if a centered lag product or sum overflows.
+   * @see Brockwell and Davis (2016). Introduction to Time Series and Forecasting, 3rd ed. https://doi.org/10.1007/978-3-319-29854-2
    */
   readonly autocovariances: typeof wasm.autocovariances;
   /**
    * Decompose the static two-way fixed effect into weighted two-by-two differences.
-   * @param spec - Supply panel with aligned integer entities and consecutive periods on a balanced calendar and level in (0,1), finite outcomes and absorbing boolean treated in row order. Each unit starts untreated and at least two exposure timings including never exposed must occur.
+   * @param spec - Supply panel with aligned integer entities and consecutive periods on a balanced calendar and level in (0,1), finite outcomes and absorbing boolean treated in row order. Each unit starts untreated. Require at least two distinct onset dates, counting never-treated units as a separate group if present. The panel level is validated but no intervals are fitted.
    * @returns Static effect in outcome units, pair contrasts and shares and signed observation weights for treated rows, including total negative weight.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the panel is unbalanced, exposure reverses or there are fewer than two treatment timings. Also fails if a cohort contrast or weighted effect exceeds the finite range.
+   * @see Goodman-Bacon (2018). Difference-in-Differences with Variation in Treatment Timing. https://www.nber.org/papers/w25018
    */
   readonly bacon: typeof wasm.bacon;
   /**
    * Bin two series after optional controls and one-way fixed-effect adjustment.
-   * @param spec - Supply finite aligned x and y arrays, bins between one and sample size, optional controls as a finite row matrix without a constant and optional groups as one integer group code per row. Equal x values stay together. Adjusted axes retain the original means.
+   * @param spec - Supply finite aligned x and y arrays, the requested number of equal-count bins (one through the sample size), optional controls as a finite row matrix without a constant and optional groups as one integer group code per row. Equal adjusted x values stay together, so fewer bins may be occupied. Adjusted axes retain the original means.
    * @returns Mean x and y per occupied bin in increasing adjusted x order, observations per bin and zero-based bin membership in original row order.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the vectors are empty or misaligned, the bin count is out of range, or controls lose rank after removing group means. Also fails if a control adjustment or bin mean exceeds the finite range.
+   * @see Cattaneo, Crump, Farrell and Feng (2024). On Binscatter. https://doi.org/10.1257/aer.20221576
    */
   readonly binscatter: typeof wasm.binscatter;
   /**
    * Fit a censored location-scale model or a truncated normal regression.
-   * @param spec - Supply finite observations y, one row of x per observation and slope names. An intercept is automatic. Set lower or upper or both in outcome units. Values at a limit represent censoring under normal, logistic or extreme_value (minimum type I) errors. Use truncated_normal for a sample drawn strictly inside the limits.
+   * @param spec - Supply finite observations y, one row of x per observation and slope names. An intercept is automatic. Supply empty rows and no names for an intercept alone. Set lower or upper or both in outcome units. Omit a limit for an unbounded tail. With model normal, logistic or extreme_value (minimum type I), values at a limit denote censoring. Use truncated_normal for a sample drawn strictly inside the limits.
    * @returns Latent coefficients, error scale, observed-information coefficient covariance, log likelihood, fitted means and average McDonald–Moffitt derivatives in slope order. Truncated means condition on inclusion.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the limits are inconsistent, observations lie outside the support, too few are interior, or the design lacks rank. Also fails if likelihood optimization fails or the fitted scale or information matrix is unresolved.
+   * @see Tobin (1958). Estimation of Relationships for Limited Dependent Variables. https://doi.org/10.2307/1907382
    */
   readonly censored: typeof wasm.censored;
   /**
    * Fit a pooled binary, ordered or multinomial response and calculate continuous marginal effects.
-   * @param spec - Supply model binary_logit, binary_probit, ordered_logit, ordered_probit or multinomial_logit, predictor names excluding a constant, finite complete rows x, zero-based responses y and distinct categories in code order. All categories must occur. Binary code 1 is the event and multinomial code 0 is the reference. Ordered models fit increasing cuts without a constant. Set effects to average (default), means or an object with profile in original predictor units. Optional binary threshold lies strictly between zero and one and defaults to 0.5. Set brant true for ordered logit slopes or omit to a multinomial category code for a Hausman–McFadden test.
+   * @param spec - Supply model binary_logit, binary_probit, ordered_logit, ordered_probit or multinomial_logit, predictor names excluding a constant, finite complete rows x, zero-based responses y and distinct categories in code order. Each category must occur. Use two categories for binary models and at least three otherwise. Supply more rows than free parameters. Binary code 1 is the event and multinomial code 0 is the reference. Ordered models fit increasing cuts without a constant. Set effects to average (default), means or an object with profile in original predictor units. Optional binary threshold lies strictly between zero and one and defaults to 0.5, with ties classified as positive. Set brant to true to test proportional slopes in ordered logit. For the Hausman–McFadden test set the omit field to the zero-based multinomial category to drop.
    * @returns Original-unit coefficients and inverse Fisher covariance for independent choices, row probabilities and index scores, classification and confusion counts, slope odds ratios for binary or ordered logit, and category-by-predictor probability derivatives per predictor unit with conditional delta standard errors. Requested diagnostics report unavailable inference for indefinite or singular covariance differences.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if a category is missing, its code is invalid or the requested threshold or diagnostic is incompatible with the model. Also fails if the likelihood fails to converge or the fitted information cannot be resolved numerically.
+   * @see Brant (1990). Assessing Proportionality in the Proportional Odds Model for Ordinal Logistic Regression. https://doi.org/10.2307/2532457
    */
   readonly choice: typeof wasm.choice;
   /**
    * Test differences in location or scale, or association between paired observations.
-   * @param spec - Supply finite groups as an array of samples. Choose method one_sample_t, paired_t, pooled_t, welch_t, anova, welch_anova, mann_whitney, wilcoxon, kruskal_wallis, van_der_waerden, median, variance_ratio, bartlett, levene, brown_forsythe, siegel_tukey, pearson, spearman or kendall. Pair observations by position for paired_t, two-group wilcoxon and correlations. Use one or two samples for wilcoxon, two for independent comparisons and at least two for omnibus tests. The t tests and wilcoxon accept a null mean or location difference in sample units (default zero). Alternative defaults to two_sided, with less and greater available for non-omnibus tests. Central intervals use level in (0,1), default 0.95. Median ties count below by default, or set median_ties to above or discard.
+   * @param spec - Supply finite groups as an array of samples. Choose method one_sample_t, paired_t, pooled_t, welch_t, anova, welch_anova, mann_whitney, wilcoxon, kruskal_wallis, van_der_waerden, median, variance_ratio, bartlett, levene, brown_forsythe, siegel_tukey, pearson, spearman or kendall. Pair equal-length samples by position for paired_t, two-group wilcoxon and correlations. Use one or two samples for wilcoxon, two for independent comparisons and at least two for omnibus tests. The t tests and wilcoxon accept a null mean or location difference in sample units (first minus second for two groups, default zero). Leave null at zero otherwise. Alternative defaults to two_sided, with less and greater available for non-omnibus tests. Central intervals use level in (0,1), default 0.95. Only the median test accepts median_ties above or discard. The default is below.
    * @returns Test statistic, reference law, applicable degrees of freedom, p-value and original group sizes. Mean tests and Pearson (n > 3) give central confidence bounds. Rank tests report tied block sizes and discarded zeros. Exact tails apply to untied rank sums and nonzero signed ranks up to 50 observations and untied Kendall up to 30 pairs. Larger or tied samples use normal approximations with a half-unit correction for rank sums and signed ranks. Spearman uses a t approximation.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if group counts or paired lengths are incompatible, options conflict with the test, or the sample gives an undefined statistic. Also fails if the test calculation produces a nonfinite result.
+   * @see Welch (1947). The Generalization of Student's Problem when Several Different Population Variances Are Involved. https://doi.org/10.1093/biomet/34.1-2.28
+   * @see R Core Team. rank tests. https://stat.ethz.ch/R-manual/R-devel/library/stats/html/wilcox.test.html
+   * @see R Core Team. association tests. https://stat.ethz.ch/R-manual/R-devel/library/stats/html/cor.test.html
    */
   readonly compareGroups: typeof wasm.compareGroups;
   /**
    * Estimate a log-link Poisson quasi-likelihood or NB2 count regression.
-   * @param spec - Supply nonnegative integral counts y, a matching matrix x and slope names. The intercept is automatic. Select poisson or nb2 in model. Optional per-row log offsets (offset) and positive exposures (exposure) default to zero and one respectively. When both are present the offset and natural log exposure add.
+   * @param spec - Supply nonnegative integral counts y below 2^53 with a positive total, a predictor row per count in x and slope names in column order. The intercept is automatic. Select poisson or nb2 in model. Optional per-row log offsets (offset) and positive exposures (exposure) default to zero and one respectively. When both are present the offset and natural log exposure add.
    * @returns Coefficients, rate ratios and average count derivatives in slope order, fitted counts, robust and model covariance, log likelihood and a one-sided overdispersion test. NB2 reports quadratic variance coefficient alpha.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if counts are fractional, negative, too large or all zero, exposures are nonpositive, or row dimensions disagree. Also fails if the fitted mean is invalid or NB2 dispersion reaches the Poisson boundary.
+   * @see Cameron and Trivedi (1990). Regression-based tests for overdispersion in the Poisson model. https://doi.org/10.1016/0304-4076(90)90014-K
    */
   readonly countRegression: typeof wasm.countRegression;
   /**
    * Estimate ordinary or weighted least squares with a fit-local covariance function.
-   * @param spec - Complete rows x in predictor name order, outcomes y, intercept flag, optional positive inverse variance weights, and optional groups by dimension then row. Supply group IDs as nonblank strings to preserve large integers.
-   * @param estimator - Synchronous function called once. Its argument contains labels, dimensions, residual degrees of freedom, weights, groups, and observation-by-coefficient influence scores and error bounds. Scores already incorporate the weights and inverse normal matrix. Return names in the supplied order and a finite symmetric positive semidefinite matrix in product coefficient units.
+   * @param spec - Supply more finite outcomes y than fitted terms. Align x rows with y in predictor name order and omit the constant. Set intercept to fit a leading constant. For an intercept alone use one empty row per outcome. Positive inverse variance weights default to one. Optional groups run by dimension then row. Supply group IDs as nonblank strings to preserve large integers.
+   * @param estimator - Synchronous function called once. Its argument contains labels, dimensions, residual degrees of freedom, weights, groups, and observation-by-coefficient influence scores and error bounds. Scores already incorporate the weights and inverse normal matrix. Return names in the supplied order (intercept first if fitted) and a finite symmetric positive semidefinite rank-by-rank matrix in product coefficient units. Apply all desired corrections in the callback.
    * @returns Coefficients, raw residuals, callback context, unmodified named covariance and standard errors in coefficient units.
+   * @throws TypeError - The specification or callback result is not a plain object, or the estimator is not a synchronous function.
    * @throws Error - Throws for invalid labels, dimensions or weights, rank deficiency, asynchronous callbacks, malformed or indefinite covariance, or arithmetic failure. Callback exceptions propagate unchanged.
+   * @see White (1980). A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test for Heteroskedasticity. https://doi.org/10.2307/1912934
    */
   readonly customCovariance: typeof wasm.customCovariance;
   /**
    * Estimate a univariate kernel density on a supplied grid.
-   * @param spec - Supply nonempty finite x and grid arrays in common units, kernel gaussian, epanechnikov, triangular or uniform, and bandwidth as {fixed: h} for positive standard deviation h or silverman or sheather_jones for automatic selection on nonconstant data. The latter uses Gaussian direct plug-in pilots.
+   * @param spec - Supply nonempty finite x and grid arrays in common units, kernel gaussian, epanechnikov, triangular or uniform, and bandwidth as {fixed: h} for positive standard deviation h or silverman or sheather_jones for automatic selection on nonconstant data. Sheather–Jones uses Gaussian direct plug-in pilots. For compact kernels h is the kernel standard deviation in x units. The support radius is h times the square root of 5 for Epanechnikov, 6 for triangular or 3 for uniform.
    * @returns Density per x unit in grid order, actual bandwidth, kernel and observation count.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the grid or sample is empty or nonfinite, the bandwidth is nonpositive, or automatic selection has a constant sample. Also fails if a kernel evaluation or bandwidth calculation exceeds the finite range.
+   * @see Sheather and Jones (1991). A Reliable Data-Based Bandwidth Selection Method for Kernel Density Estimation. https://doi.org/10.1111/j.2517-6161.1991.tb01857.x
    */
   readonly density: typeof wasm.density;
   /**
    * Screen for a discontinuity in the running-variable density separately from treatment effects.
-   * @param spec - Supply finite score observations, cutoff, positive bandwidth in score units, polynomial degree one or two and kernel triangular, uniform or epanechnikov. Each side must support every leave-one-out empirical CDF slope. Cutoff ties enter the right side.
+   * @param spec - Supply finite score observations, cutoff, positive fixed half-width bandwidth in score units, polynomial degree one or two and kernel triangular, uniform or epanechnikov. Each side must support every leave-one-out empirical CDF slope. Repeated scores are allowed. Cutoff ties enter the right side.
    * @returns One-sided densities and right-minus-left difference per score unit with delete-one jackknife standard error and two-sided normal probability when defined.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the degree or bandwidth is invalid or either side lacks enough distinct scores for a leave-one-out slope. Also fails if a density estimate or its jackknife calculation exceeds the finite range.
+   * @see Cattaneo, Jansson and Ma (2020). Simple Local Polynomial Density Estimators. https://doi.org/10.1080/01621459.2019.1635480
    */
   readonly densityJump: typeof wasm.densityJump;
   /**
    * Estimate sharp or fuzzy cutoff effects with local linear or quadratic bias correction.
-   * @param spec - Supply finite aligned score, y and optional treatment arrays, a finite cutoff, degree one or two, kernel triangular, uniform or epanechnikov and fractional level in (0, 1). Optional positive bandwidth and bias_bandwidth are half widths in score units. Omitted widths use plug-in squared-error selection on observed support. Ties enter the right side.
+   * @param spec - Supply finite aligned score, y and optional treatment arrays, a finite cutoff, degree one or two, kernel triangular, uniform or epanechnikov and fractional level in (0, 1). Optional positive bandwidth and bias_bandwidth are half widths in score units. Omitted widths use plug-in squared-error selection on observed support. The bias pilot uses degree plus one. Ties enter the right side. Omit treatment for a sharp outcome jump. Supply treatment receipts for a fuzzy effect per treatment unit.
    * @returns Conventional and robust bias-corrected effects, HC0 standard errors, intervals, effective rows, bandwidths and pilot settings. Fuzzy results linearize the effect ratio.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the arrays disagree in length, a local polynomial lacks support or a fuzzy treatment jump is unidentified. Also fails if the local fit or bias correction exceeds the finite range.
+   * @see Calonico, Cattaneo and Titiunik (2014). Robust Nonparametric Confidence Intervals for Regression-Discontinuity Designs. https://doi.org/10.3982/ECTA11757
    */
   readonly discontinuity: typeof wasm.discontinuity;
   /**
    * Calibrate empirical distribution tests against a fixed or re-estimated continuous null by simulation.
-   * @param spec - Supply at least three finite values in sample, test (anderson_darling, kolmogorov_smirnov, cramer_von_mises, watson or lilliefors), distribution, positive simulations and unsigned 32-bit seed. For a specified null supply parameters in sample units as [location, scale] for normal, logistic or gumbel (maxima), [mean] for exponential, [shape, scale] for gamma or weibull, or [df] for chi_squared. Only locations may be nonpositive. Positive-support families require strictly positive observations. Omit parameters for moment fitting on the sample and every replicate. Lilliefors requires fitted normal (sample standard deviation) or exponential.
+   * @param spec - Supply at least three finite values in sample, test (anderson_darling, kolmogorov_smirnov, cramer_von_mises, watson or lilliefors), distribution, positive simulations and unsigned 32-bit seed. For a specified null supply parameters as [location, scale] for normal, logistic or gumbel (maxima), [mean] for exponential, [shape, scale] for gamma or weibull, or [df] for chi_squared. Locations, scales and the exponential mean use sample units. Shape and degrees of freedom are dimensionless. Only locations may be nonpositive. Positive-support families require strictly positive observations. Omit parameters for moment fitting on the sample and every replicate. Lilliefors requires fitted normal (sample standard deviation) or exponential.
    * @returns Sample size, test, distribution, fitted flag and parameters in input order, dimensionless statistic, plus-one Monte Carlo upper-tail probability, exceedances, simulations and seed. Simulation error depends on replicate count.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the null parameters or sample violate support, the fitted sample is constant, Lilliefors uses an incompatible null, or the simulation exceeds work limits. Also fails if a simulated refit or null probability cannot be computed numerically.
+   * @see Anderson and Darling (1952). Asymptotic Theory of Certain “Goodness of Fit” Criteria Based on Stochastic Processes. https://doi.org/10.1214/aoms/1177729437
    */
   readonly goodnessOfFit: typeof wasm.goodnessOfFit;
   /**
    * Estimate a normal sample-selection model with correlated outcome and selection errors.
-   * @param spec - Set method to two_step for corrected two-step estimation or joint for full likelihood. Supply y with null for each unobserved outcome, finite outcome regressors x and probit regressors selection on all rows, and slope names names and selection_names. Both equations include an automatic intercept. Include selected and unselected cases and identify the selection correction separately from outcome slopes.
+   * @param spec - Set method to two_step for corrected two-step estimation or joint for full likelihood. Supply y with null for each unobserved outcome, finite outcome regressors x and probit regressors selection on all rows, with column labels names for x and selection_names for selection. Both equations include an automatic intercept. Include a varying selection predictor and both selected and unselected cases and identify the selection correction separately from outcome slopes.
    * @returns Outcome and probit coefficients with covariance matrices, outcome error scale, error correlation and number of observed outcomes. Two-step outcome covariance includes first-stage uncertainty.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if selection lacks variation, too few outcomes are observed or a design is rank deficient. Also fails if estimation fails or the error scale, correlation or information matrix is numerically unresolved.
+   * @see Heckman (1979). Sample Selection Bias as a Specification Error. https://www.jstor.org/stable/1912352
    */
   readonly heckman: typeof wasm.heckman;
   /**
    * Estimate a structural equation with one or more endogenous regressors by k-class instrumental variables.
-   * @param spec - Supply finite outcomes y and flat row-major controls, treatments and excluded instruments with distinct control_names, treatment_names and instrument_names. Set intercept explicitly. Use method fixed with finite kappa (0 for OLS, 1 for 2SLS), liml or fuller with positive alpha. Covariance is classical or hc1 without clusters, or cr0 or cr1 with an integer cluster per row. Include at least one excluded instrument per treatment and positive residual degrees of freedom.
+   * @param spec - Supply finite outcomes y and flat row-major controls, treatments and excluded instruments with distinct control_names, treatment_names and instrument_names. Set intercept explicitly. Use method {fixed: {kappa: k}} with finite k (0 for OLS, 1 for 2SLS), liml or {fuller: {alpha: a}} with positive a. Covariance is classical or hc1 without clusters, or cr0 or cr1 with one integer code per row in clusters. Use empty controls and control_names when there are no exogenous controls. Include at least one excluded instrument per treatment and positive residual degrees of freedom.
    * @returns Structural coefficients in intercept, control and treatment order, covariance based on structural residuals holding kappa fixed, estimated kappa, ranks, partial strength and joint first-stage tests. Cragg–Donald and Sargan diagnostics require independent homoskedastic errors.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if labels or dimensions disagree, the instruments fail to identify the treatments, or cluster codes conflict with the covariance rule. Also fails if a projection or k-class solve fails numerically.
+   * @see Fuller (1977). Some Properties of a Modification of the Limited Information Estimator. https://doi.org/10.2307/1912683
+   * @see linearmodels. k-class and LIML formulas. https://bashtage.github.io/linearmodels/iv/mathematical-formula.html
    */
   readonly kClass: typeof wasm.kClass;
   /**
    * Fit local polynomials or robust LOWESS at supplied points.
-   * @param spec - Supply aligned finite x and y arrays and a nonempty grid in x units. Set method to {polynomial: {degree, kernel, bandwidths}} with degree zero through three and positive candidate radii in x units. Use gaussian (standard deviation), triangular, uniform or epanechnikov. Multiple candidates request leave-one-out selection. For robust LOWESS use {lowess: {span, iterations}} with fraction in (0, 1] and a nonnegative count of reweighting passes.
-   * @returns Estimated y values and effective positive-weight counts in grid order, with polynomial bandwidth and optional cross-validation scores.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @param spec - Supply aligned finite x and y arrays and a nonempty grid in x units. Set method to {polynomial: {degree, kernel, bandwidths}} with degree zero through three and positive bandwidths in x units. A bandwidth is a standard deviation for gaussian and a support radius for triangular, uniform or epanechnikov. Multiple candidates request leave-one-out selection. Robust LOWESS needs at least four observations. Use {lowess: {span, iterations}} with fraction in (0, 1] and a nonnegative count of reweighting passes.
+   * @returns Estimated y values and positive-weight counts in grid order. LOWESS has no bandwidth. Cross-validation scores are mean squared errors in candidate order, empty for LOWESS or a single bandwidth.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if a radius or span is invalid or a neighborhood lacks enough independent rows, including during leave-one-out selection. Also fails if a local prediction or validation score exceeds the finite range.
+   * @see Cleveland (1979). Robust Locally Weighted Regression and Smoothing Scatterplots. https://doi.org/10.1080/01621459.1979.10481038
    */
   readonly localSmooth: typeof wasm.localSmooth;
   /**
    * Select a named least-squares model and report variance inflation and deletion diagnostics.
-   * @param spec - Supply finite row-major x and aligned y, linear settings including slope names, intercept, covariance and level, and method fixed, forward, backward, bidirectional, best_subset or general_to_specific with a cutoff probability. Forced slope names default to none. Through-origin searches need a forced slope. Set omit_aliases to true for pivoted omission of dependent optional columns (default strict). The Gaussian criterion is bic by default, or aic, hqic or ebic with gamma in [0,1].
+   * @param spec - Supply finite predictor rows x without a constant and aligned y, linear settings including slope names, intercept, covariance and level, and method fixed, forward, backward, bidirectional, best_subset or {general_to_specific: {cutoff: p}} with p in (0, 1). Forced slope names default to none. Through-origin searches need a forced slope. Set omit_aliases to true for pivoted omission of dependent optional columns (default strict). The Gaussian criterion is bic by default, or aic, hqic or {ebic: {gamma: g}} with g in [0, 1]. Fixed and significance-based fits ignore the criterion.
    * @returns Selected linear fit, evaluated terms and acceptance history, retained forced terms, omitted aliases, slope VIFs, deleted residuals in outcome units and studentized influence measures. Undefined deletion quantities are null. Intervals after selection are unadjusted for search.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if a required term is unknown or aliased, the search exceeds work limits, or the selection statistic is undefined. Also fails if a fit or influence calculation fails numerically.
+   * @see Chen and Chen (2008). Extended Bayesian Information Criteria for Model Selection with Large Model Spaces. https://doi.org/10.1093/biomet/asn034
    */
   readonly modelSearch: typeof wasm.modelSearch;
   /**
    * Estimate smooth generalized moments with a synchronous model.
-   * @param spec - Chronological observed rows, unique parameter and moment labels, initial coefficients, optional open bounds, weighting ("identity", "supplied" with a positive definite weight, "optimal" at a consistent pilot, "two_step", "iterated" or "cue"), optional center (false) and Bartlett bandwidth (zero).
-   * @param model - Deterministic function of a fresh vector of structural parameters. Return one finite implied row per observation in moment order, up to one million cells. Rust subtracts these rows from observed.
+   * @param spec - Chronological observed rows, unique parameter and moment labels, initial coefficients strictly inside any open bounds, weighting ("identity", "supplied" with a symmetric positive definite square weight in moment order, "optimal" at a consistent pilot, "two_step", "iterated" or "cue"), optional center (false) and Bartlett bandwidth (zero). For n observations, p parameters and q moments require 1 ≤ p ≤ 32, p ≤ q ≤ 128, n > p and bandwidth below n.
+   * @param model - Deterministic function of a fresh Float64Array in parameter order. Return one finite implied row per observation in observed moment order and units, up to one million cells. Rust subtracts these rows from observed. For a callback computing moment contributions directly, supply an n by q matrix of zeros as the observations and return the negated contributions.
    * @returns Coefficients, derivatives, criterion, weight updates, sandwich covariance and, for overidentified efficient estimates, Hansen J and Andrews–Lu criteria.
+   * @throws TypeError - The specification is not a plain object, the callback is not synchronous or its result is not an array of numeric rows.
    * @throws Error - Throws for invalid inputs, asynchronous or malformed outputs, singular systems or failed convergence. Callback exceptions propagate unchanged.
+   * @see Hansen (1982). Large Sample Properties of Generalized Method of Moments Estimators. https://larspeterhansen.org/wp-content/uploads/2016/11/Hansen-econometrica-GMM.pdf
+   * @see Hansen, Heaton and Yaron (1996). Finite-Sample Properties of Some Alternative GMM Estimators. https://doi.org/10.1080/07350015.1996.10524656
    */
   readonly nonlinearGmm: typeof wasm.nonlinearGmm;
   /**
    * Diagnose univariate or joint normality with moment and characteristic-function tests.
-   * @param spec - Supply rows of finite, aligned observations, with at least eight rows, fewer variables than rows and nonsingular sample correlation. Each inner array contains one observation in variable order.
+   * @param spec - Supply rows of finite, aligned observations, with at least eight rows, fewer variables than rows and nonsingular sample correlation. Each inner array contains one observation in variable order. For a single variable use one-element rows.
    * @returns Sample size, marginal Jarque-Bera tests in column order and joint Jarque-Bera, Doornik-Hansen, Mardia skewness and kurtosis and Henze-Zirkler tests. Statistics and asymptotic p-values use population divisors and symmetric whitening for joint moment tests.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if rows are too few or ragged, variables are constant or linearly dependent, or pairwise work exceeds the limit. Also fails if whitening or a reference probability cannot be resolved numerically.
+   * @see Mardia (1970). Measures of multivariate skewness and kurtosis with applications. https://doi.org/10.1093/biomet/57.3.519
    */
   readonly normality: typeof wasm.normality;
   /**
    * Fit a panel autoregressive distributed lag model in error correction form.
-   * @param spec - Supply distinct driver names and complete finite rows of entity and period integer keys, outcome y and driver vector x in name order. Use at least two entities with full-rank unit fits. Integer period gaps break lag windows. Set order.p >= 1 and order.q >= 0, trend to none, constant or linear and method to mg, pmg or dfe. PMG uses max_iter (default 200) and relative slope tolerance (default 1e-8).
+   * @param spec - Supply distinct driver names and complete finite rows of entity and period integer keys, outcome y and driver vector x in name order. Use at least two entities with full-rank unit fits. Rows may be unbalanced and in any order. Integer period gaps break lag windows. Set order.p >= 1 and order.q >= 0, trend to none, constant or linear and method to mg (equal-weight unit average), pmg (common long-run slopes) or dfe (common slopes and variance). All methods validate the positive PMG update cap max_iter (default 200) and relative slope tolerance in (0, 1) (default 1e-8).
    * @returns Unit adjustments and short-run terms, long-run outcome per driver unit, covariance, likelihood and convergence diagnostics. Unidentified mean group ratios, nonconverged inference and invalid Hausman comparisons are omitted or null with warnings.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if entity-period keys repeat, lags leave too few rows, unit designs lose rank, innovation variance degenerates or pooled adjustment is unidentified. Also fails if a unit fit or pooled likelihood calculation fails numerically.
+   * @see Pesaran, Shin and Smith (1999). Pooled Mean Group Estimation of Dynamic Heterogeneous Panels. https://doi.org/10.1080/01621459.1999.10474156
    */
   readonly panelArdl: typeof wasm.panelArdl;
   /**
    * Fit a binary pooled, Gaussian random-intercept, Mundlak or conditional panel likelihood.
-   * @param spec - Supply names and observation-by-predictor x without an intercept, binary y, aligned integer entities and periods with unique pairs, link logit or probit, and model pooled, random, correlated or conditional. Conditional logit drops constant-outcome entities and omits the intercept. Correlated adds entity means of all predictors. Set quadrature to 5, 7, 10, 15 or 20 nodes for random and correlated models only (default 20).
+   * @param spec - Supply names and observation-by-predictor x without an intercept, numeric y (1 for success, 0 otherwise), aligned integer entities and periods with unique pairs, link logit or probit, and model pooled, random, correlated or conditional. The conditional model requires logit, drops constant-outcome entities and omits the intercept. Correlated adds entity means of all predictors. Random and correlated fits need multiple entities with at least one reporting both outcomes. Use at most 32 parameters including any intercept, entity means and random scale. Set quadrature to 5, 7, 10, 15 or 20 nodes for random and correlated models only (default 20).
    * @returns Coefficient names, estimates and observed-information standard errors, log likelihood, iterations, retained row indices, excluded entity IDs and optional latent Gaussian scale. Population probabilities follow input order. Mean probability derivatives per predictor unit hold entity means fixed and include delta-method errors. Conditioning omits probabilities and effects.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if keys repeat, the link or quadrature conflicts with the model, or separation or deficient rank prevents identification. Also fails if the panel likelihood fails to converge or the information matrix cannot be resolved numerically.
+   * @see Mundlak (1978). On the Pooling of Time Series and Cross Section Data. https://doi.org/10.2307/1913646
    */
   readonly panelChoice: typeof wasm.panelChoice;
   /**
    * Estimate panel coefficients with Driscoll–Kraay or panel-corrected standard errors.
-   * @param spec - Supply finite outcomes y and flat row-major x with one column per name in names. Panel entities and integer periods must identify unique rows. For within fits set intercept false and optionally enable panel time_effects. Pooled fits may include an intercept and a one-step Prais–Winsten correction with ar set to common or individual. Use none for no AR correction. Choose covariance pairwise or casewise with at least two common dates per estimated moment, or driscoll_kraay with an integer bandwidth below the number of dates and a bartlett, parzen, tukey_hanning or quadratic_spectral kernel. Positive b sets scale b + 1. Quadratic spectral uses all dates at positive bandwidth.
+   * @param spec - Supply finite outcomes y and flat row-major x with one column per name in names. Panel entities and integer periods must identify unique rows. Set within to true to absorb entity effects, with intercept false, ar set to none and optional panel.time_effects. Otherwise disable panel.time_effects. Pooled fits may include an intercept and a one-step Prais–Winsten correction with ar set to common or individual. Use none for no AR correction. Choose covariance pairwise or casewise with at least two common dates per estimated moment, or {driscoll_kraay: {bandwidth: b, kernel: k}} with integer b from zero through the retained date count minus one and a bartlett, parzen, tukey_hanning or quadratic_spectral kernel. Positive b sets scale b + 1. Quadratic spectral uses all date pairs at positive bandwidth.
    * @returns Coefficients in outcome units per predictor unit, sampling covariance and standard errors, transformed residuals, retained source rows, lag or overlap counts and any estimated AR coefficients. Inference is conditional on the AR estimates.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if keys repeat, AR estimates are nonstationary, dates lack overlap, the design loses rank or covariance is indefinite. Also fails if a transformed regression or covariance calculation fails numerically.
+   * @see Driscoll and Kraay (1998). Consistent Covariance Matrix Estimation with Spatially Dependent Panel Data. https://doi.org/10.1162/003465398557825
+   * @see Beck and Katz (1995). What To Do (and Not to Do) with Time-Series Cross-Section Data. https://doi.org/10.2307/2082979
    */
   readonly panelErrors: typeof wasm.panelErrors;
   /**
    * Fit first-difference, error-components or Hausman–Taylor panel 2SLS.
-   * @param spec - Supply finite y and flat row-major x and z matrices labelled by names and instruments. Name the endogenous and time-invariant regressors in endogenous and invariant. Use unique entity and integer period keys without time effects. Set method to first_difference with no intercept, invariant columns or variance ratio, error_components with excluded instruments, or hausman_taylor with empty z and instruments. For level models variance_ratio is the nonnegative random-intercept variance divided by idiosyncratic variance, estimated by residual moments when absent.
+   * @param spec - Supply finite y and flat row-major x and z matrices labelled by names and instruments. Give a nonempty subset of names in endogenous. List every time-invariant predictor in invariant. Supply panel.entities and panel.periods as unique integer pairs for at least two entities with panel.time_effects false. Set intercept to add a constant in level models only. Set method to first_difference with no intercept, invariant columns or variance ratio, error_components with excluded instruments, or hausman_taylor with empty z and instruments. For level models variance_ratio is the nonnegative random-intercept variance divided by idiosyncratic variance, estimated by residual moments when absent.
    * @returns Structural coefficients in named order, entity-clustered CR1 covariance, transformed residuals and original source rows. Returns exact pair support and any estimated variance ratio and quasi-demeaning factors. Each difference is indexed by its later row.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if regressor partitions conflict, the intercept is unsupported, too few consecutive pairs remain or the instruments fail to identify the slopes. Also fails if a transformed instrumental-variable solve fails numerically.
+   * @see Hausman and Taylor (1981). Panel Data and Unobservable Individual Effects. https://doi.org/10.2307/1911406
    */
   readonly panelIv: typeof wasm.panelIv;
   /**
    * Test entity effects, slope consistency, serial dependence or unequal unit variances in a static panel.
-   * @param spec - Supply data with distinct slope names, finite row-major x without a constant, aligned y, entity codes and ordinal periods with unique integer pairs. Choose method fixed_f, random_lm, hausman (common within variance), wooldridge_ar (consecutive triples, entity CR1) or modified_wald (mean squared within residuals).
+   * @param spec - Supply data with distinct slope names, finite predictor rows x without a constant, aligned y, entity codes and ordinal periods with unique integer pairs. Choose method fixed_f, random_lm, hausman (common within variance), wooldridge_ar (consecutive triples, entity CR1) or modified_wald (mean squared within residuals).
    * @returns Test statistic, reference law, degrees of freedom, upper-tail probability and original source rows. Singular comparisons and insufficient samples raise a validation error.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the panel lacks required observations, regressors are unidentified or a covariance contrast is singular. Also fails if the variance or test statistic cannot be resolved numerically.
+   * @see Hausman (1978). Specification Tests in Econometrics. https://doi.org/10.2307/1913827
    */
   readonly panelTest: typeof wasm.panelTest;
   /**
    * Tune a Gaussian elastic-net path with optional adaptive penalties and post-selection OLS.
-   * @param spec - Supply data as a penalized specification with aligned release rows, named observation-major predictors, outcome vector, alpha from zero (ridge) to one (lasso), descending positive lambdas and optional mean imputation. Use ordered validation origins or integer fold_ids per row for exchangeable refit rows. Optional adaptive settings give a positive ridge pilot lambda, exponent gamma and minimum absolute standardized pilot slope floor. Without a criterion minimize equal-fold MSE or give one fixed penalty. Alternatively select by aic, bic, hqic or ebic with gamma in [0,1] using active parameter counts. Set post_ols to true for a classical refit at 95 percent coverage (default false).
+   * @param spec - Supply data as a penalized specification with aligned release rows, named observation-major predictors, outcome vector, alpha from zero (ridge) to one (lasso), descending positive lambdas and optional mean imputation. Use ordered validation origins or integer fold_ids per row for exchangeable refit rows. The latter require at least two distinct refit labels, empty origins and zero gap. Optional adaptive weighting requires positive alpha, ridge pilot lambda, exponent gamma and floor on absolute standardized pilot slopes. Without a criterion minimize equal-fold MSE or give one fixed penalty. An explicit criterion aic, bic, hqic or {ebic: {gamma: g}} with g in [0, 1] uses active parameter counts and overrides validation MSE. Set post_ols to true for a classical refit at 95 percent coverage (default false).
    * @returns Path, selected model and splits, sorted fold labels, adaptive L1 factors and information scores when requested. Slopes use original predictor units. Post-selection OLS intervals are unadjusted for tuning or selection.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if penalties are unordered, partitions are incompatible or undersized, a validation set is empty, or the requested OLS refit lacks rank. Also fails if a penalized fit fails to converge or a path score exceeds the finite range.
+   * @see Zou (2006). The Adaptive Lasso and Its Oracle Properties. https://doi.org/10.1198/016214506000000735
    */
   readonly penaltyPath: typeof wasm.penaltyPath;
   /**
    * Fit multiple linear quantiles with analytic or pairs-bootstrap inference.
-   * @param spec - Supply finite y and flat row-major x with one column per unique slope name in names, intercept flag and strictly increasing quantiles in (0,1). Set solver.kind to interior_point (exact order statistics for intercept-only models) or irls with positive max_iterations and relative tolerance in (0,1). Set inference.kind to hall_sheather for iid residual sparsity with the 95% rule, powell with positive Gaussian bandwidth in response units, or pairs with settings containing seed, replications (at least two), level in (0,1) and optional row-aligned cluster IDs.
+   * @param spec - Supply finite y and flat row-major x with one column per unique slope name in names, intercept flag and strictly increasing quantiles in (0,1). Require more rows than fitted terms. Use empty x and names with only an intercept. Set solver.kind to interior_point (exact order statistics for intercept-only models) or irls with positive max_iterations and relative tolerance in (0,1). Set inference.kind to hall_sheather for iid residual sparsity with the 95% rule, powell with positive Gaussian bandwidth in response units, or pairs with settings containing a 32-bit unsigned seed, replications (at least two, default 999), level in (0, 1) (default 0.95) and optional row-aligned cluster IDs in clusters. Whole-cluster resampling requires at least two groups.
    * @returns Quantile-major coefficients (constant first), fitted responses, residuals, summed check losses, iteration counts, objective gap bounds and solver feasibility diagnostics. Analytic inference includes bandwidths, covariance matrices and coefficient standard errors. Pairs inference reports flattened quantile-major bootstrap summaries, including failed draws.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if probabilities are unordered or outside (0, 1), the design lacks rank, or an inference bandwidth or bootstrap setting is invalid. Also fails if the solver cannot certify the fit or a covariance calculation fails numerically.
+   * @see Hall and Sheather (1988). On the Distribution of a Studentized Quantile. https://doi.org/10.1111/j.2517-6161.1988.tb01735.x
+   * @see Koenker and Bassett (1978). Regression Quantiles. https://doi.org/10.2307/1913643
    */
   readonly quantileInference: typeof wasm.quantileInference;
   /**
    * Test consecutive residuals or fit aligned mean or volatility equations and diagnose their innovations.
-   * @param spec - Supply finite chronological y, test and optional x (row-major regressors excluding an automatic intercept) or volatility (GARCH settings). Omit both for residuals. reset requires x and order (highest fitted power, at least two). likelihood_ratio and score require x and additions (aligned extra columns). white, breusch_pagan, glejser, harvey and breusch_godfrey require x. Supply positive lag order for breusch_godfrey, arch, box_pierce and ljung_box, with optional fit_df (default zero) for the last three. bds needs order (embedding dimension at least two) and positive epsilon in innovation units. durbin_watson and sign_bias take no options. Supply standardized innovations for sign_bias.
+   * @param spec - Supply at least three consecutive finite observations in y, test and optional x (predictor rows excluding the automatic intercept) or volatility (GARCH settings). Omit both for residuals. reset requires x and order (highest fitted power, at least two). likelihood_ratio and score require x and additions (aligned extra columns). white, breusch_pagan, glejser, harvey and breusch_godfrey require x. Supply positive lag order for breusch_godfrey, arch, box_pierce and ljung_box, with optional fit_df (default zero) for the last three. bds needs order (embedding dimension at least two, leaving at least three embedded rows) and positive epsilon in innovation units. Require order below the row count for every test using it. Omit order, additions, epsilon and fit_df outside their listed tests. Never combine x and volatility. Use durbin_watson without a lag order. For sign_bias omit x and supply standardized innovations directly or use volatility.
    * @returns Test, effective row count, dimensionless statistic, law, applicable degrees of freedom and nominal p-value. Durbin-Watson is descriptive. Fitted degrees reduce portmanteau degrees or the ARCH multiplier.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the test and options conflict, lag or power order is invalid or a required regression lacks variation or rank. Also fails if a fitted innovation or diagnostic statistic exceeds the finite range.
+   * @see Ljung and Box (1978). On a measure of lack of fit in time series models. https://doi.org/10.1093/biomet/65.2.297
    */
   readonly regressionDiagnostic: typeof wasm.regressionDiagnostic;
   /**
    * Fit robust regression with empirical score sandwich uncertainty.
-   * @param spec - Supply finite y and flat row-major x with one column per unique slope name in names, intercept flag, positive max_iterations per refinement and relative tolerance in (0,1). Set method.kind to huber (cutoff 1.345), bisquare (4.685), fast_s or mm. For fast_s and mm provide a nonnegative 32-bit seed and positive starts for elemental subsamples, with more than twice as many observations as coefficients. S uses the normalized bisquare at 1.54764 and target 0.5. MM retains that scale while refining at 4.685.
+   * @param spec - Supply finite y and flat row-major x with one column per unique slope name in names, intercept flag, positive max_iterations per refinement and relative tolerance in (0,1). Use empty x and names for an intercept alone. Set method.kind to huber (cutoff 1.345), bisquare (4.685), fast_s or mm. For fast_s and mm provide a nonnegative 32-bit seed and positive starts for elemental subsamples, with more than twice as many observations as coefficients. S uses the normalized bisquare at 1.54764 and target 0.5. MM retains that scale while refining at 4.685.
    * @returns Coefficients in design order (constant first), scale in response units, fitted responses, residuals, final weights, refinement counts, covariance and standard errors. Sandwich errors assume independent observations with conditionally symmetric errors and a regular score derivative.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the design or iteration settings are invalid, residual scale is zero, or no full-rank Fast-S start has positive scale. Also fails if the scale equation or robust refinement fails to converge.
+   * @see Huber (1964). Robust Estimation of a Location Parameter. https://doi.org/10.1214/aoms/1177703732
+   * @see Salibián-Barrera and Yohai (2006). A Fast Algorithm for S-Regression Estimates. https://doi.org/10.1198/106186006X113629
+   * @see Yohai (1987). High Breakdown-Point and High Efficiency Robust Estimates for Regression. https://doi.org/10.1214/aos/1176350366
    */
   readonly resistant: typeof wasm.resistant;
   /**
    * Estimate multiway cluster or Conley spatial and space-time covariance for least squares.
-   * @param spec - Supply regression with finite design rows x, outcomes y, slope names, intercept flag and optional inverse-variance weights. For clustering, supply groups as one string vector per dimension and optionally adjust each intersection by CR1 (default false). Otherwise supply conley with coordinates in row order, metric euclidean in cutoff units or haversine for latitude and longitude in degrees with cutoff in km, positive cutoff and bartlett (false for uniform inclusive). Optional integer periods and max_lag together add a Bartlett time taper. Set project to true to truncate negative eigenvalues instead of rejecting indefinite estimates.
+   * @param spec - Supply regression with finite design rows x, outcomes y, slope names, intercept flag and optional inverse-variance weights. For clustering, supply regression.groups as one string vector per dimension and set adjust to true for CR1 at each intersection (default false). For spatial covariance use empty groups, leave adjust false and supply conley with coordinates in row order, metric euclidean in cutoff units or haversine for latitude and longitude in degrees with cutoff in km (latitude within ±90 and longitude within ±180), positive cutoff and bartlett (false for uniform inclusive). Optional integer periods and max_lag together add a Bartlett time taper. A max_lag of zero restricts pairs to the same period. Set project (default false) to true to truncate negative eigenvalues instead of rejecting indefinite estimates.
    * @returns Coefficient labels, estimates, covariance and standard errors in original units, counts by increasing cluster intersection mask and number of clipped eigenvalues.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if cluster and spatial options conflict, groups or coordinates are invalid, the design lacks rank or covariance is indefinite without projection. Also fails if the covariance eigensolver fails or a weighted sum overflows.
+   * @see Cameron, Gelbach and Miller (2011). Robust Inference With Multiway Clustering. https://doi.org/10.1198/jbes.2010.07136
+   * @see Conley (1999). GMM Estimation with Cross Sectional Dependence. https://doi.org/10.1016/S0304-4076(98)00084-0
    */
   readonly sandwich: typeof wasm.sandwich;
   /**
    * Estimate simulated moments with a common innovation path.
-   * @param spec - Nested model with identity or two_step weighting, positive retained simulation_length, burn_in count and either an unsigned 32-bit seed for standard normal draws or explicit innovations including burn-in.
-   * @param simulator - Synchronous function receiving fresh copies of structural parameters and the fixed path. Return one finite simulated row per innovation, including burn-in, with columns in moment order and at most one million cells.
+   * @param spec - Nested model with identity or two_step weighting, positive retained simulation_length, burn_in count and either an unsigned 32-bit seed for standard normal draws or an explicit finite innovations vector of length burn_in + simulation_length. Omit the unused source. The nested center setting is ignored because SMM always centers scores.
+   * @param simulator - Synchronous deterministic function receiving one object with fresh Float64Array copies of parameters and innovations. Return one finite simulated row per innovation, including burn-in, with columns in moment order and at most one million cells.
    * @returns Coefficients, retained length ratio, weight diagnostics and centered sandwich with the 1 + n / simulation_length noise adjustment for independent paths of the same stationary process.
+   * @throws TypeError - The specification is not a plain object, the callback is not synchronous or its result is not an array of numeric rows.
    * @throws Error - Throws for invalid paths, asynchronous or malformed outputs, singular systems or failed convergence. Callback exceptions propagate unchanged.
+   * @see Duffie and Singleton (1993). Simulated Moments Estimation of Markov Models of Asset Prices. https://doi.org/10.2307/2951768
    */
   readonly smm: typeof wasm.smm;
   /**
    * Fit a clamped B-spline with optional linear controls and smoothing penalty.
-   * @param spec - Supply aligned finite x and y arrays, a grid within the x range, degree one through five and strictly increasing interior knots in x units. Use penalty none, {ridge: lambda} or {roughness: lambda} with positive lambda on squared coefficients or squared second differences. Optional controls and grid_controls are matched row matrices with equal widths and no constant.
+   * @param spec - Supply aligned finite x and y arrays, a grid within the x range, degree one through five and strictly increasing interior knots in x units. Use penalty none, {ridge: lambda} or {roughness: lambda} with positive lambda on squared coefficients or squared second differences. Roughness requires at least three basis columns (degree + 1 + knot count). Supply controls and grid_controls together as unpenalized row matrices in observation and prediction order, with equal widths and no constant.
    * @returns Predictor grid, fitted responses, basis rows and coefficients in increasing basis order followed by control coefficients.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if knots are unordered or outside the interior, grid points require extrapolation, controls conflict, or the penalized design lacks rank. Also fails if the basis or fitted response exceeds the finite range.
+   * @see Eilers and Marx (1996). Flexible smoothing with B-splines and penalties. https://doi.org/10.1214/ss/1038425655
    */
   readonly spline: typeof wasm.spline;
   /**
    * Estimate a static panel regression by transformation or categorical absorption.
-   * @param spec - Supply data with distinct slope names, finite row-major x excluding a constant, aligned y, integer entities and ordinal periods with unique pairs. Choose method between (equal entity weights), first_difference (adjacent dates only), random (Swamy–Arora GLS), mundlak (add means of varying slopes) or absorb (supply effects as one or more categorical code vectors, each aligned with y, including every desired effect). Omit effects otherwise. Set level strictly between zero and one. Optional covariance defaults to classical and allows entity or two-way entity-period CR0 or CR1 except two-way for between.
+   * @param spec - Supply data with distinct slope names, finite predictor rows x excluding a constant, aligned y, integer entities and ordinal periods with unique pairs. Choose method between (equal entity weights), first_difference (adjacent dates only), random (Swamy–Arora GLS), mundlak (add means of varying slopes) or absorb (supply effects as one or more categorical code vectors, each aligned with y, including every desired effect). Omit effects otherwise. Set level strictly between zero and one. Optional covariance defaults to classical and allows cr0 or cr1 for entity clustering. Use cr0_two_way or cr1_two_way for entity-period clustering except with between.
    * @returns Linear fit with transformed residuals, original source rows per estimate row and applicable variance components or absorption diagnostics. First differences and absorbed regressions omit a constant.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if keys repeat, the transformation leaves too few independent rows, or effects or covariance conflict with the method. Also fails if the absorption projection or transformed solve fails numerically.
+   * @see Swamy and Arora (1972). The Exact Finite Sample Properties of the Estimators of Coefficients in the Error Components Regression Models. https://ideas.repec.org/a/ecm/emetrp/v40y1972i2p261-75.html
    */
   readonly staticPanel: typeof wasm.staticPanel;
   /**
    * Estimate first-order dynamic panels by difference or system GMM.
-   * @param spec - Supply panel with aligned integer entities and periods, finite outcome levels y, control names and row-major levels x, inclusive min_lag and max_lag from two onward and two_step for efficient weighting. Gaps restart history. Set system for additional level equations, collapse to pool dates by lag, components to a positive number of leading normalized lag instruments or null to keep all, and windmeijer for corrected two-step uncertainty only. Retain more issuers than instruments. Controls must be strictly exogenous and level instruments orthogonal to issuer effects.
+   * @param spec - Supply panel with aligned integer entities and periods, finite outcome levels y, control names and flat row-major levels x excluding a constant (empty for no controls), inclusive min_lag and max_lag from two through the row count minus one and two_step for efficient weighting. Gaps restart history. Set system for additional level equations, collapse to pool dates by lag, components to a positive number of leading normalized lag instruments or omit it to keep all, and windmeijer for corrected two-step uncertainty only. Retain more issuers than instruments. Controls must be strictly exogenous and level instruments orthogonal to issuer effects.
    * @returns The estimate contains common slopes in original units, issuer-robust covariance, differenced residuals, serial tests and a Hansen test for overidentified two-step fits. Also returns level residuals, instrument metadata and any projection loadings.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if the lag window is invalid, too few issuers contribute, a component boundary is unresolved, or correction is requested without two-step weighting. Also fails if the moment solve or two-step weighting fails numerically.
+   * @see Blundell and Bond (1998). Initial conditions and moment restrictions in dynamic panel data models. https://doi.org/10.1016/S0304-4076(98)00009-8
    */
   readonly systemGmm: typeof wasm.systemGmm;
   /**
    * Fit seemingly unrelated regressions or projected-design three-stage least squares on common rows.
-   * @param spec - Supply unique rows and at least two named equations with aligned y, observation-major x and column names. Include any constant explicitly. Choose method sur (default), iterated_sur or three_stage. For SUR, optional restrictions give independent weights over stacked coefficients and a target. For three_stage, supply instruments as one shared matrix or one per equation with all exogenous columns. Distinct projections require cross-equation exogeneity and orthogonality to the other first-stage errors. Iterated SUR stops at a relative coefficient tolerance of 1e-8 or fails after max_iterations (default 100).
+   * @param spec - Supply unique row labels in rows and at least two named equations, no more than the row count, with aligned y, observation-major x and column names. Include any constant explicitly. Choose method sur (default), iterated_sur or three_stage. For SUR, optional restrictions give independent weights over stacked coefficients and a target. For three_stage, omit restrictions and supply instruments as an array containing one shared matrix or one per equation with all exogenous columns. Each matrix needs at least as many columns as the corresponding equation and at most as many as there are rows. Distinct projections require cross-equation exogeneity and orthogonality to the other first-stage errors. Iterated SUR stops at relative coefficient tolerance in (0, 1) (default 1e-8) or fails after max_iterations (positive, default 100).
    * @returns Equation-major coefficients in supplied units, model covariance, standard errors, structural fitted values and residuals, McElroy R squared and convergence details. Error covariances divide by the row count. Gaussian log likelihood is available for SUR only.
-   * @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for malformed fields or if equations or instruments are misaligned, restrictions are dependent, identification fails or residual covariance is singular. Also fails if the restriction solve fails numerically or iterated SUR exhausts its update budget.
+   * @see Zellner (1962). An Efficient Method of Estimating Seemingly Unrelated Regressions and Tests for Aggregation Bias. https://doi.org/10.1080/01621459.1962.10480664
+   * @see Zellner and Theil (1962). Three-Stage Least Squares: Simultaneous Estimation of Simultaneous Equations. https://doi.org/10.2307/1911287
    */
   readonly systems: typeof wasm.systems;
   /**
@@ -5002,25 +5453,30 @@ export interface EconNamespace {
    * @param x - Finite chronological predictor rows or a flat row-major buffer, omitting the intercept.
    * @param y - One finite observed outcome per predictor row in the same order.
    * @param split - Predetermined zero-based row at which the second segment begins. Leave residual degrees of freedom in each segment.
-   * @param spec - Column labels, intercept flag, confidence level and classical covariance for unweighted least squares.
+   * @param spec - Slope labels, intercept flag, level in (0, 1) and "classical" covariance. Omit weights, periods and cluster codes.
    * @returns Chow F statistic and upper-tail probability for a joint change in the fitted coefficients.
-   * @throws Error - Throws for invalid observations, unsupported fit settings, invalid split, unidentified regressions or numerical failure.
+   * @throws TypeError - Supply numeric predictors and outcomes, an integer split and a specification object.
+   * @throws Error - Throws for invalid observations, unsupported settings, insufficient segment length, rank loss, unresolved residual variation or numerical failure.
+   * @see Chow (1960). Tests of Equality Between Sets of Coefficients in Two Linear Regressions. https://doi.org/10.2307/1910133
    */
   readonly chowTest: typeof wasm.chowTest;
   /**
    * Assess regression stability from the cumulative sum of OLS residuals.
-   * @param fit - Unweighted ordinary least-squares fit with an intercept and residuals in chronological order.
+   * @param fit - Unweighted result of linear with an intercept and at least three chronologically ordered observations. The statistic uses the fitted residual degrees of freedom regardless of covariance choice.
    * @returns Maximum absolute standardized cumulative deviation and its asymptotic probability under parameter stability.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid or unsupported fits, unresolved residual variance or numerical failure.
+   * @see Ploberger and Krämer (1992). The CUSUM Test with OLS Residuals. https://doi.org/10.2307/2951597
    */
   readonly cusumTest: typeof wasm.cusumTest;
   /**
    * Predict conditional means and pointwise confidence intervals from an ordinary or weighted linear fit.
-   * @param fit - Result of linear. The fitted covariance, reference degrees of freedom and confidence level determine interval widths.
+   * @param fit - Ordinary or weighted result of linear with resolved residual variation. Its covariance, reference degrees of freedom and level determine interval widths. Nested fixedEffects and iv fits are unsupported.
    * @param x - Finite predictor rows or a flat row-major buffer in the fitted units. Omit the constant. For an intercept-only model, [] or [[]] requests one mean.
    * @param names - Exact ordered slope labels used for estimation, excluding the intercept. Supply [] for an intercept-only model.
    * @returns Mean, standard error and confidence limits per row in the outcome units, plus the stored level. Intervals exclude future observation noise.
-   * @throws Error - Throws for malformed or unsupported fits, reordered or mismatched labels, invalid predictors or numerical failure.
+   * @throws TypeError - Pass the fit as an object, x as numeric rows or a flat buffer and names as an array of strings.
+   * @throws Error - Throws for exact or unsupported fits, mismatched labels or rows, nonfinite predictors or unresolved projected variance. A nonzero loading on a term without valid inference rejects the batch.
    */
   readonly predict: typeof wasm.predict;
   /**
@@ -5028,8 +5484,10 @@ export interface EconNamespace {
    * @param x - Finite predictor rows or a flat row-major buffer. Supply one column per slope name, omitting the intercept. Use [] for the intercept alone.
    * @param y - One numeric 0 or 1 per observation in predictor order, with both classes present.
    * @param spec - Ordered slope names, intercept flag and nonnegative ridge strength (default zero). The penalty added to the summed negative log likelihood is half the strength times the sum of squared slopes in their original units. The intercept is unpenalized.
-   * @returns Ordered log-odds coefficients, fitted probabilities, unpenalized log likelihood and iteration count. Model-based standard errors are available only for zero ridge strength.
+   * @returns Ordered log-odds coefficients, fitted probabilities, unpenalized log likelihood and iteration count. Inverse Fisher standard errors are null when ridge penalizes slopes. An intercept-only fit retains them even with positive ridge.
+   * @throws TypeError - Pass x as numeric rows or a flat buffer, y as a numeric vector and spec as a plain object.
    * @throws Error - Throws for invalid labels, shapes, outcomes or penalties, nonfinite data or numerical failure. Unpenalized fitting also requires more rows than coefficients, full rank and no complete or quasi-complete separation.
+   * @see Friedman, Hastie and Tibshirani (2010). Regularization Paths for Generalized Linear Models via Coordinate Descent. https://doi.org/10.18637/jss.v033.i01
    */
   readonly logit: typeof wasm.logit;
   /**
@@ -5038,16 +5496,20 @@ export interface EconNamespace {
    * @param x - Finite predictor rows or a flat row-major buffer in the original units. Omit the constant. For an intercept-only fit, [] or [[]] requests one probability.
    * @param names - Exact ordered slope labels from estimation. Supply [] when the fit has only an intercept.
    * @returns A Float64Array with one probability in [0, 1] per input row in the supplied order.
+   * @throws TypeError - Pass the fit as an object, x as numeric rows or a flat buffer and names as an array of strings.
    * @throws Error - Throws for malformed fits, mismatched names or dimensions, nonfinite predictors or numerical failure.
    */
   readonly predictLogit: typeof wasm.predictLogit;
   /**
    * Fit linear conditional quantiles by minimizing asymmetric absolute loss.
    * @param x - Finite predictor rows or a flat row-major buffer, omitting any intercept. Pass [] for an intercept-only fit.
-   * @param y - Finite outcomes in the same row order, in the original target units.
-   * @param spec - Ordered predictor names, intercept choice and strictly increasing quantiles in (0, 1). Optional bootstrap requires a seed and defaults to 999 draws and 95% pointwise intervals. Supply clusters to resample whole groups instead of individual rows.
-   * @returns Coefficients, fits, residuals and solver diagnostics per quantile, adjacent crossing count and optional uncertainty flattened in quantile then coefficient order.
+   * @param y - Finite outcomes in predictor row order and original target units. Supply more observations than coefficients.
+   * @param spec - Ordered predictor names, intercept choice and strictly increasing quantiles in (0, 1). Optional bootstrap requires an unsigned 32-bit seed and defaults to 999 draws (minimum two) and level 0.95 in (0, 1) for pointwise percentile intervals. Supply clusters to resample whole groups instead of individual rows. Supply one signed 32-bit code per row for at least two distinct groups.
+   * @returns Coefficients, fits, residuals and solver diagnostics per quantile, adjacent crossing count and optional uncertainty flattened in quantile then coefficient order. A failed replication drops every term in the draw. Standard errors and intervals are null if fewer than two draws succeed or more than 5% fail.
+   * @throws TypeError - Pass x as numeric rows or a flat buffer, y as a numeric vector and spec as a plain object.
    * @throws Error - Throws for malformed data, invalid quantiles or resampling options, rank loss, solver failure or unrepresentable results.
+   * @see Koenker and Bassett (1978). Regression Quantiles. https://doi.org/10.2307/1913643
+   * @see Portnoy and Koenker (1997). The Gaussian Hare and the Laplacian Tortoise: Computability of Squared-Error Versus Absolute-Error Estimators. https://doi.org/10.1214/ss/1030037960
    */
   readonly quantile: typeof wasm.econQuantile;
   /**
@@ -5056,16 +5518,19 @@ export interface EconNamespace {
    * @param x - Finite predictor rows or a flat row-major buffer in the training units. Omit the intercept. Supply [] for one intercept-only prediction.
    * @param names - Original ordered slope labels excluding the intercept.
    * @returns One prediction vector per quantile in input row order, plus the number of adjacent quantile crossings across rows.
+   * @throws TypeError - Pass the fit as an object, x as numeric rows or a flat buffer and names as an array of strings.
    * @throws Error - Throws for invalid fits, reordered columns, partial rows, nonfinite predictors or numerical failure.
    */
   readonly predictQuantile: typeof wasm.predictQuantile;
   /**
    * Fit a Huber regression with iterative observation weights and a robust residual scale.
    * @param x - Finite predictor rows or a flat row-major buffer in specification order. Omit the intercept and pass [] for an intercept-only fit.
-   * @param y - One finite outcome in the original target units per predictor row.
-   * @param spec - Ordered slope names, intercept choice, positive tuning constant (default 1.345), tolerance (default 1e-8) and iteration limit (default 100). Optional bootstrap requires a seed and defaults to 999 draws and 95% pointwise intervals. Supply clusters to resample whole groups instead of individual rows.
-   * @returns Named coefficients, fitted values, residuals, final weights, scale in target units, iteration count and optional bootstrap uncertainty.
+   * @param y - One finite outcome in the original target units per predictor row. Supply more observations than coefficients.
+   * @param spec - Ordered slope names, intercept choice, positive tuning constant in residual scale units (default 1.345), tolerance in (0, 1) for fitted values and scale relative to the previous scale (default 1e-8) and positive max_iterations (default 100). Optional bootstrap requires an unsigned 32-bit seed and defaults to 999 draws (minimum two) and level 0.95 in (0, 1) for pointwise percentile intervals. Supply clusters to resample whole groups instead of individual rows. Supply one signed 32-bit code per row for at least two distinct groups.
+   * @returns Named coefficients, fitted values, residuals, final weights, scale in target units, iteration count and optional bootstrap uncertainty. Bootstrap vectors follow the single coefficient order, with the intercept first when fitted. Standard errors and intervals are null if fewer than two draws succeed or more than 5% fail.
+   * @throws TypeError - Pass x as numeric rows or a flat buffer, y as a numeric vector and spec as a plain object.
    * @throws Error - Throws for malformed inputs, invalid controls, rank loss, unresolved scale, nonconvergence or numerical failure.
+   * @see Huber (1964). Robust Estimation of a Location Parameter. https://doi.org/10.1214/aoms/1177703732
    */
   readonly robust: typeof wasm.robust;
   /**
@@ -5074,6 +5539,7 @@ export interface EconNamespace {
    * @param x - Finite predictor rows or a flat row-major buffer on the original scale. Omit the intercept. Pass [] for one intercept-only prediction.
    * @param names - Exact original slope labels in column order, excluding the intercept.
    * @returns A Float64Array of predictions in target units, one per input row.
+   * @throws TypeError - Pass the fit as an object, x as numeric rows or a flat buffer and names as an array of strings.
    * @throws Error - Throws for inconsistent fits, reordered columns, invalid predictors or numerical failure.
    */
   readonly predictRobust: typeof wasm.predictRobust;
@@ -5081,6 +5547,7 @@ export interface EconNamespace {
    * Export the fitted coefficient estimates and inference as a column-oriented table.
    * @param fit - Result of linear or the nested fit field from fixedEffects or iv. Coefficient order and the stored confidence level are preserved.
    * @returns One row per term with estimate, standard error, test statistic, p-value, interval endpoints and coverage level. A term without support for inference has null cells for its statistic, p-value and both endpoints.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for a malformed fit, inconsistent coefficient columns or an invalid output table.
    */
   readonly coefficientTable: typeof wasm.coefficientTable;
@@ -5088,16 +5555,20 @@ export interface EconNamespace {
    * Estimate within slopes after absorbing entity and optional period effects.
    * @param x - Finite predictor rows or a flat row-major buffer, without an intercept or absorbed columns.
    * @param y - Finite outcomes in the original panel row order.
-   * @param spec - Predictor names, aligned entity and period codes, time-effects flag, covariance and interval probability. Choose classical errors, entity clustering (cr0 or cr1), or entity and period clustering (cr0_two_way or cr1_two_way) independently of the time-effects flag.
-   * @returns Within regression, retained keys and absolute residual tolerances in outcome units, retained and pruned row indices, absorbed rank and convergence diagnostics.
-   * @throws Error - Throws for malformed inputs, repeated panel keys, unsupported inference, rank loss or failure to converge.
+   * @param spec - One or more unique predictor names excluding "intercept", level in (0, 1) and a panel with one distinct pair of signed 32-bit entity and period codes per row. Set time_effects to absorb periods as well as entities. Choose "classical" errors, entity clustering ("cr0" or "cr1"), or entity and period clustering ("cr0_two_way" or "cr1_two_way") independently of time_effects.
+   * @returns Within slopes, retained keys and residual tolerances in outcome units, zero-based retained and recursively pruned singleton row indices, absorbed rank and convergence diagnostics. Absorbed effects have no coefficient rows.
+   * @throws TypeError - Pass x as numeric rows or a flat buffer, y as a numeric vector and spec as a plain object.
+   * @throws Error - Throws for repeated keys, unsupported inference, insufficient residual degrees of freedom after pruning, rank loss, indefinite two-way covariance or failure to converge.
+   * @see Gaure (2013). OLS with multiple high dimensional category variables. https://doi.org/10.1016/j.csda.2013.03.024
    */
   readonly fixedEffects: typeof wasm.fixedEffects;
   /**
    * Measure cross-sectional dependence in the retained fixed-effects residuals.
    * @param fit - Complete fixedEffects result, including retained entity and period keys and absolute roundoff tolerances in outcome units. Pairs with unresolved variation on shared dates are excluded.
-   * @returns Pairwise overlaps on exact periods, correlations and the Pesaran CD statistic and two-sided probability. Time effects or undefined pairs suppress inference with a reason.
+   * @returns Pairwise overlaps on exact periods, correlations and the Pesaran CD statistic and two-sided probability. Time effects, too few entities or an undefined pair suppress CD inference with a reason. Correlations use at least two shared periods with resolved variation on each side.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for malformed fits, inconsistent row indices, duplicate entity-period keys or numerical failure.
+   * @see Pesaran (2004). General Diagnostic Tests for Cross Section Dependence in Panels. https://docs.iza.org/dp1240.pdf
    */
   readonly panelDependence: typeof wasm.panelDependence;
   /**
@@ -5105,10 +5576,13 @@ export interface EconNamespace {
    * @param controls - Exogenous predictor rows or flat row-major values, excluding the intercept. Pass [] for no controls.
    * @param y - Finite outcomes, one per observation.
    * @param treatment - Finite values of the endogenous regressor in outcome order.
-   * @param instruments - Excluded instrument rows or a flat row-major buffer aligned with the outcomes.
-   * @param spec - Control, treatment and instrument names, intercept flag, covariance and confidence level. Omit panel keys for cross sections, or set intercept to false, choose cr0 or cr1 covariance and supply panel keys for panel IV.
-   * @returns Structural estimates, optional panel provenance, covariance and first-stage identification diagnostics.
+   * @param instruments - Finite rows or a flat row-major buffer with at least one excluded instrument in spec.instruments order per outcome. Controls and any intercept enter automatically.
+   * @param spec - Distinct control, treatment and instrument names and level in (0, 1). For cross sections choose "classical" or "hc1" covariance and set intercept as needed. For panel IV supply aligned signed 32-bit entities and periods and a time_effects flag inside panel, disable the intercept and choose entity-clustered "cr0" or "cr1".
+   * @returns Structural fit with treatment last, optional panel sample details, partial first-stage R² and joint excluded-instrument test. A singular test covariance leaves the statistic and probability null with a reason.
+   * @throws TypeError - Supply numeric design and instrument arrays, numeric observations and a plain specification object.
    * @throws Error - Throws for malformed data, invalid covariance options, insufficient instrument rank, panel identification collapse or numerical failure.
+   * @see Basmann (1957). A Generalized Classical Method of Linear Estimation of Coefficients in a Structural Equation. https://www.jstor.org/stable/i332608
+   * @see linearmodels. linear IV covariance formulas. https://bashtage.github.io/linearmodels/iv/mathematical-formula.html
    */
   readonly iv: typeof wasm.iv;
   /**
@@ -5116,11 +5590,13 @@ export interface EconNamespace {
    * @param controls - Exogenous predictor rows or flat row-major values, excluding the constant. Pass [] for no controls.
    * @param y - Finite outcomes in observation order.
    * @param treatment - One finite endogenous regressor value per outcome.
-   * @param instruments - Excluded instrument rows or flat row-major values aligned with outcomes.
-   * @param spec - Variable names, covariance, confidence level, intercept choice and optional panel keys.
+   * @param instruments - Finite rows or a flat row-major buffer with at least one excluded instrument in spec.instruments order per outcome. Controls and any intercept enter automatically.
+   * @param spec - Distinct control, treatment and instrument names and level in (0, 1). For cross sections choose "classical" or "hc1" covariance and set intercept as needed. For panel IV supply aligned signed 32-bit entities and periods and a time_effects flag inside panel, disable the intercept and choose entity-clustered "cr0" or "cr1".
    * @param nullValue - Finite hypothesized coefficient, in outcome units per unit of treatment.
-   * @returns Joint instrument test on the null-adjusted outcome, with its reference law and tail probability.
-   * @throws Error - Throws for invalid inputs, an unidentified reduced form or numerical failure. Singular test covariance marks the test unavailable.
+   * @returns Joint excluded-instrument test on the null-adjusted outcome with F or chi-square reference and upper-tail probability. A singular test covariance leaves the statistic and probability null with a reason.
+   * @throws TypeError - Supply numeric design and instrument arrays, numeric observations and a plain specification object.
+   * @throws Error - Throws for invalid panel keys, covariance or null, an unidentified reduced form or numerical failure.
+   * @see Anderson and Rubin (1949). Estimation of the Parameters of a Single Equation in a Complete System of Stochastic Equations. https://www.jstor.org/stable/2236803
    */
   readonly andersonRubin: typeof wasm.andersonRubin;
   /**
@@ -5128,18 +5604,22 @@ export interface EconNamespace {
    * @param x - Finite predictor rows or flat row-major values, in coefficient-name order. Omit the intercept.
    * @param y - Finite outcome per observation in predictor row order.
    * @param instruments - Rows or a flat row-major buffer containing all instruments, including any exogenous controls, excluding the intercept.
-   * @param spec - Predictor and instrument names, shared intercept flag and identity, two-stage or two-step weighting.
-   * @returns Named estimates, residuals, covariance and the overidentification test or its reason for unavailability.
+   * @param spec - Regressor and instrument names, unique within each matrix. The intercept flag adds a leading constant to both. Including it, require at least as many instruments as coefficients and fewer than rows. Choose weighting "identity" in original instrument units, "two_stage" for two-stage least squares or "two_step" to reweight by the inverse moment covariance at the two-stage fit.
+   * @returns Coefficients and HC0 covariance in name order and residuals in input order. Only overidentified "two_step" fits report Hansen J and its p-value. Otherwise both are null with a reason.
+   * @throws TypeError - Supply numeric design and instrument arrays, numeric observations and a plain specification object.
    * @throws Error - Throws for malformed inputs, insufficient instruments, rank loss or numerical failure.
+   * @see Hansen (1982). Large Sample Properties of Generalized Method of Moments Estimators. https://larspeterhansen.org/wp-content/uploads/2016/11/Hansen-econometrica-GMM.pdf
    */
   readonly gmm: typeof wasm.gmm;
   /**
    * Estimate cohort-time differences in differences against never-treated units.
    * @param y - Finite outcomes on a balanced panel, one per entity-period key.
-   * @param treated - Boolean status per row. Adoption is absorbing and at least one unit must remain untreated.
-   * @param spec - Entity and period codes aligned with outcomes and a confidence level strictly between zero and one.
+   * @param treated - One boolean status per outcome. At least one entity must adopt permanently and at least one must remain untreated throughout.
+   * @param spec - One unique signed 32-bit entity and period pair per row, the same dates for all entities and level in (0, 1). Include the calendar period immediately before each adoption.
    * @returns Cohort-time effects, event-time aggregates, support and raw joint influence covariance. With one control or any contributing single-entity cohort, standard errors and bounds are null and `unavailable` explains why. The normalized reference at event time −1 keeps known zero bounds.
+   * @throws TypeError - Supply numeric outcomes, boolean indicators and a specification object.
    * @throws Error - Throws for invalid data types, incomplete panels, treatment reversals, missing controls or numerical failure.
+   * @see Callaway and Sant’Anna (2021). Difference-in-Differences with Multiple Time Periods. https://doi.org/10.1016/j.jeconom.2020.12.001
    */
   readonly did: typeof wasm.did;
   /**
@@ -5147,75 +5627,96 @@ export interface EconNamespace {
    * @param score - Finite running variable in the same units as the cutoff. Ties enter the right side.
    * @param y - Finite outcomes in score order, one per input observation.
    * @param treatment - Take-up values aligned with the scores for a fuzzy design, or null for a sharp design.
-   * @param spec - Cutoff, positive estimation and bias bandwidths in score units, and interval probability.
-   * @returns Conventional and bias-corrected estimates, uncertainty, local row indices and support diagnostics.
+   * @param spec - Cutoff and positive bandwidth and bias_bandwidth in score units, with level in (0, 1). On each side, require at least three rows with two distinct scores strictly inside the estimation half-width and four rows with three distinct scores inside the quadratic pilot half-width.
+   * @returns Right-minus-left conventional and bias-corrected estimates with HC0 uncertainty and zero-based local row indices. Fuzzy effects use outcome units per treatment unit. Check weak_treatment for a treatment interval containing zero.
+   * @throws TypeError - Supply numeric scores and outcomes, a compatible treatment vector if present and a specification object.
    * @throws Error - Throws for invalid inputs, too few distinct local scores, an undefined fuzzy ratio or numerical failure.
+   * @see Calonico, Cattaneo and Titiunik (2014). Robust Nonparametric Confidence Intervals for Regression-Discontinuity Designs. https://rdpackages.github.io/references/Calonico-Cattaneo-Titiunik_2014_ECMA.pdf
    */
   readonly rd: typeof wasm.rd;
   /**
    * Extract static principal components from a complete observation matrix.
-   * @param x - Finite observation rows or a flat row-major buffer with one column per named variable.
-   * @param spec - Ordered column names and standardize flag. Centre all columns and optionally divide by their sample standard deviations. Supply either a positive component count or a cumulative explained-variance threshold in (0, 1].
+   * @param x - At least two complete finite training rows or a flat row-major buffer with one column per named variable.
+   * @param spec - Unique names in column order. All fits center the training data. Set standardize to true to divide each column by its sample standard deviation (N minus one divisor). Choose either components from one through numerical rank or threshold in (0, 1] for cumulative explained variance. A threshold of one retains the full numerical rank.
    * @returns Training means and scales, variable-by-component loadings, observation-by-component scores, retained variance shares, eigenvalues and residuals in original units.
-   * @throws Error - Throws for invalid data, inadequate rank, unresolved component selection, a constant variable under standardization or numerical failure.
+   * @throws TypeError - Pass `x` as numeric rows or a flat buffer and `spec` as a plain object.
+   * @throws Error - Throws for invalid or constant data, a rank exceeding the available variation, a cutoff splitting a tied subspace, a constant standardized variable or failed decomposition.
+   * @see Jolliffe and Cadima (2016). Principal component analysis: a review and recent developments. https://doi.org/10.1098/rsta.2015.0202
+   * @see R Core Team. Principal Components Analysis. https://stat.ethz.ch/R-manual/R-devel/library/stats/html/prcomp.html
    */
   readonly pca: typeof wasm.pca;
   /**
    * Project held-out observations using the original PCA means, scales and loadings.
-   * @param fit - Stored principal component fit from the training sample.
-   * @param x - Finite observation rows or a flat row-major buffer in original variable units.
+   * @param fit - Complete training fit from pca, including its two-part center, scales and loadings. Projection keeps these fixed.
+   * @param x - One or more finite rows or a flat row-major buffer in the original variable order and units.
    * @param names - Exact training variable labels in column order.
    * @returns One row of scores per observation, with columns in retained component order.
+   * @throws TypeError - Pass the fit as an object, x as numeric rows or a flat buffer and names as an array of strings.
    * @throws Error - Throws for an inconsistent fit, mismatched names, incomplete rows, nonfinite values or numerical failure.
+   * @see Jolliffe and Cadima (2016). Principal component analysis: a review and recent developments. https://doi.org/10.1098/rsta.2015.0202
    */
   readonly projectPca: typeof wasm.projectPca;
   /**
    * Reconstruct variables from retained component scores using a stored PCA fit.
    * @param fit - Training fit supplying the loadings, original means and scales.
-   * @param scores - Finite score rows or a flat row-major buffer, one column per retained component in fitted order.
-   * @returns One reconstruction per row in the original variable order and units.
+   * @param scores - One or more finite score rows or a flat row-major buffer with one column per retained component, preserving its fitted orientation.
+   * @returns One reconstruction per row in original variable order and units. Omitted directions contribute zero to the centered reconstruction.
+   * @throws TypeError - Supply a fit object and numeric scores.
    * @throws Error - Throws for an inconsistent fit, mismatched component count, nonfinite scores or numerical failure.
+   * @see Jolliffe and Cadima (2016). Principal component analysis: a review and recent developments. https://doi.org/10.1098/rsta.2015.0202
    */
   readonly reconstructPca: typeof wasm.reconstructPca;
   /**
    * Estimate serial dependence using exact calendar pairs when period codes are supplied.
-   * @param y - Finite series in observation order, one value per period.
-   * @param spec - Maximum lag, fitted degrees of freedom, HAC kernel (bartlett, parzen, tukey_hanning or quadratic_spectral), bandwidth, demeaning flag and optional integer periods or second series. Zero bandwidth selects lag zero. Positive b sets scale b + 1, using all pairs for quadratic spectral.
-   * @returns Pair counts, autocorrelations, partial autocorrelations, optional cross-correlations, long-run covariance and Ljung–Box diagnostics when available.
+   * @param y - N finite observations in chronological order unless explicit period labels are supplied.
+   * @param spec - Set max_lag from one through N minus one, fit_df from zero through max_lag minus one and bandwidth independently from zero through N minus one. Choose bartlett, parzen, tukey_hanning or quadratic_spectral for kernel. Zero bandwidth selects lag zero. Positive b sets scale b + 1, using all pairs for quadratic spectral. Set demean to false for known zero means. Optional periods gives unique signed 32-bit dates used to sort rows and preserve calendar gaps. Supply other for a finite second series aligned in input order.
+   * @returns Pair counts, autocovariances divided by N, ACF and partial ACF starting at lag zero and long-run covariance. Cross-correlations pair y at t with other at t minus each signed lag. Calendar gaps suppress the Ljung–Box test. Check unavailable for the reason.
+   * @throws TypeError - Pass `y` as a numeric vector and `spec` as a plain object.
    * @throws Error - Throws for invalid lag or bandwidth choices, incompatible series, degenerate variation or numerical failure.
+   * @see Ljung and Box (1978). On a measure of lack of fit in time series models. https://doi.org/10.1093/biomet/65.2.297
    */
   readonly correlogram: typeof wasm.correlogram;
   /**
    * Separate a historical series into a Hodrick–Prescott trend and a cycle.
    * @param spec - Supply at least three finite levels in y, optional consecutive increasing integer periods (default zero-based), finite nonnegative lambda in sampling-period units and positive integer iterations. One pass is ordinary HP. Further passes smooth the residual and add it to the trend. Zero penalty interpolates the data.
    * @returns Trend and cycle in input units at every date, including endpoints, and the penalty and pass count. Both components use the whole sample, including later dates.
-   * @throws Error - Throws for missing periods within the series, invalid input, excessive work or numerical failure.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws for gaps, fewer than three finite observations, invalid penalties or pass counts, excessive work, unresolved filter pivots or overflow.
+   * @see Hodrick and Prescott (1997). Postwar U.S. Business Cycles: An Empirical Investigation. https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation
+   * @see Phillips and Shi (2019, revised 2020). Boosting: Why You Can Use the HP Filter. https://arxiv.org/abs/1905.00175
    */
   readonly hp: typeof wasm.hp;
   /**
    * Estimate a one-sided periodogram, Welch average or smoothed cross spectrum.
    * @param spec - Supply at least three finite levels in y and optionally aligned other and consecutive increasing integer periods (default row order). Set demean to remove each segment mean and taper to the cosine fraction per end from 0 to 0.5. Choose segment_length from three to the sample size (default full sample), nonnegative overlap below this length and nonnegative Daniell half-width smooth in bins. The odd circular window must fit a segment. Zero overlap and smooth disable each operation.
-   * @returns Frequencies in cycles per period, power in squared units per bin, segment counts and omitted tail length. With other as input X and y as response Y, includes Y times conjugate X, squared coherence, gain and phase in radians. Undefined ratios and angles are null at bins with insufficient power.
-   * @throws Error - Throws for missing periods within the series, invalid input, excessive work or numerical failure.
+   * @returns Frequencies in cycles per period, power in squared units per bin, segment counts and omitted tail length. With other as input X and y as response Y, includes Y times conjugate X, squared coherence, gain and phase in radians. Undefined ratios and angles are null at bins with insufficient power. In a single unsmoothed segment coherence is one by construction wherever both powers are positive.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
+   * @throws Error - Throws for misaligned series or periods, nonfinite observations, invalid taper, segment or smoothing settings, excessive work or unrepresentable spectral power.
+   * @see Welch (1967). The use of fast Fourier transform for the estimation of power spectra: A method based on time averaging over short, modified periodograms. https://doi.org/10.1109/TAU.1967.1161901
    */
   readonly spectrum: typeof wasm.spectrum;
   /**
    * Test a scalar metric or paired difference with a circular block bootstrap.
    * @param a - At least two finite consecutive observations in chronological order, in the units expected by the metric.
    * @param b - A second series aligned with a, resampled using the same indices, or null for a one-sample test.
-   * @param metric - Deterministic synchronous function returning one finite number. Each call receives a fresh Float64Array containing the original series or one bootstrap sample.
+   * @param metric - Deterministic synchronous function returning one finite number. Each call receives a fresh Float64Array for one series, either the original or a bootstrap sample. Apply any annualization consistently.
    * @param spec - Unsigned 32-bit seed and block_length from one through half the sample size. Optional settings are replications B (at least two, default 999), level in (0, B/(B+1)] (default 0.95) and null_value in metric units (default zero).
-   * @returns Original estimates, tested value (a or a minus b), bootstrap standard error, symmetric confidence interval and two-sided p-value from centered absolute deviations with a plus-one correction.
+   * @returns Original estimates, tested value (a or a minus b), bootstrap standard error and symmetric interval in metric units. The two-sided p-value counts absolute centered deviations at least as large as the observed distance to the null, adding one to the count and denominator.
+   * @throws TypeError - Supply numeric observations, a synchronous metric function and a specification object.
    * @throws Error - Throws for invalid data, settings, an asynchronous or invalid callback result, or degenerate bootstrap variation. Exceptions from the metric propagate unchanged.
+   * @see Politis and Romano (1992). A Circular Block-Resampling Procedure for Stationary Data. https://statistics.stanford.edu/technical-reports/circular-block-resampling-procedure-stationary-data
    */
   readonly metricTest: typeof wasm.metricTest;
   /**
    * Test one statistic or an entire family with the same circular blocks of dates.
    * @param data - Consecutive observations, oldest first, as rows or a flat row-major buffer with one column per name. Keep the same dates for all input series.
-   * @param metric - Synchronous function of fresh Float64Array rows. Return one finite number (key "value") or a nonempty object with the same names and finite values on every draw. Apply any annualization consistently.
-   * @param spec - Ordered input names, unsigned 32-bit seed, block_length from 1 through half the row count, optional replications (999), level (0.95), null_values (zero for all by default), alternative ("two_sided", "greater", "less") and p-value adjustment (default "romano_wolf").
-   * @returns Tests sorted by output label with estimates, pointwise and simultaneous bounds, raw and adjusted probabilities, and the covariance matrix in the same order. Unbounded endpoints are null.
+   * @param metric - Deterministic synchronous function of fresh Float64Array rows, called on the original sample and each resample. Return one finite number (key "value") or a nonempty plain object with the same nonblank names and finite values on every draw. Apply any annualization consistently.
+   * @param spec - Unique input names in column order, unsigned 32-bit seed and block_length from 1 through half the row count. Use at least two replications B (default 999) and level in (0, B/(B+1)] (default 0.95). Supply null_values in metric units keyed by every output, or omit for zero targets. Choose alternative "two_sided" (default), "greater" or "less" and adjustment "romano_wolf" (default) or any method of adjustPValues.
+   * @returns Tests sorted by output label with estimates, pointwise and simultaneous bounds, raw and adjusted probabilities, and the covariance matrix in the same order. Unbounded endpoints are null. Simultaneous bounds use the maximum standardized error regardless of p-value adjustment.
+   * @throws TypeError - Supply numeric rows, a synchronous callback and a specification object.
    * @throws Error - Throws for invalid data, settings, changing callback shape, nonfinite outputs, unresolvable variation, excessive work or numerical failure. Async callbacks are rejected. Exceptions raised by the callback propagate unchanged.
+   * @see Politis and Romano (1992). A Circular Block-Resampling Procedure for Stationary Data. https://statistics.stanford.edu/technical-reports/circular-block-resampling-procedure-stationary-data
+   * @see Romano and Wolf (2005). Stepwise Multiple Testing as Formalized Data Snooping. https://doi.org/10.1111/j.1468-0262.2005.00615.x
    */
   readonly jointMetricTest: typeof wasm.jointMetricTest;
   /**
@@ -5223,123 +5724,157 @@ export interface EconNamespace {
    * @param pValues - Nonempty vector of finite, unadjusted probabilities from zero through one, in reporting order.
    * @param adjustment - "holm" or "bonferroni" for family-wise control, "benjamini_hochberg" or "benjamini_yekutieli" for false discovery rate control. Use jointMetricTest for Romano–Wolf.
    * @returns A Float64Array of adjusted probabilities in the same order as the inputs.
+   * @throws TypeError - Supply a numeric vector and a string adjustment name.
    * @throws Error - Throws for unsupported adjustments, invalid probabilities, an empty family or excessive workspace.
+   * @see Holm (1979). A Simple Sequentially Rejective Multiple Test Procedure. https://www.jstor.org/stable/4615733
+   * @see Benjamini and Hochberg (1995). Controlling the False Discovery Rate. https://doi.org/10.1111/j.2517-6161.1995.tb02031.x
+   * @see Benjamini and Yekutieli (2001). The Control of the False Discovery Rate in Multiple Testing under Dependency. https://doi.org/10.1214/aos/1013699998
    */
   readonly adjustPValues: typeof wasm.adjustPValues;
   /**
    * Test equality of two Sharpe ratios using paired returns and a Bartlett HAC standard error.
    * @param a - At least three finite decimal excess returns in consecutive periods, oldest first.
    * @param b - Second strategy's finite decimal excess returns for exactly the same periods as a.
-   * @param spec - Positive periods_per_year for square-root annualization, bandwidth from zero through the sample size minus one, and confidence level strictly between zero and one.
+   * @param spec - Positive periods_per_year for square-root annualization (one for per-period ratios), Bartlett bandwidth from zero through sample length minus one and level in (0, 1). Zero bandwidth allows contemporaneous dependence only. HAC adjusts the standard error alone.
    * @returns Annualized sample Sharpe ratios, their difference (a minus b), standard error, normal statistic, two-sided p-value and confidence bounds.
+   * @throws TypeError - Supply numeric observations and a specification object.
    * @throws Error - Throws for mismatched samples, invalid settings, zero volatility, a degenerate comparison or numerical failure.
+   * @see Ledoit and Wolf (2008). Robust performance hypothesis testing with the Sharpe ratio. https://doi.org/10.1016/j.jempfin.2008.03.002
    */
   readonly sharpeTest: typeof wasm.sharpeTest;
   /**
    * Evaluate selection-adjusted Sharpe significance using skewness and kurtosis.
-   * @param returns - At least four finite nonconstant per-period decimal excess returns, with cash returns already subtracted.
-   * @param spec - Effective number of independent trials (at least one) and nonnegative trial_std_dev of their Sharpe estimates on the same per-period scale.
+   * @param returns - At least four finite, nonconstant consecutive decimal excess returns, oldest first. Subtract cash period by period at the trial frequency.
+   * @param spec - Set effective_trials to a positive integer count of independent trials. One trial sets the threshold to zero. Supply nonnegative trial_std_dev in per-period Sharpe units from all candidates, including unsuccessful strategies. Use trialStdDev to estimate dispersion.
    * @returns Deflated Sharpe probability, corresponding upper-tail p-value, selection threshold and sample moments.
+   * @throws TypeError - Pass `returns` as a numeric vector and `spec` as a plain object.
    * @throws Error - Throws for invalid settings, insufficient data, constant returns or an unresolved statistic.
+   * @see Bailey and López de Prado (2014). The Deflated Sharpe Ratio: Correcting for Selection Bias, Backtest Overfitting and Non-Normality. https://doi.org/10.3905/jpm.2014.40.5.094
    */
   readonly deflatedSharpe: typeof wasm.deflatedSharpe;
   /**
    * Apply White's Reality Check to the null that no candidate beats the benchmark in expected loss.
    * @param benchmark - At least three consecutive benchmark losses in chronological order, lower is better.
    * @param losses - Candidate loss rows or a flat row-major buffer in benchmark dates and units, with one column per named strategy.
-   * @param spec - Ordered strategy names, unsigned 32-bit seed, mean stationary-bootstrap block length in periods and optional replication count (default 999).
-   * @returns Global bootstrap p-value and mean benchmark-minus-candidate differences. Positive differences favour the candidate.
-   * @throws Error - Throws for incompatible data, invalid resampling settings, degenerate comparisons or numerical failure.
+   * @param spec - Unique names in strategy column order, an unsigned 32-bit seed, mean stationary-bootstrap block_length from one to the row count in periods and at least two replications (default 999). All candidates share resampled dates.
+   * @returns Global bootstrap p-value and mean benchmark-minus-candidate differences. Positive differences favour the candidate. All differences are recentered in the bootstrap and std_errors is null.
+   * @throws TypeError - Supply numeric benchmark and loss arrays and a plain specification object.
+   * @throws Error - Throws for incompatible data, invalid resampling settings, constant loss differences or numerical failure.
+   * @see White (2000). A Reality Check for Data Snooping. https://doi.org/10.1111/1468-0262.00152
+   * @see Politis and Romano (1994). The Stationary Bootstrap. https://doi.org/10.1080/01621459.1994.10476870
    */
   readonly realityCheck: typeof wasm.realityCheck;
   /**
    * Test for superior predictive ability with Hansen's studentized comparison.
    * @param benchmark - At least three consecutive benchmark losses in chronological order, lower is better.
    * @param losses - Candidate loss rows or a flat row-major buffer in benchmark dates and units, with one column per named strategy.
-   * @param spec - Ordered strategy names, unsigned 32-bit seed, mean stationary-bootstrap block length in periods and optional replication count (default 999).
-   * @returns Global SPA p-value and mean benchmark-minus-candidate differences in loss units, positive for better candidates.
-   * @throws Error - Throws for incompatible data, invalid settings, unsupported long-run variances or numerical failure.
+   * @param spec - Unique names in strategy column order, an unsigned 32-bit seed, mean stationary-bootstrap block_length from one to the row count in periods and at least two replications (default 999). All candidates share resampled dates.
+   * @returns Global SPA p-value plus mean benchmark-minus-candidate differences in loss units, standard errors and recentering flags in column order. Positive differences favour the candidate.
+   * @throws TypeError - Supply numeric benchmark and loss arrays and a plain specification object.
+   * @throws Error - Throws for incompatible data, invalid settings, constant loss differences, unresolved long-run variances or numerical failure.
+   * @see Hansen (2005). A Test for Superior Predictive Ability. https://doi.org/10.1198/073500105000000063
    */
   readonly spaTest: typeof wasm.spaTest;
   /**
    * Align each point-in-time signal with compounded forward returns at specified execution delays.
-   * @param spec - Signal names, entity releases and decimal simple returns with signed period ordinals and availability, positive holding horizon, nonnegative delays and inclusive as_of period.
-   * @returns Dated characteristics with forward outcomes for each delay. Missing periods stay missing and unavailable observations retain their exclusion information.
+   * @param spec - Supply at least one signal snapshot with values in name order. Use signed 32-bit periods and distinct release dates per entity and period. The latest visible snapshot at each decision fixes characteristics and membership (member defaults to true). Supply decimal simple returns of at least −1 published at or after period end. The last release by as_of wins, even when null. Choose a positive horizon and distinct nonnegative delays in periods. Delay d uses returns ending from decision + d + 1 through decision + d + horizon.
+   * @returns Frozen characteristics with compounded decimal returns for each delay and exclusions for unavailable signals. An immature or incomplete window yields null with a reason. A total loss in a matured window fixes the outcome at −1 despite subsequent gaps.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid labels, inconsistent dates, duplicate observations, malformed rows, invalid horizons or numerical failure.
+   * @see Fama and French (1992). The Cross-Section of Expected Stock Returns. https://doi.org/10.1111/j.1540-6261.1992.tb04398.x
    */
   readonly forwardReturns: typeof wasm.forwardReturns;
   /**
    * Evaluate signal strength, decay and quantile returns at each execution delay.
-   * @param panel - ForwardReturns from forwardReturns or a prepared panel of dated signals with aligned decimal forward returns and the holding horizon.
-   * @param spec - Signal label, at least two quantile portfolios, Bartlett bandwidth in periods of at least horizon minus one and optional confidence level (default 0.95).
-   * @returns Cross-sectional Pearson and rank information coefficients, quantile returns, high-minus-low spreads and date-level inference by delay. Normal inference needs 16 disjoint holding windows and more usable dates than the bandwidth. Unsupported observations carry reasons.
+   * @param panel - Result of forwardReturns or an equivalent panel with one row per entity, period and delay, decimal forward returns of at least −1 and a positive holding horizon. Missing returns preserve the ranking universe.
+   * @param spec - Exact signal label, at least two equal-weight portfolios, Bartlett bandwidth in periods of at least horizon minus one and level in (0, 1) (default 0.95). Higher scores enter higher portfolios. Ties stay together.
+   * @returns Cross-sectional Pearson and rank information coefficients, quantile returns, high-minus-low spreads and date-level inference by delay. Normal inference needs 16 disjoint holding windows and more usable dates than the bandwidth. Correlations use matched pairs. Empty portfolios and those with missing outcomes have null returns.
+   * @throws TypeError - Both `panel` and `spec` must be plain objects.
    * @throws Error - Throws for invalid panels, unknown signals, unsupported quantile counts or bandwidths and numerical failure.
+   * @see Spearman (1904). The Proof and Measurement of Association Between Two Things. https://doi.org/10.2307/1412159
+   * @see Newey and West (1987). A Simple, Positive Semi-Definite, Heteroskedasticity and Autocorrelation Consistent Covariance Matrix. https://doi.org/10.2307/1913610
    */
   readonly signalStudy: typeof wasm.signalStudy;
   /**
    * Tabulate a signal decay profile: one row per entry delay.
    *
    * Free-function twin of Python `SignalStudy.to_arrow` (Rust `SignalStudy::to_table`).
-   * @param study - `SignalStudy` returned by `signalStudy`.
-   * @returns `TableEnvelope` with columns `delay`, `dates`, `ic`, `rank_ic`, `bottom`, `top`, `spread` (decimal returns per holding period) and `spread_p_value`; absent estimates are `null`.
+   * @param study - Complete signalStudy result with date averages for each entry delay in periods.
+   * @returns `TableEnvelope` with columns `delay`, `dates`, `ic`, `rank_ic`, `bottom`, `top`, `spread` (decimal returns per holding period) and `spread_p_value`. The dates column counts decisions with a spread. Absent estimates are `null`.
+   * @throws TypeError - Pass `study` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `study` does not match the `SignalStudy` schema.
    */
   readonly signalStudyTable: typeof wasm.signalStudyTable;
   /**
    * Estimate Fama–MacBeth risk premia from dated cross-sectional regressions.
-   * @param panel - ForwardReturns or a prepared panel with named characteristics and aligned decimal forward outcomes per entity, period and delay.
-   * @param spec - Bartlett bandwidth in periods of at least horizon minus one and optional confidence level (default 0.95).
-   * @returns Per-date regressions, equally date-weighted mean coefficients, joint HAC covariance and supported inference for each execution delay. Normal inference needs 16 disjoint holding windows and more usable dates than the bandwidth.
+   * @param panel - Result of forwardReturns or an equivalent panel with one row per entity, period and delay. Each regression uses complete characteristics in name order and observed decimal returns of at least −1.
+   * @param spec - Bartlett bandwidth in decision periods of at least horizon minus one and level in (0, 1) (default 0.95). Gaps preserve calendar lag distances.
+   * @returns Dated regressions and equally date-weighted means by delay with the intercept first on both HAC covariance axes. Unsupported regressions keep a reason with null coefficients. Normal inference needs 16 disjoint holding windows and more usable dates than the bandwidth.
+   * @throws TypeError - Both `panel` and `spec` must be plain objects.
    * @throws Error - Throws for malformed observations, invalid horizons, confidence or bandwidth, or numerical failure.
+   * @see Fama and MacBeth (1973). Risk, Return, and Equilibrium: Empirical Tests. https://doi.org/10.1086/260061
+   * @see Newey and West (1987). A Simple, Positive Semi-Definite, Heteroskedasticity and Autocorrelation Consistent Covariance Matrix. https://doi.org/10.2307/1913610
    */
   readonly famaMacbeth: typeof wasm.famaMacbeth;
   /**
    * Tabulate Fama-MacBeth mean coefficients: one row per entry delay and coefficient.
    *
    * Free-function twin of Python `econ.fama_macbeth_table` (Rust `FamaMacBethFit::to_table`).
-   * @param fit - `FamaMacBethFit` returned by `famaMacbeth`.
+   * @param fit - Complete famaMacbeth result with intercept and slope names aligned to each delay’s coefficient summaries.
    * @returns `TableEnvelope` with columns `delay`, `name` (intercept first), `mean` (premium in decimal return per predictor unit), `std_error`, `statistic`, `p_value`, `lower`, `upper` and `dates`; absent estimates are `null`.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `fit` does not match the `FamaMacBethFit` schema.
    */
   readonly famaMacbethTable: typeof wasm.famaMacbethTable;
   /**
    * Test the unit-root null with a fixed-order augmented Dickey–Fuller regression.
-   * @param y - Finite, equally spaced levels in chronological order without gaps.
+   * @param y - Finite, equally spaced levels of one observed series in chronological order without gaps. Estimated cointegrating residuals need a different reference distribution.
    * @param spec - Number of lagged differences (zero for plain Dickey–Fuller) and a regression choice of "none", "constant" or "trend" (constant and linear trend).
-   * @returns Effective sample size, test statistic, asymptotic MacKinnon left-tail p-value and finite-sample critical values at 1%, 5% and 10%.
+   * @returns Effective sample size, test statistic, asymptotic MacKinnon left-tail p-value and finite-sample critical values at 1%, 5% and 10%. Reject below the selected critical value. Critical values extrapolate below 20 regression rows.
+   * @throws TypeError - Pass `y` as a numeric vector and `spec` as a plain object.
    * @throws Error - Throws for invalid settings, insufficient observations, a degenerate regression or numerical failure.
+   * @see Dickey and Fuller (1979). Distribution of the Estimators for Autoregressive Time Series with a Unit Root. https://doi.org/10.1080/01621459.1979.10482531
+   * @see MacKinnon (1994). Approximate Asymptotic Distribution Functions for Unit-Root and Cointegration Tests. https://www.jstor.org/stable/1391481
+   * @see MacKinnon (2010). Critical Values for Cointegration Tests. https://www.econ.queensu.ca/sites/econ.queensu.ca/files/wpaper/qed_wp_1227.pdf
    */
   readonly adf: typeof wasm.adf;
   /**
    * Test the null of stationarity around a level or linear trend.
-   * @param y - Finite equally spaced consecutive levels, oldest first, in common units.
-   * @param spec - Regression "constant" for level stationarity or "trend" for trend stationarity and the Bartlett bandwidth in periods.
-   * @returns KPSS statistic, critical values and interpolated probability with a bound indicator outside the reference table.
-   * @throws Error - Throws for nonfinite values, invalid settings, inadequate variation or numerical failure.
+   * @param y - At least three consecutive finite levels in common units, equally spaced and oldest first.
+   * @param spec - Set regression to 'constant' for a fixed mean or 'trend' for a linear trend. The integer bandwidth is the largest Bartlett lag in periods, from zero through the level count minus one. Zero uses residual variance alone.
+   * @returns KPSS statistic, critical values and right-tail probability interpolated between 0.01 and 0.10. Outside the table, p_value gives the nearest endpoint and p_bound is 'above' or 'below'. Reject stationarity above the chosen critical value.
+   * @throws TypeError - Pass `y` as a numeric vector and `spec` as a plain object.
+   * @throws Error - Throws for unsupported regression or bandwidth, excessive work, insufficient finite observations, negligible residual variation or unresolved long-run variance.
+   * @see Kwiatkowski, Phillips, Schmidt and Shin (1992). Testing the Null Hypothesis of Stationarity Against the Alternative of a Unit Root. https://doi.org/10.1016/0304-4076(92)90104-Y
    */
   readonly kpss: typeof wasm.kpss;
   /**
    * Estimate the Hurst exponent from the scaling of level differences across lags.
-   * @param y - Finite, equally spaced levels in chronological order without gaps.
+   * @param y - At least four finite, equally spaced levels in chronological order without gaps.
    * @param maxLag - Largest integer lag in periods, from two through the number of levels minus two.
-   * @returns Log-log slope and population standard deviations of differences at lags one through maxLag. The slope alone does not establish stationarity.
+   * @returns Slope of log population standard deviation on log lag and the dispersions of overlapping differences at lags one through maxLag. The slope can fall outside (0, 1) and alone does not establish stationarity.
+   * @throws TypeError - Supply a numeric series and an integer maximum lag.
    * @throws Error - Throws for invalid lags, insufficient observations, constant differences at any included lag or numerical failure.
+   * @see Di Sciorio, Molero González and Trinidad-Segovia (2026). Identifying market dynamics through the Hurst exponent. https://doi.org/10.3934/DSFE.2026004
    */
   readonly hurst: typeof wasm.hurst;
   /**
    * Test variance scaling under a random walk using overlapping changes.
-   * @param y - Chronological levels, such as log prices, at consecutive equally spaced periods.
-   * @param horizons - Distinct integer holding periods greater than one and shorter than the number of one-period changes.
-   * @returns Debiased variance ratios and heteroskedasticity-robust tests with raw and Holm-adjusted p-values across horizons.
-   * @throws Error - Throws for invalid horizons, missing variation, nonfinite levels or unsupported inference.
+   * @param y - At least four finite levels with varying changes, equally spaced and oldest first. Use log prices for continuously compounded changes.
+   * @param horizons - One or more distinct integer holding periods measured in observations. Each must be at least two and shorter than the number of one-period changes.
+   * @returns Debiased variance ratios in the requested order, heteroskedasticity-robust statistics, two-sided p-values and Holm corrections across horizons. A ratio of one is the random-walk benchmark.
+   * @throws TypeError - Supply numeric observations and an array of integer horizons.
+   * @throws Error - Throws for invalid horizons, excessive work, nonfinite levels, constant increments or unresolved robust variance.
+   * @see Lo and MacKinlay (1987). Stock Market Prices Do Not Follow Random Walks: Evidence From a Simple Specification Test. https://www.nber.org/papers/w2168
    */
   readonly varianceRatio: typeof wasm.varianceRatio;
   /**
-   * Tabulate variance ratio tests: one row per horizon, in requested order.
+   * Tabulate variance ratio tests with one row per horizon in requested order.
    *
    * Free-function twin of Python `econ.variance_ratio_table` (Rust `VarianceRatioTest::to_table`).
-   * @param test - `VarianceRatioTest` returned by `varianceRatio`.
+   * @param test - `VarianceRatioTest` returned by `varianceRatio`. Pass the entire test family to retain the multiplicity adjustment across horizons.
    * @returns `TableEnvelope` with columns `horizon`, `ratio`, `statistic`, `p_value` and `adjusted_p_value` (Holm-adjusted across horizons).
+   * @throws TypeError - Pass `test` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `test` does not match the `VarianceRatioTest` schema.
    */
   readonly varianceRatioTable: typeof wasm.varianceRatioTable;
@@ -5347,73 +5882,91 @@ export interface EconNamespace {
    * Estimate mean reversion by fitting an AR(1) with an intercept.
    * @param y - At least three finite, equally spaced levels in chronological order without gaps.
    * @returns Transition count, intercept, slope phi, equilibrium level and half-life of the deviation magnitude in observation periods. Half-life is zero for phi equal to zero. Both equilibrium and half-life are null when the magnitude of phi is at least one.
+   * @throws TypeError - Supply a number array or Float64Array.
    * @throws Error - Throws for insufficient observations, constant lagged levels or numerical failure.
+   * @see Lee, Park and Zachariadis (2023). Non-linearities in international prices. https://doi.org/10.1111/caje.12672
    */
   readonly meanReversion: typeof wasm.meanReversion;
   /**
    * Invert a seeded AR(1) grid bootstrap to estimate persistence and shock half-life uncertainty.
-   * @param y - Finite consecutive observations of the level process in chronological order at one frequency.
-   * @param spec - Unsigned 32-bit seed, confidence level (default 0.95) and replications per candidate (default 999). The level must be positive and at most 1 − 2/(replications + 1).
-   * @returns Fitted persistence and interval, half-life and bounds in sampling periods. Check unbounded when a unit root is compatible with the data.
-   * @throws Error - Throws for insufficient data, unsupported bootstrap choices, degenerate resamples, excessive work or numerical failure.
+   * @param y - At least eight consecutive finite levels in common units, equally spaced and oldest first. The AR(1) model assumes independent innovations and nonexplosive persistence.
+   * @param spec - Supply an unsigned 32-bit seed for the innovation draws shared across candidates. Set replications per candidate (B, at least two, default 999) and equal-tail level in (0, 1 − 2/(B+1)], default 0.95.
+   * @returns Unrestricted persistence estimate phi, accepted coefficient range on [−1, 1] and shock magnitude half-life bounds in sampling periods. The point half-life is unavailable when |phi| ≥ 1. If either unit root is accepted, unbounded is true and upper is unavailable.
+   * @throws TypeError - Pass `y` as a numeric vector and `spec` as a plain object.
+   * @throws Error - Throws for fewer than eight levels, nonfinite or degenerate data, unsupported coverage, excessive work, more than 5% degenerate resamples at a candidate, an empty confidence set or unresolved arithmetic.
+   * @see Hansen (1999). The Grid Bootstrap and the Autoregressive Model. https://users.ssc.wisc.edu/~behansen/papers/restat_99.pdf
    */
   readonly halfLifeInterval: typeof wasm.halfLifeInterval;
   /**
    * Calibrate a scalar Ornstein–Uhlenbeck process from its exact Gaussian transition.
-   * @param y - Finite chronological levels in consistent units without gaps.
+   * @param y - At least four finite levels in common units, consecutive and equally spaced, oldest first. The fitted AR(1) coefficient must lie strictly between zero and one.
    * @param timeStep - Positive time between observations in the desired time unit, such as 1 for periods or 1/252 for trading years.
-   * @returns Equilibrium and stationary volatility in level units, reversion speed per time unit, diffusion per square-root time and half-life in the supplied time units.
+   * @returns Equilibrium and stationary standard deviation in level units, reversion speed per chosen time unit, diffusion in level units per square root of time and half-life in the chosen time unit.
+   * @throws TypeError - Supply a numeric series and a numeric time step.
    * @throws Error - Throws for invalid data or spacing, nonpositive or unstable fitted persistence, unresolved innovation variance or numerical failure.
+   * @see Uhlenbeck and Ornstein (1930). On the Theory of the Brownian Motion. https://doi.org/10.1103/PhysRev.36.823
    */
   readonly ouFit: typeof wasm.ouFit;
   /**
    * Test the no-cointegration null with an Engle–Granger residual regression.
-   * @param y - Dependent level series in chronological order, assumed integrated of order one.
-   * @param x - Explanatory level series aligned to y, also assumed integrated of order one.
-   * @param spec - Fixed number of lagged residual differences and first-stage regression "constant" or "trend".
-   * @returns Estimated hedge ratio, deterministic terms, residuals and residual-specific unit-root statistic, p-value and critical values.
-   * @throws Error - Throws for inconsistent samples, insufficient observations, unsupported deterministic terms, rank loss or numerical failure.
+   * @param y - Dependent leg in finite, equally spaced consecutive levels, oldest first. Both legs are assumed integrated of order one.
+   * @param x - One finite hedge-leg level per observation of y on the same dates, in consistent units. Swapping the legs changes the fitted relation.
+   * @param spec - Use regression 'constant' for an intercept or 'trend' for an intercept and linear trend. Set lags to the nonnegative count of lagged residual changes. Zero gives the unaugmented test. Leave positive residual degrees of freedom in both steps.
+   * @returns Hedge slope in y units per x unit, deterministic terms, residuals in y units and residual unit-root statistic. Small asymptotic MacKinnon p-values favor cointegration. Finite-sample critical values extrapolate below 20 first differences.
+   * @throws TypeError - Supply numeric observations and regressors and a plain specification object.
+   * @throws Error - Throws for mismatched lengths, nonfinite levels, invalid deterministic terms or lags, exact fit, rank loss, insufficient observations, excessive work or numerical failure.
+   * @see Engle and Granger (1987). Co-Integration and Error Correction: Representation, Estimation, and Testing. https://doi.org/10.2307/1913236
+   * @see MacKinnon (2010). Critical Values for Cointegration Tests. https://ageconsearch.umn.edu/record/273723/files/qed_wp_1227.pdf
    */
   readonly engleGranger: typeof wasm.engleGranger;
   /**
    * Estimate cointegrating vectors and test rank using Johansen's reduced-rank system.
    * @param x - Aligned levels as consecutive observation rows or a flat row-major buffer with one column per series.
-   * @param spec - Ordered series names, positive VAR order in levels and deterministic regression "none", "constant" or "trend".
-   * @returns Normalized vectors by row, eigenvalues, trace and maximum-eigenvalue tests and rank estimates at 5%.
+   * @param spec - Supply two to twelve nonblank names in column order, unique after trimming. Set lags to the positive VAR order in levels. Project out one fewer lag of changes and the terms selected by regression ('none', 'constant' or 'trend'). Leave at least twice the series count in residual degrees of freedom.
+   * @returns Descending eigenvalues with one hedge vector per row in column order, scaled so the largest absolute loading becomes +1. Trace and maximum-eigenvalue tests give separate sequential rank choices at 5%.
+   * @throws TypeError - Pass `x` as numeric rows or a flat buffer and `spec` as a plain object.
    * @throws Error - Throws for invalid dimensions, unsupported system size, insufficient history, singular covariance or numerical failure.
+   * @see Johansen (1991). Estimation and Hypothesis Testing of Cointegration Vectors in Gaussian Vector Autoregressive Models. https://doi.org/10.2307/2938278
    */
   readonly johansen: typeof wasm.johansen;
   /**
    * Summarize stationarity, reversion speed, increment scaling and stability on a single observed spread.
    * @param y - Equally spaced consecutive spread levels, oldest first, in consistent units such as basis points. Freeze any estimated weights before this window.
-   * @param spec - ADF lags, KPSS bandwidth, Hurst maximum lag, variance-ratio horizons, matched regression ("constant" or "trend") and seeded interval settings at 90%, 95% (default) or 99% coverage.
-   * @returns ADF and KPSS evidence, Hurst and variance ratios plus supported stability and reversion estimates. Trend stationarity does not imply reversion to a fixed equilibrium.
-   * @throws Error - Throws for invalid data, settings, insufficient history, excessive work or numerical failure.
+   * @param spec - For n levels use nonnegative ADF lags, KPSS bandwidth from 0 to n−1, Hurst max_lag from 2 to n−2 and distinct nonempty variance-ratio horizons from 2 to n−2, all in periods. Set regression to 'constant' or 'trend' for both tests. Supply interval with unsigned 32-bit seed, replications (default 999) and level 0.90, 0.95 (default) or 0.99. Coverage sets test cutoffs even in trend mode.
+   * @returns Joint ADF and KPSS evidence, Hurst slope and variance ratios. A trend omits the fixed-mean AR(1) fit. Persistence of magnitude at least one retains that fit but omits the stationary deviation, Z-score, CUSUM and half-life interval. See unavailable for the reason.
+   * @throws TypeError - Pass `y` as a numeric vector and `spec` as a plain object.
+   * @throws Error - Throws for nonfinite levels, unsupported lags, horizons or coverage, unidentified tests, excessive work or numerical failure. A stationary fixed-mean fit requires at least eight levels for the interval.
+   * @see Kwiatkowski, Phillips, Schmidt and Shin (1992). Testing the null hypothesis of stationarity against the alternative of a unit root. https://doi.org/10.1016/0304-4076(92)90104-Y
    */
   readonly reversionReport: typeof wasm.reversionReport;
   /**
    * Tabulate the headline readings of a reversion report as one row.
    *
    * Free-function twin of Python `econ.reversion_table` (Rust `ReversionReport::to_table`).
-   * @param report - `ReversionReport` returned by `reversionReport`.
-   * @returns `TableEnvelope` with one row of `n_obs`, `current`, `evidence` (for example `level_stationary`), `phi`, `half_life`, `half_life_lower`, `half_life_upper`, `hurst`, `stationary_std`, `z_score`, `break_detected` and `unavailable`; absent readings are `null`.
+   * @param report - `ReversionReport` returned by `reversionReport`. Keep unavailable diagnostics with the spread estimate. A spread study’s holdout report is also accepted.
+   * @returns `TableEnvelope` with one row of `n_obs`, `current`, `evidence` (for example `level_stationary`), `phi`, `half_life`, `half_life_lower`, `half_life_upper`, `hurst`, `stationary_std`, `z_score`, `break_detected` and `unavailable`. Absent readings are `null`.
+   * @throws TypeError - Pass `report` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws if `report` does not match the `ReversionReport` schema.
    */
   readonly reversionTable: typeof wasm.reversionTable;
   /**
    * Compare normalized price paths over the formation window.
-   * @param x - At least two rows of positive total-return indices in chronological order, aligned by column. Each column is rebased to one at the first row. Supply rows or a flat row-major buffer.
-   * @param names - Distinct nonempty security labels in column order, at least two.
-   * @returns Symmetric matrix of summed squared path differences in column order. A small distance measures similarity without testing cointegration.
-   * @throws Error - Throws for invalid inputs, exceeded work limits or numerical failure.
+   * @param x - At least two finite chronological rows of strictly positive total-return indices including reinvested distributions. Each column is rebased to one at its first value. Supply rows or a flat row-major buffer.
+   * @param names - At least two nonblank security labels in column order, unique after trimming.
+   * @returns Symmetric matrix of summed squared path differences with both axes in names order and zero diagonal. A small distance measures similarity without testing cointegration.
+   * @throws TypeError - Supply numeric rows or a flat buffer, an array of string labels and numbers for any scalar controls.
+   * @throws Error - Throws for incomplete, nonpositive or nonfinite paths, invalid labels, excessive work or unrepresentable distances.
+   * @see Gatev, Goetzmann and Rouwenhorst (1999). Pairs Trading: Performance of a Relative Value Arbitrage Rule. https://www.nber.org/papers/w7032
    */
   readonly pairDistances: typeof wasm.pairDistances;
   /**
    * Fit the unconstrained Box–Tiao basket with the smallest one-step regression R².
-   * @param x - Consecutive, equally spaced formation levels in fixed units per column, oldest first. Supply at least 2k + 2 rows for k legs. The VAR(1) includes an intercept. Supply rows or a flat row-major buffer.
-   * @param names - Distinct nonempty security labels in column order, at least two.
-   * @returns Dense hedge weights in original column units, largest absolute weight normalized to +1. Check stationarity and exposures separately.
-   * @throws Error - Throws for invalid inputs, exceeded work limits or numerical failure.
+   * @param x - Consecutive, equally spaced formation levels in fixed units per column, oldest first. For k legs supply at least 2k + 2 finite rows. Both lag and response blocks must have full rank after centering. Supply rows or a flat row-major buffer.
+   * @param names - At least two nonblank security labels in column order, unique after trimming.
+   * @returns Dense weights in column order and original units, scaled so the largest absolute loading becomes +1. The VAR(1) includes an intercept and all lagged columns. Check stationarity and exposures separately.
+   * @throws TypeError - Supply numeric rows or a flat buffer, an array of string labels and numbers for any scalar controls.
+   * @throws Error - Throws for invalid labels or dimensions, nonfinite or insufficient data, rank loss, a tied minimum, excessive work or unrepresentable hedge weights.
+   * @see Cuturi and d’Aspremont (2013). Mean Reversion with a Variance Threshold. https://proceedings.mlr.press/v28/cuturi13.html
    */
   readonly leastPredictableBasket: typeof wasm.leastPredictableBasket;
   /**
@@ -5421,100 +5974,122 @@ export interface EconNamespace {
    * @param data - One or more finite chronological rows of leg levels in the units assumed by the hedge. Supply rows or a flat row-major buffer.
    * @param weights - At least two finite signed multipliers in column order with at least one nonzero leg. Positive means long for a positive target.
    * @returns Uncentered weighted spread levels in row order, without normalization.
-   * @throws Error - Throws for invalid inputs, exceeded work limits or numerical failure.
+   * @throws TypeError - Supply numeric price rows or a flat buffer and a numeric weight vector.
+   * @throws Error - Throws for incomplete or nonfinite rows, fewer than two weights, all-zero or nonfinite weights, excessive work or an unrepresentable weighted sum.
+   * @see Cuturi and d’Aspremont (2013). Mean Reversion with a Variance Threshold. https://proceedings.mlr.press/v28/cuturi13.html
    */
   readonly basketSpread: typeof wasm.basketSpread;
   /**
    * Minimize one-step VAR predictability over a finite grid of signed basket weights.
    * @param x - Aligned finite formation levels as consecutive rows or a flat row-major buffer, oldest first. For k columns use at least 2k + 2 equally spaced rows.
-   * @param spec - Ordered names, distinct signed integer grid including zero and both signs, positive gross units, absolute net cap, maximum active legs and minimum population spread deviation. Optional upper deviation, exposure bounds and two-sided turnover budget apply to the same grid.
-   * @returns Best signed holdings and unit-gross weights, one-step R², continuous lower bound, feasible count, spread dispersion and attained constraints. Exact ties favor lexicographically largest holdings.
+   * @param spec - List nonblank names unique after trimming in column order. Set gross_units to the positive sum of absolute holdings. The shared grid must include zero and both signs, with distinct integers of magnitude at most gross_units. Set max_net_units from zero to gross_units and max_legs from two to the column count. Set nonnegative min_std and optional max_std in unannualized spread units. Optional exposures impose inclusive lower and upper bounds on loadings weighted by unit-gross weights. Optional turnover.max_units caps absolute changes from turnover.previous_units summed over both sides. Supply one loading and previous holding per leg when applicable.
+   * @returns Signed units, unit-gross weights, population spread deviation excluding the first row, one-step R² using all lagged legs, unconstrained lower bound, attained constraints and feasible count. Exact ties favor the lexicographically largest holdings.
+   * @throws TypeError - Pass `x` as numeric rows or a flat buffer and `spec` as a plain object.
    * @throws Error - Throws for invalid data or constraints, rank loss, infeasibility, excessive search work or unresolved arithmetic.
+   * @see Cuturi and d’Aspremont (2013). Mean Reversion with a Variance Threshold. https://proceedings.mlr.press/v28/cuturi13.html
    */
   readonly constrainedBasket: typeof wasm.constrainedBasket;
   /**
    * Fit a Gaussian partial cointegration hedge on a caller-specified parameter grid.
    * @param y - Finite dependent levels in consistent units at consecutive equally spaced dates, oldest first.
-   * @param x - Explanatory levels aligned to y, with variation in the formation window.
-   * @param training - Formation row count from four through the full sample size. Later observations update only the filter.
+   * @param x - One finite explanatory level per observation of y, with variation in the formation window.
+   * @param training - Integer formation row count from four through the full sample size. Later observations update only the filter.
    * @param persistence - Nonempty grid of candidate transient AR coefficients strictly between −1 and 1.
-   * @param shares - Nonempty transient shock variance fractions in [0,1]. Zero permits a pure random walk and one a fixed permanent level.
-   * @returns Hedge slope, conditional log likelihood, shock scales and sequential permanent and transient components. The first spread initializes the permanent level. Innovations start at row two. Exact ties favor the first candidate.
-   * @throws Error - Throws for invalid inputs, a singular hedge or an unresolved spread variance, excessive work or unresolved arithmetic.
+   * @param shares - Nonempty grid of transient fractions of shock variance in [0, 1]. Zero gives a pure random walk with reported persistence zero. One gives a fixed permanent level.
+   * @returns Slope beta in y units per x unit, training log likelihood, shock scales and filtered components of y − beta × x on every row. The first spread initializes the permanent level, with transient level zero. Innovations start at row two. Exact ties favor the first candidate in persistence then share order.
+   * @throws TypeError - Supply numeric series and grids, and an integer training length.
+   * @throws Error - Throws for misaligned or nonfinite levels, invalid training length or grids, a singular hedge, unresolved spread variance, excessive work or numerical failure.
+   * @see Clegg and Krauss (2018). Pairs Trading with Partial Cointegration. https://doi.org/10.1080/14697688.2017.1370122
    */
   readonly partialCointegration: typeof wasm.partialCointegration;
   /**
    * Fit an ordered Gaussian C-vine with frozen empirical midrank margins.
-   * @param x - Finite observations in chronological rows and fixed units per column, aligned across securities. JavaScript also accepts flat row-major buffers.
-   * @param names - Distinct nonempty column names in conditioning order, target last, at least two.
-   * @param training - Number of training rows, greater than the column count. Leave at least one later row.
-   * @returns Tree-ordered partial correlations and conditional probabilities of the last column for held-out rows only. A low probability indicates a relatively low target. Two columns give a bivariate copula.
-   * @throws Error - Throws for invalid inputs, constant margins or a singular training edge, excessive work or unresolved arithmetic.
+   * @param x - Aligned chronological rows of finite returns or comparable stationary measures, in fixed units per column. Each training column must vary. The final column is the target. Supply rows or a flat row-major buffer.
+   * @param names - At least two nonblank labels unique after trimming, in conditioning order with the target last.
+   * @param training - Integer prefix length for estimating empirical margins and dependence. It must exceed the column count and leave at least one later row.
+   * @returns Triangular partial correlations linking each root to all later columns, conditional on earlier roots. Each holdout row receives one conditional CDF value. A low value indicates a low target given its peers. Two columns give a bivariate copula.
+   * @throws TypeError - Supply numeric rows or a flat buffer, an array of string labels and numbers for any scalar controls.
+   * @throws Error - Throws for invalid names, panel or split, constant training margins, singular conditional edges, excessive work or unresolved probabilities.
+   * @see Aas, Czado, Frigessi and Bakken (2009). Pair-Copula Constructions of Multiple Dependence. https://doi.org/10.1016/j.insmatheco.2007.02.001
    */
   readonly vineScores: typeof wasm.vineScores;
   /**
    * Estimate an ordered mixed-family C-vine and score the last column given all earlier columns.
    * @param x - Aligned finite chronological observations in consistent units per column, as rows or a flat row-major buffer.
-   * @param spec - Unique names in conditioning order, target last. Training must exceed the number of legs and leave a holdout. Supply per-edge families in triangular order or a candidate list for training-only AIC. Supply student_df above two exactly when Student t is requested.
+   * @param spec - Supply at least two nonblank names unique after trimming in conditioning order, target last. The training prefix must exceed the column count and leave a holdout. Set selection.mode to 'per_edge' for triangular families of lengths k−1 down to one or 'automatic' with a nonempty list of distinct families for training-only AIC. Ties favor the first listed. Choose independence, gaussian, student_t, frank, clayton or gumbel. For Clayton and Gumbel suffix 90 reflects the root, 180 both and 270 the child. Supply finite student_df above two exactly when requesting student_t.
    * @returns Triangular fitted copulas, parameter bound flags, training pseudo-likelihoods, AIC and conditional probabilities for later rows. Intermediate probabilities are clipped at 1e-12 from each endpoint.
+   * @throws TypeError - Pass `x` as numeric rows or a flat buffer and `spec` as a plain object.
    * @throws Error - Throws for malformed families or panels, constant margins, invalid degrees of freedom, excessive work or unresolved probabilities.
+   * @see Aas, Czado, Frigessi and Bakken (2009). Pair-Copula Constructions of Multiple Dependence. https://doi.org/10.1016/j.insmatheco.2007.02.001
    */
   readonly mixedVine: typeof wasm.mixedVine;
   /**
    * Compute mean first hitting time for a continuously monitored Ornstein–Uhlenbeck spread.
    * @param start - Finite initial spread level in the same units as the mean.
-   * @param target - Finite absorbing spread level in the same units as the initial level.
+   * @param target - Finite absorbing level in spread units, above or below the starting level. Equal endpoints give zero. Otherwise both endpoints must lie within 26 × diffusion / sqrt(speed) of the mean.
    * @param mean - Finite long-run equilibrium in spread units.
-   * @param speed - Positive mean reversion speed per desired time unit.
-   * @param diffusion - Positive diffusion in spread units per square root of time.
+   * @param speed - Finite positive mean-reversion rate per chosen time unit. A rate per year gives durations in years.
+   * @param diffusion - Finite positive instantaneous volatility in spread units per square root of the same time unit. Use the fitted diffusion coefficient, distinct from the stationary spread deviation.
    * @returns Expected duration in the supplied time unit, zero when already at the target.
-   * @throws Error - Throws for invalid inputs, endpoints beyond 26 diffusion units divided by the square root of speed from equilibrium, excessive work or unresolved arithmetic.
+   * @throws TypeError - Supply numbers for the scalar inputs.
+   * @throws Error - Throws for nonfinite inputs, nonpositive speed or diffusion, unequal endpoints beyond the integration range, or unresolved scaling or integration.
+   * @see Bertram (2010). Analytic Solutions for Optimal Statistical Arbitrage Trading. https://doi.org/10.1016/j.physa.2010.01.045
    */
   readonly ouPassage: typeof wasm.ouPassage;
   /**
    * Optimize a symmetric long-spread renewal cycle under continuous OU monitoring.
    * @param mean - Finite long-run equilibrium in spread units.
-   * @param speed - Positive mean reversion speed per desired time unit.
-   * @param diffusion - Positive diffusion in spread units per square root of time.
-   * @param cost - Strictly positive total round-trip cost in spread units per completed cycle.
-   * @returns Lower entry, upper liquidation, mean cycle time including the flat wait, and net spread units per time unit. Assumes immediate fills and fixed round-trip cost.
-   * @throws Error - Throws for invalid inputs, a nonpositive cost or an optimum outside the supported integration range, excessive work or unresolved arithmetic.
+   * @param speed - Finite positive mean-reversion rate per chosen time unit. A rate per year gives durations in years.
+   * @param diffusion - Finite positive instantaneous volatility in spread units per square root of the same time unit. Use the fitted diffusion coefficient, distinct from the stationary spread deviation.
+   * @param cost - Finite positive total cost for one round trip in spread units, including entry and liquidation.
+   * @returns Absolute entry below the mean and liquidation above it, mean cycle time including the flat wait for reentry and net spread units earned per time unit. Assumes immediate fills and fixed round-trip cost.
+   * @throws TypeError - Supply numbers for the scalar inputs.
+   * @throws Error - Throws for nonfinite inputs, nonpositive speed, diffusion or cost, an optimal half-width beyond 26 × diffusion / sqrt(speed), or unresolved integration or optimization.
+   * @see Bertram (2010). Analytic Solutions for Optimal Statistical Arbitrage Trading. https://doi.org/10.1016/j.physa.2010.01.045
    */
   readonly ouThresholds: typeof wasm.ouThresholds;
   /**
    * Minimize one-step fitted variance share by exhaustive or forward subset selection.
    * @param x - Chronological formation levels in fixed units per column as rows or a flat row-major buffer. Supply at least 2k + 2 finite rows for k legs.
-   * @param spec - Column names, maximum support size from two through k and search policy. Exhaustive refits every subset at each size. Forward expands the best pair greedily.
-   * @returns Full column weights with largest absolute weight normalized to +1, chosen subsets, counts, score path and unrestricted lower bound. No neutrality or turnover limits apply.
-   * @throws Error - Throws for invalid settings, rank loss, excessive work, an unidentified winning direction or unresolved arithmetic.
+   * @param spec - List nonblank names unique after trimming in column order and set max_legs from two through the column count. Set search to 'exhaustive' to refit all subsets at every size or 'forward' to greedily add one leg at a time to the best pair.
+   * @returns Subsets, counts and fitted variance shares by size, unrestricted lower bound and final weights in column order. Excluded legs receive zero and the largest absolute loading becomes +1. All lagged columns predict the basket. No turnover or neutrality limits apply.
+   * @throws TypeError - Pass `x` as numeric rows or a flat buffer and `spec` as a plain object.
+   * @throws Error - Throws for invalid labels, support size or search mode, insufficient formation rows, rank loss, excessive work, a tied winning direction or unresolved projections.
+   * @see d’Aspremont (2007). Identifying Small Mean Reverting Portfolios. https://arxiv.org/abs/0708.3048
    */
   readonly sparseBasket: typeof wasm.sparseBasket;
   /**
    * Group securities by single linkage on biased sample distance correlation.
-   * @param x - Finite observations in chronological rows and fixed units per column, aligned across securities. JavaScript also accepts flat row-major buffers.
-   * @param names - Distinct nonempty column names in panel order, at least two.
-   * @param cutoff - Inclusive distance correlation threshold in [0,1]. Supply at least four formation rows.
-   * @returns Symmetric unsigned dependence matrix and zero-based component labels in column order. Chains may link weakly related endpoints.
-   * @throws Error - Throws for invalid inputs, constant training columns, excessive work or unresolved arithmetic.
+   * @param x - At least four aligned formation rows of finite observations, in fixed units per column. Each column must vary. Supply rows or a flat row-major buffer.
+   * @param names - At least two nonblank security labels in column order, unique after trimming.
+   * @param cutoff - Minimum distance correlation in [0, 1] for a direct link. Equality counts. Zero connects every pair.
+   * @returns Symmetric unsigned dependence matrix and zero-based component labels in column order. Chains can connect endpoints whose dependence is below the cutoff.
+   * @throws TypeError - Supply numeric rows or a flat buffer, an array of string labels and numbers for any scalar controls.
+   * @throws Error - Throws for incomplete or nonfinite rows, fewer than four rows, invalid labels or cutoff, constant columns, excessive work or unresolved distance correlations.
+   * @see Székely, Rizzo and Bakirov (2007). Measuring and Testing Dependence by Correlation of Distances. https://doi.org/10.1214/009053607000000505
    */
   readonly pairClusters: typeof wasm.pairClusters;
   /**
    * Fit Gaussian kernel ridge regression on a frozen training prefix.
-   * @param x - Finite observations in chronological rows and fixed units per column, aligned across securities. JavaScript also accepts flat row-major buffers.
-   * @param names - Distinct nonempty column names in conditioning order, target last, at least two.
-   * @param training - Number of training rows, at least two. Leave one or more later observations.
+   * @param x - Aligned chronological rows of finite observations in fixed units per column. Every predictor must vary during training. The last column is the response. Supply rows or a flat row-major buffer.
+   * @param names - At least two nonblank labels unique after trimming, predictors first and response last.
+   * @param training - Number of initial rows used for scaling and fitting, at least two. Leave one or more later rows for evaluation.
    * @param bandwidth - Positive Gaussian length scale after population standardization of predictors on training rows.
    * @param penalty - Positive ridge on the kernel diagonal for summed squared errors. The intercept is unpenalized.
-   * @returns Held-out target minus prediction in target units, one per later row. Contemporaneous predictors must be observed before a residual is available.
-   * @throws Error - Throws for invalid inputs, constant predictors or nonpositive hyperparameters, excessive work or unresolved arithmetic.
+   * @returns Held-out target minus prediction in target units, one per later row. Contemporaneous predictors and target must be observed before a residual is available.
+   * @throws TypeError - Supply numeric rows or a flat buffer, an array of string labels and numbers for any scalar controls.
+   * @throws Error - Throws for invalid panel, names or split, constant training predictors, nonpositive or nonfinite bandwidth or penalty, excessive work or an unresolved kernel solve.
+   * @see Saunders, Gammerman and Vovk (1998). Ridge Regression Learning Algorithm in Dual Variables. https://eprints.soton.ac.uk/258942/1/Dualrr_ICML98.pdf
    */
   readonly kernelResiduals: typeof wasm.kernelResiduals;
   /**
    * Standardize new spreads with frozen training moments.
-   * @param training - Finite nonconstant spread levels used to estimate the mean and population standard deviation.
-   * @param holdout - One or more later levels under the same hedge in matching units, oldest first.
+   * @param training - At least two finite spread levels with positive dispersion. The reference variance divides by the full training count.
+   * @param holdout - One or more later finite levels under the same hedge in matching units, oldest first. These observations never update the reference moments.
    * @returns One dimensionless Z-score per holdout observation, in input order.
-   * @throws Error - Throws for invalid inputs, exceeded work limits or numerical failure.
+   * @throws TypeError - Supply numeric training and holdout vectors.
+   * @throws Error - Throws for an empty or nonfinite window, zero training dispersion, excessive output size or unrepresentable Z-scores.
+   * @see Gatev, Goetzmann and Rouwenhorst (1999). Pairs Trading: Performance of a Relative Value Arbitrage Rule. https://www.nber.org/papers/w7032
    */
   readonly spreadScores: typeof wasm.spreadScores;
   /**
@@ -5522,56 +6097,74 @@ export interface EconNamespace {
    * @param y - Finite consecutive spread levels in constant units, oldest first.
    * @param window - Number of preceding levels in each population mean and standard deviation, at least two and shorter than the history. Every window must vary.
    * @returns Dimensionless scores in time order starting at zero-based index window. The current level never enters its own baseline.
-   * @throws Error - Throws for invalid inputs, exceeded work limits or numerical failure.
+   * @throws TypeError - Supply a numeric series and a nonnegative integer window length.
+   * @throws Error - Throws for nonfinite levels, an invalid window length, zero dispersion in any prior window, excessive work or unrepresentable scores.
+   * @see Gatev, Goetzmann and Rouwenhorst (1999). Pairs Trading: Performance of a Relative Value Arbitrage Rule. https://www.nber.org/papers/w7032
    */
   readonly rollingSpreadScores: typeof wasm.rollingSpreadScores;
   /**
    * Generate contrarian target directions from outward Z-score crossings.
    * @param scores - Nonempty finite chronological Z-scores. The first observation establishes the prior value and starts flat.
-   * @param entry - Positive finite outer threshold in standard deviations. Cross up to or beyond the positive threshold to short, down to or below its negative to go long.
+   * @param entry - Positive finite outer threshold in standard deviations. Cross up to or beyond the positive threshold to short, down to or below its negative to go long. From flat, only the crossed threshold matters. With entry 2, a jump from −3 to +2 qualifies for a short target.
    * @param exit - Nonnegative finite inner threshold strictly below entry. Close shorts at or below exit and longs at or above negative exit. No same-row reversal.
    * @returns Targets after each observation, +1 long the spread, −1 short and 0 flat. No fills, costs or forced final liquidation.
-   * @throws Error - Throws for invalid inputs, exceeded work limits.
+   * @throws TypeError - Supply a numeric score vector and numeric entry and exit levels.
+   * @throws Error - Throws for empty, nonfinite or oversized scores, nonfinite thresholds or a violation of 0 ≤ exit < entry.
+   * @see Gatev, Goetzmann and Rouwenhorst (1999). Pairs Trading: Performance of a Relative Value Arbitrage Rule. https://www.nber.org/papers/w7032
    */
   readonly bandPositions: typeof wasm.bandPositions;
   /**
-   * Estimate hedge weights in a training window and test the frozen spread in a later holdout.
+   * Evaluate a training hedge or supplied weights on a later holdout.
    * @param data - Equally spaced security levels in ordered columns as rows or a flat row-major buffer, with the dependent leg first for a pair.
-   * @param spec - Series names, consecutive period ordinals, inclusive train_end ordinal and constant-mean reversion report settings.
-   * @returns Training weights, cointegration tests and spread normalization, holdout spreads and training-relative Z-scores, and separate holdout diagnostics.
-   * @throws Error - Throws for invalid periods, split, dimensions or settings, unidentified weights, unsupported samples or numerical failure.
+   * @param spec - Supply 2–12 nonblank names unique after trimming in column order and one consecutive increasing signed 32-bit period per row in periods. The inclusive train_end ordinal must leave a holdout. Set report.regression to 'constant'. The holdout ADF lag count report.lags also sets training residual lags for pairs or the Johansen levels order minus one for baskets. Optional weights override the estimated hedge without skipping the training test. Supply one finite multiplier per column, first nonzero.
+   * @returns Training cointegration test and signed weights. By default a pair uses [1, −hedge ratio] and a basket uses the leading Johansen vector. Both windows use uncentered weighted levels. Holdout Z-scores use the training mean and population standard deviation. The separate holdout report uses later observations alone.
+   * @throws TypeError - Pass `data` as numeric rows or a flat buffer and `spec` as a plain object.
+   * @throws Error - Throws for invalid periods, split, panel, weights or settings, an unidentified hedge, zero training dispersion, insufficient history, excessive work or numerical failure.
+   * @see Engle and Granger (1987). Co-integration and Error Correction: Representation, Estimation, and Testing. https://ideas.repec.org/a/ecm/emetrp/v55y1987i2p251-76.html
+   * @see Johansen (1991). Estimation and Hypothesis Testing of Cointegration Vectors in Gaussian Vector Autoregressive Models. https://doi.org/10.2307/2938278
    */
   readonly spreadStudy: typeof wasm.spreadStudy;
   /**
    * Test for serial dependence of squared innovations using Engle's ARCH LM statistic.
    * @param residuals - Finite residuals at consecutive equally spaced periods, oldest first.
-   * @param spec - Positive lag order and the fitted parameter count fit_df to subtract from the effective sample size (default zero).
-   * @returns Auxiliary regression sample size, LM statistic and upper-tail probability under the null of no ARCH effects.
+   * @param spec - Positive lag order lags and nonnegative mean-model parameter count fit_df (default zero). After lagging, the row count must exceed both lags + 1 and fit_df.
+   * @returns Auxiliary row count, R-squared, LM statistic (row count less fit_df, multiplied by R-squared) and chi-squared upper-tail probability with lags degrees of freedom under the null of no ARCH effects.
+   * @throws TypeError - The specification is not a plain object or a numeric series is neither a number array nor a Float64Array.
    * @throws Error - Throws for invalid lag or degrees-of-freedom settings, insufficient observations, unidentified regressions or numerical failure.
+   * @see Engle (1982). Autoregressive Conditional Heteroscedasticity with Estimates of the Variance of United Kingdom Inflation. https://doi.org/10.2307/1912773
    */
   readonly archLm: typeof wasm.archLm;
   /**
    * Fit a marginal return distribution and bootstrap its goodness of fit with parameter refitting.
-   * @param y - Finite nonconstant observations in one common unit, treated as independent draws from the fitted family.
-   * @param spec - Distribution family "normal" or "student_t", unsigned 32-bit seed and optional number of parametric refits (default 999).
-   * @returns Location and scale, optional degrees of freedom, log likelihood, AIC, BIC, and Kolmogorov–Smirnov and Anderson–Darling statistics with bootstrap probabilities.
+   * @param y - At least four finite nonconstant observations in one common unit, treated as independent draws from the fitted family.
+   * @param spec - Distribution family "normal" or "student_t", unsigned 32-bit seed and at least two replications (default 999). The sample size times replications must not exceed 100 million for normal or 5 million for Student-t.
+   * @returns Location and scale, Student-t degrees of freedom in [2.01, 200] (null for normal), log likelihood, AIC, BIC, and Kolmogorov–Smirnov and Anderson–Darling statistics with bootstrap probabilities. Student-t scale differs from standard deviation.
+   * @throws TypeError - The specification is not a plain object or a numeric series is neither a number array nor a Float64Array.
    * @throws Error - Throws for unsupported samples, invalid settings, failed estimation or refitting, excessive work or numerical failure.
+   * @see Anderson and Darling (1952). Asymptotic Theory of Certain “Goodness of Fit” Criteria Based on Stochastic Processes. https://doi.org/10.1214/aoms/1177729437
    */
   readonly distributionFit: typeof wasm.distributionFit;
   /**
    * Estimate a conditional GARCH(1,1), GJR-GARCH or asymmetric EGARCH(1,1,1) variance model.
-   * @param y - At least twelve nonconstant finite returns or innovations at consecutive periods, oldest first, such as daily decimal returns. Zero-mean GARCH also requires variation in absolute shock sizes.
-   * @param spec - Variance model "garch" (default), "gjr_garch" for asymmetric variance or "egarch", shock distribution "normal" (default) or "student_t" and mean "zero" (default) or "constant".
+   * @param y - From twelve to one million nonconstant finite returns or innovations at consecutive periods, oldest first, such as daily decimal returns. With zero mean, GARCH and GJR-GARCH require varying absolute shocks. Zero-mean GJR-GARCH requires both signs before the final return.
+   * @param spec - Variance model "garch" (default), "gjr_garch" for asymmetric variance or "egarch", shock distribution "normal" (default) or standardized "student_t" with fitted degrees of freedom in (2, 500], and mean "zero" (default) or "constant".
    * @returns Fitted coefficients, standard errors (null at active constraints or unresolved curvature), one-period variance history in squared input units, standardized residuals, likelihood and next-period variance.
+   * @throws TypeError - The specification is not a plain object or a numeric series is neither a number array nor a Float64Array.
    * @throws Error - Throws for invalid settings, insufficient data, nonfinite observations, failed optimization or numerical failure.
+   * @see Bollerslev (1986). Generalized autoregressive conditional heteroskedasticity. https://doi.org/10.1016/0304-4076(86)90063-1
+   * @see Glosten, Jagannathan and Runkle (1993). On the Relation between the Expected Value and the Volatility of the Nominal Excess Return on Stocks. https://doi.org/10.1111/j.1540-6261.1993.tb05128.x
+   * @see Nelson (1991). Conditional Heteroskedasticity in Asset Returns: A New Approach. https://doi.org/10.2307/2938260
    */
   readonly garch: typeof wasm.garch;
   /**
    * Forecast expected conditional variance and its square root at fixed fitted parameters.
-   * @param fit - Stored GARCH or EGARCH result through the forecast origin, in the desired observation units.
-   * @param spec - Positive horizon in observation periods and unsigned 32-bit seed. Multi-step EGARCH uses 999 simulated forward paths unless simulations specifies another count of at least two.
+   * @param fit - Complete result of garch through the forecast origin for GARCH, GJR-GARCH or EGARCH. Variances use squared return units.
+   * @param spec - Positive horizon in observation periods, unsigned 32-bit seed including zero and `simulations` of at least two (default 999), even for analytic forecasts. Only multi-step EGARCH uses the requested paths, with at most 100 million period-path pairs. For Student-t EGARCH, multi-step forecasts require alpha + abs(gamma) at most zero.
    * @returns One variance and unannualized volatility per future period, with the simulation path count (zero for analytical forecasts).
+   * @throws TypeError - The fit and forecast specification must both be plain objects.
    * @throws Error - Throws for inconsistent fits, invalid settings, nonexistent requested moments, excessive work or numerical failure.
+   * @see Bollerslev (1986). Generalized autoregressive conditional heteroskedasticity. https://doi.org/10.1016/0304-4076(86)90063-1
+   * @see Nelson (1991). Conditional Heteroskedasticity in Asset Returns: A New Approach. https://doi.org/10.2307/2938260
    */
   readonly volatilityForecast: typeof wasm.volatilityForecast;
   /**
@@ -5579,56 +6172,75 @@ export interface EconNamespace {
    * @param actual - Consecutive nonoverlapping realized decimal returns or currency P&L, oldest first, with losses negative.
    * @param valueAtRisk - Signed lower quantile forecasts frozen before each corresponding outcome, in the same units. Only outcomes strictly below the forecast count as breaches.
    * @param es - Matching signed expected shortfalls at or below each VaR, or null to omit joint calibration.
-   * @param spec - Confidence strictly between 0.5 and 1 and optional Bartlett bandwidth in periods for joint calibration (default zero).
+   * @param spec - Confidence strictly between 0.5 and 1 and nonnegative Bartlett bandwidth below sample size for joint calibration (default zero).
    * @returns Breach and transition counts, severity, Kupiec and Christoffersen tests and joint calibration. Unidentified tests report a reason and null probability.
+   * @throws TypeError - The specification is not a plain object or a numeric series is neither a number array nor a Float64Array.
    * @throws Error - Throws for nonfinite or mismatched data, inconsistent tail forecasts, invalid settings or numerical failure.
+   * @see Kupiec (1995). Techniques for Verifying the Accuracy of Risk Measurement Models. https://doi.org/10.3905/jod.1995.407942
+   * @see Christoffersen (1998). Evaluating Interval Forecasts. https://doi.org/10.2307/2527341
+   * @see Nolde and Ziegel (2017). Elicitability and backtesting: Perspectives for banking regulation. https://doi.org/10.1214/17-AOAS1041
    */
   readonly riskBacktest: typeof wasm.riskBacktest;
   /**
    * Replay rolling, expanding or externally supplied one-period risk forecasts and backtest them.
    * @param actual - Signed decimal returns or currency P&L in chronological period order with losses negative, including the initial estimation window.
-   * @param spec - Consecutive period ordinals, initial window size, optional expanding flag (default false), confidence in (0.5, 1), calibration bandwidth (default zero) and historical, GARCH or external forecasts. External issue periods must precede their targets.
-   * @returns Dated attempts with a breached flag (true strictly below VaR, false for ties or higher outcomes, absent or null on failure), failure reasons and backtest results without bridging failed dates.
+   * @param spec - Consecutive period ordinals, confidence in (0.5, 1) and first target periods[window]. Set model to "historical" with window at least one, {garch: GarchSpec} with at least twelve, or {external: forecasts} with zero or more warm-up rows. Leave at least one target. Set expanding to grow the window (default false and required false for external forecasts). External submissions require unique targets, issued before period, signed var and es at or below var for all forecasts or none. Missing submissions count as failures. Bartlett bandwidth defaults to zero and must be below the target count.
+   * @returns Dated attempts with a breached flag (true strictly below VaR, false for ties or higher outcomes, absent or null on failure), failure reasons and backtest results without bridging failed dates. The backtest is null if every attempt fails.
+   * @throws TypeError - The specification is not a plain object or a numeric series is neither a number array nor a Float64Array.
    * @throws Error - Throws for invalid calendars, look-ahead forecasts, nonfinite observations, incompatible settings, excessive work or numerical failure.
+   * @see Christoffersen (1998). Evaluating Interval Forecasts. https://doi.org/10.2307/2527341
+   * @see Bollerslev (1986). Generalized autoregressive conditional heteroskedasticity. https://doi.org/10.1016/0304-4076(86)90063-1
    */
   readonly riskReplay: typeof wasm.riskReplay;
   /**
    * Fit an unrestricted vector autoregression and compute recursive shock responses.
-   * @param x - Chronological finite rows or a flat row-major buffer with one column per series in the declared order.
-   * @param spec - Series names, positive lag order, intercept choice and positive forecast horizon H.
-   * @returns Equation-major coefficients, historical contributions, Granger tests, stability, forecasts and variance shares at 1 through H and responses at 0 through H.
+   * @param x - Consecutive, equally spaced rows of finite observations, oldest first, or a flat row-major buffer. Supply one column per series in the declared order.
+   * @param spec - Unique names in recursive Cholesky shock order, positive lags per equation, intercept flag for equation constants and positive forecast horizon H in periods. After lag trimming each equation needs at least as many residual degrees of freedom as series.
+   * @returns Equation-major coefficients with optional intercept then lag blocks, innovation covariance divided by fitted dates, history and Granger tests. Forecasts and decimal variance shares cover 1 through H. Responses use period, response, shock order from 0 through H. Check stable before interpreting long horizons.
+   * @throws TypeError - Pass `x` as numeric rows or a flat buffer and `spec` as a plain object.
    * @throws Error - Throws for malformed data, insufficient sample, rank loss, invalid covariance or numerical failure.
+   * @see Lütkepohl (2005). New Introduction to Multiple Time Series Analysis. https://doi.org/10.1007/978-3-540-27752-1
    */
   readonly var: typeof wasm.econVar;
   /**
    * Compare candidate VAR orders using the same estimation dates for every lag order.
    * @param x - Finite ordered series as chronological rows or a flat row-major buffer, one column per name.
-   * @param spec - Series names and intercept flag. The positive lag count sets the maximum candidate order. Supply a positive horizon as for var.
-   * @returns Common observation count, AIC, HQ and BIC choices and criterion values for every candidate.
+   * @param spec - Unique names in column order and intercept flag for separate equation constants. Compare orders one through lags after dropping the first lags response dates for every fit. A positive horizon is required but has no effect on selection.
+   * @returns Common observation count, AIC, HQ and BIC choices and scores by increasing order. Exact ties favour the smaller order.
+   * @throws TypeError - Pass `x` as numeric rows or a flat buffer and `spec` as a plain object.
    * @throws Error - Throws for malformed series, too few dates, singular candidate fits or numerical failure.
+   * @see Pfaff (2008). VAR, SVAR and SVEC Models: Implementation Within R Package vars. https://www.jstatsoft.org/article/view/v027i04
    */
   readonly selectLags: typeof wasm.selectLags;
   /**
    * Estimate conditional ARIMA dynamics and forecast in the original series units.
    * @param y - Finite, evenly spaced levels, oldest first.
-   * @param spec - AR, difference and MA orders, intercept choice and forecast horizon. Set select_p for BIC order selection with zero MA order.
-   * @returns Coefficients including positive-sign MA terms, innovations, stability diagnostics, order criteria, forecasts and their variances.
-   * @throws Error - Throws for invalid orders, short samples, nonstationary or noninvertible fits, or numerical failure.
+   * @param spec - Nonnegative AR order p and MA order q, differencing order d from zero through two, intercept for the differenced equation and positive forecast horizon in periods. Condition on the first p differenced observations with earlier shocks zero. Set select_p to true with q zero to choose the stationary order from zero through p minimizing BIC on common response dates.
+   * @returns Optional constant then AR and positive-sign MA coefficients in lag order, innovations from zero-based row d + requested p, order criteria and stability diagnostics. Forecasts are in levels, with variances in squared original units conditional on fixed parameters.
+   * @throws TypeError - Pass `y` as a numeric vector and `spec` as a plain object.
+   * @throws Error - Throws for invalid orders or horizon, insufficient residual degrees of freedom, unidentified fits, no stationary invertible solution or failed estimation.
+   * @see Hyndman and Athanasopoulos (2021). Forecasting: Principles and Practice. https://otexts.com/fpp3/arima.html
+   * @see R Core Team. ARIMA Modelling of Time Series. https://stat.ethz.ch/R-manual/R-devel/library/stats/html/arima.html
    */
   readonly arima: typeof wasm.arima;
   /**
    * Filter and smooth a linear Gaussian state-space model with fixed parameters.
-   * @param y - Flat date-major observations with one value per series per date. Use null for a missing measurement.
-   * @param spec - Initial state moments, transition and measurement matrices in row-major order, offsets, noise covariances and forecast horizon.
-   * @returns Date-major predicted, filtered and smoothed states, observation forecasts, covariance arrays and Gaussian log likelihood.
-   * @throws Error - Throws for invalid dimensions, nonfinite observations or parameters, invalid covariances or numerical failure.
+   * @param y - One or more flat chronological blocks of m measurements, finite when present. Use explicit nulls for missing entries, retaining a whole block of nulls for an unobserved date. A Float64Array requires complete observations.
+   * @param spec - initial_mean at the first observation defines k states and observation_offset defines m series. Supply k state offsets, a k by k transition and m by k observation loadings. Initial and process covariances are k by k, measurement covariance is m by m. Use symmetric positive semidefinite covariances in products of coordinate units. Flatten matrices by row. Set horizon to the number of future periods, or zero for no forecasts.
+   * @returns Date-major predictions, filtered states and full-sample smoothed states, with covariance blocks, observation forecasts including measurement noise and observed-data log likelihood. Only observed cells enter the update. Entirely missing dates still advance the clock.
+   * @throws TypeError - Pass `y` as a numeric vector and `spec` as a plain object.
+   * @throws Error - Throws for invalid dimensions, nonfinite observations or parameters, invalid model covariances, singular observed innovation covariance or failed conditioning.
+   * @see Kalman (1960). A New Approach to Linear Filtering and Prediction Problems. https://doi.org/10.1115/1.3662552
+   * @see Rauch, Tung and Striebel (1965). Maximum likelihood estimates of linear dynamic systems. https://doi.org/10.2514/3.3166
    */
   readonly kalman: typeof wasm.kalman;
   /**
    * Solve a sector input-output system and trace demand and cost shocks.
-   * @param spec - Supply unique sectors, nonnegative transactions with suppliers in rows and purchasers in columns, and final_demand by supplier in the same monetary unit. Omitted output and value_added are derived from the margins. Use demand_shock or named_demand_shock for changes in table units. Fixed output changes replace the corresponding demand equations. Omitted shocks are zero. Supply cost_shock and tax_shock as additive decimal changes per unit of output. Optional household_consumption requires income and requests closed multipliers.
+   * @param spec - Supply unique sectors, nonnegative transactions with suppliers in rows and purchasers in columns, and final_demand by supplier in the same monetary unit. Omitted output and value_added are derived from the margins. Use demand_shock or named_demand_shock for changes in table units. Fixed output changes replace the corresponding demand equations and exclude a demand shock for those sectors. Omitted shocks are zero. Supply cost_shock and tax_shock as additive decimal changes per unit of output. Optional household_consumption requires income and requests closed multipliers.
    * @returns Sector accounts, multipliers and quantity changes in sector order. leontief_price_change applies the transposed Leontief inverse to the combined cost and tax shock. ghosh_price_change applies the Ghosh inverse to that same vector. Both are changes from unit prices. ghosh_value_change is in monetary units. network.domar_weights divide sector sales by total value added. network.domar_concentration sums their squares and can exceed one. network.downstreamness gives the open output multiplier, zero for inactive sectors.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid labels, shapes, flows or shocks, inconsistent margins, activity in a zero-output sector, nonpositive aggregate value added, an unproductive system, excessive workspace or numerical failure.
+   * @see Miller and Blair (2022). Input–Output Analysis: Foundations and Extensions. https://doi.org/10.1017/9781108676212
    * @example
    * ```ts
    * const prices = econ.leontief({
@@ -5645,23 +6257,31 @@ export interface EconNamespace {
   readonly leontief: typeof wasm.leontief;
   /**
    * Balance a transaction table by nonnegative RAS or sign-preserving GRAS.
-   * @param spec - Supplier and purchaser labels, transaction rows, direct margins or fixed accounts in a common unit, scaling rule, tolerance and iteration limit.
+   * @param spec - Supply sectors in supplier row order and columns in purchaser order (default sectors). For rectangular transactions give row_targets and column_targets in table units. For square transactions in common order, alternatively set accounts with output, final_demand and value_added and omit targets. Choose ras (default) for nonnegative flows or gras to preserve signs. Zeros stay zero. Relative tolerance in (0, 1) defaults to 1e-10 and positive max_iterations to 1,000 complete sweeps.
    * @returns Balanced transactions and convergence diagnostics in sector order. With fixed accounts, table contains an IoSpec with the adjusted transactions and supplied margins. Direct row and column targets leave table null. Subsequent analyses apply their own sign restrictions.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid dimensions, inconsistent totals, infeasible margins or an unsuccessful iteration.
+   * @see Robinson, Cattaneo and El-Said (2001). Updating and Estimating a Social Accounting Matrix Using Cross Entropy Methods. https://doi.org/10.1080/09535310120026247
+   * @see Lenzen, Wood and Gallego (2007). Some Comments on the GRAS Method. https://doi.org/10.1080/09535310701698613
+   * @see Temurshoev, Miller and Bouwmeester (2013). A Note on the GRAS Method. https://doi.org/10.1080/09535314.2012.746645
    */
   readonly balance: typeof wasm.balance;
   /**
    * Split changes in sector output into technology and final-demand contributions.
-   * @param spec - Two input-output tables with matching sectors, units and valuation. Use additive changes by default or choose multiplicative ratios.
-   * @returns Output changes and contributions from technology and final demand in base-period sector order.
-   * @throws Error - Throws for invalid tables, incompatible sector labels, a singular system or numerical failure.
+   * @param spec - Balanced base and current tables matched by sector label. Supply metadata for both or neither, with matching region, units, valuation and account labels and increasing years. The additive method switches technology and final_demand by default. To split spending and product mix replace final_demand in factors with level and mix. For a destination split include destination and supply breakdown with matching sector-by-use demand matrices. The multiplicative method requires unsplit demand and positive output at each switch.
+   * @returns Gross output levels, change and contributions in base sector order from the forward and reverse switches. Additive effects sum in table units. Multiplicative effects multiply to the current-to-base ratio. The residual reports change less this sum or product.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for incompatible accounts, invalid factor sets, inconsistent demand breakdowns, nonpositive ratio paths or failed reconciliation.
+   * @see Dietzenbacher and Los (1998). Structural Decomposition Techniques: Sense and Sensitivity. https://doi.org/10.1080/09535319800000023
    */
   readonly decompose: typeof wasm.decompose;
   /**
    * Aggregate regional accounts and split intermediate and final trade by origin and destination.
    * @param spec - Supply table with supplier rows, purchaser columns and final-use columns by destination and category in one monetary unit. Optional region_map and industry_map apply once before coefficients are computed. Unmapped labels stay unchanged. Optional extraction names post-aggregation regions, mode complete, backward, forward or partial and removal share in (0, 1]. Complete extraction requires one.
    * @returns Aggregated table, global accounts including requested extraction losses, and source-major blocks with zero-based sector and use indices. Trade matrices have source rows, destination columns and zero domestic trade. Domestic sales remain in the diagonal blocks. Regions follow first producer appearance.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for inconsistent margins, unknown labels, inactive extraction regions, invalid shares, an unproductive system, excessive workspace or numerical failure.
+   * @see Miller and Blair (2022). Input–Output Analysis: Foundations and Extensions. https://doi.org/10.1017/9781108676212
    * @example
    * ```ts
    * const table = {
@@ -5688,23 +6308,31 @@ export interface EconNamespace {
   readonly regional: typeof wasm.regional;
   /**
    * Trace physical flows through production and final consumption across regions.
-   * @param spec - Supply a balanced regional table and one or more named satellites. Each satellite has its own physical unit, signed production flows by sector and direct flows by final use. Optional region_map and industry_map aggregate flows before computing intensities. Optional demand_shock adds monetary changes by supplier row and final-use column with direct flows fixed. For a later period supply current with matching labels and units. The default polar decomposition switches intensity, technology and final_demand. To split final demand, replace it with level, mix and destination in the requested factors order.
+   * @param spec - Supply a balanced regional table and one or more named satellites. Each satellite has its own physical unit, signed production flows by sector and direct flows by final use. Optional region_map and industry_map aggregate flows before computing intensities. Optional demand_shock adds monetary changes by supplier row and final-use column with direct flows fixed. For a later period supply current with matching labels and units. The default polar decomposition switches intensity, technology and final_demand. To split final demand, replace it with level, mix and destination in the requested factors order. This requires positive spending for each use.
    * @returns Aggregated table, region and industry labels and accounts in satellite order. Each account gives physical intensities and multipliers per monetary unit, embodied flows, territorial and consumption totals including direct use, and any demand impact and two-period contributions.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for incompatible dimensions, labels or units, invalid aggregation, production flows at inactive sectors, negative shocked demand, unsupported factor orders, excessive workspace or failed reconciliation.
+   * @see Stadler (2021). Pymrio – A Python Based Multi-Regional Input-Output Analysis Toolbox. https://doi.org/10.5334/jors.251
+   * @see Pymrio. account equations. https://pymrio.readthedocs.io/en/latest/math.html
+   * @see Dietzenbacher and Los (1998). Structural Decomposition Techniques: Sense and Sensitivity. https://doi.org/10.1080/09535319800000023
    */
   readonly footprint: typeof wasm.footprint;
   /**
    * Trace domestic and foreign content in one region's gross exports.
    * @param spec - Supply a balanced regional table with nonnegative supplier-by-purchaser transactions and destination-labelled final sales in one monetary unit. Set exporter to an exact production region label, including for a region without exports.
-   * @returns Gross exports, domestic and foreign content, returning value, pure double counting and the nine Koopman–Wang–Wei terms in equation (36) order, with industry contributions in input order. Amounts use table units. Shares are decimals, absent for zero exports. Combined forward and backward participation can exceed one.
+   * @returns Gross exports, domestic and foreign content, returning value, pure double counting and the nine Koopman–Wang–Wei terms in equation (36) order, with industry contributions in input order. Amounts use table units. Shares are decimals or null for zero exports. Combined forward and backward participation can exceed one.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for an unknown exporter, invalid accounts, an unproductive system, excessive workspace or failed export reconciliation.
+   * @see Koopman, Wang and Wei (2012). Tracing Value-Added and Double Counting in Gross Exports. https://www.nber.org/papers/w18579
    */
   readonly valueChain: typeof wasm.valueChain;
   /**
    * Solve selected unit demand or unit cost responses from sparse technical coefficients.
-   * @param spec - Supply distinct sectors and positive coefficients per unit of purchaser output, each with zero-based supplier and purchaser indices. Omit zero entries. Select distinct zero-based columns or omit for all. Set transpose for the price dual and aggregate_only to omit sector values. Supply a positive block_size for simultaneous solves. Optional groups label sectors for summation and default to one total.
-   * @returns Responses in requested column order, each with group totals in first-appearance order. Sector values follow the input order and are omitted for aggregate_only. Residuals are per group for dual aggregation and per column otherwise. Diagnostics include factor entries, fill and estimated workspace bytes.
+   * @param spec - Supply distinct sectors and positive coefficients per unit of purchaser output, each with zero-based supplier and purchaser indices. Omit zero entries. Select distinct zero-based columns or omit for all. Set transpose for the price dual and aggregate_only to omit sector values. Supply block_size from 1 through 4,294,967,295 for simultaneous solves. Optional groups label sectors for summation and default to one total.
+   * @returns Responses in requested column order, each with group totals in first-appearance order. Sector values follow the input order and form an empty array for aggregate_only. Residuals are per group for dual aggregation and per column otherwise. Diagnostics include factor entries, fill and estimated workspace bytes.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid labels, duplicate coordinates, invalid indices, nonpositive entries, an unproductive system, excessive work or storage, or failed residual checks.
+   * @see Berman and Plemmons (1994). Nonnegative Matrices in the Mathematical Sciences. https://doi.org/10.1137/1.9781611971262
    * @example
    * ```ts
    * const requirements = econ.sparseIo({
@@ -5722,9 +6350,11 @@ export interface EconNamespace {
   readonly sparseIo: typeof wasm.sparseIo;
   /**
    * List official input-output releases or verify supplied files against pinned digests.
-   * @param spec - Filter by provider (oecd_icio, wiod, exiobase_pxp, exiobase_ixi or gloria), release string and calendar year. Supply all three for file verification. Each file needs a safe name, bytes as integers from 0 to 255, a lowercase SHA-256 digest in sha256, source and licence. Pass existing manifests as cache. Set replace to true to allow changed content or provenance for the same provider, release, year and name. Use empty files and cache arrays for a catalogue query.
+   * @param spec - Filter by provider (oecd_icio, wiod, exiobase_pxp, exiobase_ixi or gloria), release string and calendar year. Supply all three for file verification. Each file needs a safe name, bytes as integers from 0 to 255, a lowercase SHA-256 digest in sha256, source and licence. Pass existing manifests as cache. Set replace to true to allow changed content or provenance for the same provider, release, year and name. Use empty files and cache arrays and replace false for a catalogue query.
    * @returns Matching releases with year ranges and URLs, the complete updated manifest and names reused without changes. This call performs no network requests or filesystem writes.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for unavailable releases or years, unsafe names, invalid metadata, digest mismatches or conflicting cache entries.
+   * @see Yamano, Alsamawi, Webb, Cimper, Zürcher and Chiapin Pechansky (2023). Development of the OECD Inter Country Input-Output Database 2023. https://doi.org/10.1787/5a5d0665-en
    * @example
    * ```ts
    * const catalogue = econ.ioCatalogue({
@@ -5737,9 +6367,11 @@ export interface EconNamespace {
   readonly ioCatalogue: typeof wasm.ioCatalogue;
   /**
    * Read an input-output table from supplied file bytes and derive balanced sector accounts.
-   * @param spec - Supply the entire file in bytes as an array of integers from 0 to 255, optional hexadecimal sha256, metadata with year, source, unit and valuation, and format csv, tsv, text, xlsx or xls. Select an outer ZIP member by safe path. A workbook with multiple sheets requires a sheet selector with kind "name" or "index" and the exact name or zero-based position in value. Layout generic expects a headerless rectangle with sectors labelling supplier rows and purchaser columns and uses labelling the final columns. Set zero_non_numeric only for a generic workbook to replace nonnumeric cells. Layout wiod2013 or an oecd_icio object with release and merge_subdivisions reads labels from the file.
+   * @param spec - Supply the entire file (up to 128 MiB) in bytes as an array of integers from 0 to 255, optional 64-digit hexadecimal sha256, metadata with year, source, unit and valuation, and format csv, tsv, text, xlsx or xls. Select an outer ZIP member by safe path. A workbook with multiple sheets requires a sheet selector with kind "name" or "index" and the exact name or zero-based position in value. Layout generic expects a headerless rectangle with sectors labelling supplier rows and purchaser columns and uses labelling the final columns. Set zero_non_numeric only for a generic workbook to replace nonnumeric cells. Layout wiod2013 or an oecd_icio object with release 2016, 2018, 2021 or 2023 and merge_subdivisions reads labels from the file.
    * @returns Regional table, national accounts with final uses combined, digest of the original bytes, selected member and sheet, applied layout, substitutions with one-based cell addresses and sector residuals in table units. sales_rounding subtracts intermediate and final sales from output. purchase_rounding subtracts purchases and primary inputs from output.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for empty or excessive inputs, unsafe or ambiguous selections, digest mismatch, malformed files, unsupported layouts or inconsistent labels, dimensions or margins.
+   * @see Yamano, Alsamawi, Webb, Cimper, Zürcher and Chiapin Pechansky (2023). Development of the OECD Inter Country Input-Output Database 2023. https://doi.org/10.1787/5a5d0665-en
    * @example
    * ```ts
    * const file = econ.readIo({
@@ -5759,9 +6391,11 @@ export interface EconNamespace {
   readonly readIo: typeof wasm.readIo;
   /**
    * Inspect signed flows and inconsistent margins before repairing an input-output table.
-   * @param spec - Supply the original bytes as integers from 0 to 255, optional hexadecimal sha256, metadata including year and monetary units and format csv, tsv, text, xls or xlsx. Select a ZIP member by exact path and a worksheet by name or zero-based index. Layout generic needs sectors in supplier and purchaser order and uses for the final columns. Only a generic workbook permits zero_non_numeric substitution. Layouts wiod2013 and oecd_icio infer labels. Set merge_subdivisions to false to retain the original OECD axes.
+   * @param spec - Supply up to 128 MiB of original bytes as integers from 0 to 255, optional 64-digit hexadecimal sha256, metadata including year and monetary units and format csv, tsv, text, xls or xlsx. Select a ZIP member by exact path and a worksheet by name or zero-based index. Layout generic needs sectors in supplier and purchaser order and uses for the final columns. Only a generic workbook permits zero_non_numeric substitution. Layouts wiod2013 and oecd_icio infer labels. Set merge_subdivisions to false to retain the original OECD axes.
    * @returns Regional table in source units, digest, selections, applied layout and substitutions. The output vector uses the reported sales column, then the bottom output row, then total sales. Value added is reported or derived without clipping. sales_rounding subtracts sales from output. purchase_rounding subtracts purchases and primary inputs from the separate purchase_output row when present, otherwise from output. Missing purchase_output is null. Use readIo for validated accounts.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for malformed or excessive inputs, digest mismatch, ambiguous selection, invalid years, labels, dimensions or numeric fields, subdivision merging or numerical overflow.
+   * @see United Nations (2018). Handbook on Supply, Use and Input-Output Tables with Extensions and Applications. https://unstats.un.org/unsd/nationalaccount/capdev/resources/details?resourceid=36&resourcetype=handbook
    * @example
    * ```ts
    * const inspection = econ.inspectIo({
@@ -5781,9 +6415,11 @@ export interface EconNamespace {
   readonly inspectIo: typeof wasm.inspectIo;
   /**
    * Clear product and factor markets in a CES production network at fixed nominal GDP.
-   * @param spec - Supply balanced table accounts without linear scenarios. Sector and household elasticities are nonnegative and default to one. Optional intermediate_elasticity adds an inner CES nest by sector. Benchmark markups are price over cost ratios of at least one, default one. Factors default to a single input. Use categories for common factor shares summing to one or payments for sector-by-factor amounts excluding profits. Supply natural log changes in productivity and markup_shocks by sector and endowments by factor, default zero. Set adjust_negative to true to replace negative flows with zero before validation. Choose newton (default) or fixed_point for prices. Log tolerance must be positive and at most 1e-4 (default 1e-10). Each loop defaults to 200 iterations.
+   * @param spec - Supply a balanced table with positive sector outputs and positive aggregate final expenditure. Omit shocks in the table, extraction and household_consumption. Sector and household elasticities are nonnegative and default to one. Optional intermediate_elasticity adds an inner CES nest by sector. Benchmark markups are price over cost ratios of at least one, default one. Factors default to a single input. Use categories for common factor shares summing to one or payments for sector-by-factor amounts excluding profits. Supply natural log changes in productivity and markup_shocks by sector and endowments by factor, default zero. Set adjust_negative to true to replace negative transactions and final sales with zero before balance checks. Choose newton (default) or fixed_point for prices. Log tolerance must be positive and at most 1e-4 (default 1e-10). Each loop defaults to 200 iterations.
    * @returns Relative prices and wages, sales, quantities at benchmark prices, profits, cost and spending shares, nominal and real GDP in table units, the price index, factor residuals, accepted iterations and any flow adjustments.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for incompatible accounts, invalid elasticities or factor payments, an unproductive network, excessive work, singular systems or failed market clearing.
+   * @see Baqaee and Farhi (2017). Productivity and Misallocation in General Equilibrium. https://www.nber.org/papers/w24007
    * @example
    * ```ts
    * const network = {
@@ -5798,23 +6434,31 @@ export interface EconNamespace {
   readonly networkEquilibrium: typeof wasm.networkEquilibrium;
   /**
    * Measure price incidence, aggregate output responses and the cost of benchmark markups.
-   * @param spec - Supply a CES network with natural log shocks and one or more finite scales multiplying all shocks together. For the central difference check supply a positive step whose square is at least Number.EPSILON. Central checks clear markets to at most 1e-13 and small steps amplify roundoff in curvature. Set full to true to include derivatives by primitive, ordered by sector productivity, factor endowment and sector markup.
+   * @param spec - Supply a CES network with natural log shocks and one or more finite scales multiplying all shocks together. Zero recovers the benchmark and negative scales reverse all shocks. For the central difference check supply a positive step whose square is finite and at least Number.EPSILON. Central checks clear markets to at most 1e-13 and small steps amplify roundoff in curvature. Set full to true to include derivatives by primitive, ordered by sector productivity, factor endowment and sector markup.
    * @returns Revenue and cost Domar weights, price and wage responses, technology, supply and allocation effects, directional derivatives and solved log real GDP changes in scale order. The adjustments list records replacements of negative benchmark flows at calibration. The output gap compares efficient and observed log real GDP. The Harberger approximation uses efficient-point curvature. Full results add the gradient, analytical and central difference Hessians and price and wage Jacobians.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid accounts or shock settings, excessive work or storage, singular derivatives or failed equilibrium solves.
+   * @see Baqaee and Farhi (2017). The Macroeconomic Impact of Microeconomic Shocks: Beyond Hulten’s Theorem. https://www.nber.org/papers/w23145
+   * @see Baqaee and Farhi (2017). Productivity and Misallocation in General Equilibrium. https://www.nber.org/papers/w24007
    */
   readonly incidence: typeof wasm.incidence;
   /**
    * Solve a linear backward-looking equilibrium and simulate its shock paths.
-   * @param spec - Variable and shock names, row-major system matrices, constant, optional initial conditions, date-major innovations and horizon including impact.
-   * @returns Steady state, transition and impact matrices, impulse responses, simulated levels and solution diagnostics.
-   * @throws Error - Throws for incompatible shapes or labels, nonfinite inputs, an unsolvable system or an unrepresentable result.
+   * @param spec - For n named variables and k named shocks supply the invertible n by n current matrix on the left and lagged (n by n), constant (n entries) and loadings (n by k) on the right. Flatten matrices by row. Initial levels default to steady state. Supply chronological innovations in blocks of k or [] to skip simulation. The positive response horizon includes impact and is independent of the simulation length.
+   * @returns Steady state, transition and impact matrices, unit-shock deviations in period, variable, shock order and simulated levels excluding the initial state.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for conflicting shapes or labels, nonfinite inputs, singular current coefficients, transition radius at least 1 minus 1e-10 or an unresolved solution.
+   * @see Sargent and Stachurski. Linear State Space Models. https://python.quantecon.org/linear_models.html
    */
   readonly equilibrium: typeof wasm.equilibrium;
   /**
    * Solve a finite discounted Markov decision problem by policy, value or Anderson-accelerated value iteration.
-   * @param spec - State and action labels, state-major rewards and feasibility, transitions ordered by state, action and next state, discount in [0,1), positive tolerance and iteration limit. Use policy_iteration, value_iteration or anderson. Anderson accepts an extrapolation only when it improves the Bellman residual.
-   * @returns State values, zero-based optimal action indices, induced transition matrix and convergence diagnostics.
+   * @param spec - Unique state and action labels, finite one-period rewards and feasible flags flattened by state then action. Order transitions by state, action and next state. Feasible rows must sum to one within 1e-12 and remain contractive after discounting. Infeasible rows must be zero. Supply discount in [0, 1), positive residual tolerance in reward units and positive max_iterations. Choose policy_iteration, value_iteration or anderson. Anderson accepts extrapolation only if the Bellman residual improves.
+   * @returns Discounted values, zero-based greedy action indices by state, induced row-major transition matrix, iteration count and maximum absolute Bellman residual. Exact ties favour the first available maximizing action.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid dimensions, infeasible states, invalid transition probabilities or convergence failure.
+   * @see QuantEcon. Discrete Dynamic Programming. https://quanteconpy.readthedocs.io/en/stable/markov/ddp.html
+   * @see Walker and Ni (2011). Anderson Acceleration for Fixed-Point Iterations. https://doi.org/10.1137/10078356X
    * @example
    * ```ts
    * const fit = econ.bellman({
@@ -5829,9 +6473,11 @@ export interface EconNamespace {
   readonly bellman: typeof wasm.bellman;
   /**
    * Verify or solve a dated structural model and differentiate each residual at equilibrium.
-   * @param spec - Declare variables with unique names, finite initial levels, optional strict lower and upper bounds and positive scale (default one). Optional shocks name innovations and parameters give fixed values with the same bound convention. Supply one scalar residual per unknown across equations, dependency-ordered blocks and agents. Each residual is postfix, with operands constant, parameter, lag, current, lead or shock followed by add, sub, mul, div, neg, log, exp or a constant pow. Optional grids supply point and integrate. The expect operator conditions on public continuations or a named distribution of hidden shocks. Agent objectives net of information costs generate discounted conditions and may include additional laws. Solver defaults to newton, with analytic verification and trust_region also available. Positive tolerance and max_iterations default to 1e-10 and 100. Missing data are rejected.
+   * @param spec - Declare variables with unique names, finite initial levels, optional strict lower and upper bounds and positive scale (default one). Optional shocks name innovations and parameters give fixed values with the same bound convention. Supply one scalar residual per unknown across equations, dependency-ordered blocks and agents. Each residual is postfix, with operands constant, parameter, lag, current, lead or shock followed by add, sub, mul, div, neg, log, exp or a constant pow. Optional grids supply point and integrate. Use expect with public for known shocks or with a named information set for hidden shocks. Agent objectives net of information costs generate discounted conditions and may include additional laws. Choose newton (default) or trust_region for the solver. Use analytic to verify supplied levels without updating them. Positive scaled residual tolerance and max_iterations default to 1e-10 and 100. Missing data are rejected.
    * @returns Equilibrium levels, labelled residuals, source references, sparsity, iteration and storage diagnostics. Raw lag, current, lead and static Jacobians are flat row-major square matrices. Innovation derivatives have one column per shock.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for undeclared symbols, invalid expressions or bounds, an inconsistent system or failure to find an equilibrium.
+   * @see Schmitt-Grohé and Uribe (2004). Solving dynamic general equilibrium models using a second-order approximation to the policy function. https://doi.org/10.1016/S0165-1889(03)00043-5
    * @example
    * ```ts
    * const fit = econ.steadyState({
@@ -5854,9 +6500,13 @@ export interface EconNamespace {
   readonly steadyState: typeof wasm.steadyState;
   /**
    * Solve the linear rational expectations system at a checked equilibrium.
-   * @param spec - Supply a dated model with white innovations. Choose klein (default), sims or blanchard_kahn as method and optionally permute lagged names in state_order. The reduce flag omits inactive lag columns by default. The boundary option sets a sensitivity band around unit modulus (default 1e-8 in (0,1)) and tolerance bounds normalized residuals (default 1e-9 in (0,1e-4]).
-   * @returns Levels in declaration order, root and rank diagnostics and equilibrium status. Unique graphs include row-major transition on deviations, impact per unit innovation and propagation of anticipated future deviations. Marginal policies do not have stationary moments.
+   * @param spec - Supply a dated model with white innovations. Choose klein (default), sims or blanchard_kahn as method and optionally supply state_order with each variable having a nonzero lag derivative exactly once (default declaration order). Set reduce to false to keep inactive lag columns. The boundary field sets a sensitivity band around unit modulus (default 1e-8 in (0,1)) and tolerance bounds normalized residuals (default 1e-9 in (0,1e-4]).
+   * @returns Levels in declaration order, root and rank diagnostics and equilibrium status. A successful call may return diagnostics alone. Only unique graphs supply row-major transition and anticipation matrices in model variable order and an impact matrix with shocks in columns. Marginal policies lack stationary moments.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid state ordering or solver controls, a failed equilibrium solve or a numerical factorization failure.
+   * @see Blanchard and Kahn (1980). The Solution of Linear Difference Models under Rational Expectations. https://doi.org/10.2307/1912186
+   * @see Klein (2000). Using the generalized Schur form to solve a multivariate linear rational expectations model. https://www.sciencedirect.com/science/article/abs/pii/S0165188999000457
+   * @see Sims (2002). Solving Linear Rational Expectations Models. https://doi.org/10.1023/A:1020517101123
    * @example
    * ```ts
    * const fit = econ.solvePolicy({
@@ -5881,9 +6531,11 @@ export interface EconNamespace {
   readonly solvePolicy: typeof wasm.solvePolicy;
   /**
    * Simulate a solved structural model and attribute its history and forecast uncertainty to named shocks.
-   * @param spec - Supply policy containing a checked model, a positive horizon including impact and optional innovations (date by shock in unit innovation scales), initial levels in declaration order and equally long ordered integer dates. Omit initial to start at equilibrium and dates for zero-based time.
-   * @returns Variable and shock labels, levels by date, flat row-major impulse responses and cumulative variance shares by horizon, variable and shock, initial deviations and per-shock history by date, conditional forecast levels and stationary covariance when defined.
+   * @param spec - Supply policy with a unique solution and at least one named shock, a positive horizon including impact and optional innovations (one row per date, one column per shock in standard deviation units). Empty innovations give no history. Set initial to pre-sample levels in variable order or omit for equilibrium. Supply strictly increasing integer dates, one per row, or omit dates for zero-based time. Each row advances the model one period regardless of gaps in date labels.
+   * @returns Steady-state levels, simulated levels by date and forecasts at leads one through horizon. Responses from impact and variance shares from one step are flat in horizon, variable, shock order. A share is null at zero variance. History separates initial deviations from shock contributions. Only stationary policies include unconditional covariance.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for misaligned dates or shock paths, an invalid horizon, an unresolved policy or numerical overflow.
+   * @see Sims (1980). Macroeconomics and Reality. https://doi.org/10.2307/1912017
    * @example
    * ```ts
    * const fit = econ.dynamics({
@@ -5912,9 +6564,11 @@ export interface EconNamespace {
   readonly dynamics: typeof wasm.dynamics;
   /**
    * Test whether observations identify unit structural shocks and measure finite-lag VAR response distortion.
-   * @param spec - Supply a stationary policy, unique observable names drawn from its variables, positive horizon starting on impact and positive lags for the population VAR. Set differences for first differences, subset_size for exhaustive rankings of a fixed size, and optional nonnegative measurement_variance by observable. An empty observation set diagnoses complete loss.
+   * @param spec - Supply a stationary policy, unique observable names drawn from its variables, positive horizon starting on impact and positive lags for the population VAR. Use levels by default or set differences to true for first differences. Optional measurement_variance adds independent noise after differencing, one nonnegative variance in squared measurement units per observable. Omit for noiseless observations. Set positive subset_size to rank all subsets of that size (at most 2,048 subsets). An empty observation set diagnoses complete loss.
    * @returns Reduced ABCD representation, transmission-zero moduli where identified, innovation covariance, shock information shares by lead and ranked subsets. Includes VAR and recursive responses for full-rank projections and flags unresolved or lost recovery.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for unknown or duplicated observations, invalid variances or lag orders, nonstationarity or numerical failure.
+   * @see Fernández-Villaverde, Rubio-Ramírez, Sargent and Watson (2007). ABCs (and Ds) of Understanding VARs. https://doi.org/10.1257/aer.97.3.1021
    * @example
    * ```ts
    * const fit = econ.recoverability({
@@ -5942,9 +6596,11 @@ export interface EconNamespace {
   readonly recoverability: typeof wasm.recoverability;
   /**
    * Solve second or third order stochastic policies and simulate pruned responses with common shocks.
-   * @param spec - Supply a policy with a checked model, order 2 or 3, nonnegative innovation standard deviation scale (default one), optional initial lag deviations (default zero), impulse in standard deviations by shock, positive horizon including impact, positive paths and unsigned 32-bit seed. Optional standard innovations in flat path, date, shock order replace the random draws.
+   * @param spec - Supply a policy with a checked model, order 2 or 3, nonnegative innovation standard deviation scale (default one), optional initial lag deviations (default zero), impulse in standard deviations by shock, positive horizon including impact, a positive count of paired paths and unsigned 32-bit seed. Supply paths × horizon × shock_count standard innovations in flat path, date, shock order or omit innovations for independent normal draws from the seed.
    * @returns Ordinary monomial coefficients on lag deviations and scaled shocks, variance corrections, stationary mean levels and covariance through the requested order when defined, first baseline path by order, simulated levels and average paired response in date by variable order.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid order, inconsistent innovation dimensions, an unresolved policy or a singular higher-order system.
+   * @see Schmitt-Grohé and Uribe (2001 draft). Solving Dynamic General Equilibrium Models Using a Second-Order Approximation to the Policy Function. https://faculty.wcas.northwestern.edu/lchrist/papers/perturbation.pdf
    * @example
    * ```ts
    * const fit = econ.perturbation({
@@ -5974,9 +6630,12 @@ export interface EconNamespace {
   readonly perturbation: typeof wasm.perturbation;
   /**
    * Solve an Epstein–Zin endowment economy with long-run growth news and price real and nominal bonds by Gaussian quadrature.
-   * @param spec - Set discount in (0,1), positive risk_aversion and elasticity, per-period decimal mean_growth and inflation, nonnegative growth_volatility, news_volatility and inflation_volatility, and growth persistence strictly between -1 and 1. Choose odd growth_points of at least three or exactly one without news. Optional volatility specifies log-scale persistence, positive innovation and odd points of at least three. Inflation loads on predictable growth via inflation_loading and on growth and news shocks via inflation_growth and inflation_news. Supply finite equity leverage, positive periods and annualization, quadrature order 5, 7, 10, 15 or 20, positive tolerance and max_iterations.
+   * @param spec - Set discount in (0,1), positive risk_aversion and elasticity, mean_growth and inflation as per-period log changes in consumption and prices, nonnegative growth_volatility, news_volatility and inflation_volatility, and growth persistence strictly between -1 and 1. Choose odd growth_points of at least three or exactly one without news. Optional volatility specifies index persistence in (-1,1), positive innovation and odd points of at least three, scaling growth risks by exp(tanh(index)). Inflation loads on predictable growth via inflation_loading and on growth and news shocks via inflation_growth and inflation_news. Supply finite leverage as the exponent on gross consumption growth, positive periods as maximum maturity and annualization as periods per year, quadrature order 5, 7, 10, 15 or 20, positive tolerance and max_iterations.
    * @returns Deterministic and risky utility per unit consumption, continuation values and certainty equivalents in growth-fastest order, quadrature kernels, conditional one-period moments, real and nominal prices, annual continuous decimal yields and term premia for maturities one to periods, and recursion diagnostics. Sharpe ratio is null for constant equity returns.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid preferences, incompatible grids, nonpositive consumption or failure of the value recursion.
+   * @see Epstein and Zin (1989). Substitution, Risk Aversion, and the Temporal Behavior of Consumption and Asset Returns: A Theoretical Framework. https://people.bu.edu/lepstein/files-research/EZ1989.pdf
+   * @see Backus, Routledge and Zin (2009 draft). The cyclical component of US asset returns. https://pages.stern.nyu.edu/~dbackus/GE_asset_pricing/Zin_lausanne/BRZ_returns_latest.pdf
    * @example
    * ```ts
    * const fit = econ.recursiveUtility({
@@ -5992,9 +6651,11 @@ export interface EconNamespace {
   readonly recursiveUtility: typeof wasm.recursiveUtility;
   /**
    * Solve dated structural transitions with anticipated innovations, surprises and optional complementarity bounds.
-   * @param spec - Supply a checked model, positive horizon and method perfect_foresight, occ_bin or complementarity. Each optional shock names a shock, a signed innovation value, a zero-based impact date inside the path and an announced date no later than impact. Each bound pairs one variable with an equation and a lower or upper level. Residuals must be nonnegative at floors and nonpositive at ceilings. Use complementarity for nonlinear bounds. Initial lag and fixed terminal lead use variable order and default to steady state, except that OccBin defaults to a stable slack policy at the terminal lead. OccBin requires return_to_slack of at least one final period, default one. Optional guess gives nonlinear starting levels by date. Tolerance defaults to 1e-8 and max_iterations to 100 per announcement.
+   * @param spec - Supply a checked model, positive horizon and method perfect_foresight, occ_bin or complementarity. Each optional shock names a shock, a signed innovation value, a zero-based impact date inside the path and an announced date no later than impact. Each bound pairs one variable with an equation and a lower or upper level. Residuals must be nonnegative at floors and nonpositive at ceilings. Use perfect_foresight without bounds and complementarity for nonlinear paths with bounds. Initial lag and fixed terminal lead use variable order and default to steady state, except that OccBin defaults to a stable slack policy at the terminal lead. OccBin requires a strictly slack steady state and return_to_slack from one through horizon (default one). Supply guess as starting levels by date only for nonlinear methods. Set tolerance in (0, 1) and positive max_iterations per announcement, defaulting to 1e-8 and 100.
    * @returns Levels, expected leads and raw and multiplier-adjusted residuals by date, active dates by bound, lower and upper multipliers by date and bound, iteration counts, complementarity and terminal errors.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid dates or bounds, inconsistent equations, cycling regimes or failure to converge within the horizon.
+   * @see Guerrieri and Iacoviello (2014). OccBin: A Toolkit for Solving Dynamic Models With Occasionally Binding Constraints Easily. https://www.federalreserve.gov/econres/feds/occbin-a-toolkit-for-solving-dynamic-models-with-occasionally-binding-constraints-easily.htm
    * @example
    * ```ts
    * const fit = econ.transitionPath({
@@ -6021,9 +6682,11 @@ export interface EconNamespace {
   readonly transitionPath: typeof wasm.transitionPath;
   /**
    * Find a local constrained optimum using sparse interior-point quadratic subproblems.
-   * @param spec - Supply unique variable names, matching finite initial levels and a scalar postfix objective using current variables, constants and model arithmetic. Optional bounds specify a variable and a lower or upper level. Optional constraints specify a label, postfix formula and a lower or upper level. Equal bounds impose equality. The absolute tolerance defaults to 1e-8 and max_iterations to 100.
-   * @returns Candidate levels in variable order, objective, constraint values, bound and constraint multipliers, feasibility, stationarity and complementarity diagnostics. A local solution does not certify global optimality.
+   * @param spec - Supply unique variable names, matching finite initial levels and a scalar postfix objective using current variables, constants and model arithmetic. Optional bounds specify a variable and a lower or upper level. Optional constraints specify a label, postfix formula and a lower or upper level. Equal bounds impose equality. Set tolerance in (0, 1) for absolute residuals and max_iterations to a positive limit. Defaults are 1e-8 and 100.
+   * @returns Locally optimal levels and bound multipliers in variable order, objective, constraint values and multipliers in constraint order, maximum feasibility violation, stationarity and complementarity residuals. A local solution does not certify global optimality.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for malformed expressions, inconsistent bounds, an infeasible subproblem or failed convergence.
+   * @see Goulart and Chen (2024). Clarabel: An interior-point solver for conic programs with quadratic objectives. https://arxiv.org/abs/2405.12762
    * @example
    * ```ts
    * const fit = econ.constrainedMinimum({
@@ -6038,9 +6701,12 @@ export interface EconNamespace {
   readonly constrainedMinimum: typeof wasm.constrainedMinimum;
   /**
    * Solve joint sovereign borrowing, default and lender pricing with exclusion and stochastic re-entry.
-   * @param spec - Supply strictly increasing positive income levels, a square row-stochastic transition matrix, positive default_output no greater than income and a strictly increasing nonnegative face-value debt grid starting at zero. Set discount and reentry in (0,1) and (0,1] respectively, positive CRRA risk_aversion, nonnegative per-period decimal rate, maturity in (0,1], nonnegative coupon on unmatured claims, recovery in [0,1] on scheduled service and nonnegative lender_risk on log income. Choose method discrete, interpolated, chatterjee_eyigungor with positive width for the half-range of the uniform repayment shock, or taste_shocks with positive debt_scale and default_scale. Set price damping in (0,1], positive absolute tolerance and max_iterations. Optional simulation supplies periods, burn_in, before, after, seed (0 to 2^53-1), and initial_income and initial_debt as zero-based indices.
-   * @returns Income by debt tables of values, prices, policies, default probabilities, issuance revenue, decimal per-period yield spreads, convergence diagnostics and optional simulated default event averages. Undefined conditional choices and yields are null.
+   * @param spec - Supply strictly increasing positive income levels, a square row-stochastic transition matrix, positive default_output no greater than income and a strictly increasing nonnegative face-value debt grid starting at zero. Set discount and reentry in (0,1) and (0,1] respectively, positive CRRA risk_aversion, nonnegative per-period decimal rate, maturity in (0,1], nonnegative coupon on unmatured claims, recovery in [0,1] on scheduled service and nonnegative lender_risk on log income. Choose method discrete, interpolated, a chatterjee_eyigungor object with a positive uniform shock half-width (width), or a taste_shocks object with positive debt_scale and default_scale. Set price damping in (0,1], positive absolute tolerance and max_iterations. Optional simulation uses zero-based initial_income and initial_debt indices and seed from zero through 2^53 - 1. After discarding burn_in observations, periods must cover the default date plus before and after counts.
+   * @returns Income rows and debt columns. Values and default probabilities use inherited debt, while prices and issuance revenue use promised next debt. Conditional mean next debt is null without repayment and per-period decimal yield spreads are null at zero prices. Includes convergence diagnostics and optional simulated event averages.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid probabilities, debt grids or preferences, oversized simulations or failure of the price or policy iteration.
+   * @see Arellano (2008). Default Risk and Income Fluctuations in Emerging Economies. https://doi.org/10.1257/aer.98.3.690
+   * @see Chatterjee and Eyigungor (2012). Maturity, Indebtedness, and Default Risk. https://doi.org/10.1257/aer.102.6.2674
    * @example
    * ```ts
    * const fit = econ.sovereignDefault({
@@ -6057,9 +6723,11 @@ export interface EconNamespace {
   readonly sovereignDefault: typeof wasm.sovereignDefault;
   /**
    * Solve a discounted continuous decision problem by Chebyshev collocation and damped Newton updates.
-   * @param spec - Supply unique state and shock names, one control name, one finite increasing pair of bounds per state and a finite increasing control_bounds pair. Each term of reward or a transition row has a finite coefficient and nonnegative integer powers in states, control, then independent standard normal shocks order. Use one transition row per state. Provide discount in [0,1), grid tensor with degrees or smolyak with anisotropic budgets in orders (one positive integer per state), quadrature order 5, 7, 10, 15 or 20 per shock, positive tolerance and max_iterations, interior probe rows and optional adaptive_refinements (Smolyak only). Optional impulse supplies initial levels, shock increments and common paths in draw, time, shock order.
-   * @returns Physical nodes, polynomial indices, policy and value coefficients, standard normal rule, probe estimates, off-grid Euler and Bellman diagnostics, domain escapes, refinements and optional common-path impulse responses.
+   * @param spec - Supply unique state and shock names, one control name, one finite increasing pair of bounds per state and a finite increasing control_bounds pair. Each term of reward or a transition row has a finite coefficient and nonnegative integer powers in states, control, then independent standard normal shocks order. Use one transition row per state. Provide discount in [0,1), grid tensor with degrees 1–12 or smolyak with directional levels 1–5 in orders (one per state, at most 256 grid nodes), quadrature order 5, 7, 10, 15 or 20 per shock (at most 1,024 joint nodes), positive tolerance and max_iterations, interior probe rows and optional adaptive_refinements (Smolyak only). Optional impulse supplies initial levels, shock increments and common paths in draw, time, shock order.
+   * @returns Physical nodes, Chebyshev powers and coefficients, quadrature diagnostics, raw probe estimates, refinement history and optional paired impulse responses. Check accurate for the off-grid Euler and Bellman tolerances. The domain_escapes field counts transitions requiring extrapolation.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for inconsistent polynomial dimensions, unsupported quadrature, oversized grids, a singular basis or failed convergence.
+   * @see Judd, Maliar, Maliar and Valero (2013). Smolyak Method for Solving Dynamic Economic Models: Lagrange Interpolation, Anisotropic Grid and Adaptive Domain. https://doi.org/10.3386/w19326
    * @example
    * ```ts
    * const fit = econ.collocation({
@@ -6082,9 +6750,13 @@ export interface EconNamespace {
   readonly collocation: typeof wasm.collocation;
   /**
    * Estimate a stationary structural model with missing Gaussian measurements and test local identification.
-   * @param spec - Supply model declarations, observables with weighted variable terms (negative shift for lags, positive for conditional expectations), and date-by-observable data with null for missing cells. Offsets, trends, independent error standard deviations and demeaning default to zero or off. Optional shock_scales must cover all innovations, otherwise use unit shocks. Free parameters use declared bounds. Default evaluate uses supplied values. maximum_likelihood and posterior_mode optimize natural densities. Posterior modes and optional random_walk, hmc or nuts sampling require proper labelled priors.
-   * @returns Natural parameter values, likelihood, score, curvature, rank and policy derivatives, innovation diagnostics, smoothed levels and standardized shocks, initial and shock contributions, plus requested posterior, evidence and predictive diagnostics.
+   * @param spec - Supply model declarations, observables with weighted variable terms (negative shift for lags, positive for conditional expectations), and date-by-observable data with null for missing cells. Entire dates may be missing, but every column needs a finite observation. Offsets, trends, independent error standard deviations and demeaning default to zero or off. Optional shock_scales must cover all innovations, otherwise use unit shocks. List 1–32 distinct free parameters in output order under the model bounds. Omit parameters only for evaluation without sampling or tempering. Set method to evaluate (default), maximum_likelihood or posterior_mode. Posterior modes and optional sampling require proper labelled priors. Supply sampler with chain settings, positive step_size and a kernel of random_walk, hmc with 1 to 1024 leapfrog steps, or nuts with max_depth from 1 to 10. Bridge and Geweke evidence require movement in every chain and at least 20 retained draws. The bridge requires feasible prior support and convergence. Geweke also requires all prior draws feasible and a usable reference distribution. Optional tempering runs adaptive sequential Monte Carlo from the continuous prior. Supply at least two particles, positive max_stages, ess_fraction in (0, 1), positive proposal step_size, unsigned 32-bit seed and retain to select whether to include final draws.
+   * @returns Natural parameter values, likelihood, score, curvature, rank and policy derivatives, innovation diagnostics, smoothed levels and standardized shocks, initial and shock contributions, plus requested posterior, evidence and predictive diagnostics. The optional tempered result includes posterior means, log evidence, likelihood powers, effective sample sizes and move rates by stage.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid measurements, innovation scales or priors, a failed policy solve or an unresolved estimation problem.
+   * @see Kalman (1960). A New Approach to Linear Filtering and Prediction Problems. https://doi.org/10.1115/1.3662552
+   * @see Rauch, Tung and Striebel (1965). Maximum likelihood estimates of linear dynamic systems. https://doi.org/10.2514/3.3166
+   * @see Herbst and Schorfheide (2014). Sequential Monte Carlo Sampling for DSGE Models. https://doi.org/10.1002/jae.2397
    * @example
    * ```ts
    * const fit = econ.estimateModel({
@@ -6113,9 +6785,11 @@ export interface EconNamespace {
   readonly estimateModel: typeof wasm.estimateModel;
   /**
    * Estimate structural parameters by weighted impulse, autocovariance and simulated moment matching.
-   * @param spec - Supply a stationary model, one to 32 unique parameter labels with initial values and optional open bounds in the model, ordered targets and a symmetric positive definite weight matrix in target order. Each target has a kind, variable and empirical value. Use impulse with a shock label, horizon starting at zero and strictly positive scale in innovation standard deviations. Use autocovariance or simulated_covariance with other and nonnegative lag. Use simulated_moment with integer power one to four. Simulated targets require common draws in date by shock order and optional burn (default zero). Missing observations and rank deficiency fail.
+   * @param spec - Supply a stationary model, one to 32 unique parameter labels with initial values and optional open bounds in the model, at least one target per free parameter in total and a symmetric positive definite weight matrix in target order. Each target has a kind, variable and empirical value. Use impulse with a shock label, horizon starting at zero and strictly positive scale in innovation standard deviations. Use autocovariance or simulated_covariance with other and nonnegative lag. Use simulated_moment with integer power one to four. For simulated targets supply common unit innovations in date by shock order. Omit draws otherwise. Discard burn initial rows (default zero), retaining at least one row and two overlapping rows per simulated covariance. Targets must be complete and identify all free parameters locally.
    * @returns Parameter estimates, fitted moments, fitted minus empirical residuals, weighted loss, target sensitivities, weighted singular values, numerical rank and iteration count.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for missing or incompatible targets, invalid weights, rank deficiency or optimization failure.
+   * @see Christiano, Eichenbaum and Evans (2005). Nominal Rigidities and the Dynamic Effects of a Shock to Monetary Policy. https://doi.org/10.1086/426038
    * @example
    * ```ts
    * const fit = econ.matchModel({
@@ -6143,9 +6817,11 @@ export interface EconNamespace {
   readonly matchModel: typeof wasm.matchModel;
   /**
    * Estimate a hierarchical DSGE-VAR and identify shocks by the structural impact rotation.
-   * @param spec - Supply a stationary model, ordered variables with one series per independent unit shock, complete date by series data in steady-state deviations, positive lags, optional intercept (default false) and horizons for the last response date, counting from zero. Each prior point supplies positive mass and optional parameters by label. A positive strength times the usable date count gives the prior sample size. Subtract the regressor count to obtain prior degrees of freedom, which must exceed the series count minus one. Posterior degrees must exceed the series count plus one. Omit strength for exact population restrictions.
+   * @param spec - Supply a stationary model, ordered variables with one series per independent unit shock, complete equally spaced observations in steady-state deviations (one row per date), positive lags below the row count, optional intercept (default false) and horizons giving the last response period (zero is impact). For p lags the first p rows condition the likelihood. Each point in the nonempty prior supplies positive mass and optional parameters by label. A positive strength times the usable date count gives the prior sample size. Subtract the regressor count to obtain prior degrees of freedom, which must exceed the series count minus one. Posterior degrees must exceed the series count plus one. Omit strength for exact population restrictions.
    * @returns Integrated log evidence, highest-mass zero-based index, conditional population moments, orthogonal rotations, posterior probabilities, coefficient and covariance means, root diagnostics and responses at conditional means. Averaged responses are flat by horizon, variable and shock.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for misaligned data, inadmissible prior strength or masses, nonstationarity or a singular posterior system.
+   * @see Del Negro and Schorfheide (2004). Priors from General Equilibrium Models for VARs. https://doi.org/10.1111/j.1468-2354.2004.00139.x
    * @example
    * ```ts
    * const fit = econ.dsgeVar({
@@ -6173,9 +6849,11 @@ export interface EconNamespace {
   readonly dsgeVar: typeof wasm.dsgeVar;
   /**
    * Estimate a structural policy's bootstrap log likelihood and filter its observed level.
-   * @param spec - Provide calibrated policies with positive prior masses summing to one and matching variable and shock axes. Choose order 1, 2 or 3, a positive shock scale, initial deviations in variable order, a named observable, consecutive levels with missing dates allowed and a positive Gaussian measurement standard deviation in level units. Supply at least two particles, a resampling fraction in (0,1] and a nonnegative 32-bit seed. Use one model and replica, equal initial and maximum counts, no screening and temperatures [1].
+   * @param spec - Provide one calibrated policy with unit prior mass. Choose order 1–3, a positive shock scale, one initial deviation per variable in declaration order, a named observable, consecutive observations in levels (null advances the state without a measurement update) and positive measurement_std in level units. At least one observation must be present. Supply at least two particles, resample_fraction in (0, 1] and an unsigned 32-bit PCG64 seed. Set replicates to one, max_particles equal to particles, delayed_acceptance to false and temperatures to [1.0]. The resampling fraction sets the effective sample size threshold relative to particle count.
    * @returns Log evidence, posterior probabilities in model order, prior overlap, an effective sample size warning and per-stage predicted and filtered levels, state and parameter effective sample sizes, counts and acceptance diagnostics.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for incompatible particle counts, invalid observation scales, a failed policy solve or degenerate weights.
+   * @see Gordon, Salmond and Smith (1993). Novel approach to nonlinear/non-Gaussian Bayesian state estimation. https://doi.org/10.1049/ip-f-2.1993.0015
    * @example
    * ```ts
    * const spec: Parameters<typeof econ.particleFilter>[0] = {
@@ -6214,9 +6892,12 @@ export interface EconNamespace {
   readonly particleFilter: typeof wasm.particleFilter;
   /**
    * Solve saving on an asset grid and propagate household income risk and employment across dates.
-   * @param spec - Supply increasing grid endpoints as hard asset bounds, positive income by state, a current-by-next transition matrix, discount factor beta, positive risk_aversion and a decimal net rate. Optional initial mass selects an invariant mixture. Supply market for bond or capital clearing, search for two-state matching, refinements for adaptive grids, inputs with horizon for sequence derivatives and shocks in levels for a transition path.
+   * @param spec - Supply at least two strictly increasing asset nodes in goods whose endpoints are hard limits, positive income by state, a current-by-next probability matrix, beta in (0, 1), positive risk_aversion and a decimal net real rate above -1 within the clearing bracket if supplied. Optional initial mass by state and asset selects an invariant mixture. Supply market for bond or capital clearing and search for matching with unemployed then employed states. Set refinements from zero to twelve and horizon to the number of derivative dates. Both default to zero. Supply distinct inputs exactly when horizon is positive. Choose from rate, transfer, wage, finding, separation and productivity as appropriate for the market. The derivative step is at least 1e-9 in level units (default 1e-5). Optional shocks are additive level changes announced together before date zero. With a nonempty path, set curvature_step to at least 1e-6 to request second-order responses along it.
    * @returns Stationary policies and probability mass by income and asset, aggregate assets and consumption, equilibrium and numerical diagnostics, optional employment outcomes, Jacobians by output and input dates, and dated aggregates.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid grids, infeasible consumption, malformed income transitions or failure of the policy or market solver.
+   * @see Carroll (2005). The Method of Endogenous Gridpoints for Solving Dynamic Stochastic Optimization Problems. https://doi.org/10.3386/t0309
+   * @see Auclert, Bardóczy, Rognlie and Straub (2019). Using the Sequence-Space Jacobian to Solve and Estimate Heterogeneous-Agent Models. https://doi.org/10.3386/w26123
    * @example
    * ```ts
    * const fit = econ.household({
@@ -6230,9 +6911,11 @@ export interface EconNamespace {
   readonly household: typeof wasm.household;
   /**
    * Solve annuitized finite-age pension reform or a perpetual-youth saddle path with public debt.
-   * @param spec - Supply kind life_cycle with economy containing age survival probabilities ending at zero, worker efficiencies through retirement, payroll tax fractions by date, positive capital bounds and CRRA preferences and production inputs. For kind youth, supply instantaneous mortality, public debt, ordered stationary brackets, an explicit root index for multiple candidates, times and nominal policy shifts.
+   * @param spec - Set kind to life_cycle or youth and supply the corresponding economy. For life_cycle, specify age survival probabilities in (0, 1] until a final zero, positive efficiencies for working ages followed by at least one retired age, initial_tax and a nonempty taxes path in [0, 1) whose last rate persists, positive capital bounds, risk aversion and production parameters. For youth, supply a nonnegative mortality hazard, nonnegative real debt per person, ordered disjoint capital brackets, a zero-based root index for multiple candidates, strictly increasing nonnegative times and a nominal policy shift per time in instantaneous rate units.
    * @returns For life_cycle, age masses, initial and terminal steady states and reform accounts in date order. For youth, stationary capital roots, saddle eigenvalues and the stable consumption and capital path with real, nominal and annuity rates.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid demographics or policy paths, ambiguous steady states, invalid brackets or failed convergence.
+   * @see Blanchard (1984). Debt, Deficits and Finite Horizons. https://doi.org/10.3386/w1389
    * @example
    * ```ts
    * const fit = econ.cohorts({
@@ -6252,9 +6935,11 @@ export interface EconNamespace {
   readonly cohorts: typeof wasm.cohorts;
   /**
    * Solve continuous-time log-utility saving with Poisson income, sparse upwind policies and forward probability flows.
-   * @param spec - Supply increasing liquid assets, positive income efficiencies and a row generator in inverse time units. Choose a fixed-price or Cobb-Douglas market. An optional illiquid grid adds costly transfers. Productivity multipliers by date specify a temporary production shock, with equal positive time steps and a return to baseline.
+   * @param spec - Supply at least two strictly increasing liquid assets in consumption units, positive labor efficiencies, a square income generator with nonnegative off-diagonal intensities and zero row sums, and a positive instantaneous discount rate. Set market kind to fixed for a net real rate and wage, or production for Cobb-Douglas technology and capital bounds. An optional illiquid grid adds costly transfers. Under production, shocks are positive productivity multipliers for successive intervals of length step. Omit for steady state. Supply positive step in generator time units even for a stationary solve, positive max_iterations, tolerance in [1e-14, 1e-4] and boundary_tolerance in (0, 0.1] for truncation and terminal mass errors.
    * @returns Grid weights, stationary household values, consumption, asset drifts, probability mass, income margins, clearing and boundary diagnostics and optional transition results. State order runs from income to illiquid to liquid, with liquid fastest.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid asset grids or generators, inconsistent markets, excessive boundary errors or failed convergence.
+   * @see Achdou, Han, Lasry, Lions and Moll (2017). Income and Wealth Distribution in Macroeconomics: A Continuous-Time Approach. https://doi.org/10.3386/w23732
    * @example
    * ```ts
    * const fit = econ.continuousEconomy({
@@ -6273,9 +6958,11 @@ export interface EconNamespace {
   readonly continuousEconomy: typeof wasm.continuousEconomy;
   /**
    * Solve Gaussian attention, dispersed and sticky expectations, or forecast-revision regressions.
-   * @param spec - Choose method gaussian, dynamic, strategic, household, sticky, dispersed, estimate or revisions. Supply square nested covariance and loss matrices in state order. Gaussian budgets accept nonnegative bits per period, a price per nat or full revelation. Omit transition for one decision. For estimate, supply solved systems with the same observables. Use chronological measurements and matched outturns for forecast revisions.
-   * @returns The selected method and its solution. Gaussian results include posterior covariance, consensus gain, marginal price and individual state system. Exact revelation has no finite bit count. Moving-average results report equilibrium residuals and a separate truncation flag. Estimation returns log likelihoods and the zero-based index of the first maximizing system.
+   * @param spec - Choose method gaussian, dynamic, strategic, household, sticky, dispersed, estimate or revisions. For gaussian, use square nested prior and loss matrices in state order. Set budget to full for exact revelation or supply a single bits or price field for nonnegative capacity per period or cost per nat. Omit transition for one decision. For dynamic, supply chronological regimes with a persistent last regime. Strategic blocks share a budget and household types have individual budgets. For sticky and dispersed, horizon counts the impact period and observations, if present, must be complete. For estimate, supply solved systems with identical observable order and units and chronological observations with null for missing cells. For revisions, pair realized, current and previous by target date with a nonnegative HAC lag.
+   * @returns The selected method and its solution. Gaussian results include posterior covariance, consensus gain, marginal price and individual state system. Exact revelation has no finite bit count. Moving-average results report equilibrium residuals and a separate truncation flag. Estimation returns log likelihoods in input order and the first maximizing index, starting at zero.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for incompatible covariance matrices, invalid information budgets, misaligned measurements or an unresolved solution.
+   * @see Maćkowiak, Matějka and Wiederholt (2023). Rational Inattention: A Review. https://doi.org/10.1257/jel.20211524
    * @example
    * ```ts
    * const fit = econ.information({
@@ -6290,9 +6977,13 @@ export interface EconNamespace {
   readonly information: typeof wasm.information;
   /**
    * Project dated policy shifts onto causal responses or enforce a linear policy rule.
-   * @param spec - Supply integer decision and vintage (no later than decision), consecutive forecast dates starting one period later, outcome and instrument labels, one physical unit per instrument, a date-major baseline and unit response rows or a fitted source. Optional lower and upper bounds use instrument units. The default objective minimizes squared deviations from zero.
+   * @param spec - Supply integer decision and vintage (no later than decision), a permutation of consecutive forecast dates beginning at decision + 1, outcome and instrument labels, one physical unit per instrument and a flat baseline in the supplied date order with outcomes varying fastest. Provide one response row per dated outcome with instruments in columns. Alternatively supply source with one key (policy, household, identified or local) and its matching model or fit. Supply one implementation date per instrument or omit implementation to use decision + 1 for all instruments. Optional lower and upper bounds use instrument units. The default loss minimizes squared deviations from zero. Override the target and symmetric weights with a per-period discount in (0, 1] or supply rule equations and set exact to require zero implementation error. Use draws or bank for uncertainty, never both. Supply comparison to test spanning or interval to bound responses while holding shifts fixed. Use chronological revisions to track policy changes.
    * @returns Optimal shifts, projected path, loss, rank, signed implementation errors, active bounds and optional posterior, model-bank, Wold and revision diagnostics in the input order.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for future vintages, mismatched dates or units, infeasible restrictions or numerical failure.
+   * @see Wolf and McKay (2022). What Can Time-Series Regressions Tell Us About Policy Counterfactuals?. https://www.nber.org/papers/w30358
+   * @see Barnichon and Mesters (2023). A Sufficient Statistics Approach for Macro Policy. https://doi.org/10.1257/aer.20220581
+   * @see Caravello, McKay and Wolf (2024). Evaluating Monetary Policy Counterfactuals: When Do We Need Structural Models?. https://www.nber.org/papers/w32988
    * @example
    * ```ts
    * const fit = econ.counterfactual({
@@ -6310,23 +7001,32 @@ export interface EconNamespace {
   readonly counterfactual: typeof wasm.counterfactual;
   /**
    * Update a finite prior over structural policies by nested sequential Monte Carlo.
-   * @param spec - Provide calibrated policies with positive prior masses summing to one and matching variable and shock axes. Choose order 1, 2 or 3, a positive shock scale, initial deviations in variable order, a named observable, consecutive levels with missing dates allowed and a positive Gaussian measurement standard deviation in level units. Supply at least two particles, a resampling fraction in (0,1] and a nonnegative 32-bit seed. Supply positive replicas per model and temperatures [1]. A higher maximum count enables adaptive state particle doubling and likelihood-ratio exchange. Delayed acceptance screens proposals by the zero-shock path. See particleFilter for a shared example.
-   * @returns Log evidence, posterior probabilities in model order, prior overlap, an effective sample size warning and per-stage predicted and filtered levels, state and parameter effective sample sizes, counts and acceptance diagnostics.
+   * @param spec - Provide calibrated policies with positive prior masses summing to one and matching variable and shock axes. Choose order 1–3, a positive shock scale, one initial deviation per variable in declaration order, a named observable, consecutive observations in levels (null advances the state without a measurement update) and positive measurement_std for Gaussian noise in level units. At least one observation must be present. Supply at least two particles, resample_fraction in (0, 1], an unsigned 32-bit PCG64 seed, positive replicates per model and temperatures [1.0]. Set max_particles to particles or more. A higher maximum enables adaptive particle doubling and likelihood-ratio exchange. Set delayed_acceptance to true to screen proposals using the zero-shock path. The resampling fraction sets the effective sample size threshold relative to particle count.
+   * @returns Log evidence, posterior probabilities in model order, prior overlap, an effective sample size warning and per-stage predicted and filtered levels, state and parameter effective sample sizes, counts and acceptance diagnostics. Reported state ESS follows any exchange. Reliability also depends on pre-exchange ESS. The last stage skips outer resampling and mutation. See particleFilter for a shared example.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid prior masses, counts or replica settings, incompatible model axes or degenerate state or parameter weights.
+   * @see Chopin, Jacob and Papaspiliopoulos (2013). SMC²: an efficient algorithm for sequential analysis of state space models. https://doi.org/10.1111/j.1467-9868.2012.01046.x
    */
   readonly smcSquared: typeof wasm.smcSquared;
   /**
    * Temper structural bootstrap likelihood estimates on the space of model calibrations and filter draws.
-   * @param spec - Provide calibrated policies with positive prior masses summing to one and matching variable and shock axes. Choose order 1, 2 or 3, a positive shock scale, initial deviations in variable order, a named observable, consecutive levels with missing dates allowed and a positive Gaussian measurement standard deviation in level units. Supply at least two particles, a resampling fraction in (0,1] and a nonnegative 32-bit seed. Supply positive replicas per model, equal initial and maximum counts and strictly increasing temperatures ending at one. Optional delayed acceptance screens proposals by the zero-shock path. See particleFilter for a shared example.
-   * @returns Log evidence, posterior probabilities in model order, prior overlap, an effective sample size warning and per-stage predicted and filtered levels, state and parameter effective sample sizes, counts and acceptance diagnostics.
+   * @param spec - Provide calibrated policies with positive prior masses summing to one and matching variable and shock axes. Choose order 1–3, a positive shock scale, one initial deviation per variable in declaration order, a named observable, consecutive observations in levels (null advances the state without a measurement update) and positive measurement_std for Gaussian noise in level units. At least one observation must be present. Supply at least two particles, resample_fraction in (0, 1], an unsigned 32-bit PCG64 seed, positive replicates per model and strictly increasing positive temperatures ending at one. Set max_particles equal to particles and delayed_acceptance to true to screen proposals using the zero-shock path or false to skip screening. The resampling fraction sets the effective sample size threshold relative to particle count.
+   * @returns Log evidence, posterior probabilities in model order, prior overlap, an effective sample size warning and per-stage predicted and filtered levels, state and parameter effective sample sizes, counts and acceptance diagnostics. Each stage applies a new power to the full sample. The final stage leaves the updated outer weights in place without resampling or mutation. See particleFilter for a shared example.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid temperatures, incompatible particle counts or model axes, a failed policy solve or degenerate weights.
+   * @see Herbst and Schorfheide (2014). Sequential Monte Carlo Sampling for DSGE Models. https://doi.org/10.1002/jae.2397
    */
   readonly temperedSmc: typeof wasm.temperedSmc;
   /**
    * Fit a wealth density, project household dynamics, estimate a capital law or audit recursive forecasts.
-   * @param spec - Choose a method. For density, supply increasing asset bounds, a mean followed by centered moments and positive quadrature segments. For reiter, supply a fixed-grid household, positive rank and horizon and a transfer impulse. For krusell_smith, supply a production household, aggregate capital grid, log productivity states and Markov transition, zero-based training and audit paths, burn_in, tolerance and max_iterations. For den_haan, supply positive initial capital, a log productivity path, positive subsequent reference levels and coefficients in intercept, log capital and productivity order.
-   * @returns Density coefficients and moments, distribution and wealth responses, estimated capital law and diagnostics or recursive capital forecasts and absolute log errors in percent, according to the method.
+   * @param spec - Set method to density for increasing asset bounds, a mean followed by centered moments through at most order six and a positive quadrature segment count. For reiter, supply a household on a fixed grid, positive rank and horizon, a transfer impulse in goods and optionally two to six conditional moments per income. For krusell_smith, supply a production household, capital grid, log productivity states and Markov transition, zero-based training and audit paths, burn_in, tolerance in (0, 0.001] and positive max_iterations. For den_haan, supply positive initial capital, log productivity by date, one positive reference capital level per forecast date and coefficients in intercept, log capital and productivity order. Forecasts use the previous prediction after the first date. Both household methods require a stationary baseline with zero refinements, zero baseline horizon, no search and no shocks. Include a firm if specifying a market.
+   * @returns The method tag identifies the result. Density returns coefficients and moments, Reiter returns distribution and wealth responses, Krusell–Smith returns the estimated law and diagnostics, and Den Haan returns recursive forecasts and absolute log errors in percent.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for incompatible moments, invalid paths, nonpositive capital, a singular projection or convergence failure.
+   * @see Winberry (2018). A method for solving and estimating heterogeneous agent macro models. https://doi.org/10.3982/QE740
+   * @see Reiter (2009). Solving heterogeneous-agent models by projection and perturbation. https://doi.org/10.1016/j.jedc.2008.08.010
+   * @see Krusell and Smith (1998). Income and Wealth Heterogeneity in the Macroeconomy. https://doi.org/10.1086/250034
+   * @see Den Haan (2010). Assessing the accuracy of the aggregate law of motion in models with heterogeneous agents. https://doi.org/10.1016/j.jedc.2008.12.009
    * @example
    * ```ts
    * const fit = econ.aggregateLaw({
@@ -6339,9 +7039,11 @@ export interface EconNamespace {
   readonly aggregateLaw: typeof wasm.aggregateLaw;
   /**
    * Recover a balanced Ho–Kalman state-space system from impulse responses or household Jacobians.
-   * @param spec - Set source.responses to unique input and output labels and one finite row-major output-by-input block per date, starting at impact. Alternatively use source.household.jacobians for date-zero consumption and asset news. Supply positive block_rows and block_columns with at least their sum plus one response dates, a relative singular-value tolerance in (0,1) and an optional positive order up to numerical rank. Optional inference supplies date-major y, aligned observed flags, nonnegative shock_variances and measurement_variances in squared units by label, stationary true for a stable prior or false for a known zero initial state and a nonnegative forecast horizon.
-   * @returns Labels, retained order, rank, singular values, row-major transition, impact, observation and direct matrices, reconstructed responses, maximum absolute error and optional Gaussian likelihood, filtered states and forecasts.
+   * @param spec - Set source to an object with one key. For responses, supply unique inputs and outputs and a list of responses with one flat row-major output-by-input block per date starting at impact. For household, supply jacobians to use the date-zero news columns for consumption and assets. Set positive block_rows and block_columns and provide at least block_rows + block_columns + 1 response dates. Set relative singular-value tolerance in (0, 1) and optionally a positive order no larger than numerical rank. Omit order to retain all numerical modes. Optional inference takes flat date-major deviations y with finite placeholders for missing values, aligned observed flags, nonnegative shock_variances and measurement_variances by label in squared input and output units, and a nonnegative forecast horizon. Set stationary to true for a stable prior or false for a known zero initial state.
+   * @returns Input and output labels, retained order, rank, singular values, row-major transition, impact, observation and direct matrices, reconstructed responses, maximum absolute error and optional Gaussian likelihood, states and forecasts.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for inconsistent labels or dimensions, invalid block counts or order, an unresolved factorization or invalid filtering inputs.
+   * @see Ho and Kalman (1966). Effective construction of linear state-variable models from input/output functions. https://doi.org/10.1524/auto.1966.14.112.545
    * @example
    * ```ts
    * const fit = econ.realize({
@@ -6357,9 +7059,12 @@ export interface EconNamespace {
   readonly realize: typeof wasm.realize;
   /**
    * Clear a heterogeneous household economy with sticky prices, a monetary rule and a leveraged intermediary.
-   * @param spec - Supply household with a stationary income process, a fixed grid and a decimal rate with positive aggregate saving. Omit its search, market and path options. Set slope to a positive Phillips curve coefficient. The bank has leverage above one, a positive decimal spread, nonnegative spread sensitivity to leverage, positive loan duration and payout in [0,1]. Each rule sets nonnegative inflation and output responses, smoothing in [0,1) and an optional nominal rate floor. Supply a nonempty dated shocks array with optional monetary, cost, purchases, default, finding and separation increments. Rates are decimals and purchases use goods levels. Omit counterfactual for a single rule. Tolerance defaults to 1e-9 and max_iterations to 40.
+   * @param spec - Supply a household with stationary income, a fixed asset grid and a net real rate supporting positive aggregate saving. Omit its market, search and path options. Set slope to a positive Phillips curve coefficient. The bank needs leverage above one, a positive spread, nonnegative sensitivity to leverage, positive loan duration and payout in [0, 1]. Each policy rule sets nonnegative inflation and output responses, smoothing in [0, 1) and an optional nominal rate floor. Supply a nonempty shocks path known at date zero. Each entry defaults to zero for omitted fields. Use decimal monetary and cost shocks, nonnegative purchases in goods, default as a principal write-off fraction in [0, 1] and finding and separation as probability changes for two-state income only. Omit counterfactual for a single rule. Set tolerance in (0, 1) and positive max_iterations, defaulting to 1e-9 and 40.
    * @returns Stationary output, deposits, loans and bank equity, the equilibrium baseline and optional counterfactual paths of prices, spending, credit, net worth, household outcomes and market-clearing diagnostics.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for incompatible household settings, invalid price slopes or leverage, malformed shocks or failed market clearing.
+   * @see Kaplan, Moll and Violante (2018). Monetary Policy According to HANK. https://doi.org/10.1257/aer.20160042
+   * @see Auclert, Bardóczy, Rognlie and Straub (2019). Using the Sequence-Space Jacobian to Solve and Estimate Heterogeneous-Agent Models. https://doi.org/10.3386/w26123
    * @example
    * ```ts
    * const fit = econ.hank({
@@ -6380,9 +7085,11 @@ export interface EconNamespace {
   readonly hank: typeof wasm.hank;
   /**
    * Solve continuous liquid saving, lumpy portfolio changes and optional participation under Markov income risk.
-   * @param spec - Supply increasing grid and illiquid nodes, positive state income, a row-stochastic transition matrix, discount beta, positive risk_aversion, decimal rate and illiquid_rate, and a nonnegative adjustment_cost in goods. Optional participation adds a nonworking alternative. Positive taste_scale smooths discrete choice. Supply initial mass for nonunique stationary laws.
-   * @returns Value, conditional portfolio policies, choice probabilities and stationary mass in state, illiquid, liquid order, aggregate liquid assets, illiquid_assets, consumption, employment and numerical diagnostics.
+   * @param spec - Supply at least two increasing liquid nodes in grid, increasing nonnegative illiquid holdings, positive work income by state and a row-stochastic income transition matrix. Set beta in (0, 1), risk_aversion above zero, decimal rate and illiquid_rate above -1 and nonnegative adjustment_cost in goods. Optional participation adds a nonworking alternative. A positive taste_scale smooths choices. Zero (default) selects the first maximizer. Supply initial unit mass by state, illiquid then liquid holding for multiple stationary distributions.
+   * @returns Values and stationary mass in income, illiquid, liquid order, with liquid fastest. Within each state, feasible alternatives follow increasing holdings with work before nonwork. Includes conditional policies, choice probabilities, mean asset holdings and consumption, employment and adjustment fractions, and numerical diagnostics.
+   * @throws TypeError - The specification is an array, JSON string or other non-object input.
    * @throws Error - Throws for invalid asset grids, income transitions or adjustment costs, ambiguous stationary distributions or failed convergence.
+   * @see Iskhakov, Jørgensen, Rust and Schjerning (2017). The endogenous grid method for discrete-continuous dynamic choice models with (or without) taste shocks. https://doi.org/10.3982/QE643
    * @example
    * ```ts
    * const fit = econ.householdChoices({
@@ -6398,26 +7105,33 @@ export interface EconNamespace {
   readonly householdChoices: typeof wasm.householdChoices;
   /**
    * Transform a chronological series using one of the seven stationarity codes.
-   * @param values - Finite original levels in date order. Codes 4 through 7 require strictly positive values.
-   * @param code - Integer from 1 through 7 for levels, first or second differences, logs, first or second log differences, or changes in fractional growth.
-   * @returns Chronological Float64Array, shortened by the number of leading observations needed by the transformation.
+   * @param values - Finite levels in chronological order, strictly positive for codes 4 through 7. Supply at least one level for codes 1 and 4, two for 2 and 5 or three for 3, 6 and 7.
+   * @param code - Codes 1–7 select levels, first differences, second differences, natural logs, first log differences, second log differences or changes in decimal growth. Code 7 returns `(x[t]/x[t-1] - 1) - (x[t-1]/x[t-2] - 1)` without scaling by 100 and loses two leading rows.
+   * @returns Chronological Float64Array retaining every date for codes 1 and 4, losing one initial date for 2 and 5 or two for 3, 6 and 7.
+   * @throws TypeError - Supply a numeric array and an integer transformation code.
    * @throws Error - Throws for invalid codes or values, too few observations or unrepresentable arithmetic.
+   * @see McCracken and Ng (2016). FRED-MD: A Monthly Database for Macroeconomic Research. https://doi.org/10.1080/07350015.2015.1086655
    */
   readonly transform: typeof wasm.transform;
   /**
    * Recover original levels from transformed observations or forecast paths.
-   * @param values - Finite transformed observations in chronological order.
-   * @param code - Integer stationarity code from 1 through 7, matching the forward transform.
-   * @param anchors - Prior levels in chronological order. Supply none for codes 1 and 4, one for 2 and 5, or two for 3, 6 and 7. Codes 5 through 7 require positive anchors.
+   * @param values - Finite chronological transformed observations. For code 7 supply successive differences of decimal growth without multiplying by 100.
+   * @param code - Integer matching the forward transform. Codes 1–3 retain levels or use first or second differences. Codes 4–6 apply the same rules to natural logs. Code 7 differences decimal growth.
+   * @param anchors - Original levels immediately before the path, oldest first. Pass [] for codes 1 and 4, one level for 2 and 5 or two for 3, 6 and 7. Codes 5 through 7 require positive anchors.
    * @returns Float64Array of reconstructed levels aligned with the transformed path.
+   * @throws TypeError - Supply a numeric array and an integer transformation code.
    * @throws Error - Throws for invalid codes, an incorrect anchor count, inadmissible levels or numerical failure.
+   * @see McCracken and Ng (2016). FRED-MD: A Monthly Database for Macroeconomic Research. https://doi.org/10.1080/07350015.2015.1086655
    */
   readonly inverseTransform: typeof wasm.inverseTransform;
   /**
    * Freeze labelled releases, audit missing observations and transform contiguous series separately for each entity.
-   * @param spec - Supply rows with unique id, entity, integer period, period_end and available days since 1970. Map column names to a unit and values tagged float, integer or boolean, with optional nulls, present mask, rename, description, code from 1 through 7 and hp_lambda. Specify fixed peers, positive observations-per-year frequency, inclusive origin period and data_cutoff and as_of days. Optional select fixes column order, missing controls within-entity repair and common_sample requests deletion of incomplete transformed rows for the dense view. Use Int32Array for dense integer values or Float64Array for dense float values. Supply ordinary arrays for explicit nulls.
-   * @returns Calendar of levels and exact shifts, transformed matrix with aligned nulls, row labels, column summaries, cell repairs, inverse paths, group and balance diagnostics, optional dense rows and historical components.
+   * @param spec - Supply one row per release with unique id, entity, integer period and two dates in days since 1970-01-01. Select peers and set inclusive limits origin for the period, data_cutoff for period_end and as_of for available. The latest eligible revision replaces the entire row, including gaps. Set frequency to positive periods per year. Positive lag and lead default to one period. Give each column its original unit and one values array tagged float, integer or boolean in release order. Use null for gaps or false in the optional present mask. Integer magnitudes must not exceed 2^53−1. Use select for column order or omit for lexical order. Optional column metadata includes rename, description and nonnegative hp_lambda for separate two-sided HP components. Set missing to keep (default), interpolate, group_mean or a factors object with positive rank below the selected column count. Repair runs within each entity before transformation. Column code 1 keeps levels (default), 2–3 difference levels once or twice, 4 takes logs, 5–6 difference logs once or twice and 7 differences decimal growth rates. Codes 4–7 require positive levels. Gaps restart the transformation. Set common_sample to true to remove incomplete rows from the dense view only. Use Int32Array for dense integer values or Float64Array for dense float values. Use ordinary arrays for explicit nulls.
+   * @returns Calendar of levels and exact shifts, transformed matrix with aligned nulls, row labels, column summaries, cell repairs, inverse paths, group and balance diagnostics, optional dense rows and historical components. Each usable cell dates the latest required release. Zero-based retained indices address the calendar, while source_rows maps calendar rows to original inputs.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for inconsistent column lengths, invalid releases, duplicate labels, an unsupported frequency or an undefined transformation.
+   * @see McCracken and Ng (2016). FRED-MD: A Monthly Database for Macroeconomic Research. https://doi.org/10.1080/07350015.2015.1086655
+   * @see Hodrick and Prescott (1997). Postwar U.S. Business Cycles: An Empirical Investigation. https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation
    * @example
    * ```ts
    * const sample = econ.prepareSample({
@@ -6437,8 +7151,9 @@ export interface EconNamespace {
   readonly prepareSample: typeof wasm.prepareSample;
   /**
    * Invert dated stationarity transformations using per-series level anchors.
-   * @param spec - Supply paths by name, entity and original unit, code from 1 through 7, first transformed period, consecutive finite values and chronological original-level anchors. Codes 1 and 4 need zero anchors, 2 and 5 one and the rest two. Append transformed forecasts to extend a history.
-   * @returns Restored paths in request order with original names, entities, units, consecutive periods and recursively recovered levels.
+   * @param spec - Supply one nonempty path per variable, entity and uninterrupted spell. Keep the original unit and code (1 through 7) fixed for each variable across entities. Set first to the first transformed period. Give consecutive finite transformed values and the original level anchors immediately preceding first, oldest first. Codes 1 and 4 need zero anchors, 2 and 5 one, and 3, 6 and 7 two. Code 7 uses changes in decimal growth rates. Append forecasts in transformed units. Output periods for one variable and entity must be disjoint.
+   * @returns Restored paths in request order with original names, entities, units, consecutive periods and recursively recovered levels. Anchor observations are excluded.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for missing paths, invalid codes, overlapping periods, incorrect anchor counts or numerical overflow.
    * @example
    * ```ts
@@ -6457,16 +7172,19 @@ export interface EconNamespace {
   readonly restoreSample: typeof wasm.restoreSample;
   /**
    * Export the transformed sample as labelled table columns in the selected row order.
-   * @param fit - Complete PreparationFit returned by prepareSample, including calendar, labels and matrix. Missing transformed cells remain null.
-   * @returns TableEnvelope with release identifiers, entity, period, release metadata, original row indices, labels and one nullable numeric column per selected variable.
+   * @param fit - Full `prepareSample` result in calendar order including incomplete rows. Select an as-of vintage and check `usable[row][column]` and `uses_future` before treating a transformed value as known at a decision date.
+   * @returns The full grid before common-sample deletion with release IDs, periods, source row indices and nullable transformed columns. `available` dates the source observation only. Use `fit.retained` for estimation rows.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for malformed fits, duplicate column names or inconsistent row counts.
    */
   readonly preparedTable: typeof wasm.preparedTable;
   /**
    * Inspect regression and time-series estimates and export coefficient and prediction reports.
-   * @param spec - Supply a model kind and a response label for scalar outcomes. Linear and logit require fit, original flat row-major x without an implicit intercept, y and original linear weights where applicable. Linear, logit, robust and quantile accept new flat rows in predict. Count, censored and choice use their original spec. Set robust for HC0 count covariance. Supply spec, y and controls, treatment and instruments for iv or x for fixed_effects. For ardl pass spec, flat x, nullable y, integer quarter periods and optional predict. SARIMA uses spec including its level. Kalman and linear_state take spec, measurement names and states with fixed measurement equations. Kalman requires nullable date-major y. Regime and pca use fit for point estimates. Use arima for level forecasts or garch with a variance forecast specification. VAR requires original flat x and accepts replacement history of exactly the last lag block in chronological order. BVAR requires retained draws to change predictive coverage from 80%. Optional options and call-local scope overrides set level in (0,1), terms as a permutation, digits from 0 to 15, simultaneous Bonferroni coverage where supported, replication details and log diagnostics. Linear and bootstrap results retain their stored levels. Other regressions default to 90%, classical time series to 68% and BVAR to 80%. Stored bootstrap percentiles cannot change coverage.
-   * @returns Full precision coefficients and predictions, retained sample and design when available, fit criteria, uncertainty conventions and diagnostics. CSV retains numerical precision. Text, HTML and LaTeX use presentation digits.
+   * @param spec - Supply model with a kind and a response label for scalar outcomes. For linear and logit supply fit, the original flat row-major x excluding the implicit constant, y and any original positive linear weights. Robust and quantile also take fit. These four models accept new flat rows in predict in the original slope order. Count, censored and choice rerun the original spec. Set robust for HC0 count covariance. For iv supply spec, y, flat controls, treatment and flat instruments. For fixed_effects use spec, flat x and y. Use the original panel order before pruning. ARDL takes spec, flat x, nullable y, integer quarter periods and optional predict with history, drivers and end. SARIMA uses spec including its level. Kalman and linear_state take spec, measurement names and states with fixed observation loadings. Kalman needs nullable date-major y. Omit observation_path for linear_state. Regime and pca take fit for point estimates. Use arima with fit for level forecasts or garch with fit and forecast for variance in squared return units. VAR takes fit and original flat x, with optional replacement history of exactly the last lag block in chronological order. BVAR needs fit and at least two retained draws to change marginal predictive coverage from 80%. Fields in scope override options individually. Set level in (0, 1). Linear, iv, fixed_effects and sarima default to their supplied level. Stored bootstrap percentiles require the original pointwise level. Other micro models default to 90%, BVAR to 80% and remaining models to 68%. Optional terms permute all labels. Presentation digits range from 0 to 15 (default four). Set simultaneous for separate Bonferroni adjustments within each table where supported. It defaults off, as do replication details and the diagnostic log.
+   * @returns Full precision coefficients and predictions, retained sample and design when available, fit criteria, uncertainty conventions and diagnostics. CSV retains numerical precision. Text, HTML and LaTeX use presentation digits. For state models `n_obs` counts calendar dates including gaps. Linear state `fitted` uses full-sample smoothing without measurement shocks. Basic Kalman reports omit fitted signals. Numeric nulls become empty CSV fields. CSV preserves the original text labels.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for mismatched sample data, incorrect prediction dimensions, incompatible fits or invalid reporting options.
+   * @see Dunn (1961). Multiple Comparisons among Means. https://doi.org/10.1080/01621459.1961.10482090
    * @example
    * ```ts
    * const x = [-2, -1, 0, 1, 2];
@@ -6486,8 +7204,9 @@ export interface EconNamespace {
   readonly report: typeof wasm.report;
   /**
    * Tabulate the full-precision coefficient report in equation and term order.
-   * @param fit - Complete ReportFit returned by report, with one coefficient for each equation and term.
-   * @returns TableEnvelope with estimates, nullable errors, tests and interval endpoints, decimal coverage, band type and simultaneous-coverage flags.
+   * @param fit - Complete `report` result with equation and term labels in display order, including terms with unavailable inference.
+   * @returns One row per equation and term. Estimates retain full precision. Standard errors, tests and bounds can be null. Coverage `level`, `band` and `simultaneous` repeat on each row.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for malformed reports, invalid coverage or inconsistent coefficient labels, ordering or counts.
    */
   readonly reportTable: typeof wasm.reportTable;
@@ -6495,14 +7214,18 @@ export interface EconNamespace {
    * Tabulate prediction rows in one-based step and equation order.
    * @param fit - Complete ReportFit returned by report. A report without predictions yields a table with zero rows.
    * @returns TableEnvelope with step, equation, nullable estimates, errors and bounds, decimal coverage, band type and simultaneous-coverage flags.
+   * @throws TypeError - Pass `fit` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for malformed reports, invalid coverage or inconsistent forecast steps or equation order.
    */
   readonly reportPredictionTable: typeof wasm.reportPredictionTable;
   /**
    * Check a matrix spectrum and optionally solve, invert or factor it under explicit numerical policies.
-   * @param spec - Supply nonempty finite rectangular matrix rows. Each row and the optional right-hand side may be a number array or Float64Array. Optional relative_cutoff in (0,1) is floored at machine epsilon times the larger dimension. An optional rhs must identify a unique solution of the original square matrix. Choose inverse as strict, pseudo (also rectangular) or a ridge object with a positive ridge field. Choose cholesky as strict, pivoted for positive semidefinite matrices or a jitter object with a positive jitter field. Each positive diagonal addition is in matrix units and applies only to its requested operation.
+   * @param spec - Supply a finite nonempty rectangular matrix with rows for equations and columns for unknowns. Each row and rhs may be a number array or Float64Array. Rank counts singular values strictly above relative_cutoff times the largest. Supply a fraction in (0, 1). The default and minimum effective fraction is machine epsilon times the larger dimension. Supplying rhs with one finite value per row requests a solve on the original full-rank square matrix. Omit inverse and cholesky to skip them. For inverse choose strict (full-rank square), pseudo (also rectangular) or a ridge object with a positive ridge field for a square matrix. For symmetric square inputs choose cholesky strict (positive definite), pivoted (positive semidefinite) or a jitter object with a positive jitter field. Each shift adds to the diagonal in matrix units only for its requested operation.
    * @returns Original singular values, rank, effective cutoff and condition (null at rank loss), requested solution, inverse and Cholesky rows, zero-based pivot order, residuals, explicit ridge and jitter, and reserved workspace bytes. A singular identifying equation fails even when a robust inverse or factor was requested.
-   * @throws Error - Throws for invalid dimensions, nonfinite values, nonpositive shifts, a singular identifying matrix or failure of the requested factorization.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
+   * @throws Error - Throws for invalid dimensions, nonfinite values, nonpositive shifts, a singular identifying matrix a failed factorization or a residual above 1e-8 relative to the largest target magnitude (absolute for a zero target).
+   * @see Golub and Reinsch (1970). Singular value decomposition and least squares solutions. https://doi.org/10.1007/BF02163027
+   * @see Penrose (1955). A generalized inverse for matrices. https://doi.org/10.1017/S0305004100030401
    * @example
    * ```ts
    * const fit = econ.matrixDiagnostics({
@@ -6515,9 +7238,12 @@ export interface EconNamespace {
   readonly matrixDiagnostics: typeof wasm.matrixDiagnostics;
   /**
    * Estimate regression exposures with coefficient bounds by minimizing half the sum of squared residuals.
-   * @param spec - Supply finite observation rows x, response y, unique coefficient names and strictly interior initial coefficients. Include any constant column explicitly. Optional bounds give lower and upper limits per coefficient, with omitted sides unbounded. Bounds are closed for the fit. Choose method lbfgs (default), bfgs, active_set for a sequence of least-squares solves on free coefficients, simplex or scalar (one regressor and two finite bounds). Positive max_iterations defaults to 500. Limited-memory history defaults to eight pairs.
+   * @param spec - Supply x as finite observation rows with independent columns and at least one row per coefficient. Include any intercept as a column of ones. Give one finite y per row. In column order supply unique nonblank names, initial coefficients in response units per predictor unit and optional bounds with lower and upper in the same units. Omit either side for no limit. Start strictly inside each interval. Final estimates may reach either endpoint. Choose method lbfgs (default, up to eight history pairs), bfgs, active_set (least squares on free coefficients), simplex or scalar (one regressor and two finite bounds). Positive max_iterations defaults to 500.
    * @returns Coefficients, fitted values, residuals, objective, analytic and projected gradients, iteration count, initial transformed coordinates, inverse transforms, derivatives and log Jacobian on the interior. Nonnegative lower_multipliers and upper_multipliers follow coefficient order. Stationarity subtracts the lower multipliers from the objective gradient and adds the upper multipliers.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for inconsistent dimensions, invalid bounds, a singular design, failed stationarity or an exhausted iteration limit.
+   * @see Nocedal and Wright (2006). Numerical Optimization. https://doi.org/10.1007/978-0-387-40065-5
+   * @see Nelder and Mead (1965). A Simplex Method for Function Minimization. https://doi.org/10.1093/comjnl/7.4.308
    * @example
    * ```ts
    * const fit = econ.boundedRegression({
@@ -6533,9 +7259,11 @@ export interface EconNamespace {
   readonly boundedRegression: typeof wasm.boundedRegression;
   /**
    * Integrate raw and exponentially tilted forecast moments under correlated Gaussian shocks or independent unit uniforms.
-   * @param spec - Supply law normal with mean and symmetric positive definite covariance or unit_uniform with a dimension. Each term has one integer power from 0 through 24 per coordinate and optional tilt coefficients multiplying coordinates in the exponent. Gaussian order must be 5, 7, 10, 15 or 20. Uniform order must be 2, 4, 8 or 16. Optional positive tolerance requests increasing orders from order until successive moment changes are within tolerance times the larger of one and the last magnitude.
-   * @returns Ordered moment values, final quadrature order, total nodes evaluated and changes from the preceding order if adaptive.
+   * @param spec - Specify 1 to 19 coordinates. Set law to normal with a finite mean vector and matching symmetric positive definite covariance, or unit_uniform with a dimension for independent draws on [0, 1]. Supply at least one term with one integer power from 0 through 24 per coordinate. Optional tilt gives one finite loading per coordinate. The integrand multiplies the monomial by the exponential of the dot product of tilt and the draw. Choose order 5, 7, 10, 15 or 20 for normal shocks and 2, 4, 8 or 16 for uniforms. Each grid is limited to one million joint nodes. Omit tolerance for a single grid. A finite positive tolerance requires a higher available order. Refinement stops when every absolute change is within tolerance times the larger of one and the new estimate magnitude.
+   * @returns Ordered moment values, final quadrature order, total nodes evaluated and absolute changes from the preceding order if adaptive. Changes measure grid agreement without guaranteeing an error bound.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid covariance or dimensions, unsupported order, excessive node counts or failure to meet the requested tolerance.
+   * @see Golub and Welsch (1969). Calculation of Gauss Quadrature Rules. https://doi.org/10.1090/S0025-5718-69-99647-1
    * @example
    * ```ts
    * const fit = econ.expectation({
@@ -6548,9 +7276,11 @@ export interface EconNamespace {
   readonly expectation: typeof wasm.expectation;
   /**
    * Simulate consecutive indexed PCG64 replicates and retain failures in draw order.
-   * @param spec - Set sample to a generateSample request with a seeded source, a decimal unsigned 64-bit seed and the first zero-based replicate. Set replications to a positive count and chunk_size to the number scheduled together, from one through replications. Chunk boundaries do not change the streams.
-   * @returns Seed, failed count and ordered outcomes, each with its index and either a simulated sample or a draw-specific error.
+   * @param spec - Set sample to a generateSample request with a seeded source, a decimal unsigned 64-bit seed and the first zero-based replicate. Set replications to a positive count and chunk_size to the number scheduled together, from one through replications. Chunk boundaries do not change the streams. Use canonical unsigned decimal seed strings such as `"0"` or `"42"` without signs or leading zeros.
+   * @returns Seed, failed count and ordered outcomes, each with its index and either a simulated sample or a draw-specific computation error. Invalid inputs abort the entire batch.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid designs or controls, fixed innovations, replicate indices outside the unsigned 32-bit range or excessive batch sizes.
+   * @see O’Neill (2014). PCG: A Family of Simple Fast Space-Efficient Statistically Good Algorithms for Random Number Generation. https://pcg-random.org/pdf/hmc-cs-2014-0905.pdf
    * @example
    * ```ts
    * const batch = econ.generateBatch({
@@ -6567,9 +7297,11 @@ export interface EconNamespace {
   readonly generateBatch: typeof wasm.generateBatch;
   /**
    * Generate an economic study with explicit innovations or a replayable PCG64 stream and retain its latent truth.
-   * @param spec - Provide a design with family and parameters, a positive observations count and optional burn_in. Supported families cover cross sections, instrumental variables and moment restrictions, propensity, HAC, panel and staggered adoption, time series, vector systems, factors, multivariate volatility, policy effects and structural measurements. Use source kind fixed with one standard-normal innovation row per date including burn-in, or seeded with a decimal unsigned 64-bit seed string and zero-based replicate. An optional Boolean mask has one row per retained observation and one column per output, true to retain.
+   * @param spec - Supply design with family and parameters. Set observations to the positive retained row count and burn_in to the number of discarded initial rows (default zero). Families cross, propensity, panel and staggered require zero burn-in. Other families are hac, time, vector, factors, multivariate_garch, policy_effects and structural. Use source kind fixed for a finite standard-normal innovation row per simulated row including burn-in, in the design’s driver order. For kind seeded use an unsigned 64-bit decimal seed string such as "0" or "42" without signs or leading zeros, and a zero-based unsigned 32-bit replicate. The optional boolean mask has one row per retained observation and one column per output. A false flag hides a value without changing subsequent draws. Selection and quarterly aggregation can still create gaps.
    * @returns Ordered names, observed rows with missing entries, full innovation rows, burn-in count, optional seed and replicate, and named numerical truth vectors including latent paths before masking or burn-in removal.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid model parameters, inconsistent innovation or mask dimensions, unsafe sizes or an invalid seed.
+   * @see O’Neill (2014). PCG: A Family of Simple Fast Space-Efficient Statistically Good Algorithms for Random Number Generation. https://pcg-random.org/pdf/hmc-cs-2014-0905.pdf
    * @example
    * ```ts
    * const fit = econ.generateSample({
@@ -6583,9 +7315,12 @@ export interface EconNamespace {
   readonly generateSample: typeof wasm.generateSample;
   /**
    * Browse the offline economic dataset catalogue or validate a pinned CSV extract.
-   * @param spec - Omit all fields to list thirteen entries. Supply key to filter and vintage for an exact edition. To load, supply both plus file containing normalized UTF-8 CSV bytes, lowercase SHA-256, source, licence, permitted_uses and a synthetic flag. Provide ordered variables with units and transformation metadata for FRED and PWT. Blank numeric fields preserve permitted missing observations. Supply bytes as Uint8Array or an array of integers from 0 to 255.
-   * @returns Matching catalogue entries and optional data with row axes, row-major values, provenance and a verified checksum. The reference_match flag distinguishes agreement with a catalogue checksum from verification of the caller's digest. Synthetic inputs remain marked. Catalogue inclusion conveys no redistribution rights.
+   * @param spec - Pass an empty object for the catalogue or a case-sensitive key to inspect one entry. To load data supply key, exact vintage and file with bytes, sha256 (lowercase hexadecimal digest of those exact bytes), source, licence, permitted_uses and synthetic flag. Use unquoted UTF-8 CSV up to 16 MiB with key and vintage before the axes and measurements on each row. Blank numeric cells preserve permitted gaps. Supply bytes as Uint8Array or an array of integers from 0 to 255. For FRED and PWT supply variables in header order with distinct case-sensitive labels, units and transformation strings. FRED requires eligible series, code "1" through "7" and agency BEA, BLS, Census, DOL, FRB, Treasury or FHFA. Omit agency for PWT. Omit variables for fixed layouts. Transformation codes are recorded without transforming the observations. Use headings of 1–128 UTF-8 bytes without surrounding whitespace, control characters, commas or double quotes.
+   * @returns Matching catalogue entries and optional data with row axes, row-major values, provenance and a verified checksum. A true reference_match requires nonsynthetic bytes matching an independent catalogue checksum, available only for Nile and Stackloss. Catalogue inclusion conveys no redistribution rights.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for an unknown vintage, invalid metadata, missing permissions information, malformed rows or a checksum mismatch.
+   * @see McCracken and Ng (2016). FRED-MD: A Monthly Database for Macroeconomic Research. https://doi.org/10.1080/07350015.2015.1086655
+   * @see McCracken and Ng (2020). FRED-QD: A Quarterly Database for Macroeconomic Research. https://doi.org/10.3386/w26872
    * @example
    * ```ts
    * const bytes = new TextEncoder().encode(
@@ -6607,9 +7342,11 @@ export interface EconNamespace {
   readonly dataset: typeof wasm.dataset;
   /**
    * Resolve ordered methodological references from a fitted result, method or publication keys.
-   * @param spec - Select method or fit, never both. Use e.g. method kpss, or fit with one externally tagged linear, kpss, adf, unit_root, identify or steady_state result. Add case-sensitive keys in order and optional data credits as plain text. Choose format aea (default), bibtex, html or latex.
-   * @returns Recognized keys in first-use order, bibliographic entries, rendered text, distinct unknown keys, recorded choices, data credits and applicable critical-value provenance. Missing keys remain visible in unknown.
+   * @param spec - Supply method or fit, or just explicit keys or data credits. Use linear, kpss, adf, unit_root, engle_granger, johansen, identify or steady_state as the method string or as the single key mapping to a fitted result in fit. A fit contributes option metadata without rerunning estimation. Append case-sensitive publication keys and plain-text data credits in order. Supply at most 512 keys and credits combined, each a nonblank line of at most 2048 UTF-8 bytes without control characters. Choose format aea (default), bibtex, html or latex.
+   * @returns Recognized keys in first-use order, bibliographic entries, rendered text, distinct unknown keys, recorded choices, data credits and applicable critical-value provenance. Unknown keys are omitted from the rendered text and listed in unknown.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for empty requests, conflicting method and fit selectors, malformed keys or invalid model metadata.
+   * @see Example method from Golub and Reinsch (1970). Singular Value Decomposition and Least Squares Solutions. https://doi.org/10.1007/BF02163027
    * @example
    * ```ts
    * const fit = econ.citations({
@@ -6622,8 +7359,9 @@ export interface EconNamespace {
   readonly citations: typeof wasm.citations;
   /**
    * Pack or selectively reload validated econometric studies and verify their replication metadata.
-   * @param spec - Supply one request. pack requires a name and nonempty entries of key and input. Each input uses one key from regression, logit, robust, quantile, pca, arima, ardl, kalman, garch, data, series, posterior, structural, generator or report. Store training observations in estimation order and any prediction inputs in their original units. Optional compress uses zlib. read takes bytes and optional keys in return order. Empty keys inspect the directory only. compare takes bytes, other archive bytes and optional timestamps. verify takes bytes, entries and optional sources to check. Supply archive bytes as unsigned integers in 0 through 255. Limit archives and total expanded records to 16 MiB each and studies to 256 entries. Files remain host-owned.
-   * @returns Archive bytes on pack, ordered keys, typed selected records, JSON and TOML manifests, replication examples and separate missing inputs and differences.
+   * @param spec - Select one operation by key. For pack supply a name and 1–256 entries in directory order, each with a unique key and an input tagged regression, logit, robust, quantile, pca, arima, ardl, kalman, garch, data, series, posterior, structural, generator or report. Store training observations in estimation order and predictions in original units. Set compress for zlib per record (default off). Optional sources contribute names and hashes only. Other operations require complete bytes as integers from 0 through 255 and the exact engine version used for packing. Limit archives and total expanded records to 16 MiB each. For read omit keys for all records, pass distinct keys in return order or an empty list for inspection only. For compare supply other archive bytes and set timestamps to include time labels (default off). For verify provide available entries and sources. Omitted inputs are reported as missing. Files remain host-owned.
+   * @returns Reference manifest, all directory keys, JSON and TOML manifests and replication examples. Only pack fills bytes and only read fills records. Compare and verify can succeed with discrepancies. Check both missing and differences.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for invalid entries, malformed bytes, oversized archives, integrity failures or an incompatible study format.
    * @example
    * ```ts
@@ -6652,8 +7390,9 @@ export interface EconNamespace {
   readonly studyArchive: typeof wasm.studyArchive;
   /**
    * Select and group labelled model coordinates, preserving gaps, intervals and publication provenance.
-   * @param spec - Supply title, source, x_label, x_unit and data. Use series rows with variable, unit, optional shock and group, strictly increasing x, nullable y and an optional band containing kind, level and paired nullable lower and upper endpoints. For model-derived coordinates supply one data key with its complete fit and any required units, labels and view. Regression keys include linear, iv, fixed_effects, logit, count, robust, quantile, choice, censored and rolling. Time series support ardl, ardl_prediction, ardl_simulation, ardl_bounds, arima, sarima, var, bvar, bayesian_var, tvp_var, conditional_var, correlogram, spectrum, transfer, filter_response, hp, seasonal, revision, decomposition, garch, risk_replay and volatility_forecast. Latent states and factors use kalman, linear_state, particle, regime, switching, pca, static_factor or dynamic_factor. Other keys are draw_diagnostics, shocks, dynamics, did, projection, network, transition, policy and policy_shifts. Select variables, shocks or groups in display order. Set panels to variable (default), shock, group, series or overlay. Optional shared_x and shared_y share ranges, requiring matching vertical units for shared_y. Optional annotations carry x, text and an optional variable. Text is plain Unicode and requires escaping by renderers.
-   * @returns Publication labels, source, ordered panels with label, unit, x_range, y_range, series and annotations. Missing values remain null. Unknown selectors, incompatible units and malformed intervals fail.
+   * @param spec - Supply title, source, x_label, x_unit and data. Use series rows with variable, unit, optional shock and group, strictly increasing x, nullable y and an optional band containing kind, level and paired nullable lower and upper endpoints. Use confidence, prediction, credible or simultaneous bands with level in (0, 1), or sensitivity without a level. Endpoints must both be null at a gap. Optional x_labels give one distinct category per coordinate. Shared category axes must match. A requested level must match every selected band. For model-derived coordinates supply one data key with its complete fit and any required units, labels and view. Regression keys include linear, iv, fixed_effects, logit, count, robust, quantile, choice, censored and rolling. Time series support ardl, ardl_prediction, ardl_simulation, ardl_bounds, arima, sarima, var, bvar, bayesian_var, tvp_var, conditional_var, correlogram, spectrum, transfer, filter_response, hp, seasonal, revision, decomposition, garch, risk_replay and volatility_forecast. Latent states and factors use kalman, linear_state, particle, regime, switching, pca, static_factor or dynamic_factor. Other keys are draw_diagnostics, shocks, dynamics, did, projection, network, transition, policy and policy_shifts. Select variables, shocks or groups in display order. Set panels to variable (default), shock, group, series or overlay. Optional shared_x and shared_y share ranges, requiring matching vertical units for shared_y. Annotations carry text and x within the displayed range. Omit variable to annotate every panel. Text is plain Unicode and requires escaping by renderers.
+   * @returns Publication labels, source, ordered panels with label, unit, x_range, y_range, series and annotations. Missing values remain null and stored limits retain their original coverage.
+   * @throws TypeError - Pass `spec` as a plain object. Arrays and JSON strings are rejected.
    * @throws Error - Throws for unknown selectors, non-increasing coordinates, inconsistent bands, missing labels or incompatible shared axes.
    * @example
    * ```ts

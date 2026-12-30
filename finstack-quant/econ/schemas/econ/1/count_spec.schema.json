@@ -91,7 +91,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Nonnegative integral event counts with at least one positive value.",
+      "description": "Nonnegative integral counts below `2^53` with at least one positive observation.",
       "items": {
         "format": "double",
         "type": "number"

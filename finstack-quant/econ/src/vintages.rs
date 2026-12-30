@@ -1,4 +1,8 @@
 //! Publication-aware pairwise bridges and grouped news on the same monthly grid.
+//!
+//! The target and each predictor share a month grid but have independent
+//! release histories. Interpolation can use both visible endpoints. Rebuild
+//! the vintage for each decision instead of trimming an already filled grid.
 use crate::{
     FactorAggregation, FactorRelease, FactorSeries, NewsFit, NewsSpec, check_names,
     check_workspace, checks::ensure_finite_computation, factors::Vintage, news,
@@ -44,7 +48,7 @@ pub struct VintageBridgeSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PairwiseBridge {
-    /// Predictor name.
+    /// Monthly indicator label in the supplied series order.
     pub indicator: String,
     /// Lag from quarter close in months.
     pub lag: usize,
@@ -60,7 +64,7 @@ pub struct PairwiseBridge {
     pub coefficients: Option<[f64; 2]>,
     /// Conditional quarterly estimate, absent for excluded equations.
     pub estimate: Option<f64>,
-    /// Reason an equation was excluded from the median.
+    /// Reason an equation was excluded from the median, absent for an eligible estimate.
     pub exclusion: Option<String>,
 }
 
@@ -68,13 +72,13 @@ pub struct PairwiseBridge {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VintageBridgeFit {
-    /// Target and indicator column order.
+    /// Target label followed by the monthly indicator labels in request order.
     pub names: Vec<String>,
-    /// First monthly ordinal represented.
+    /// First reference month represented in the source grid.
     pub first_month: i32,
-    /// Target quarter's closing month.
+    /// Closing month ordinal of the pending target quarter.
     pub month: i32,
-    /// Inclusive publication day.
+    /// Inclusive publication cutoff in days since 1970-01-01.
     pub cutoff: i32,
     /// Original source IDs by month then column, null for missing or imputed cells.
     pub source_ids: Vec<Option<String>>,
@@ -169,16 +173,63 @@ fn fit_pair(
 
 /// Estimate a quarterly target by the median of eligible lagged indicator regressions.
 ///
+/// Each equation uses one lagged monthly cell at each quarter close. An
+/// interpolated cell can depend on a later month within this vintage.
+/// Repeat the selection at each historical cutoff for a real-time study.
+/// For bridges that match month positions in historical releases, see
+/// [`crate::nowcast()`].
+///
 /// # Arguments
 ///
-/// * `spec` - Quarterly target followed by monthly predictors, one lag per
-///   predictor, an inclusive release cutoff and within-vintage gap policies.
-///   Each slope uses the unscaled predictors and the same raw ridge penalty.
+/// * `spec` - [`crate::VintageBridgeSpec`] lists the unpublished quarterly target first
+///   and monthly indicators thereafter. Set the target month to a quarter close and
+///   supply one nonnegative monthly lag per indicator. The inclusive publication cutoff
+///   applies before optional gap filling. Require at least three matched quarters per
+///   equation. The same nonnegative ridge penalty applies to each unscaled slope and
+///   leaves its intercept unpenalized.
+///
+/// # Returns
+///
+/// One equation per indicator, including imputation dates and matched
+/// quarters. Unsupported regressions carry an `exclusion` reason. The median
+/// is absent when no equation is eligible. The source grid preserves publication
+/// IDs only for observations visible before filling gaps.
 ///
 /// # Errors
 ///
 /// Rejects ambiguous publications, a released target, invalid date or frequency
 /// assignments, infeasible lags, invalid fitting controls and excessive storage.
+///
+/// # References
+///
+/// Angelini et al. (2008), [Short-term forecasts of euro area GDP growth](https://www.ecb.europa.eu/pub/pdf/scpwps/ecbwp949.pdf),
+/// section 2, describe quarterly bridge regressions. Here the indicators
+/// enter separate equations with a single monthly lag, followed by median pooling.
+///
+/// # Examples
+///
+/// The indicator arrives after the decision day. Its unavailable equation
+/// remains in the report, with no fabricated quarterly estimate.
+///
+/// ```
+/// use finstack_quant_econ::{FactorAggregation, FactorRelease, FactorSeries,
+///     VintageBridgeSpec, vintage_bridge};
+///
+/// let fit = vintage_bridge(&VintageBridgeSpec {
+///     series: vec![
+///         FactorSeries { name: "output".into(), aggregation: FactorAggregation::Sum },
+///         FactorSeries { name: "orders".into(), aggregation: FactorAggregation::Monthly },
+///     ],
+///     releases: vec![FactorRelease {
+///         id: "late".into(), name: "orders".into(), month: 11, available: 401, value: 7.,
+///     }],
+///     first_month: 0, month: 11, cutoff: 400, lags: vec![0],
+///     interpolate: false, carry: 0, ridge: 0., min_history: 3,
+/// })?;
+/// assert!(fit.value.is_none());
+/// assert!(fit.equations[0].exclusion.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn vintage_bridge(spec: &VintageBridgeSpec) -> Result<VintageBridgeFit> {
     if spec.series.len() < 2
         || spec.series[0].aggregation == FactorAggregation::Monthly
@@ -257,7 +308,7 @@ pub struct GroupedNewsSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewsGroup {
-    /// Supplied group label.
+    /// Group label shared by all included series, matched exactly.
     pub name: String,
     /// Included publication IDs in contribution order.
     pub ids: Vec<String>,
@@ -285,13 +336,29 @@ pub struct GroupedNewsFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Two publication vintages and exhaustive group labels in series
-///   order. Changes to fitted parameters are kept separate from group effects.
+/// * `spec` - [`crate::GroupedNewsSpec`] pairs a two-cutoff news request with one
+///   nonblank group label per model series in declared order, including the target.
+///   Reuse a label to pool impacts. Include unchanged series so group membership does
+///   not depend on the realized release pattern.
+///
+/// # Returns
+///
+/// The ungrouped [`crate::news()`] update and group totals in order of
+/// first label occurrence, including groups with no changed publications.
+/// The refit stays outside the groups. `residual` measures reconciliation
+/// error in target units.
 ///
 /// # Errors
 ///
 /// Rejects missing labels, invalid vintages, unsuccessful fits or failure to
 /// reconcile the groups and refit to the total change within numerical precision.
+///
+/// # References
+///
+/// Giannone, Reichlin and Small (2008), [Nowcasting: The real-time informational
+/// content of macroeconomic data](https://doi.org/10.1016/j.jmoneco.2008.05.010),
+/// motivate separating news from a prior expectation. Grouping the joint
+/// impacts by label leaves the aggregate refit unchanged.
 pub fn grouped_news(spec: &GroupedNewsSpec) -> Result<GroupedNewsFit> {
     let model = &spec.vintages.nowcast.model;
     if spec.groups.len() != model.series.len() {

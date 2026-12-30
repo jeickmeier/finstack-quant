@@ -1,42 +1,54 @@
 //! Streaming equal-chain and nonoverlapping batch statistics.
+//!
+//! Partial batches never cross chain boundaries. They still contribute to
+//! posterior moments and chain means. Batch diagnostics use complete batches.
 use crate::{check_finite, check_work, check_workspace};
 use finstack_quant_core::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Independent chains with a common retention schedule.
+///
+/// Each chain runs `burn_in + thin * draws` transitions. The first saved
+/// iteration is `burn_in + thin`. Retaining paths does not change which
+/// iterations enter the summaries.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SamplingSpec {
-    /// Positive number of independent chains.
+    /// Positive count of independent chains using distinct simulation streams.
     pub chains: usize,
-    /// Initial transitions discarded per chain.
+    /// Initial transitions discarded per chain, zero to start thinning immediately.
     pub burn_in: usize,
     /// Positive transitions between retained iterations, including after burn-in.
     pub thin: usize,
-    /// Positive retained count per chain.
+    /// Positive retained count per chain after warm-up and thinning.
     pub draws: usize,
     /// PCG64 seed used with distinct stream selectors.
     pub seed: u32,
-    /// Also return individual draws in chain-major order.
+    /// Keep individual draws in chain-major order. False computes the same summaries
+    /// without storing the returned paths.
     pub retain: bool,
 }
 
 /// Reproducible chain metadata, including attempts discarded during burn-in or thinning.
+///
+/// Counts cover the complete chain including burn-in and thinned iterations.
+/// Rejection counts refer to different proposal types and need different
+/// denominators. Rejections can leave repeated draws in the sample.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SamplingChain {
-    /// Zero-based chain identifier.
+    /// Zero-based chain index in the returned sampling order.
     pub id: usize,
     /// Path index passed to Core’s PCG64 stream mixer. Forecasts use odd indices.
     pub stream: usize,
-    /// Total transitions including burn-in.
+    /// Total chain transitions including burn-in and skipped iterations.
     pub iterations: usize,
-    /// Retained iterations.
+    /// Number of iterations entering summaries after burn-in and thinning.
     pub retained: usize,
     /// Failed latent-path Metropolis proposals. Exact Gaussian smoothers always return zero.
     pub path_rejections: usize,
-    /// Rejected single-site volatility moves.
+    /// Count of rejected proposals to change a single date’s log variance.
     pub local_rejections: usize,
     /// Rejected parameter proposals in parameter order. Fixed parameters have none.
     pub parameter_rejections: Vec<usize>,
@@ -45,10 +57,20 @@ pub struct SamplingChain {
 }
 
 /// Coordinatewise summaries pooled over chains using equal draw weights.
+///
+/// Each vector follows the coordinate order of its parent result. Missing
+/// entries mark unavailable diagnostics for individual coordinates. Too few
+/// draws for a variance makes the entire variance vector absent.
+///
+/// # References
+///
+/// Gelman and Rubin (1992), [Inference from Iterative Simulation Using Multiple Sequences](https://doi.org/10.1214/ss/1177011136),
+/// motivate comparing between-chain and within-chain variation. This fit
+/// reports the classical unsplit scale reduction diagnostic.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DrawSummary {
-    /// Arithmetic means over retained draws.
+    /// Arithmetic mean of each coordinate over all pooled retained draws.
     pub mean: Vec<f64>,
     /// Sample variances with divisor N − 1, absent with one draw.
     pub variance: Option<Vec<f64>>,

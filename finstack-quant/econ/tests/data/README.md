@@ -2,7 +2,24 @@
 
 The quarterly panels use the dated observations in [the Juniper archive](../../examples/quarterly_borrower.json). Fiscal periods are quarter indices. The September 2025 review admits releases through day 20360, inclusive. Macro columns give output growth, cost growth and the rate as decimals, in that order. Free cash flow is in USD.
 
-The following calculations were done offline. Tests read the panels and compare the production results in their reported units.
+## How the controls are used
+
+The JSON fixtures preserve inputs and independently prepared expected values.
+Tests call the production estimators and compare results in their reported units.
+The Rust support files load fixed controls or construct model inputs.
+
+| Control group | Consumers |
+| --- | --- |
+| Borrower inputs and forecasts | [Forecast kernels](../forecast/kernels.rs) use the same September cutoff to compare driver histories, scenario moments and forecasts. |
+| Factor releases | [Nowcast workflows](../forecast/nowcast_workflows.rs) compare release selection and factor estimates. |
+| Lag archive | [Calibration tests](../../src/calibration/tests.rs) check forecast eligibility and interval recalibration. |
+| Mixed panel | [Hierarchical model tests](../../src/hierarchical.rs) compare fitted effects and forecasts for known and new issuers. |
+| Investment credit and downside | The [trace checker](../golden/investment.py) compares exported credit paths with the two reference panels. |
+| Investment fit controls | [Python investment tests](../../../../finstack-quant-py/tests/test_econ_investment.py) check the small fit examples against fixed references. |
+| [Bootstrap](bootstrap.json) and [variants](bootstrap_variants.json) | [Regression tests](../regression/bootstrap_profile.rs) and [benchmarks](../../benches/econ.rs) share the [fixture loader](bootstrap_controls.rs). See [construction and draw order](bootstrap.md) for the unsampled first row and repeated zero-based indices. |
+| [Structural model inputs](structural_controls.rs) | [Policy tests](../structural/policy.rs) and [structural benchmarks](../../benches/econ/structural.rs) share explicit equations and variable declarations. See [structural references](../golden/2026-12-30-structural.md) for the independent comparisons. |
+
+## Panel construction
 
 | File | Reference method |
 | --- | --- |

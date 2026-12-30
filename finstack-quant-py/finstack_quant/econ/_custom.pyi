@@ -28,16 +28,17 @@ def custom_covariance(
     ----------
     spec : CustomCovarianceSpec
         Supply complete predictor rows x in name order, outcomes y and an intercept
-        flag. Omit the constant from x and names. Optional positive inverse variance
+        flag. Use more observations than fitted terms. Omit the constant from x and
+        names. For an intercept alone, supply an empty x row per outcome. Positive inverse variance
         weights default to one. Each optional groups dimension contains one nonblank
         string identifier per row so large integer labels retain all digits.
     estimator : callable
         A synchronous function called once on a copy of the fitted context. It
-        receives names, n_obs, rank, residual_df, groups, weights, and observation
-        by coefficient scores and score_bounds. Influence rows already include
+        receives names, n_obs, rank, residual_df, groups, weights, and observation-by-coefficient
+        scores and absolute resolution bounds in score_bounds. Influence rows already include
         weights and the inverse normal matrix. Return a dict with the same names
-        in order and a finite symmetric positive semidefinite matrix in product
-        coefficient units. Callback exceptions propagate unchanged.
+        in order (intercept first if fitted) and a finite symmetric positive semidefinite
+        rank-by-rank matrix in product coefficient units. Callback exceptions propagate unchanged.
 
     Returns
     -------
@@ -58,6 +59,10 @@ def custom_covariance(
 
     Sources
     -------
+    - White (1980). A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test
+      for Heteroskedasticity.
+      https://doi.org/10.2307/1912934
+
     docs/REFERENCES.md#econ-linear
 
     Examples

@@ -1,4 +1,9 @@
 //! Residual unit-root, unknown break and cointegration stability diagnostics.
+//!
+//! The residual unit-root tests start from no cointegration. Stability diagnostics assume a
+//! long-run relation. In the unknown-break model each statistic searches the grid
+//! independently, so their minimizing dates may differ.
+
 use super::{
     common::*,
     estimation::{conditional, corrected},
@@ -20,7 +25,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum CointShift {
-    /// Intercept shift alone.
+    /// Allow a new intercept from the break row, retaining common slopes and excluding a trend.
     Level,
     /// Intercept shift with a common linear trend.
     LevelTrend,
@@ -49,16 +54,20 @@ pub enum CointDiagnostic {
     Hansen,
     /// Park Wald test of the absence of extra polynomial trend terms.
     Park {
-        /// Highest time power after augmentation, at most four.
+        /// Highest time power after augmentation, at most four. Use at least
+        /// one with a constant or two with a constant and trend.
         degree: usize,
     },
 }
 
-/// Data and nuisance parameters for residual-based tests.
+/// Configure [`crate::residual_cointegration()`] for a single long-run relation.
+/// Choose the null and any structural changes before selecting the residual
+/// augmentation and reference distribution.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResidualCointSpec {
-    /// Matched integrated levels, oldest first.
+    /// Complete consecutive response and regressor levels, oldest first. The response fixes the
+    /// direction of the fitted spread.
     pub data: CointData,
     /// Diagnostic and any break or polynomial specification.
     pub test: CointDiagnostic,
@@ -70,7 +79,8 @@ pub struct ResidualCointSpec {
     pub bandwidth: usize,
     /// HAC kernel for the Z, P and FMOLS corrections.
     pub kernel: HacKernel,
-    /// Optional block calibration under no cointegration, or stable residuals for Hansen.
+    /// Optional calibration using joint difference blocks under no cointegration or conditional
+    /// residual blocks for Hansen. Omit for Park, which uses a chi-squared reference.
     pub bootstrap: Option<CointBootstrap>,
 }
 
@@ -355,13 +365,54 @@ fn compute(data: &CointData, spec: &ResidualCointSpec) -> Result<ResidualCointFi
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete integrated levels, deterministic terms, lag and kernel
-///   choices, test model and optional seeded circular-block calibration.
+/// * `spec` - [`crate::ResidualCointSpec`] fixes the dependent integrated level and aligned
+///   regressor columns. Choose the diagnostic for the intended null, then specify
+///   deterministic terms, residual lags for ADF-based statistics and the kernel bandwidth in
+///   periods. For Gregory–Hansen use a constant and configure trends through the shift
+///   model. Optional circular blocks calibrate the selected statistic under its null. Park
+///   uses analytic inference only.
+///
+/// # Returns
+///
+/// Parallel vectors of labels, statistics, tail directions and optional p-values. The
+/// fitted spread uses the ADF-selected break for Gregory–Hansen even if another statistic
+/// selects a different split. Uncalibrated statistics remain available.
 ///
 /// # Errors
 ///
 /// Rejects unsupported term combinations, deficient designs or break segments,
 /// undefined covariance or lag windows, and invalid bootstrap replications.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     AdfRegression, CointData, CointDiagnostic, HacKernel,
+///     ResidualCointSpec, residual_cointegration,
+/// };
+///
+/// let fit = residual_cointegration(&ResidualCointSpec {
+///     data: CointData {
+///         y: vec![1., 3., 2., 2., 5., 7., 6., 8., 6., 5., 7., 9.],
+///         x: [3., 2., 4., 2., 3., 6., 7., 7., 6., 4., 5., 8.]
+///             .into_iter().map(|v| vec![v]).collect(),
+///     },
+///     test: CointDiagnostic::EngleGranger, regression: AdfRegression::Constant,
+///     lags: 0, bandwidth: 0, kernel: HacKernel::Bartlett, bootstrap: None,
+/// })?;
+/// assert_eq!(fit.residuals.len(), 12);
+/// assert!(fit.p_values[0].is_some()); // This two-series case has a reference distribution.
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Engle and Granger (1987). [Co-Integration and Error Correction: Representation,
+///   Estimation, and Testing](https://doi.org/10.2307/1913236). Regression residual test.
+/// * Phillips and Ouliaris (1990). [Asymptotic Properties of Residual Based Tests for
+///   Cointegration](https://doi.org/10.2307/2938339). Long-run variance corrections.
+/// * Gregory and Hansen (1996). [Residual-Based Tests for Cointegration in Models with Regime
+///   Shifts](https://doi.org/10.1016/0304-4076(69)41685-7). Unknown regime shifts.
 pub fn residual_cointegration(spec: &ResidualCointSpec) -> Result<ResidualCointFit> {
     let (n, k) = spec.data.validate()?;
     let d = powers(spec.regression);

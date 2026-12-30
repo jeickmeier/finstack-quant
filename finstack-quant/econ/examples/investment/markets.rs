@@ -1,4 +1,8 @@
 //! Estimate issuer selection separately from rotation between asset classes.
+//!
+//! A cash flow forecast gap ranks issuers. A Bayesian VAR ranks markets.
+//! Both signals use releases available at the decision cutoff. Later total
+//! returns enter the evaluation panel with their own availability dates.
 
 use super::{
     BTreeMap, FCF_UNIT, FIRST, LISTED, Month, REVIEW, Result, Study, Trace, econ, json, number,
@@ -73,6 +77,22 @@ fn report(fit: &econ::EvaluateSignalsFit) {
     }
 }
 
+/// Rank bonds and equities using the gap between dynamic and seasonal FCF.
+///
+/// # Arguments
+///
+/// * `data` - Security histories, listings, terminal events and benchmarks.
+/// * `decisions` - Review dates and inclusive publication cutoffs.
+/// * `run` - Base-case forecasts one quarter ahead, keyed by issuer and model.
+/// * `trace` - Optional output for the bond and equity evaluation calls.
+///
+/// # Returns
+///
+/// Reports each signal against its own benchmark and records the requested calls.
+///
+/// # Errors
+///
+/// Propagates inconsistent panel inputs or failed signal evaluation.
 pub(super) fn selection(
     data: &Study,
     decisions: &[super::forecast::Decision],
@@ -210,6 +230,25 @@ fn history(market: &[Month], cutoff: i32) -> &[Month] {
         .count()]
 }
 
+/// Check that the August close enters the continuous history on release.
+///
+/// # Arguments
+///
+/// * `market` - Mutable monthly series. The August publication date is moved
+///   to the cutoff and then to the next day.
+/// * `cutoff` - Inclusive publication day measured from 1970-01-01.
+///
+/// # Returns
+///
+/// Completes after verifying both eligible history lengths.
+///
+/// # Errors
+///
+/// Fails if the fixture lacks the August close.
+///
+/// # Panics
+///
+/// Asserts that the date change excludes exactly the last eligible month.
 pub(super) fn check_close(market: &mut [Month], cutoff: i32) -> Result<()> {
     let i = market
         .iter()
@@ -222,6 +261,23 @@ pub(super) fn check_close(market: &mut [Month], cutoff: i32) -> Result<()> {
     Ok(())
 }
 
+/// Score the same market ranking against cash over four holding periods.
+///
+/// # Arguments
+///
+/// * `market` - Monthly return panel with release dates in chronological order.
+/// * `decisions` - Reviews defining the known history and next investment month.
+/// * `trace` - Optional output for VAR forecasts and the signal evaluation.
+///
+/// # Returns
+///
+/// Reports performance of the fixed ranking over each holding period. The
+/// forecast depth spans any unreleased closes before the investment month.
+///
+/// # Errors
+///
+/// Propagates missing history, invalid forecast depth and failed VAR or
+/// evaluation requests.
 pub(super) fn rotation(
     market: &[Month],
     decisions: &[super::forecast::Decision],
@@ -275,6 +331,25 @@ pub(super) fn rotation(
     Ok(())
 }
 
+/// Relate market responses to the previous month's filtered volatility state.
+///
+/// See [Jordà (2005)](https://doi.org/10.1257/0002828053828518) for the
+/// horizon-specific local projection estimates. The study reports associations.
+///
+/// # Arguments
+///
+/// * `market` - Monthly releases including the pre-2018 regime training sample.
+/// * `spec` - Archive containing the September 2025 review and its information cutoff.
+/// * `trace` - Optional output for the fitted regime and market response calls.
+///
+/// # Returns
+///
+/// Prints the impact response in each volatility regime and the components of
+/// the output nowcast revision. The trace also contains later response horizons.
+///
+/// # Errors
+///
+/// Propagates a missing review, unsupported series or failed model estimates.
 pub(super) fn macro_view(
     market: &[Month],
     spec: &super::forecast::StudyArchive,

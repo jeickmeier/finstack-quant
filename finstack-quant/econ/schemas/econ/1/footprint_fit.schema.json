@@ -2,7 +2,7 @@
   "$defs": {
     "FinalUse": {
       "additionalProperties": false,
-      "description": "A final-use column, distinct from intermediate purchases.",
+      "description": "A final-use column keyed by destination and category. Categories can recur across regions.",
       "properties": {
         "category": {
           "description": "Use within that destination, such as household consumption.",
@@ -74,7 +74,7 @@
           "type": "array"
         },
         "year": {
-          "description": "Year of the comparison account.",
+          "description": "Calendar year of the later table used to compute this change.",
           "format": "int32",
           "type": "integer"
         }
@@ -105,7 +105,7 @@
         },
         {
           "const": "final_demand",
-          "description": "Complete final-demand matrix.",
+          "description": "Switch total demand and its allocation across suppliers and uses together.",
           "type": "string"
         },
         {
@@ -115,7 +115,7 @@
         },
         {
           "const": "mix",
-          "description": "Supplier composition within each use.",
+          "description": "Switch suppliers’ expenditure shares within each final-use column.",
           "type": "string"
         },
         {
@@ -127,22 +127,22 @@
     },
     "IoMetadata": {
       "additionalProperties": false,
-      "description": "Descriptive information about one national table.",
+      "description": "Provenance and valuation of national or multi-region accounts.\nEvery text field must contain at least one non-whitespace character.",
       "properties": {
         "final_demand_label": {
-          "description": "Name of the final-use aggregate.",
+          "description": "Source label for the total sales to final users.",
           "type": "string"
         },
         "primary_input_label": {
-          "description": "Name of the value-added aggregate.",
+          "description": "Source label for the primary costs outside the intermediate matrix.",
           "type": "string"
         },
         "region": {
-          "description": "Economy or geographical area covered.",
+          "description": "Geographical coverage, matched exactly when comparing periods.",
           "type": "string"
         },
         "source": {
-          "description": "Provider and vintage identifier.",
+          "description": "Source and release of the accounts, retained for provenance.",
           "type": "string"
         },
         "unit": {
@@ -154,7 +154,7 @@
           "type": "string"
         },
         "year": {
-          "description": "Reference calendar year.",
+          "description": "Calendar year of the reported transactions, independent of publication date.",
           "format": "int32",
           "type": "integer"
         }
@@ -179,7 +179,7 @@
           "type": "string"
         },
         "region": {
-          "description": "Producing economy or subnational area.",
+          "description": "Producing region. The pair of region and industry must be unique.",
           "type": "string"
         }
       },
@@ -191,7 +191,7 @@
     },
     "RegionalTable": {
       "additionalProperties": false,
-      "description": "Multi-region transactions and final uses in a single monetary unit and valuation basis.",
+      "description": "Multi-region transactions and final uses in a single monetary unit and valuation basis.\nWith n producer pairs and m final uses, supply n × n intermediate flows\nand n × m final sales. Labels must be nonempty and free of surrounding\nwhitespace. Every destination must also occur as a producer region.",
       "properties": {
         "demand": {
           "description": "Final sales by supplier row and final-use column.",
@@ -289,7 +289,7 @@
               "type": "null"
             }
           ],
-          "description": "Matched two-period decomposition when requested."
+          "description": "Two-period decomposition, absent when the later account is omitted."
         },
         "consumption": {
           "description": "Embodied purchases plus direct use by consuming region.",
@@ -340,7 +340,7 @@
           "type": "array"
         },
         "direct_total": {
-          "description": "Worldwide direct final-use flows.",
+          "description": "Worldwide direct final use, measured separately from production flows.",
           "format": "double",
           "type": "number"
         },
@@ -356,7 +356,7 @@
           "type": "array"
         },
         "impact": {
-          "description": "Net indicator response to the demand experiment at fixed direct flows.",
+          "description": "Net physical response at fixed direct use. Absent without a demand shock.",
           "format": "double",
           "type": [
             "number",
@@ -364,7 +364,7 @@
           ]
         },
         "impact_by_sector": {
-          "description": "Demand experiment contributions by producing sector.",
+          "description": "Physical contributions by producing sector, absent without a demand shock.",
           "items": {
             "format": "double",
             "type": "number"
@@ -375,7 +375,7 @@
           ]
         },
         "impact_by_use": {
-          "description": "Demand experiment contributions by final use.",
+          "description": "Physical contributions by final-use column, absent without a demand shock.",
           "items": {
             "format": "double",
             "type": "number"
@@ -402,7 +402,7 @@
           "type": "array"
         },
         "name": {
-          "description": "Matched indicator name.",
+          "description": "Indicator key used to match physical flows across the two periods.",
           "type": "string"
         },
         "production": {
@@ -631,7 +631,7 @@
       "type": "array"
     },
     "regions": {
-      "description": "Region order of regional totals.",
+      "description": "Regional totals follow the first occurrence of each region among aggregated producers.",
       "items": {
         "type": "string"
       },

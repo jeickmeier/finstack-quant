@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "none",
-          "description": "Ordinary least squares.",
+          "description": "Unpenalized least squares on the full spline and control design.",
           "type": "string"
         },
         {
@@ -139,7 +139,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Finite responses in predictor order.",
+      "description": "One finite outcome per predictor value in the same row order.",
       "items": {
         "format": "double",
         "type": "number"

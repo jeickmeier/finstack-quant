@@ -2,7 +2,7 @@
   "$defs": {
     "DynamicPanelFit": {
       "additionalProperties": false,
-      "description": "Dynamic panel GMM estimates and serial-correlation and overidentification diagnostics.",
+      "description": "Dynamic panel GMM estimates and serial-correlation and overidentification diagnostics.\n\nSlope uncertainty, serial tests and Hansen inference have separate support\nchecks. Inspect their respective reasons before interpreting a missing test.",
       "properties": {
         "ar1": {
           "$ref": "#/$defs/SerialMomentTest",
@@ -32,7 +32,7 @@
           "type": "array"
         },
         "df": {
-          "description": "Instrument count minus parameter count.",
+          "description": "Hansen degrees of freedom after reduction, equal to retained instruments minus slopes.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -44,7 +44,7 @@
           "type": "integer"
         },
         "hansen_j": {
-          "description": "Efficient quadratic form of summed issuer moments for overidentified two-step fits.",
+          "description": "Efficient quadratic form of summed issuer moments. Absent for\none-step fits or when the retained instruments exactly identify the slopes.",
           "format": "double",
           "type": [
             "number",
@@ -75,7 +75,7 @@
           "type": "array"
         },
         "p_value": {
-          "description": "Upper-tail chi-square probability for Hansen's test.",
+          "description": "Upper-tail chi-square probability, present only when `hansen_j` is available.",
           "format": "double",
           "type": [
             "number",
@@ -115,7 +115,7 @@
           "type": "boolean"
         },
         "unavailable": {
-          "description": "Reason for withholding the overidentification test.",
+          "description": "Reason Hansen inference is absent for one-step or exactly identified estimates.",
           "type": [
             "string",
             "null"
@@ -191,10 +191,10 @@
     },
     "SerialMomentTest": {
       "additionalProperties": false,
-      "description": "Arellano–Bond serial dependence test on fitted first-difference residuals.",
+      "description": "Arellano–Bond serial dependence test on fitted first-difference residuals.\n\nThe pair count survives even when inference fails. A statistic needs\npairs from at least two issuers, residual variation and a resolved\nvariance after allowing for coefficient estimation.",
       "properties": {
         "p_value": {
-          "description": "Asymptotic two-sided normal probability.",
+          "description": "Two-sided normal probability, available exactly when `statistic` is present.",
           "format": "double",
           "type": [
             "number",
@@ -208,7 +208,7 @@
           "type": "integer"
         },
         "statistic": {
-          "description": "Signed normal statistic for zero autocorrelation.",
+          "description": "Signed normal statistic for zero autocorrelation, absent if support or variance fails.",
           "format": "double",
           "type": [
             "number",
@@ -489,7 +489,7 @@
       "type": "array"
     },
     "loadings": {
-      "description": "Raw lag columns by retained components, including column normalization.\nMultiply the original lag matrix by this matrix to reproduce the scores.",
+      "description": "Raw lag columns by retained components, including column normalization.\nMultiply the original lag matrix by this matrix to reproduce the scores.\nAbsent when `components` was omitted. Control columns have no loadings.",
       "items": {
         "items": {
           "format": "double",

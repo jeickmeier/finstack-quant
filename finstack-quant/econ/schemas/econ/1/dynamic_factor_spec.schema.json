@@ -1,7 +1,7 @@
 {
   "$defs": {
     "FactorAggregation": {
-      "description": "How a series measures the monthly common factors, newest month first.",
+      "description": "How a series measures the monthly common factors, newest month first.\n\nEvery rule except `Monthly` is eligible only in reference months `3q + 2`\nfor fiscal quarter ordinal q. The release can arrive on a later date.\nUse the same rule for all vintages of a series.",
       "oneOf": [
         {
           "const": "monthly",
@@ -15,12 +15,12 @@
         },
         {
           "const": "sum",
-          "description": "Quarterly flow, summing three months.",
+          "description": "Quarterly flow, summing the closing month and the two preceding monthly flows.",
           "type": "string"
         },
         {
           "const": "average",
-          "description": "Quarterly level, averaging three months.",
+          "description": "Quarterly level, equally weighting the closing month and the preceding two levels.",
           "type": "string"
         },
         {
@@ -417,7 +417,7 @@
       "type": "integer"
     },
     "first_month": {
-      "description": "First inclusive monthly ordinal in the estimation grid.",
+      "description": "First inclusive monthly ordinal of a grid spanning at least three months.",
       "format": "int32",
       "type": "integer"
     },
@@ -427,7 +427,7 @@
       "type": "integer"
     },
     "max_iterations": {
-      "description": "Positive limit on expectation-maximization updates.",
+      "description": "Positive EM update budget per estimation cutoff. Exhaustion before\nconvergence fails the fit.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

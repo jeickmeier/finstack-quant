@@ -1,4 +1,8 @@
 //! Joint orthogonal diagonalization and fixed-point ICA on whitened series.
+//!
+//! JADE supplies fourth-cumulant slices and SOBI supplies symmetric lag
+//! moments to the common rotation solver. A converged rotation can still
+//! leave shock signs and permutations unresolved.
 use super::common::{Matrix, check_lags, failure, invalid, rotate};
 use crate::{check_work, check_workspace};
 use finstack_quant_core::{

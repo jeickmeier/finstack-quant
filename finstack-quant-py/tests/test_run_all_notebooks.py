@@ -374,3 +374,32 @@ def test_main_hashes_extension_once_for_multiple_notebooks(
     assert module.main() == 0
     assert hash_calls == 1
     assert received_digests == ["deadbeef" * 8, "deadbeef" * 8]
+
+
+@pytest.mark.parametrize(
+    ("lesson", "table_label", "chart_cells"),
+    [
+        ("empirical_methods", "SE at 2 km", ["empirical-27", "empirical-39"]),
+        ("latent_states", "filtered variance", ["1ab50e1b", "be1ae2dd"]),
+        ("time_series", "Shared trend", ["state-paths", "a6fba96d"]),
+    ],
+)
+def test_econ_lesson_displays_results(
+    module: ModuleType, tmp_path: Path, lesson: str, table_label: str, chart_cells: list[str]
+) -> None:
+    """Check a labelled result table and the teaching charts in each method survey."""
+    source = NOTEBOOKS_DIR / "08_econometrics" / f"{lesson}.ipynb"
+    notebook = tmp_path / source.name
+    notebook.write_bytes(source.read_bytes())
+    ok, message, _elapsed = module.run_notebook(notebook, timeout=90, save_outputs=True)
+    assert ok, message
+
+    executed = nbformat.read(notebook, as_version=4)
+    displays = {
+        cell.id: [output.get("data", {}) for output in cell.outputs]
+        for cell in executed.cells
+        if cell.cell_type == "code"
+    }
+    assert any(table_label in data.get("text/html", "") for outputs in displays.values() for data in outputs)
+    for cell_id in chart_cells:
+        assert any(data.get("image/png") or data.get("image/svg+xml") for data in displays[cell_id]), cell_id

@@ -1,5 +1,8 @@
 //! Waggoner–Zha (1999) fixed-parameter forecast conditions. Project Gaussian
 //! innovations onto the hard restrictions before sampling the remaining ranges.
+//!
+//! Equality restrictions determine analytic conditional moments. For intervals or
+//! one-sided bounds, retain only complete proposals satisfying every restriction.
 use crate::{SimulationSpec, VarFit, check_finite, check_work, check_workspace};
 use finstack_quant_core::{
     Error, Result,
@@ -13,10 +16,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// One linear forecast restriction in weighted series units.
+///
+/// Supply at least one finite endpoint. Equal endpoints impose a hard equality. A single
+/// nonzero weight selects a series and horizon while several weights can constrain a
+/// spread or cumulative quantity.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarRestriction {
-    /// Finite nonzero loading vector over steps one through H, then series.
+    /// Exactly one finite weight per horizon and series, flattened by step from one
+    /// through H then series in model order. At least one weight must be nonzero.
     pub weights: Vec<f64>,
     /// Inclusive lower bound, absent for no lower limit.
     pub lower: Option<f64>,
@@ -25,16 +33,23 @@ pub struct VarRestriction {
 }
 
 /// Joint fixed-parameter guidance on the stacked future observations.
+///
+/// Apply every restriction to the same path. Range constraints need at least two
+/// accepted proposals to estimate the joint covariance.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarConditions {
     /// Nonempty list of equalities or intervals in original forecast units.
     pub restrictions: Vec<VarRestriction>,
-    /// Optional Gaussian proposal budget, seed and draw retention. Required with any range.
+    /// Gaussian proposal budget, seed and retention policy. Required for a range. For
+    /// equalities alone, omitting this returns analytic moments without draws.
     pub simulation: Option<SimulationSpec>,
 }
 
 /// Gaussian conditioning results, with simulation moments for range constraints.
+///
+/// For `H` steps and `k` series, the mean has `H * k` entries and the covariance has `(H
+/// * k)²` entries. Values and residuals instead follow the supplied restrictions.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarConditionalPath {
@@ -219,6 +234,9 @@ fn project(
     Ok((rank, ranges))
 }
 
+/// Project the joint path once before sampling. Only the remaining ranges require
+/// empirical moments. With equalities alone, retaining a sample of paths must leave
+/// the exact conditional mean and covariance unchanged.
 pub(super) fn condition(fit: &VarFit, spec: &VarConditions) -> Result<VarConditionalPath> {
     let d = fit.forecasts.len();
     validate(spec, d)?;

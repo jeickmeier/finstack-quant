@@ -5,7 +5,7 @@
       "description": "One regression or innovation test with its effective row and parameter counts.",
       "properties": {
         "denominator_df": {
-          "description": "Residual degrees of freedom for RESET.",
+          "description": "Residual degrees of freedom for RESET, absent for all other tests.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -24,7 +24,7 @@
         },
         "law": {
           "$ref": "#/$defs/DiagnosticLaw",
-          "description": "Reference law and tail convention."
+          "description": "Reference distribution and tail convention used for `p_value`."
         },
         "n_obs": {
           "description": "Effective rows after dropping any incomplete lag or embedding prefix.",
@@ -41,7 +41,7 @@
           ]
         },
         "statistic": {
-          "description": "Dimensionless test statistic.",
+          "description": "Dimensionless statistic interpreted using `law` and the applicable degrees of freedom.",
           "format": "double",
           "type": "number"
         },
@@ -63,17 +63,17 @@
       "oneOf": [
         {
           "const": "chi_squared",
-          "description": "Upper-tail chi-squared test.",
+          "description": "Upper-tail chi-squared test with the reported degrees of freedom.",
           "type": "string"
         },
         {
           "const": "f",
-          "description": "Upper-tail F test.",
+          "description": "Upper-tail F test with numerator and denominator degrees of freedom.",
           "type": "string"
         },
         {
           "const": "normal",
-          "description": "Two-sided standard normal test.",
+          "description": "Two-sided standard normal comparison for the signed BDS statistic.",
           "type": "string"
         },
         {
@@ -118,22 +118,22 @@
         },
         {
           "const": "glejser",
-          "description": "Absolute residual LM test.",
+          "description": "LM test regressing absolute residuals on the mean predictors.",
           "type": "string"
         },
         {
           "const": "harvey",
-          "description": "Log squared residual LM test.",
+          "description": "LM test regressing log squared residuals on the mean predictors.",
           "type": "string"
         },
         {
           "const": "arch",
-          "description": "Engle squared residual lag regression.",
+          "description": "Engle LM test for dependence on lagged squared residuals.",
           "type": "string"
         },
         {
           "const": "durbin_watson",
-          "description": "First difference energy divided by residual energy.",
+          "description": "First difference energy divided by residual energy, reported without a p-value.",
           "type": "string"
         },
         {
@@ -216,7 +216,7 @@
           "type": "array"
         },
         "stability": {
-          "description": "Individual Nyblom cumulative-score stability statistics.",
+          "description": "One Nyblom cumulative-score stability statistic per free parameter in `names` order.",
           "items": {
             "format": "double",
             "type": "number"
@@ -239,7 +239,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Standard normal.",
+          "description": "Gaussian innovations with mean zero and unit variance.",
           "properties": {
             "kind": {
               "const": "normal",
@@ -260,7 +260,7 @@
               "type": "string"
             },
             "nu": {
-              "description": "Degrees of freedom above two.",
+              "description": "Finite degrees of freedom strictly above two, so the variance exists.",
               "format": "double",
               "type": "number"
             }
@@ -294,11 +294,11 @@
       ]
     },
     "VarianceModel": {
-      "description": "Conditional variance equation. All arrays begin at lag one.",
+      "description": "Conditional variance equation. All arrays begin at lag one.\n\nUse squared residuals for ARCH, GARCH and GJR, standardized shocks\nfor log-variance models and powered residual magnitudes for APARCH.\nThe returned variance always uses squared observation units.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Finite-order autoregression in squared residuals.",
+          "description": "Finite-order autoregression using only lagged squared residuals.",
           "properties": {
             "alpha": {
               "description": "Nonempty nonnegative shock loadings summing to less than one.",
@@ -324,7 +324,7 @@
           "description": "Stationary GARCH with nonnegative loadings summing to less than one.",
           "properties": {
             "alpha": {
-              "description": "Nonempty squared-residual slopes.",
+              "description": "Nonempty nonnegative slopes on squared residuals, newest lag first.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -332,7 +332,7 @@
               "type": "array"
             },
             "beta": {
-              "description": "Nonempty lagged conditional variance slopes.",
+              "description": "Nonempty nonnegative slopes on past conditional variances, newest first.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -356,7 +356,7 @@
           "description": "Threshold GARCH, with negative-shock loading alpha + gamma.",
           "properties": {
             "alpha": {
-              "description": "Nonnegative positive-shock slopes.",
+              "description": "Nonnegative slopes on squared positive shocks, one per shock lag.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -364,7 +364,7 @@
               "type": "array"
             },
             "beta": {
-              "description": "Nonnegative lagged conditional variance slopes.",
+              "description": "Nonnegative slopes on past variances, contributing to persistence alongside\nthe sum of alpha plus half of gamma across shock lags.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -438,7 +438,7 @@
           "description": "Asymmetric power GARCH for volatility raised to delta.",
           "properties": {
             "alpha": {
-              "description": "Nonnegative transformed shock slopes.",
+              "description": "Nonnegative slopes on the sign-adjusted shock raised to `delta`.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -446,7 +446,7 @@
               "type": "array"
             },
             "beta": {
-              "description": "Nonnegative lagged powered volatility slopes.",
+              "description": "Nonnegative slopes on past conditional standard deviations raised to `delta`.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -505,12 +505,12 @@
           "description": "Engle–Lee component GARCH with a permanent and transitory component.",
           "properties": {
             "alpha": {
-              "description": "Nonnegative transitory shock slope.",
+              "description": "Nonnegative loading on the previous squared shock minus permanent variance.",
               "format": "double",
               "type": "number"
             },
             "beta": {
-              "description": "Nonnegative transitory variance slope.",
+              "description": "Nonnegative loading on the lagged gap between total and permanent variance.",
               "format": "double",
               "type": "number"
             },
@@ -588,7 +588,7 @@
           "description": "Fractionally integrated log variance with centered absolute and signed shocks.",
           "properties": {
             "alpha": {
-              "description": "Slope on |z| − E|z|.",
+              "description": "Loading on centered absolute standardized shocks before fractional weighting.",
               "format": "double",
               "type": "number"
             },
@@ -603,7 +603,7 @@
               "type": "number"
             },
             "gamma": {
-              "description": "Signed standardized shock slope.",
+              "description": "Loading on signed standardized shocks before fractional weighting.",
               "format": "double",
               "type": "number"
             },
@@ -696,10 +696,10 @@
     },
     "distribution": {
       "$ref": "#/$defs/VarianceLaw",
-      "description": "Estimated or fixed innovation density."
+      "description": "Final standardized innovation law, including fitted shape when requested."
     },
     "forecasts": {
-      "description": "Expected variance at each future step, absent for divergent exponential moments.",
+      "description": "Expected one-period variance in squared return units from horizon one.\nEntries are absent from the first divergent exponential moment onward.",
       "items": {
         "format": "double",
         "type": [
@@ -718,7 +718,7 @@
           "type": "null"
         }
       ],
-      "description": "Joint likelihood inference when estimated with usable curvature."
+      "description": "Joint likelihood inference, absent for fixed parameters or unusable curvature."
     },
     "initial_variance": {
       "description": "First conditional variance in squared return units.",
@@ -737,13 +737,13 @@
       "type": "number"
     },
     "mean": {
-      "description": "Mean return in input units.",
+      "description": "Fixed or estimated constant mean on the input return scale.",
       "format": "double",
       "type": "number"
     },
     "model": {
       "$ref": "#/$defs/VarianceModel",
-      "description": "Estimated or fixed variance dynamics."
+      "description": "Lag coefficients and equation used in the final filter, after any estimation."
     },
     "news_impact": {
       "description": "One-step variance for each replacement residual, in supplied news order.",

@@ -92,7 +92,7 @@
           "type": "array"
         },
         "states": {
-          "description": "State dimension k.",
+          "description": "Number of state coordinates in each conditional mean vector.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -205,7 +205,7 @@
     },
     "LinearStateFit": {
       "additionalProperties": false,
-      "description": "Conditional state paths, Gaussian likelihood and initialization diagnostics.",
+      "description": "Conditional state paths, Gaussian likelihood and initialization diagnostics.\n\nState moments and diagnostics retain all calendar dates. Compare\n`likelihood_terms` with the observed scalar count, especially after\nintegrating flat initial effects. Only full-sample estimates use later\nmeasurements at a given date when the model parameters are fixed.",
       "properties": {
         "diffuse_rank": {
           "description": "Rank of the remaining unidentified initial effects after each update.",
@@ -335,7 +335,7 @@
     },
     "LinearStateSpec": {
       "additionalProperties": false,
-      "description": "Linear state system with separate availability and correlated noises.",
+      "description": "Linear state system with separate availability and correlated noises.\n\nSupply one mask entry per measurement, including fully missing dates.\nOn date t the measurement innovation can inform the transition to t + 1\nvia `cross`. The combined shock covariance must be positive semidefinite\nbefore regularization.",
       "properties": {
         "cross": {
           "description": "Row-major k × m covariance of w and v on the same date. Omit for zero.",
@@ -353,7 +353,7 @@
           "description": "Initial moments or flat initial effects before the first measurement update."
         },
         "observation_path": {
-          "description": "Optional date-major m × k row-major loadings replacing the fixed observation\nmatrix on all in-sample and forecast dates. Offsets remain fixed.",
+          "description": "Optional date-major m × k row-major loadings replacing the fixed observation\nmatrix on all in-sample and forecast dates. Supply exactly\n`(periods + horizon) * m * k` values or omit for fixed loadings.\nOffsets remain fixed.",
           "items": {
             "format": "double",
             "type": "number"
@@ -364,7 +364,7 @@
           ]
         },
         "observed": {
-          "description": "True to observe a cell, false to ignore it. Same order and length as y.",
+          "description": "One flag per cell in the same order as `y`. True includes the measurement\nin the update. An all-false date still advances the state by one period.",
           "items": {
             "type": "boolean"
           },
@@ -398,7 +398,7 @@
       "type": "object"
     },
     "StateInitialization": {
-      "description": "Prior at the first date, before conditioning on any measurements.",
+      "description": "Prior at the first date, before conditioning on any measurements.\n\nExplicit, stationary and large-variance starts are proper distributions\nand count the first observed density. Diffuse initialization integrates\nunrestricted effects and changes the likelihood normalization.",
       "oneOf": [
         {
           "const": "explicit",
@@ -442,7 +442,7 @@
               "additionalProperties": false,
               "properties": {
                 "states": {
-                  "description": "Unique zero-based indices of initial coordinates with improper priors.",
+                  "description": "Nonempty list of unique zero-based initial coordinates with improper priors.\nTheir prior covariance rows and columns are replaced. All must be identified\nby the observed sample.",
                   "items": {
                     "format": "uint",
                     "minimum": 0,

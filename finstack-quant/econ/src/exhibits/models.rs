@@ -1,4 +1,9 @@
 //! Conditional paths, decompositions and coefficient curves.
+//!
+//! Use observation labels for forecasts and state labels for latent paths.
+//! Quantile curves retain the stored probability grid and any marginal
+//! bootstrap endpoints.
+
 use super::{
     adapters::{Coordinates, axis, plain, row},
     layout::{budget, bytes, invalid},

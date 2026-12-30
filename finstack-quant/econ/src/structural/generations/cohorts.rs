@@ -1,9 +1,17 @@
+//! Demographic models and bracketed capital clearing for [`crate::cohorts()`]. Finite
+//! lives use period survival probabilities. Perpetual youth uses a continuous
+//! mortality intensity and a local saddle path.
+
 use super::{CohortDate, LifeCycleSpec, YouthDate, YouthSpec, life, youth};
 use finstack_quant_core::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Household demographics and equilibrium concept.
+///
+/// [`crate::cohorts()`] returns the corresponding [`crate::CohortFit`] variant. Pick
+/// finite ages for a tax announcement and age profiles or perpetual youth for a local
+/// continuous-time path under a constant mortality hazard.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CohortSpec {
@@ -42,9 +50,10 @@ pub enum CohortFit {
     Youth {
         /// Stationary capital levels in declared bracket order.
         roots: Vec<f64>,
-        /// Zero-based chosen root.
+        /// Zero-based index into `roots` identifying the steady state used for the
+        /// path.
         selected: usize,
-        /// Stationary allocation and policy rates.
+        /// Allocation and instantaneous policy rates at the selected capital root.
         steady: YouthDate,
         /// Continuous-time eigenvalues in stable then unstable order.
         eigenvalues: [f64; 2],
@@ -119,14 +128,49 @@ pub(super) fn bracket<T>(
 ///
 /// # Arguments
 ///
-/// * `spec` - Annual or other consistently dated demographic, production and
-///   policy inputs. Finite-age paths announce all tax rates at entry to date zero.
-///   Perpetual-youth paths are local responses to the initial capital gap.
+/// * `spec` - [`crate::CohortSpec`]. Select [`crate::LifeCycleSpec`] for period survival
+///   probabilities and payroll taxes. Order ages from entry through death and supply the
+///   entire tax path known at date zero, with the last rate permanent. Select
+///   [`crate::YouthSpec`] for continuous-time mortality and a local transition from
+///   initial capital. Provide one policy shift per observation time, and identify the
+///   desired root when supplying several capital brackets.
+///
+/// # Returns
+///
+/// A [`crate::CohortFit`] matching the specification. The finite-life case includes
+/// age profiles and both steady states. The youth case reports bracketed roots, the
+/// selected steady state and a local path at the requested times.
 ///
 /// # Errors
 ///
 /// Rejects infeasible resources, ambiguous or non-saddle roots, excessive
 /// memory or work, and unresolved capital or terminal conditions.
+///
+/// # References
+///
+/// - Blanchard (1984), [Debt, Deficits and Finite
+///   Horizons](https://doi.org/10.3386/w1389). The perpetual-youth option uses
+///   constant mortality. The finite-age option instead uses an explicit survival
+///   schedule and payroll-funded pensions.
+///
+/// # Examples
+///
+/// Solve a two-age economy with one working age and an unchanged payroll tax. The
+/// announced path covers one date.
+///
+/// ```
+/// use finstack_quant_econ::{CohortFit, CohortSpec, LifeCycleSpec, cohorts};
+///
+/// let economy = LifeCycleSpec {
+///     discount: 1.0, risk_aversion: 1.0, survival: vec![0.5, 0.0], efficiency: vec![1.0],
+///     productivity: 6.0, capital_share: 0.5, depreciation: 1.0,
+///     initial_tax: 0.0, taxes: vec![0.0], capital_bounds: [0.3333333333333333, 1.0],
+///     tolerance: 1e-11, terminal_tolerance: 1e-7, max_iterations: 100,
+/// };
+/// let fit = cohorts(&CohortSpec::LifeCycle { economy })?;
+/// assert!(matches!(fit, CohortFit::LifeCycle { path, .. } if path.len() == 1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn cohorts(spec: &CohortSpec) -> Result<CohortFit> {
     match spec {
         CohortSpec::LifeCycle { economy } => life::solve(economy),

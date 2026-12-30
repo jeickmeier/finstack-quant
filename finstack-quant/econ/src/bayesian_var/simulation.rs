@@ -1,4 +1,8 @@
 //! Chain transitions, stage 9 shock accounting and pointwise sample summaries.
+//!
+//! Use separate streams for chain transitions and future shocks. Index
+//! predictions by candidate position before applying stability selection so
+//! the screen cannot renumber the random streams of later candidates.
 use super::{
     law::{Law, invalid},
     model::*,

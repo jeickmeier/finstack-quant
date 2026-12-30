@@ -30,7 +30,7 @@
     },
     "SwitchingParameters": {
       "additionalProperties": false,
-      "description": "Gaussian regression equations and transition law in supplied state order.",
+      "description": "Gaussian regression equations and transition law in supplied state order.\n\nThe switching flags determine the row counts for AR terms and variances.\nEach transition row is a distribution over the same `K` next states.",
       "properties": {
         "ar": {
           "description": "Empty without lags. Otherwise one shared row or K current-state rows,\neach of length p and ordered from lag one to lag p.",
@@ -55,7 +55,7 @@
           "type": "array"
         },
         "transition": {
-          "description": "K by K transition probabilities, previous state by next state.",
+          "description": "K by K transition probabilities, previous state by next state.\nEach row must be nonnegative and sum to one.",
           "items": {
             "items": {
               "format": "double",
@@ -87,7 +87,7 @@
       "description": "Fixed-parameter simulated outcome distribution by forecast horizon.",
       "properties": {
         "draws": {
-          "description": "Optional unsorted outcome paths by replication then horizon.",
+          "description": "Unsorted outcome paths by replication then horizon, absent unless `retain_draws` is true.",
           "items": {
             "items": {
               "format": "double",
@@ -106,7 +106,7 @@
           "type": "number"
         },
         "lower": {
-          "description": "Lower equal-tail empirical quantiles.",
+          "description": "Lower equal-tail quantile of simulated outcomes at each horizon in outcome units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -122,7 +122,7 @@
           "type": "array"
         },
         "median": {
-          "description": "Empirical median by horizon.",
+          "description": "Pointwise median of the simulated outcomes in horizon order.",
           "items": {
             "format": "double",
             "type": "number"
@@ -161,7 +161,7 @@
           "type": "array"
         },
         "upper": {
-          "description": "Upper equal-tail empirical quantiles.",
+          "description": "Upper equal-tail quantile of simulated outcomes at each horizon in outcome units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -314,7 +314,7 @@
           "type": "null"
         }
       ],
-      "description": "Predictive summaries conditional on fitted or fixed equations."
+      "description": "Predictive summaries conditional on the final observed history, absent without a forecast request."
     },
     "histories": {
       "description": "Number of possible current and lagged state sequences at a modeled date.",

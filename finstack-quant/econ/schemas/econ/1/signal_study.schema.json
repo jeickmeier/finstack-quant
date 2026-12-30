@@ -29,7 +29,7 @@
           "description": "Kernel used to weight calendar lag products of date-level summaries."
         },
         "lower": {
-          "description": "Lower pointwise confidence bound in mean units.",
+          "description": "Lower pointwise confidence bound in mean units, absent without a standard error.",
           "format": "double",
           "type": [
             "number",
@@ -51,7 +51,7 @@
           "type": "integer"
         },
         "p_value": {
-          "description": "Two-sided probability under the reported reference distribution.",
+          "description": "Two-sided p-value for a zero mean, absent when the standard error is withheld. Direct\nstudies use a normal reference and automatic Parzen studies use Student’s t.",
           "format": "double",
           "type": [
             "number",
@@ -83,7 +83,7 @@
           ]
         },
         "std_error": {
-          "description": "Calendar HAC standard error, adjusted for demeaning for automatic Parzen studies.",
+          "description": "Calendar HAC standard error of the mean, absent when support or variation is\ninsufficient. Automatic Parzen studies adjust for demeaning.",
           "format": "double",
           "type": [
             "number",
@@ -98,7 +98,7 @@
           ]
         },
         "upper": {
-          "description": "Upper pointwise confidence bound in mean units.",
+          "description": "Upper pointwise confidence bound in mean units, absent without a standard error.",
           "format": "double",
           "type": [
             "number",
@@ -159,7 +159,7 @@
           "type": "integer"
         },
         "ic": {
-          "description": "Pearson correlation on matched entities.",
+          "description": "Pearson information coefficient on matched entities, absent with too few pairs or\nunresolved cross-sectional variation.",
           "format": "double",
           "type": [
             "number",
@@ -189,7 +189,7 @@
           "type": "array"
         },
         "rank_ic": {
-          "description": "Spearman correlation using average ranks for ties on matched entities.",
+          "description": "Spearman information coefficient using average ranks within matched pairs, absent when\ntheir ranks cannot support correlation.",
           "format": "double",
           "type": [
             "number",
@@ -205,7 +205,7 @@
           ]
         },
         "unavailable": {
-          "description": "Reason for missing correlations.",
+          "description": "Reason the Pearson coefficient is absent. Portfolio results have separate coverage\nrequirements.",
           "type": [
             "string",
             "null"
@@ -240,7 +240,7 @@
         },
         "ic": {
           "$ref": "#/$defs/DateMean",
-          "description": "Mean information coefficient across dates."
+          "description": "Equally weighted mean of available Pearson coefficients, with date counts and support\nfor inference."
         },
         "quantiles": {
           "description": "Mean holding-period returns in ascending signal order.",
@@ -273,7 +273,7 @@
       "description": "Characteristics and portfolio choices for signal research.",
       "properties": {
         "bandwidth": {
-          "description": "Largest lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.",
+          "description": "Largest Bartlett lag for direct signal studies, in decision periods. Use at least the\nholding horizon minus one. Gaps between usable dates retain their original spacing.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -285,7 +285,7 @@
           "type": "number"
         },
         "quantiles": {
-          "description": "At least two equally weighted portfolios, sorted low to high.",
+          "description": "Number of equal-weight portfolios, at least two. Tied scores stay together, so some\nbuckets can be empty even when there are many names.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

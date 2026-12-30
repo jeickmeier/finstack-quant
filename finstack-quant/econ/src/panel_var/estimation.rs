@@ -1,4 +1,10 @@
 //! Equation-wise panel GMM, common-support selection and structural analysis.
+//!
+//! Estimate each candidate on common dates before computing paths for the
+//! winner. Bootstrap samples retain that choice. Serial diagnostics and the
+//! innovation covariance use differenced residuals even for forward
+//! deviations.
+
 use super::{
     causality::exclusions,
     design::{Design, Sample, design},
@@ -178,15 +184,64 @@ fn resample(
 ///
 /// # Arguments
 ///
-/// * `spec` - Panel series in recursive shock order, transformation, level
-///   moment and covariance choices, candidate lag and instrument windows,
-///   criterion, positive response horizon and optional complete bootstrap
-///   draws of issuer identifiers. Gaps interrupt lag and forward windows.
+/// * `spec` - [`crate::PanelVarSpec`] contains finite level vectors in recursive
+///   shock order. Choose the transformation, instrument pooling and whether to
+///   add level equations. Supply one or more lag and instrument windows,
+///   enabling two steps for model selection or covariance correction. Set a
+///   positive horizon in calendar periods. Each optional bootstrap draw must
+///   list one original ID per entity, allowing repeats.
+///
+/// # Returns
+///
+/// The selected candidate index, scores and equation estimates in series
+/// order. Impulse paths include impact and the final horizon, whereas variance
+/// shares begin at step one. Check `stable` before extrapolating. Singular
+/// exclusion tests have absent statistics and probabilities without dropping
+/// the fitted equations.
 ///
 /// # Errors
 ///
 /// Rejects unsupported or excessive instruments, rank failures, invalid
 /// calendars and resamples, nonfinite data and singular shock covariances.
+/// A failed candidate or bootstrap refit aborts the request.
+///
+/// # References
+///
+/// - Andrews and Lu (2001). [Consistent model and moment selection procedures for
+///   GMM estimation with application to dynamic panel data
+///   models](https://doi.org/10.1016/S0304-4076(00)00077-4). The implementation
+///   sums equation criteria for selection without claiming a joint chi-square
+///   law.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     PanelVarCriterion, PanelVarData, PanelVarModel, PanelVarSpec, PanelVarTransform, panel_var,
+/// };
+///
+/// let fit = panel_var(&PanelVarSpec {
+///     panel: PanelVarData {
+///         names: vec!["sales".into(), "cost".into()],
+///         entities: vec![1,1,1,1, 2,2,2,2, 3,3,3,3, 4,4,4,4],
+///         periods: vec![1,2,3,4, 1,2,3,4, 1,2,3,4, 1,2,3,4],
+///         values: vec![
+///             vec![2.,1.], vec![3.,4.], vec![6.,3.], vec![4.,2.],
+///             vec![1.,5.], vec![2.,3.], vec![5.,2.], vec![6.,3.],
+///             vec![4.,3.], vec![5.,6.], vec![2.,1.], vec![4.,5.],
+///             vec![3.,6.], vec![2.,1.], vec![4.,5.], vec![1.,2.],
+///         ],
+///     },
+///     transform: PanelVarTransform::Fd, system: false, collapse: true,
+///     two_step: false, windmeijer: false,
+///     models: vec![PanelVarModel { lags: 1, min_lag: 2, max_lag: 2 }],
+///     selection: PanelVarCriterion::Bic, horizon: 2, bootstrap: vec![],
+/// })?;
+/// assert_eq!(fit.irf.len(), 12);
+/// assert_eq!(fit.fevd.len(), 8);
+/// assert!(fit.scores[0].bic.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn panel_var(spec: &PanelVarSpec) -> Result<PanelVarFit> {
     let panel = &spec.panel;
     let n = panel.values.len();

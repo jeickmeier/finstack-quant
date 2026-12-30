@@ -1,7 +1,7 @@
 {
   "$defs": {
     "WildWeights": {
-      "description": "Cluster multiplier schedule for the wild bootstrap.",
+      "description": "Cluster multiplier schedule for the wild bootstrap.\n\nSelect `Exact` to enumerate every sign pattern or use a simulated or fixed code\nschedule for either of the other two laws.",
       "oneOf": [
         {
           "const": "exact",
@@ -85,13 +85,13 @@
       "type": "array"
     },
     "cluster_count": {
-      "description": "Number of independent groups.",
+      "description": "Number of distinct group codes represented in each multiplier draw.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "estimate": {
-      "description": "Unrestricted OLS coefficient.",
+      "description": "Unrestricted OLS estimate in the tested term's original units.",
       "format": "double",
       "type": "number"
     },
@@ -105,12 +105,12 @@
       "type": "array"
     },
     "level": {
-      "description": "Requested coverage fraction.",
+      "description": "Coverage fraction used to invert the two-sided tests.",
       "format": "double",
       "type": "number"
     },
     "nulls": {
-      "description": "Tested values in coefficient units.",
+      "description": "Tested coefficient values in the strictly increasing input order.",
       "items": {
         "format": "double",
         "type": "number"
@@ -145,7 +145,7 @@
       ]
     },
     "statistics": {
-      "description": "Observed signed t statistics.",
+      "description": "Signed CR1 t statistic against each corresponding null value.",
       "items": {
         "format": "double",
         "type": "number"
@@ -158,7 +158,7 @@
       "type": "number"
     },
     "term": {
-      "description": "Tested coefficient label.",
+      "description": "Exact fitted coefficient label, including `intercept` if selected.",
       "type": "string"
     },
     "warnings": {
@@ -170,7 +170,7 @@
     },
     "weights": {
       "$ref": "#/$defs/WildWeights",
-      "description": "Multiplier law and enumeration policy."
+      "description": "Multiplier law used across the complete grid of null hypotheses."
     }
   },
   "required": [

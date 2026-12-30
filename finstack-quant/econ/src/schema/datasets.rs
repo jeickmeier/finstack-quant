@@ -1,4 +1,6 @@
-//! Synthetic balanced accounts, unrelated to any publisher's measurements.
+//! Synthetic balanced accounts for the dataset schemas. The example passes CSV bytes for
+//! the 2009 vintage and contains no publisher measurements.
+
 use super::registry::econ_schema;
 use crate::{DatasetFile, DatasetFit, DatasetKey, DatasetSpec};
 use finstack_quant_core::schema::SchemaArtifact;

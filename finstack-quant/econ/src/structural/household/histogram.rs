@@ -1,4 +1,9 @@
 //! Invariant distributions of the sparse policy-induced chains.
+//!
+//! An initial population selects the mixture when multiple closed classes are
+//! reachable. Stationarity is checked against an undamped application of the policy
+//! transition.
+
 use super::economy::{failed, invalid};
 use crate::{check_work, check_workspace};
 use finstack_quant_core::{Result, math::summation::neumaier_sum};

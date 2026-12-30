@@ -1,3 +1,5 @@
+//! Basket search tests check exhaustive support selection and early rejection of excessive
+//! search budgets.
 //! Fixed R 4.6.1 controls from the independent calculations in PAIRS_AND_BASKETS.md.
 
 use finstack_quant_econ::{

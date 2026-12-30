@@ -1,4 +1,8 @@
 //! Joint restrictions and temporal stability of regression coefficients.
+//!
+//! The joint test uses fitted covariance. Rolling estimates re-fit chronological
+//! windows, the Chow test compares a prespecified split, and CUSUM uses the order of the
+//! supplied residuals.
 
 use super::report::{check_terms, correlations};
 use crate::{Covariance, HacKernel, LinearDesign, LinearFit, LinearSpec, TestLaw, check_workspace};
@@ -15,16 +19,25 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Linear restrictions Rβ = r, in the fitted coefficient order.
+///
+/// The rows must be independent. Include the constant column whenever the fit contains
+/// an intercept. Setting a weight to zero excludes the corresponding term from that
+/// restriction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WaldSpec {
-    /// One independent row of R per hypothesis, with one entry per fitted coefficient.
+    /// Nonempty matrix of finite weights with one row per linearly independent
+    /// restriction and one column per fitted term, including any constant.
     pub restrictions: Vec<Vec<f64>>,
-    /// Right-hand side r in the same order and units as the linear combinations.
+    /// One finite null value per row of `restrictions`, in the units of that linear
+    /// combination.
     pub targets: Vec<f64>,
 }
 
 /// Joint test of linear coefficient restrictions.
+///
+/// Read `statistic` with `law` and both degrees-of-freedom fields. Only the classical F
+/// statistic divides the quadratic form by the restriction count.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WaldTest {
@@ -96,14 +109,50 @@ pub(crate) fn quadratic(delta: &[f64], covariance: &[Vec<f64>]) -> Result<Option
 ///
 /// # Arguments
 ///
-/// * `fit` - Fitted regression with labelled covariance in coefficient order.
-/// * `spec` - Finite full-row-rank restrictions and null targets. For an
-///   intercept and a single market loading, use [0, 1] and target 1 for unit beta.
+/// * `fit` - A [`crate::LinearFit`] with coefficient labels and both covariance axes in the
+///   same order. The covariance must resolve every tested direction. The fitted covariance
+///   method determines the reference law.
+/// * `spec` - In [`crate::WaldSpec`], supply one finite, linearly independent restriction
+///   row per hypothesis and one target in the units of each combination. Include one weight
+///   per entry of `fit.names`. For a constant and a single market loading, use `[0, 1]` with
+///   target 1 to test unit beta.
+///
+/// # Returns
+///
+/// One joint test with signed differences in the supplied restriction order. `df` counts
+/// restrictions. Only a classical fit supplies a denominator degree of freedom.
 ///
 /// # Errors
 ///
 /// Rejects inconsistent fits, malformed restrictions, redundant rows, unavailable
 /// coefficient tests or insufficient covariance rank on the restricted subspace.
+///
+/// # References
+///
+/// * Wald (1943), [Tests of Statistical Hypotheses Concerning Several Parameters When the
+///   Number of Observations Is Large](https://doi.org/10.1090/S0002-9947-1943-0012401-3). The
+///   chi-squared limit applies to the joint quadratic form. Classical fits use the
+///   finite-sample F statistic.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{Covariance, LinearSpec, WaldSpec, linear, wald_test};
+///
+/// let model = LinearSpec {
+///     names: vec!["market".into()], intercept: true,
+///     covariance: Covariance::Classical, level: 0.95,
+///     periods: None, weights: None, clusters: None, other_clusters: None,
+/// };
+/// let fit = linear(&[-2., -1., 0., 1., 2.], &[0., 0., 2., 3., 5.], &model)?;
+/// // The second coefficient is the market loading.
+/// let test = wald_test(&fit, &WaldSpec {
+///     restrictions: vec![vec![0., 1.]], targets: vec![1.],
+/// })?;
+/// assert_eq!(test.df, 1);
+/// assert_eq!(test.denominator_df, Some(3));
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn wald_test(fit: &LinearFit, spec: &WaldSpec) -> Result<WaldTest> {
     check_terms(fit)?;
     let q = spec.restrictions.len();
@@ -218,6 +267,9 @@ pub fn wald_test(fit: &LinearFit, spec: &WaldSpec) -> Result<WaldTest> {
 }
 
 /// Window and inference choices for chronological OLS exposure estimates.
+///
+/// A window counts observations. An omitted period can increase a HAC lag without
+/// contributing a new observation or changing the window length.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RollingSpec {
@@ -227,9 +279,12 @@ pub struct RollingSpec {
     pub intercept: bool,
     /// Observations per window, strictly greater than the estimated coefficient count.
     pub window: usize,
-    /// Strictly increasing ordinals, or consecutive zero-based dates if omitted.
+    /// One strictly increasing integer ordinal per response. Omit to use consecutive
+    /// zero-based periods. Gaps change HAC lag matching but leave the window size in
+    /// observations.
     pub periods: Option<Vec<i32>>,
-    /// HAC bandwidth below the window length. Positive b sets scale b + 1.
+    /// HAC bandwidth in grid periods, below the window length. Zero uses contemporaneous
+    /// scores only. Positive values set the kernel scale to `bandwidth + 1`.
     pub bandwidth: usize,
     /// Symmetric HAC kernel for the coefficient influence scores.
     pub kernel: HacKernel,
@@ -238,6 +293,9 @@ pub struct RollingSpec {
 }
 
 /// Chronological rolling estimates, one row per right endpoint.
+///
+/// All four matrices have one column per entry of `names` and one row per `end_periods`
+/// value. Adjacent rows usually share observations.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RollingFit {
@@ -253,26 +311,44 @@ pub struct RollingFit {
     pub lower: Vec<Vec<Option<f64>>>,
     /// Upper pointwise confidence limits, null for unresolved variance.
     pub upper: Vec<Vec<Option<f64>>>,
-    /// Pointwise two-sided coverage probability.
+    /// Coverage fraction for each individual window and coefficient.
     pub level: f64,
 }
 
 /// Fit each complete trailing OLS window with exact-period HAC uncertainty.
 ///
-/// This fits one series without gaps. `features::rolling_regression` fits a
+/// This fits one series of complete rows. `features::rolling_regression` fits a
 /// panel of series with missing data, and has no standard errors.
 ///
 /// # Arguments
 ///
-/// * `x` - Chronological row-major predictors, one column per slope name.
-/// * `y` - Responses observed on the same dates and in the same row order.
-/// * `spec` - Window in observations, optional period ordinals and HAC settings.
-///   A gap counts in lag distances and creates no additional window rows.
+/// * `x` - Finite chronological predictor rows flattened by observation, one column per
+///   entry of `spec.names`. Exclude the constant. Each trailing window must identify every
+///   coefficient. An intercept-only fit takes an empty slice.
+/// * `y` - One finite outcome in response units per predictor row, oldest first. Align with
+///   the optional period ordinals and provide at least one full window.
+/// * `spec` - Use [`crate::RollingSpec`] to set slope names, intercept, window length in
+///   observations, HAC kernel, bandwidth and pointwise coverage. The window must exceed the
+///   coefficient count and the bandwidth. Optional strictly increasing periods preserve gaps
+///   in lag distances without inserting observations.
+///
+/// # Returns
+///
+/// A [`crate::RollingFit`] with `n - window + 1` rows in increasing endpoint order.
+/// Unsupported individual limits remain absent. The windows overlap and the bounds apply
+/// separately to each estimate.
 ///
 /// # Errors
 ///
 /// Rejects misaligned data, invalid settings, excessive work and any
 /// rank-deficient window. Every window must have positive residual degrees of freedom.
+///
+/// # References
+///
+/// * Newey and West (1987), [A Simple, Positive Semi-Definite, Heteroskedasticity and
+///   Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). The
+///   Bartlett option applies lag weighting to each window’s influence rows. Supplied ordinals
+///   determine exact calendar lags.
 pub fn rolling_linear(x: &[f64], y: &[f64], spec: &RollingSpec) -> Result<RollingFit> {
     let n = y.len();
     let width = spec.names.len();
@@ -355,6 +431,9 @@ pub fn rolling_linear(x: &[f64], y: &[f64], spec: &RollingSpec) -> Result<Rollin
 }
 
 /// Classical equality test for two regression segments.
+///
+/// The pre-break sample ends immediately before `split`. A small p-value is evidence
+/// against equality at that single split under a common error variance.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChowTest {
@@ -368,7 +447,8 @@ pub struct ChowTest {
     pub denominator_df: usize,
     /// Classical F statistic comparing the pooled and separate regressions.
     pub statistic: f64,
-    /// Upper-tail probability under coefficient stability.
+    /// Upper-tail probability under equality of all coefficients at the prespecified
+    /// break.
     pub p_value: f64,
 }
 
@@ -378,15 +458,32 @@ pub struct ChowTest {
 ///
 /// # Arguments
 ///
-/// * `x` - Chronological row-major predictors in slope label order.
-/// * `y` - Finite outcomes aligned with the predictor rows.
-/// * `split` - First zero-based observation in the second segment.
-/// * `spec` - Classical, unweighted regression with the same design in both segments.
+/// * `x` - Finite predictors flattened by observation, oldest first, with one column per
+///   slope in `spec.names`. Omit the constant or supply an empty slice for an intercept-only
+///   model. Both segments must have full column rank with the same design terms.
+/// * `y` - One finite response per predictor row, measured in the same units and in
+///   chronological order across both segments.
+/// * `split` - Zero-based index of the first observation in the second segment, chosen
+///   before examining outcomes. Each side must contain more observations than coefficients,
+///   including any constant.
+/// * `spec` - Choose classical covariance in [`crate::LinearSpec`] and omit weights, periods
+///   and both cluster arrays. Use the same names and intercept choice for the pooled model
+///   and both segment fits.
+///
+/// # Returns
+///
+/// A [`crate::ChowTest`] recording the split, the F statistic, both degrees of freedom
+/// and the upper-tail probability for equality of all fitted coefficients.
 ///
 /// # Errors
 ///
 /// Rejects nonclassical settings, any segment without a full-rank design
 /// and positive residual degrees of freedom, and unresolved residual scale.
+///
+/// # References
+///
+/// * Chow (1960), [Tests of Equality Between Sets of Coefficients in Two Linear
+///   Regressions](https://doi.org/10.2307/1910133). The break point must be chosen in advance.
 pub fn chow_test(x: &[f64], y: &[f64], split: usize, spec: &LinearSpec) -> Result<ChowTest> {
     let width = spec.names.len();
     let df = width + usize::from(spec.intercept);
@@ -459,6 +556,9 @@ pub fn chow_test(x: &[f64], y: &[f64], split: usize, spec: &LinearSpec) -> Resul
 }
 
 /// OLS residual CUSUM test of parameter stability.
+///
+/// The test summarizes a full residual path and provides no estimated break date. Use
+/// [`crate::chow_test()`] for a prespecified date.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CusumTest {
@@ -480,13 +580,13 @@ pub struct CusumTest {
 ///
 /// # Arguments
 ///
-/// * `fit` - Unweighted OLS regression with an intercept, estimated in time
-///   order on the original consecutive observations.
+/// * `residuals` - Chronological unweighted OLS residuals with a fitted constant.
+/// * `residual_df` - Observations less fitted design rank.
 ///
 /// # Errors
 ///
-/// Rejects unsupported designs, inconsistent residuals, exact fits and
-/// malformed sample or coefficient counts.
+/// Rejects invalid residual degrees of freedom, fewer than three finite rows,
+/// zero residual scale or residuals inconsistent with a fitted constant.
 pub(crate) fn cusum_from_residuals(residuals: &[f64], residual_df: usize) -> Result<CusumTest> {
     let n = residuals.len();
     if n < 3 || residual_df == 0 || residual_df >= n || residuals.iter().any(|u| !u.is_finite()) {
@@ -527,19 +627,32 @@ pub(crate) fn cusum_from_residuals(residuals: &[f64], residual_df: usize) -> Res
 
 /// Test whether OLS residuals accumulate too far from zero across time.
 ///
-/// The sum of residuals crosses zero only if the regression includes an
-/// intercept. Rejects fits with weighted or reordered rows, collinearity,
-/// constant residuals or too few residual degrees of freedom.
+/// A fitted intercept anchors the cumulative residual path at zero at the end
+/// of the sample. The Brownian-bridge approximation assumes independent errors
+/// of common variance and a stable regressor distribution.
 ///
 /// # Arguments
 ///
-/// * `fit` - Unweighted [`LinearFit`] containing chronological residuals and
-///   a fitted intercept.
+/// * `fit` - An unweighted [`crate::LinearFit`] with a fitted constant and at least three
+///   chronological observations. Retain the complete zero-based row sequence and original
+///   residuals. The fit needs positive residual degrees of freedom and nonnegligible
+///   residual variation. The covariance method can vary.
+///
+/// # Returns
+///
+/// The largest absolute standardized cumulative residual and its two-sided asymptotic
+/// p-value. The scale uses the fitted residual degrees of freedom even if coefficient
+/// inference used robust covariance.
 ///
 /// # Errors
 ///
 /// Rejects unsupported designs, inconsistent residuals, exact fits and
 /// malformed sample or coefficient counts.
+///
+/// # References
+///
+/// * Ploberger and Krämer (1992), [The CUSUM Test with OLS
+///   Residuals](https://doi.org/10.2307/2951597). The path uses full-sample OLS residuals.
 pub fn cusum_test(fit: &LinearFit) -> Result<CusumTest> {
     check_terms(fit)?;
     let n = fit.n_obs;

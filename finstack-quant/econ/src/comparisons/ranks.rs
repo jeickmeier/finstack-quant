@@ -1,4 +1,9 @@
 //! Rank scores, finite null distributions and tie-adjusted inference.
+//!
+//! Drop zero signed differences before counting ties and selecting the
+//! null distribution. Exact tails include the observed mass. Report the
+//! original rank statistic even when the probability uses a centered,
+//! continuity-corrected normal approximation.
 
 use super::estimation::{
     ComparisonFit, ComparisonLaw, ComparisonMethod, ComparisonSpec, differences, invalid, positive,

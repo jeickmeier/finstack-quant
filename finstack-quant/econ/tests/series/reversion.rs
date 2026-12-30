@@ -1,3 +1,6 @@
+//! Hurst and autoregressive persistence tests cover paired levels, signed slopes and shock
+//! decay in periods. Nonstationary fits have no finite half-life.
+
 use finstack_quant_econ::{hurst, mean_reversion};
 
 const LEVELS: [f64; 16] = [

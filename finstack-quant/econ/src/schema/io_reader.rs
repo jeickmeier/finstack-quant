@@ -1,4 +1,6 @@
-//! A single producing sector with one final-use destination.
+//! Generic input-output CSV example in US dollars. A single producer row supplies one
+//! intermediate transaction followed by one final-use amount.
+
 pub(super) fn spec() -> crate::IoReadSpec {
     crate::IoReadSpec {
         bytes: b"1,2\n".to_vec(),

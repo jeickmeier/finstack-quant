@@ -1,7 +1,7 @@
 {
   "$defs": {
     "WildWeights": {
-      "description": "Cluster multiplier schedule for the wild bootstrap.",
+      "description": "Cluster multiplier schedule for the wild bootstrap.\n\nSelect `Exact` to enumerate every sign pattern or use a simulated or fixed code\nschedule for either of the other two laws.",
       "oneOf": [
         {
           "const": "exact",
@@ -68,7 +68,7 @@
     },
     "draws": {
       "default": [],
-      "description": "At least two draws for fixed schedules, one code per ascending cluster ID.\nLeave empty for exact or seeded schedules. Reuse the schedule across all nulls.",
+      "description": "For a fixed schedule, supply at least two rows of codes from\n[`crate::WildWeights`], with one column per distinct cluster in ascending ID\norder. Leave empty for exact or seeded schedules.",
       "items": {
         "items": {
           "format": "int8",
@@ -85,7 +85,7 @@
       "type": "boolean"
     },
     "level": {
-      "description": "Confidence level strictly between zero and one.",
+      "description": "Two-sided coverage in (0, 1). The confidence set includes grid values whose\nbootstrap p-value exceeds one minus this fraction.",
       "format": "double",
       "type": "number"
     },
@@ -129,7 +129,7 @@
       ]
     },
     "term": {
-      "description": "Exact coefficient name to test, including the constant if fitted.",
+      "description": "Exact fitted coefficient label. Use `intercept` to test the fitted constant.",
       "type": "string"
     },
     "weights": {

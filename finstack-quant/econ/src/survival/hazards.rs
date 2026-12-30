@@ -1,5 +1,9 @@
 //! Fit multinomial logit relative to staying exposed. One exit uses the
 //! existing binary logit, including its separation and convergence checks.
+//!
+//! Estimate only stochastic causes relative to continued exposure. Term
+//! payoff enters the projection as a deterministic allocation of survivors,
+//! so its position in the cause vector has no corresponding coefficient row.
 
 use super::{
     CompetingRisksFit, CompetingRisksSpec, ExitCause, Exposure, PredictSurvivalFit,

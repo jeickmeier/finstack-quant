@@ -1,4 +1,8 @@
 //! Conditional probabilities, likelihood scores and damped Fisher updates.
+//!
+//! The working layout depends on the link. Ordered models share a linear
+//! index across cuts and multinomial models have a separate index for each
+//! nonreference category. Preserve the original code order in probabilities.
 
 use super::ChoiceModel;
 use crate::{LogitSpec, logit, regression::require_score_overlap};

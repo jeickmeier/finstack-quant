@@ -1,7 +1,7 @@
 {
   "$defs": {
     "CholeskyPolicy": {
-      "description": "Policy for an explicitly requested Cholesky factor.",
+      "description": "Policy for an explicitly requested Cholesky factor.\n\nOnly `Pivoted` can return fewer pivots than rows. Use the returned\npermutation to align a pivoted factor with the original labels.",
       "oneOf": [
         {
           "const": "strict",
@@ -15,7 +15,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Factor A + δI, where δ is a strictly positive diagonal shift in matrix units.",
+          "description": "Factor A + δI. Supply a finite positive δ in matrix units large enough\nto change every diagonal entry and make the matrix positive definite.",
           "properties": {
             "jitter": {
               "format": "double",
@@ -30,7 +30,7 @@
       ]
     },
     "InversePolicy": {
-      "description": "Policy for an explicitly requested inverse.",
+      "description": "Policy for an explicitly requested inverse.\n\nChoose `Pseudo` for a rectangular matrix or to discard directions below\nthe rank threshold. Both `Strict` and `Ridge` require full numerical rank\nof the square matrix actually inverted.",
       "oneOf": [
         {
           "const": "strict",
@@ -44,7 +44,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Invert A + λI, where λ is a strictly positive diagonal shift in matrix units.",
+          "description": "Invert A + λI. Supply a finite positive λ in matrix units large enough\nto change every diagonal entry. The shifted matrix must pass the rank test.",
           "properties": {
             "ridge": {
               "format": "double",
@@ -94,7 +94,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional factorization of a symmetric square matrix."
+      "description": "Factorization policy for a symmetric square matrix. Select pivoting\nfor positive semidefinite inputs. Omit to skip the factor and its\nreconstruction check."
     },
     "inverse": {
       "anyOf": [
@@ -105,10 +105,10 @@
           "type": "null"
         }
       ],
-      "description": "Optional inverse, restricted to square matrices except for the pseudoinverse."
+      "description": "Inversion policy. Select the pseudoinverse for a rectangular input.\nOmit to skip both the inverse and its product checks."
     },
     "matrix": {
-      "description": "Nonempty finite rectangular rows, in original units.",
+      "description": "Matrix A in original units, with one inner vector per row. Supply\nat least one row and column, equal row lengths and finite entries.",
       "items": {
         "items": {
           "format": "double",
@@ -119,7 +119,7 @@
       "type": "array"
     },
     "relative_cutoff": {
-      "description": "Relative singular value cutoff in (0,1). The default and minimum\neffective value is binary64 epsilon times the larger dimension.",
+      "description": "Fraction of the largest singular value used to determine rank. Only\nsingular values strictly above this threshold count. Supply a fraction\nin (0, 1). The default and minimum effective fraction is binary64\nepsilon times the larger dimension.",
       "format": "double",
       "type": [
         "number",
@@ -127,7 +127,7 @@
       ]
     },
     "rhs": {
-      "description": "Right-hand side for a strict square solve of A x = b, one value per row.\nNo shift or rank truncation is allowed for this identifying equation.",
+      "description": "Right-hand side b of A x = b, one finite value per row. Omit to skip\nthe solve. A must be square and full rank at the selected cutoff.\nNeither an inverse shift nor rank truncation applies to this equation.",
       "items": {
         "format": "double",
         "type": "number"

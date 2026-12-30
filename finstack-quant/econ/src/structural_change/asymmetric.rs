@@ -1,5 +1,9 @@
 //! Signed partial sums as in Shin, Yu and Greenwood-Nimmo (2014),
 //! *Modelling Asymmetric Cointegration and Dynamic Multipliers in a Nonlinear ARDL Framework*.
+//!
+//! The negative partial sum accumulates signed declines. Consequently the response to a
+//! one-unit decrease already has the sign of that shock, whereas symmetry tests compare
+//! coefficients on signed regressors.
 
 use crate::{ArdlFit, ArdlSpec, WaldSpec, WaldTest, check_workspace, forecast::ardl, wald_test};
 use finstack_quant_core::{
@@ -16,11 +20,17 @@ use std::collections::BTreeMap;
 pub struct NardlSpec {
     /// Consecutive fiscal quarter ordinals. Q1 is divisible by four.
     pub periods: Vec<i32>,
-    /// Released outcomes in one unit per quarter. A missing value excludes affected lags.
+    /// One finite outcome in consistent units per quarter, or `None` before release. Missing
+    /// responses exclude affected lag rows without compressing the time grid. At least one
+    /// outcome must be available.
     pub y: Vec<Option<f64>>,
-    /// Complete raw driver levels in period-major order, one column per dynamics name.
+    /// One finite row per quarter, with raw driver levels in `dynamics.names` order. Keep
+    /// driver history complete even for missing outcomes so cumulative changes are well
+    /// defined.
     pub x: Vec<Vec<f64>>,
-    /// Driver names, BIC candidate orders and optional seasonal effects.
+    /// [`crate::ArdlSpec`] for the original driver names, candidate orders and optional
+    /// quarterly effects. Each driver is split internally into cumulative positive and negative
+    /// changes.
     pub dynamics: ArdlSpec,
     /// Last reported response horizon in quarters. Zero returns only the impact.
     pub horizon: usize,
@@ -40,9 +50,11 @@ pub struct NardlResponse {
     pub long_run_increase: Option<f64>,
     /// Limiting effect of a −1 step, absent for unresolved adjustment.
     pub long_run_decrease: Option<f64>,
-    /// Classical F test that the positive and negative coefficients coincide at every lag.
+    /// Classical F test of equal positive and negative coefficients at each lag, absent if the
+    /// joint restriction cannot be evaluated.
     pub lag_symmetry: Option<WaldTest>,
-    /// Classical F test that their sums coincide, conditional on stable adjustment.
+    /// Classical F test of equal sums of signed coefficients. Absent for unresolved long-run
+    /// adjustment or an unsupported restriction.
     pub long_run_symmetry: Option<WaldTest>,
     /// Explanations for missing multiplier estimates or unsupported restrictions.
     pub warnings: Vec<String>,
@@ -245,13 +257,49 @@ fn report(spec: &ArdlSpec, selection: ardl::Selection, horizon: usize) -> Result
 ///
 /// # Arguments
 ///
-/// * `spec` - Chronological quarterly outcomes, complete driver levels, lag grid
-///   and last step-response horizon. Each driver must move in both directions.
+/// * `spec` - [`crate::NardlSpec`] aligns consecutive fiscal quarters with optional outcomes
+///   and complete driver rows in `dynamics.names` order. Supply raw driver levels with both
+///   increases and decreases. The estimator builds signed partial sums before comparing the
+///   candidate lag orders. Choose `horizon` in quarters from impact, with zero requesting
+///   only the immediate response.
+///
+/// # Returns
+///
+/// The stable selected equation and one response per original driver. Each path includes
+/// impact at quarter zero and ends at `horizon`. Consult the driver warnings when a
+/// limiting response or symmetry test is unavailable.
 ///
 /// # Errors
 ///
 /// Rejects misaligned levels, gaps in driver quarters, unidentified candidates,
 /// lack of a stable equation and excessive projection work.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{ArdlOrder, ArdlSpec, NardlSpec, nardl};
+///
+/// let fit = nardl(&NardlSpec {
+///     periods: (0..16).collect(),
+///     x: [2., 4., 3., 6., 2., 3., 4., 3., 1., 4., 3., 5., 3., 4., 7., 5.]
+///         .into_iter().map(|v| vec![v]).collect(),
+///     y: [3., 5., 4., 6., 4., 3., 5., 4., 2., 4., 4., 6., 4., 4., 7., 5.]
+///         .into_iter().map(Some).collect(),
+///     dynamics: ArdlSpec {
+///         names: vec!["cost".into()], seasonal: false, orders: vec![ArdlOrder { p: 1, q: 1 }],
+///         start: None,
+///     },
+///     horizon: 4,
+/// })?;
+/// assert_eq!(fit.responses[0].decrease.len(), 5);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Shin, Yu and Greenwood-Nimmo (2014). [Modelling Asymmetric Cointegration and Dynamic
+///   Multipliers in a Nonlinear ARDL Framework](https://doi.org/10.1007/978-1-4899-8008-3_9).
+///   Signed partial sums and dynamic multipliers.
 pub fn nardl(spec: &NardlSpec) -> Result<NardlFit> {
     let n = spec.periods.len();
     if n == 0

@@ -1,3 +1,6 @@
+//! Two-sided Welch comparison of independent samples. The request tests a zero difference
+//! in means at 95% confidence while allowing unequal variances.
+
 pub(super) fn compare_groups() -> crate::ComparisonSpec {
     crate::ComparisonSpec {
         method: crate::ComparisonMethod::WelchT,

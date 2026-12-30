@@ -1,3 +1,6 @@
+//! Third-order policy perturbation example. A single path with explicit zero innovations
+//! isolates the response to the supplied unit impulse.
+
 use crate::PerturbationSpec;
 
 pub(super) fn spec() -> PerturbationSpec {

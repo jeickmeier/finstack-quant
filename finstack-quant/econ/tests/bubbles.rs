@@ -1,3 +1,5 @@
+//! Explosive root and variance tests check search windows, dated endpoints and seeded
+//! bootstrap results.
 //! D042 and D043. See golden/bubbles.md for independent controls and error budgets.
 
 use finstack_quant_core::{Error, Result};

@@ -53,7 +53,7 @@
       "type": "array"
     },
     "effect_std_errors": {
-      "description": "Delta-method errors including random scale uncertainty, in marginal effect order.",
+      "description": "Delta-method errors in marginal effect order, incorporating random\nscale uncertainty when fitted. Absent under conditioning.",
       "items": {
         "format": "double",
         "type": "number"
@@ -64,7 +64,7 @@
       ]
     },
     "iterations": {
-      "description": "Number of likelihood optimization updates.",
+      "description": "Number of likelihood optimization updates before convergence.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -75,7 +75,7 @@
       "type": "number"
     },
     "marginal_effects": {
-      "description": "Mean probability derivative per original predictor unit, in input label order.\nEntity means are held fixed. Unidentified under conditioning.",
+      "description": "Mean probability derivative per original predictor unit, in input label order.\nEntity means are held fixed. Absent under conditioning.",
       "items": {
         "format": "double",
         "type": "number"
@@ -93,7 +93,7 @@
       "type": "array"
     },
     "probabilities": {
-      "description": "Population success probabilities in input order, unidentified under conditioning.",
+      "description": "Population success probabilities in input order, absent under conditioning.",
       "items": {
         "format": "double",
         "type": "number"

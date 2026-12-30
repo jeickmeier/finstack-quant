@@ -1,4 +1,6 @@
-//! Aggregation example using the calibrated network.
+//! Incidence example for the shared production network. The request evaluates zero, half
+//! and full shock scales with an explicit differentiation step.
+
 pub(super) fn spec() -> crate::IncidenceSpec {
     crate::IncidenceSpec {
         network: super::network::spec(),

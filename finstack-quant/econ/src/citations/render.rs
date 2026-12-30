@@ -1,3 +1,8 @@
+//! Produce a bibliography from already resolved publications and data credits.
+//!
+//! Keep canonical text unchanged in the records. Escape for the requested
+//! destination only while rendering. Unresolved keys stay outside the text.
+
 use super::{CitationEntry, CitationFormat};
 
 fn html(s: &str) -> String {

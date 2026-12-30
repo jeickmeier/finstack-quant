@@ -1,4 +1,9 @@
 //! Goodman-Bacon decomposition on a balanced binary panel.
+//!
+//! Pair shares partition the coefficient by timing comparison. Row weights
+//! instead allocate treatment effects and can be negative even with positive
+//! pair shares. The two decompositions have different indexing.
+
 use super::estimation::*;
 
 /// Static difference-in-differences decomposition input.
@@ -23,7 +28,7 @@ pub struct BaconPair {
     pub control: Option<i32>,
     /// True for a late entrant compared with already exposed units.
     pub already_treated: bool,
-    /// Normalized nonnegative comparison share.
+    /// Nonnegative weight in the static coefficient, normalized across comparison pairs.
     pub share: f64,
     /// Difference in differences in outcome units.
     pub effect: f64,
@@ -33,7 +38,7 @@ pub struct BaconPair {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BaconWeight {
-    /// Zero-based original input row.
+    /// Zero-based exposed observation index before sorting by unit and period.
     pub row: usize,
     /// Signed residualized exposure divided by the total over exposed rows.
     pub weight: f64,
@@ -57,12 +62,29 @@ pub struct BaconFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Balanced panel with untreated initial period and at least two
-///   distinct timings, including never exposed as a possible timing.
+/// * `spec` - Supply [`crate::BaconSpec`] with aligned finite outcomes and absorbing
+///   exposure flags, one pair per unit and period on a balanced consecutive calendar.
+///   All units start unexposed. Include at least two distinct onset timings, counting
+///   never-treated units as one timing. The panel coverage is validated but does not
+///   affect the decomposition.
+///
+/// # Returns
+///
+/// The static coefficient, normalized shares for two-by-two comparisons,
+/// and signed weights for exposed observations. Check the negative-weight
+/// sum before interpreting the coefficient as an average effect. For
+/// event-time estimates see [`crate::adoption()`].
 ///
 /// # Errors
 ///
 /// Rejects invalid panels, reversing exposure and unidentified coefficients.
+///
+/// # References
+///
+/// Goodman-Bacon (2018), [Difference-in-Differences with Variation in
+/// Treatment Timing](https://www.nber.org/papers/w25018) describes the
+/// two-by-two comparison decomposition. The signed row weights here give
+/// a separate view of the same static coefficient.
 pub fn bacon(spec: &BaconSpec) -> Result<BaconFit> {
     let p = Panel::new(
         &spec.panel,

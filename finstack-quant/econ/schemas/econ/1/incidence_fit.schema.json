@@ -5,12 +5,12 @@
       "description": "One point on a proportional shock path, relative to the unshocked benchmark.",
       "properties": {
         "exact": {
-          "description": "Solved log real GDP change.",
+          "description": "Log real GDP change from solving the scaled counterfactual equilibrium.",
           "format": "double",
           "type": "number"
         },
         "linear": {
-          "description": "First-order log real GDP change.",
+          "description": "Linear approximation to the log real GDP change at this scale.",
           "format": "double",
           "type": "number"
         },
@@ -50,7 +50,7 @@
           ]
         },
         "supplier": {
-          "description": "Sector selling the input.",
+          "description": "Supplier label identifying the row of the removed negative flow.",
           "type": "string"
         }
       },
@@ -164,7 +164,7 @@
       "type": "number"
     },
     "central_hessian": {
-      "description": "Centered equilibrium second differences in the same order as the analytical Hessian.",
+      "description": "Central second differences in analytical Hessian order, absent unless full is requested.",
       "items": {
         "items": {
           "format": "double",
@@ -221,7 +221,7 @@
       "type": "array"
     },
     "factor_incidence": {
-      "description": "Directional log wage responses.",
+      "description": "Log wage derivatives by factor along the supplied shock direction.",
       "items": {
         "format": "double",
         "type": "number"
@@ -237,14 +237,14 @@
       "type": "array"
     },
     "factors": {
-      "description": "Factor labels in payment order.",
+      "description": "Factor order for wage responses and the endowment block of the derivatives.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "full_hessian": {
-      "description": "Symmetric log real GDP Hessian in primitive order.",
+      "description": "Symmetric Hessian of log real GDP in primitive order, absent unless full is requested.",
       "items": {
         "items": {
           "format": "double",
@@ -258,7 +258,7 @@
       ]
     },
     "goods_incidence": {
-      "description": "Directional log sector price responses.",
+      "description": "Log price derivatives by sector along the supplied shock direction.",
       "items": {
         "format": "double",
         "type": "number"
@@ -362,7 +362,7 @@
       "type": "array"
     },
     "supply": {
-      "description": "Cost-weighted endowment contributions by factor.",
+      "description": "Each factor’s log supply shock weighted by its cost exposure.",
       "items": {
         "format": "double",
         "type": "number"
@@ -370,7 +370,7 @@
       "type": "array"
     },
     "technology": {
-      "description": "Cost-weighted technology contributions by sector.",
+      "description": "Each sector’s log productivity shock weighted by its cost exposure.",
       "items": {
         "format": "double",
         "type": "number"

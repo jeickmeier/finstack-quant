@@ -1,4 +1,8 @@
 //! Contracts for balanced factor panels.
+//!
+//! A complete measurement matrix is shared by the standalone quantile fits
+//! and the augmented VAR. The latter takes observed transition variables
+//! separately and appends them after the latent factors in shock order.
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -6,7 +10,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorPanelData {
-    /// Distinct, nonempty panel identifiers.
+    /// Distinct nonblank series identifiers in measurement column order.
     pub names: Vec<String>,
     /// Complete, equally spaced observations by date then series. Keep comparable units.
     pub values: Vec<Vec<f64>>,
@@ -18,11 +22,11 @@ pub struct FactorPanelData {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FactorSmoothingKernel {
-    /// Standard normal kernel.
+    /// Gaussian convolution with standard deviation equal to the bandwidth.
     Gaussian,
-    /// Standard logistic density.
+    /// Logistic convolution with scale equal to the bandwidth.
     Logistic,
-    /// Parabolic density on the unit interval centered at zero, from −1 to 1.
+    /// Parabolic density supported within one bandwidth of zero.
     Epanechnikov,
 }
 
@@ -47,7 +51,7 @@ pub struct FactorBlockTest {
     pub replications: usize,
     /// Length of each circular time block, positive and below sample length.
     pub block_length: usize,
-    /// Deterministic PCG stream seed.
+    /// PCG seed for the shared circular block starts at both probabilities.
     pub seed: u32,
 }
 
@@ -57,7 +61,8 @@ pub struct FactorBlockTest {
 pub struct FactorGrowthSpec {
     /// Aligned growth series, already measured in the desired forecast units.
     pub target: Vec<f64>,
-    /// Positive forecast lead in periods. The regressions pair f(t) with target(t+h).
+    /// Positive lead h in sample periods. Pair factors at t with the target at
+    /// t + h, leaving more than `rank + 1` aligned dates after shifting.
     pub horizon: usize,
     /// Lower-tail probability covered by the quantile grid.
     pub alpha: f64,
@@ -83,7 +88,9 @@ pub struct QuantileFactorsSpec {
     pub bandwidth: f64,
     /// Bartlett lag count in periods below the panel length.
     pub hac_lags: usize,
-    /// Optional fixed design by date, series and regressor, with common slopes.
+    /// Optional finite regressors by date then series then regressor. Match
+    /// the panel's first two axes. Use a common positive width smaller than
+    /// the number of panel cells. Slopes are shared across series and dates.
     pub covariates: Option<Vec<Vec<Vec<f64>>>>,
     /// Optional test comparing the first and final loading spaces.
     pub block_test: Option<FactorBlockTest>,
@@ -111,7 +118,7 @@ pub struct QuantileFactorRank {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuantileFactorSlice {
-    /// Conditional quantile probability.
+    /// Requested probability in (0, 1) for this decomposition.
     pub probability: f64,
     /// Factor scores by date and factor, with identity sample second moment.
     pub factors: Vec<Vec<f64>>,
@@ -121,9 +128,11 @@ pub struct QuantileFactorSlice {
     pub slopes: Vec<f64>,
     /// Common component plus observed-regressor effects by date and series.
     pub fitted: Vec<Vec<f64>>,
-    /// Loading standard errors conditional on the scores, by series then factor.
+    /// Loading standard errors conditional on scores, by series then factor.
+    /// Absent for a series whose conditional covariance is unresolved.
     pub loading_errors: Vec<Option<Vec<f64>>>,
-    /// Score standard errors conditional on the loadings, by date then factor.
+    /// Score standard errors conditional on loadings, by date then factor.
+    /// Absent for dates whose conditional covariance is unresolved.
     pub factor_errors: Vec<Option<Vec<f64>>>,
     /// Fraction of each score's centered variation explained by the PCA subspace.
     pub spanning_r2: Vec<Option<f64>>,
@@ -157,13 +166,14 @@ pub struct FactorGrowthFit {
     pub fitted: Vec<Vec<f64>>,
     /// Raw forecast at the end of the panel in input probability order.
     pub raw: Vec<f64>,
-    /// Possibly rearranged out-of-sample forecast.
+    /// Forecast in probability order, sorted by value if rearrangement was requested.
     pub forecast: Vec<f64>,
     /// Adjacent inversions in the raw forecast.
     pub crossings: usize,
     /// Conditional quantile at alpha, absent for unrearranged crossing curves.
     pub growth_at_risk: Option<f64>,
     /// Average quantile from zero through alpha with constant lower extrapolation.
+    /// Absent when raw quantiles cross and rearrangement is disabled.
     pub expected_shortfall: Option<f64>,
 }
 
@@ -171,19 +181,19 @@ pub struct FactorGrowthFit {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuantileFactorsFit {
-    /// Number of training dates.
+    /// Number of complete panel dates entering the factor regression.
     pub n_obs: usize,
-    /// Series labels in panel order.
+    /// Series labels shared by loading rows and fitted measurement columns.
     pub names: Vec<String>,
     /// Mean check losses, without smoothing, in quantile order.
     pub losses: Vec<f64>,
     /// Count of fitted adjacent inversions before rearrangement.
     pub crossings: usize,
-    /// Estimated decompositions in probability order.
+    /// One decomposition for each requested probability, in increasing order.
     pub fits: Vec<QuantileFactorSlice>,
     /// Optional paired bootstrap comparing the endpoint probabilities.
     pub subspace: Option<LoadingSubspaceTest>,
-    /// Optional distributional prediction.
+    /// Direct target forecasts and tail estimates, absent without growth settings.
     pub growth: Option<FactorGrowthFit>,
 }
 
@@ -195,11 +205,11 @@ pub enum FactorVarMethod {
     TwoStep,
     /// Gaussian conditional Gibbs draws with leading series anchored to identity loadings.
     Gibbs {
-        /// Initial discarded sweeps.
+        /// Number of initial Gibbs sweeps discarded before retaining consecutive draws.
         burn: usize,
         /// Retained consecutive sweeps, at least two.
         draws: usize,
-        /// PCG stream seed.
+        /// PCG seed for reproducing the posterior sampling stream.
         seed: u32,
         /// Positive Minnesota prior lag standard deviation at lag one.
         tightness: f64,
@@ -208,7 +218,7 @@ pub enum FactorVarMethod {
     Quantile {
         /// Strictly increasing probabilities in (0,1).
         quantiles: Vec<f64>,
-        /// Maximum alternating sweeps per probability.
+        /// Positive limit on alternating sweeps for each quantile regression.
         iterations: usize,
         /// Relative objective tolerance in (0,1).
         tolerance: f64,
@@ -217,7 +227,7 @@ pub enum FactorVarMethod {
     Variational {
         /// Strictly increasing probabilities in (0,1).
         quantiles: Vec<f64>,
-        /// Maximum mean-field sweeps per probability.
+        /// Positive limit on mean-field updates for each probability.
         iterations: usize,
         /// Relative fitted-component tolerance in (0,1).
         tolerance: f64,
@@ -227,6 +237,11 @@ pub enum FactorVarMethod {
 }
 
 /// A balanced panel with observed macro variables in the transition system.
+///
+/// For p lags and k transition variables, the number of dates after the
+/// first p must exceed `k × (p + 1)`. Count each observable once and
+/// `panel.rank` factors for each probability, or one factor block for
+/// Gaussian measurements. See [`crate::factor_var()`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorVarSpec {
@@ -236,11 +251,11 @@ pub struct FactorVarSpec {
     pub observed_names: Vec<String>,
     /// Aligned rows of observed transition variables, oldest first.
     pub observed: Vec<Vec<f64>>,
-    /// Positive transition lag count.
+    /// Positive count of equally spaced lags included for every transition variable.
     pub lags: usize,
     /// Positive forecast length. Impulse responses include impact through this horizon.
     pub horizon: usize,
-    /// Estimator and options.
+    /// Measurement estimator, including its prior or probability grid where applicable.
     pub method: FactorVarMethod,
 }
 
@@ -250,7 +265,7 @@ pub struct FactorVarSpec {
 pub struct FactorMeasurement {
     /// Quantile probability, absent for a Gaussian model.
     pub probability: Option<f64>,
-    /// Panel intercepts.
+    /// One additive intercept in original units per panel series.
     pub intercept: Vec<f64>,
     /// Coefficients by panel series and full system variable.
     pub loadings: Vec<Vec<f64>>,
@@ -262,7 +277,7 @@ pub struct FactorMeasurement {
     pub responses: Vec<Vec<Vec<f64>>>,
     /// Variational standard deviations of the signals by date and series, otherwise empty.
     pub signal_errors: Vec<Vec<f64>>,
-    /// Iterations of measurement estimation.
+    /// Number of measurement sweeps, one for Gaussian measurement paths.
     pub iterations: usize,
     /// Whether the iterative measurement fit attained its stopping criterion.
     pub converged: bool,
@@ -290,9 +305,9 @@ pub struct FactorVarPath {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorVarFit {
-    /// Dates remaining after initial lags.
+    /// Number of transition response dates after removing the initial lags.
     pub n_obs: usize,
-    /// Original panel labels.
+    /// Measurement labels in the column order of projected panel forecasts.
     pub panel_names: Vec<String>,
     /// Factor and observable labels in recursive shock order.
     pub system_names: Vec<String>,

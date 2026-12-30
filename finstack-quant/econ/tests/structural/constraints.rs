@@ -1,3 +1,5 @@
+//! Constrained paths cover binding floors, slack policies and agreement with the
+//! unconstrained solution when bounds are inactive.
 //! Fixed analytic and independent R controls from tests/golden/constraints.md.
 
 use finstack_quant_core::Result;

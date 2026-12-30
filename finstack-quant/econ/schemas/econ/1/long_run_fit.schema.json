@@ -82,7 +82,7 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Requested bandwidth in periods.",
+      "description": "Requested bandwidth in observation periods, zero for contemporaneous score products only.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

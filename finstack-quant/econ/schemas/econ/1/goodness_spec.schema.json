@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Mean and standard deviation.",
+          "description": "Location mean and strictly positive standard deviation in sample units.",
           "type": "string"
         },
         {
@@ -15,7 +15,7 @@
         },
         {
           "const": "logistic",
-          "description": "Location and positive logistic scale.",
+          "description": "Location followed by a strictly positive logistic scale in sample units.",
           "type": "string"
         },
         {
@@ -60,12 +60,12 @@
         },
         {
           "const": "cramer_von_mises",
-          "description": "Integrated squared discrepancy.",
+          "description": "Integrated squared difference between the empirical and reference CDFs.",
           "type": "string"
         },
         {
           "const": "watson",
-          "description": "Integrated squared discrepancy after centering.",
+          "description": "Integrated squared CDF discrepancy after removing its mean deviation.",
           "type": "string"
         }
       ]
@@ -96,7 +96,7 @@
   "properties": {
     "distribution": {
       "$ref": "#/$defs/GoodnessDistribution",
-      "description": "Candidate family and parameter order."
+      "description": "Candidate null family specifying the support and parameter order."
     },
     "parameters": {
       "description": "Complete fixed parameters in family order. Omit for refitted moment estimates.",
@@ -118,7 +118,7 @@
       "type": "array"
     },
     "seed": {
-      "description": "PCG seed, stream zero.",
+      "description": "PCG stream-zero seed for the full sequence of null samples.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
@@ -131,7 +131,7 @@
     },
     "test": {
       "$ref": "#/$defs/GoodnessTest",
-      "description": "Upper-tail test statistic to calibrate."
+      "description": "Upper-tail statistic to calibrate. Lilliefors requires a fitted normal or exponential null."
     }
   },
   "required": [

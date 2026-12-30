@@ -13,7 +13,7 @@
           "type": "array"
         },
         "impact_rank": {
-          "description": "Rank of contemporaneous structural impact.",
+          "description": "Rank of the contemporaneous impact restricted to the selected measurements.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -206,7 +206,7 @@
       "type": "array"
     },
     "explained": {
-      "description": "Fractions of shock variance explained by the information set through each lead.",
+      "description": "Explained variance fractions by lead then structural shock. Row zero uses\ninformation through the impact date.",
       "items": {
         "items": {
           "format": "double",
@@ -225,7 +225,7 @@
       "type": "array"
     },
     "impact_rank": {
-      "description": "Numerical rank of D.",
+      "description": "Numerical column rank of D before any independent measurement noise is added.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -263,7 +263,7 @@
       "description": "Finite-lag comparison. Absent if measurements or joint lag moments lack rank."
     },
     "ranking": {
-      "description": "Requested subsets sorted by final mean information share, then by labels.",
+      "description": "Requested subsets sorted by final mean information share, then by labels. Empty\nwithout a subset request.",
       "items": {
         "$ref": "#/$defs/RecoverySubset"
       },

@@ -1,3 +1,9 @@
+//! Model-specific report inputs, inference choices and output axes.
+//!
+//! The model determines the meaning of a sample row and whether inference
+//! is available. Read each bound pair with its table's band and warnings.
+//! An absent interval does not imply zero sampling uncertainty.
+
 use crate::{
     ArdlPredictionSpec, ArdlSpec, ArimaFit, BvarFit, CensoredSpec, ChoiceSpec, CountSpec, FeSpec,
     GarchFit, IvSpec, KalmanSpec, LinearFit, LinearStateSpec, LogitFit, PcaFit, QuantileFit,
@@ -6,7 +12,12 @@ use crate::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Fitted model and original inputs needed to reconstruct the estimation sample.
+/// Model-specific evidence for [`crate::report()`].
+///
+/// When a variant takes a fit and observations, supply the same training
+/// rows, units and column order used for estimation. Variants taking a
+/// specification rerun the estimator. Only variants with an explicit
+/// prediction input accept new observations or conditioning histories.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReportModel {
@@ -14,15 +25,18 @@ pub enum ReportModel {
     Linear {
         /// Original fit including covariance, interval level and reference degrees of freedom.
         fit: Box<LinearFit>,
-        /// Flat retained observations by slope, without any implicit intercept.
+        /// Training rows flattened in slope-label order. Exclude the implicit
+        /// intercept and use an empty vector for an intercept-only fit.
         x: Vec<f64>,
         /// Original outcomes in retained row order.
         y: Vec<f64>,
-        /// Label for the response equation.
+        /// Response name used as the equation key in both exported tables.
         response: String,
-        /// Original positive analytic weights, required exactly for weighted fits.
+        /// For a weighted fit, supply the original positive analytic weight
+        /// for each retained row in design order. Omit for unweighted fits.
         weights: Option<Vec<f64>>,
         /// New flat predictor rows in fitted order for conditional mean inference.
+        /// Exclude the implicit intercept and omit this field for no predictions.
         predict: Option<Vec<f64>>,
     },
     /// Two-stage least squares with one treatment and optional absorbed effects.
@@ -35,7 +49,8 @@ pub enum ReportModel {
         y: Vec<f64>,
         /// Observed endogenous regressor in outcome row order.
         treatment: Vec<f64>,
-        /// Original excluded instruments, flattened by observation then instrument.
+        /// Original excluded instruments, one row per outcome before
+        /// singleton pruning, flattened in the instrument order in `spec`.
         instruments: Vec<f64>,
         /// Label for the structural response equation.
         response: String,
@@ -44,31 +59,34 @@ pub enum ReportModel {
     FixedEffects {
         /// Predictor labels, panel index, absorption and inference settings.
         spec: Box<FeSpec>,
-        /// Original row-major predictors before demeaning, excluding absorbed effects.
+        /// One predictor row per original outcome before pruning or
+        /// demeaning, flattened in `spec.names` order. Exclude absorbed effects.
         x: Vec<f64>,
         /// Original outcomes before any singleton pruning.
         y: Vec<f64>,
-        /// Label for the response equation.
+        /// Response name used as the equation key in both exported tables.
         response: String,
     },
     /// Binary logistic regression.
     Logit {
         /// Fitted binary model, including estimated probabilities and any ridge penalty.
         fit: Box<LogitFit>,
-        /// Flat observations by predictor, excluding implicit constant.
+        /// One row per binary outcome, flattened in fitted slope order,
+        /// excluding the implicit constant.
         x: Vec<f64>,
         /// Original outcomes, zero or one in estimation order.
         y: Vec<f64>,
-        /// Label for the response equation.
+        /// Response name used as the equation key in both exported tables.
         response: String,
-        /// New flat predictor rows for probability predictions, without a constant.
+        /// New rows flattened in the same slope order for probabilities of
+        /// outcome one. Omit for no predictions. Exclude the implicit constant.
         predict: Option<Vec<f64>>,
     },
     /// Fit a count regression including known offsets and exposures.
     Count {
         /// Original counts, regressors, likelihood family and exposure settings.
         spec: Box<CountSpec>,
-        /// Original response label.
+        /// Outcome label used to identify the fitted response in this report.
         response: String,
         /// Select independent-row HC0 covariance over model-based inference. Defaults to false.
         #[serde(default)]
@@ -78,32 +96,34 @@ pub enum ReportModel {
     Censored {
         /// Original sample, latent distribution and observation limits.
         spec: Box<CensoredSpec>,
-        /// Original response label.
+        /// Outcome label used to identify the fitted response in this report.
         response: String,
     },
     /// Fit binary, ordered or multinomial response probabilities.
     Choice {
         /// Category codes, predictor labels and original choice design.
         spec: Box<ChoiceSpec>,
-        /// Original response label.
+        /// Outcome label used to identify the fitted response in this report.
         response: String,
     },
     /// Huber regression with optional pairs-bootstrap inference.
     Robust {
         /// Stored Huber estimates, diagnostics and any bootstrap summary.
         fit: Box<RobustFit>,
-        /// Original response label.
+        /// Outcome label used to identify the fitted response in this report.
         response: String,
-        /// Optional new predictor rows in fitted order, omitting implicit constants.
+        /// New rows flattened in fitted slope order without an implicit
+        /// constant. Omit to report only the training fit.
         predict: Option<Vec<f64>>,
     },
     /// Conditional quantiles with one equation per probability.
     Quantile {
         /// Stored estimates and bootstrap summaries in increasing quantile order.
         fit: Box<QuantileFit>,
-        /// Original response label.
+        /// Outcome label used to identify the fitted response in this report.
         response: String,
-        /// Optional new predictor rows in fitted order, omitting implicit constants.
+        /// New rows flattened in fitted slope order without an implicit
+        /// constant. Omit to report only the training fit.
         predict: Option<Vec<f64>>,
     },
     /// Autoregressive distributed lag regression with optional recursive forecasts.
@@ -116,7 +136,7 @@ pub enum ReportModel {
         y: Vec<Option<f64>>,
         /// Distinct fiscal quarter ordinals aligned with the outcomes.
         periods: Vec<i32>,
-        /// Label for the response equation.
+        /// Response name used as the equation key in both exported tables.
         response: String,
         /// Optional future periods and predictors for recursive prediction.
         predict: Option<Box<ArdlPredictionSpec>>,
@@ -125,7 +145,7 @@ pub enum ReportModel {
     Sarima {
         /// Training series, seasonal orders, parameter settings and forecast controls.
         spec: Box<SarimaSpec>,
-        /// Label for the response equation.
+        /// Response name used as the equation key in both exported tables.
         response: String,
     },
     /// State-space filtering with a fixed measurement matrix.
@@ -134,18 +154,22 @@ pub enum ReportModel {
         spec: Box<KalmanSpec>,
         /// Observations flattened by time then series, with missing entries explicit.
         y: Vec<Option<f64>>,
-        /// Response labels in observation order.
+        /// One response label per measurement in observation-matrix row order.
         names: Vec<String>,
-        /// State labels in measurement-column order.
+        /// One label per state in measurement-column order. Exclude the
+        /// measurement intercept, which the report labels separately.
         states: Vec<String>,
     },
     /// General linear state-space model with fixed observation loadings.
     LinearState {
         /// Training sample, system matrices, initial distribution and forecast controls.
+        /// Leave `observation_path` absent. A single measurement table requires
+        /// fixed observation loadings across all dates.
         spec: Box<LinearStateSpec>,
-        /// Response labels in observation order.
+        /// One response label per measurement in observation-matrix row order.
         names: Vec<String>,
-        /// State labels in measurement-column order.
+        /// One label per state in measurement-column order. Exclude the
+        /// measurement intercept, which the report labels separately.
         states: Vec<String>,
     },
     /// Regime-switching estimates with one equation for each state.
@@ -164,7 +188,7 @@ pub enum ReportModel {
     Arima {
         /// Differenced equation, scored innovations and original-level forecasts.
         fit: Box<ArimaFit>,
-        /// Original response label.
+        /// Outcome label used to identify the fitted response in this report.
         response: String,
     },
     /// Conditional variance forecasts from a GARCH family model.
@@ -176,18 +200,22 @@ pub enum ReportModel {
         /// Horizon in periods, seed and simulation controls.
         forecast: VolatilitySpec,
     },
-    /// Reduced-form vector autoregression.
+    /// Reduced-form vector autoregression with positive lags and forecast horizon.
     Var {
         /// Fitted equations and forecast error covariance matrices.
         fit: Box<VarFit>,
         /// Original time by series values, including the conditioning lags, flattened by date.
         x: Vec<f64>,
         /// Optional replacement forecast origin, exactly p rows by series oldest first.
+        /// Omit to retain the fitted forecast. Replacement changes the means while
+        /// preserving the fitted parameters and forecast error covariance.
         history: Option<Vec<f64>>,
     },
     /// Conjugate Bayesian VAR.
     Bvar {
-        /// Fit including optional posterior draws for changing predictive coverage.
+        /// Fit with a positive forecast horizon. The stored predictive quantiles
+        /// cover 80%. Any other marginal coverage, including a Bonferroni
+        /// adjustment that changes it, requires at least two retained draws.
         fit: Box<BvarFit>,
     },
 }
@@ -240,11 +268,13 @@ pub struct ReportOptions {
     /// 0.80 for Bayesian VAR and 0.68 otherwise.
     pub level: Option<f64>,
     /// Permutation of every coefficient label, shared across equations.
+    /// Omit to retain model order. The design columns follow this permutation.
     pub terms: Option<Vec<String>>,
     /// Presentation decimals from zero through 15, default four. CSV always retains precision.
     pub digits: Option<usize>,
     /// Bonferroni coverage across coefficients and separately across predictions.
-    /// Defaults to pointwise intervals.
+    /// Defaults to pointwise intervals. Stored bootstrap percentiles, regime
+    /// and PCA estimates and zero-horizon state reports reject this adjustment.
     pub simultaneous: Option<bool>,
     /// Include model and estimation details in the presentation, default false.
     pub replication: Option<bool>,
@@ -252,15 +282,20 @@ pub struct ReportOptions {
     pub log: Option<bool>,
 }
 
-/// One report request. Settings never mutate a shared context.
+/// Model and presentation request for [`crate::report()`].
+///
+/// Resolution proceeds field by field. A supplied `scope` value takes
+/// precedence over `options` even when it is `false`. Fields absent from
+/// both use model defaults. Neither settings object is modified.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReportSpec {
     /// Checked model-specific fit and additional inputs.
     pub model: ReportModel,
-    /// Base settings, which may be reused across calls.
+    /// Reusable base settings. An absent field inherits the model default.
     pub options: Option<ReportOptions>,
-    /// Call-local overrides. Unspecified properties retain the base settings.
+    /// Call-local overrides. Omit to use the base settings unchanged.
+    /// Each unspecified field inherits its corresponding base value.
     pub scope: Option<ReportOptions>,
 }
 
@@ -271,7 +306,9 @@ pub enum ReportBand {
     /// Sampling uncertainty of a coefficient or fitted conditional mean.
     #[default]
     Confidence,
-    /// Pointwise bootstrap percentiles. An estimate may lie outside the interval.
+    /// Pointwise bootstrap percentiles at the original level. An estimate may
+    /// lie outside the interval. More than 5% failed resamples or fewer than
+    /// two successes suppress these bounds.
     Percentile,
     /// Posterior probability for a coefficient.
     Credible,
@@ -297,7 +334,8 @@ pub struct ReportedCoefficient {
     pub statistic: Option<f64>,
     /// Two-sided marginal probability for the zero null, when defined.
     pub p_value: Option<f64>,
-    /// Lower confidence or credible endpoint in coefficient units.
+    /// Lower confidence, percentile or credible endpoint in coefficient units,
+    /// absent when the model cannot supply bounds for this term.
     pub lower: Option<f64>,
     /// Upper endpoint, absent with the lower endpoint.
     pub upper: Option<f64>,
@@ -313,11 +351,12 @@ pub struct ReportedPrediction {
     pub step: usize,
     /// Prediction in response units, absent outside the verified predictive mean range.
     pub estimate: Option<f64>,
-    /// Sampling error of the fitted mean or innovation forecast error standard deviation.
+    /// Standard error of the fitted mean or forecast error standard deviation.
+    /// May be absent even with stored predictive quantiles.
     pub std_error: Option<f64>,
-    /// Lower endpoint, if supported.
+    /// Lower bound in response units when the prediction admits an interval.
     pub lower: Option<f64>,
-    /// Upper endpoint, if supported.
+    /// Upper bound in response units, absent with the lower bound.
     pub upper: Option<f64>,
 }
 
@@ -326,13 +365,15 @@ pub struct ReportedPrediction {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReportFit {
-    /// Fitted estimator family.
+    /// Model family identifier corresponding to the request's `kind`.
     pub model: String,
-    /// Original equation order.
+    /// Equation labels in the order used within each prediction step.
     pub equations: Vec<String>,
     /// Coefficient and design column order after the requested permutation.
     pub terms: Vec<String>,
-    /// Retained observations, after initial lags for VAR.
+    /// Retained rows after exclusions such as initial VAR lags. Kalman and
+    /// linear state reports count all calendar dates including gaps. Their
+    /// observed measurement cell count appears in [`Self::warnings`].
     pub n_obs: usize,
     /// Full design rank per equation if identified.
     pub rank: Option<usize>,
@@ -342,36 +383,49 @@ pub struct ReportFit {
     pub reference_df: Option<usize>,
     /// Numerical design rank cutoff if stored.
     pub cutoff: Option<f64>,
-    /// Original zero-based retained row indices, if supplied by the estimator.
+    /// Zero-based input indices in report order, empty when unavailable.
+    /// For state-space reports these are all calendar positions, even dates
+    /// without measurements. Regime reports exclude lag history and holdout.
     pub rows: Vec<usize>,
     /// Flat retained regression design including any explicit constant,
-    /// omitting absorbed effects and using observed treatment for IV.
+    /// omitting absorbed effects and using observed treatment for IV. PCA
+    /// stores component scores. If present, shape is `n_obs × terms.len()`.
     pub design: Option<Vec<f64>>,
-    /// Flat retained outcomes in original units.
+    /// Retained outcomes when supplied, flattened by row then equation.
     pub response: Option<Vec<f64>>,
     /// Explicit analytic weights, absent for unweighted fits.
     pub weights: Option<Vec<f64>>,
-    /// Flat model predictions on the retained data, including any absorbed effects.
+    /// Fitted values by row then equation when available. These include
+    /// absorbed effects in panel regressions, conditional variances for GARCH
+    /// and reconstructions for PCA. Linear state models return full-sample
+    /// smoothed signals excluding measurement shocks. These can use later
+    /// observations. Basic Kalman reports omit this array.
     pub fitted: Option<Vec<f64>>,
-    /// Observed minus fitted, in original units.
+    /// Model residuals or innovations, when supplied, by row then equation.
     pub residuals: Option<Vec<f64>>,
     /// Maximized or conditional log likelihood, absent when unsupported or degenerate.
     pub log_likelihood: Option<f64>,
     /// Same-sample intercept-only likelihood, or zero-mean null without an intercept.
     pub null_log_likelihood: Option<f64>,
-    /// Akaike criterion counting all fitted likelihood parameters.
+    /// Akaike criterion using the fitted likelihood parameter count.
+    /// Absent when the model lacks a comparable likelihood or parameter count.
     pub aic: Option<f64>,
-    /// Schwarz criterion counting all fitted likelihood parameters.
+    /// Schwarz criterion with the log sample-size penalty. Absent when
+    /// the model lacks a comparable likelihood or parameter count.
     pub bic: Option<f64>,
-    /// Ordinary or analytically weighted R², including absorbed effects for panel regressions.
+    /// Ordinary or analytically weighted R², including absorbed effects
+    /// for panel regressions. Absent for unsupported models or undefined
+    /// response variation.
     pub r_squared: Option<f64>,
-    /// Largest absolute autoregressive companion root.
+    /// Largest absolute autoregressive companion root, dimensionless.
+    /// Absent for models without a reported autoregressive stability measure.
     pub spectral_radius: Option<f64>,
     /// Number of forecast periods, zero for cross-sectional models.
     pub horizon: usize,
     /// Resolved two-sided coverage probability.
     pub level: f64,
-    /// Coefficient critical quantile applied to the uncertainty scale.
+    /// Common coefficient critical quantile when available. The posterior
+    /// Student t scale can differ from the reported standard deviation.
     pub critical: Option<f64>,
     /// Meaning of supported coefficient intervals.
     pub coefficient_band: ReportBand,
@@ -385,17 +439,23 @@ pub struct ReportFit {
     pub predictions: Vec<ReportedPrediction>,
     /// Diagnostics, undefined statistics and model-specific limitations.
     pub warnings: Vec<String>,
-    /// Optional call-local diagnostic messages.
+    /// Summary of sample size, term count and coverage followed by warnings
+    /// in report order. Empty when logging is disabled.
     pub log: Vec<String>,
-    /// Replication summary if requested.
+    /// Crate version and model-specific estimation details, absent unless
+    /// replication was requested.
     pub replication: Option<String>,
-    /// Full-precision coefficient data with a CSV header. Missing numbers are empty fields.
+    /// Full-precision coefficient CSV with a header. Missing numbers are empty
+    /// fields. CSV quoting preserves original labels. Import untrusted labels
+    /// as text to prevent spreadsheet formula evaluation.
     pub csv: String,
-    /// Full-precision prediction data with a CSV header.
+    /// Full-precision prediction CSV with the same label and missing-value
+    /// conventions as [`Self::csv`]. Header only when there are no predictions.
     pub prediction_csv: String,
     /// Rounded plain-text summary.
     pub text: String,
-    /// Escaped HTML tables.
+    /// HTML escaped during rendering. Display saved markup only from
+    /// trusted sources. [`Self::validate`] does not verify presentation strings.
     pub html: String,
     /// Escaped LaTeX tables using standard tabular environments.
     pub latex: String,

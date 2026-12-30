@@ -39,11 +39,11 @@ pub enum StationarityEvidence {
     LevelStationary,
     /// ADF rejects and KPSS does not, relative to a linear trend.
     TrendStationary,
-    /// Only KPSS rejects.
+    /// KPSS rejects stationarity while ADF fails to reject a unit root.
     Nonstationary,
     /// Both tests reject their respective nulls.
     Conflicting,
-    /// Neither test rejects its null.
+    /// Neither test rejects, leaving the distinction between the two nulls unresolved.
     Inconclusive,
 }
 
@@ -70,7 +70,7 @@ pub struct ReversionReport {
     pub current: f64,
     /// Common coverage of the interval and test cutoffs.
     pub level: f64,
-    /// Unit-root test including finite-sample cutoffs.
+    /// ADF unit-root test including finite-sample cutoffs for the selected deterministic terms.
     pub adf: AdfTest,
     /// Stationarity test with the corresponding deterministic terms.
     pub kpss: KpssTest,
@@ -82,15 +82,15 @@ pub struct ReversionReport {
     pub variance_ratio: VarianceRatioTest,
     /// Conditional AR(1) fit, omitted for trend stationarity.
     pub reversion: Option<MeanReversion>,
-    /// Half-life uncertainty in observation periods for stable, fixed-mean fits.
+    /// Half-life uncertainty in observation periods, absent without a stable fixed-mean fit.
     pub half_life_interval: Option<HalfLifeInterval>,
     /// Fitted stationary standard deviation in spread units, when defined.
     pub stationary_std: Option<f64>,
-    /// Last deviation from fitted equilibrium in stationary standard deviations.
+    /// Last deviation in stationary standard deviations, absent without a stable fixed mean.
     pub z_score: Option<f64>,
-    /// OLS residual CUSUM for the stable AR(1) with an intercept.
+    /// OLS residual CUSUM, absent without a stable AR(1) with an intercept.
     pub cusum: Option<CusumTest>,
-    /// Whether CUSUM rejects stability at the specified significance level.
+    /// Whether CUSUM rejects stability at one minus coverage, absent when CUSUM is unavailable.
     pub break_detected: Option<bool>,
     /// Reason that fixed-mean diagnostics are unavailable, if applicable.
     pub unavailable: Option<String>,
@@ -143,17 +143,33 @@ fn standardize(value: f64, center: f64, scale: f64) -> Result<f64> {
 ///
 /// # Arguments
 ///
-/// * `y` - Consecutive, finite levels in a common unit, oldest first.
-///   For hedge weights estimated from the same data use [`spread_study()`]
-///   with a disjoint evaluation window.
-/// * `spec` - Deterministic terms, lag choices in observation periods,
-///   bootstrap settings and common coverage. Trend mode omits fixed-mean
-///   parameters. An unstable AR coefficient omits stationary statistics.
+/// * `y` - A single spread's finite levels in a consistent unit such as basis points,
+///   oldest first at equal observation intervals. Use previously frozen hedge
+///   weights. To estimate weights on a separate training sample use
+///   [`crate::spread_study()`].
+/// * `spec` - [`crate::ReversionSpec`] sets ADF lagged changes, KPSS bandwidth, Hurst
+///   maximum lag and variance-ratio horizons in observation periods. Choose a
+///   constant or trend for both stationarity tests and set the bootstrap seed, draws
+///   and common coverage (0.90, 0.95 or 0.99). A trend omits fixed-mean diagnostics.
+///
+/// # Returns
+///
+/// Joint ADF and KPSS evidence with separate increment diagnostics.
+/// Trend mode retains the tests but omits the fixed-mean AR fit. With
+/// absolute persistence at least one, the fit remains available but
+/// stationary summaries and stability diagnostics are absent. Inspect
+/// `unavailable` for the reason.
 ///
 /// # Errors
 ///
 /// Rejects unsupported specifications, insufficient data, unidentified
 /// component tests and unrepresentable statistics.
+///
+/// # References
+///
+/// Kwiatkowski, Phillips, Schmidt and Shin (1992), [Testing the null
+/// hypothesis of stationarity against the alternative of a unit root](https://doi.org/10.1016/0304-4076(92)90104-Y)
+/// sets out the stationarity null. Here it complements the ADF unit-root test.
 pub fn reversion_report(y: &[f64], spec: &ReversionSpec) -> Result<ReversionReport> {
     spec.interval.validate()?;
     let regression = match spec.regression {
@@ -291,18 +307,36 @@ pub struct SpreadStudy {
 ///
 /// # Arguments
 ///
-/// * `data` - Flat observation-major matrix of finite, aligned security levels,
-///   such as credit spreads in basis points. Each row must contain one value
-///   per security, observed at the corresponding period in `spec`.
-/// * `spec` - Column labels, consecutive period ordinals, inclusive training
-///   cutoff, constant-mean holdout settings and an optional fixed hedge vector.
-///   Both windows must be long enough for their respective estimators.
+/// * `data` - Flattened observation-major matrix of finite security levels, such as
+///   spreads in basis points. Provide one row per `spec.periods` entry and one column
+///   per `spec.names` entry in that order. Each row represents the same observation
+///   time for all legs.
+/// * `spec` - [`crate::SpreadStudySpec`] names two to twelve legs, supplies
+///   consecutive period ordinals and separates training from holdout after the
+///   inclusive `train_end`. Use constant-mean holdout settings. Omit `weights` to
+///   estimate the hedge on training data or give one finite weight per leg with a
+///   nonzero first weight. Both windows must support their respective tests.
+///
+/// # Returns
+///
+/// Training cointegration tests and moments, the selected hedge vector
+/// and a disjoint holdout path. `holdout_z_scores` uses training moments,
+/// whereas `holdout` summarizes the full evaluation window retrospectively.
+/// Neither series represents executed positions or realized trading returns.
 ///
 /// # Errors
 ///
 /// Rejects misalignment, gaps, invalid training cutoffs, unsupported models,
 /// singular hedge fits, fixed weights of the wrong length, nonfinite or with a
 /// zero first weight, zero training dispersion or failed component tests.
+///
+/// # References
+///
+/// For pairs see Engle and Granger (1987), [Co-integration and Error
+/// Correction: Representation, Estimation, and Testing](https://ideas.repec.org/a/ecm/emetrp/v55y1987i2p251-76.html).
+/// For systems see Johansen (1991), [Estimation and Hypothesis Testing
+/// of Cointegration Vectors in Gaussian Vector Autoregressive Models](https://doi.org/10.2307/2938278).
+/// Both training tests precede the holdout in this workflow.
 pub fn spread_study(data: &[f64], spec: &SpreadStudySpec) -> Result<SpreadStudy> {
     let k = spec.names.len();
     let n = spec.periods.len();

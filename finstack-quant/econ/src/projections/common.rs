@@ -1,4 +1,10 @@
 //! Calendar-summed influence scores and shared linear algebra.
+//!
+//! Align each horizon to the original rows with zero contributions outside
+//! its sample. White inference keeps rows separate. Dated inference sums
+//! contributions on the same date before applying the Bartlett kernel,
+//! preserving calendar gaps and contemporaneous panel dependence.
+
 use super::study::{ProjectionInference, ProjectionStudySpec};
 use crate::{HacKernel, ProjectionBand, series::correlogram::long_run_sum};
 use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};

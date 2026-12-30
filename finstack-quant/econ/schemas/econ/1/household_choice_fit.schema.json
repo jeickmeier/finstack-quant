@@ -5,7 +5,7 @@
       "description": "Conditional policy for one feasible discrete action.",
       "properties": {
         "consumption": {
-          "description": "Current spending in goods.",
+          "description": "Consumption in goods after saving and any stock adjustment cost.",
           "format": "double",
           "type": "number"
         },
@@ -15,7 +15,7 @@
           "type": "number"
         },
         "saving": {
-          "description": "Next-period liquid assets in goods.",
+          "description": "Optimal liquid saving in goods conditional on this discrete action.",
           "format": "double",
           "type": "number"
         },
@@ -177,7 +177,7 @@
       "type": "number"
     },
     "assets": {
-      "description": "Average end-of-period liquid assets.",
+      "description": "Population average liquid asset choice, in consumption goods.",
       "format": "double",
       "type": "number"
     },
@@ -197,12 +197,12 @@
       "type": "array"
     },
     "consumption": {
-      "description": "Average consumption.",
+      "description": "Mean spending on consumption in goods across states and chosen actions.",
       "format": "double",
       "type": "number"
     },
     "distribution": {
-      "description": "Stationary probability by joint state.",
+      "description": "Invariant mass in the same flattened order as `value`, summing to one over all\njoint states.",
       "items": {
         "format": "double",
         "type": "number"
@@ -210,28 +210,28 @@
       "type": "array"
     },
     "distribution_error": {
-      "description": "L1 stationarity error.",
+      "description": "L1 discrepancy between the reported mass and one further policy update.",
       "format": "double",
       "type": "number"
     },
     "distribution_iterations": {
-      "description": "Histogram iterations.",
+      "description": "Number of policy-induced updates used to find the invariant population.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "employment": {
-      "description": "Share working.",
+      "description": "Population fraction choosing work, one when participation is fixed.",
       "format": "double",
       "type": "number"
     },
     "illiquid_assets": {
-      "description": "Average end-of-period illiquid assets.",
+      "description": "Population average illiquid position after current stock adjustments.",
       "format": "double",
       "type": "number"
     },
     "iterations": {
-      "description": "Bellman evaluations.",
+      "description": "Number of Bellman evaluations during value iteration.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

@@ -1,5 +1,9 @@
 //! Pass native shock responses and selected exhibits to the offline publication consumer.
-//! Pipe stdout to the Python example's --stdin option. See tests/golden/publication.md.
+//!
+//! Run `cargo run -q -p finstack-quant-econ --example publication`.
+//! The JSON output keeps the complete shock response and individual selections,
+//! interval and quantile exhibits, and a text summary. Pipe stdout to the
+//! Python example's `--stdin` option. See `tests/golden/publication.md`.
 use finstack_quant_econ::{
     ExhibitSpec, QuantileSpec, ReportModel, ReportSpec, ShockSpec, exhibit, quantile, report,
     shocks,

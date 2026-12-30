@@ -1,4 +1,9 @@
 //! Edition identifiers and derivation notes. No measured observations are distributed.
+//!
+//! The key fixes the edition, expected dimensions and calendar. Some
+//! selections depend on a caller-supplied codebook. A reference digest
+//! identifies a specific normalized CSV independently of caller metadata.
+
 use super::{
     types::{DatasetEntry, DatasetFrequency, DatasetKey},
     variables::variables,

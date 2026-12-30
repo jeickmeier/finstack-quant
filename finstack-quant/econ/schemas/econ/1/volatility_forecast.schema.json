@@ -2,7 +2,7 @@
   "$defs": {
     "VolatilitySpec": {
       "additionalProperties": false,
-      "description": "Variance forecast settings. Horizon is always in observation periods.",
+      "description": "Settings shared by [`crate::volatility_forecast()`] and [`crate::dcc()`].\n\nHorizon is always in observation periods. Both calls validate the path\ncount before choosing the analytic or simulated forecast. A single step\nis exact in either API.",
       "properties": {
         "horizon": {
           "description": "Number of future one-period variances, at least one.",
@@ -11,14 +11,14 @@
           "type": "integer"
         },
         "seed": {
-          "description": "PCG stream seed for multi-step EGARCH simulation.",
+          "description": "PCG seed, including zero, used for multi-step EGARCH or joint DCC paths.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "simulations": {
           "default": 999,
-          "description": "Independent paths for multi-step EGARCH, at least two. Defaults to 999.",
+          "description": "Requested independent paths, at least two even for analytic forecasts.\nDefaults to 999 when deserializing. See the result's `paths` for actual usage.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

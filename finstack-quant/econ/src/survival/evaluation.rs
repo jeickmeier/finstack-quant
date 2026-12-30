@@ -1,5 +1,9 @@
 //! Horizon-specific accuracy under independent censoring, following
 //! van Geloven et al. (2022), <https://doi.org/10.1136/bmj-2021-069249>.
+//!
+//! Freeze predictions at each origin but score only mature, released
+//! follow-up. Exits at a close precede censoring at that close. The
+//! jackknife removes every facility and origin of one issuer at a time.
 
 use super::{ExitCause, RiskPopulation, check_entity, invalid};
 use crate::{check_workspace, checks::map_core_numeric};
@@ -30,19 +34,28 @@ pub struct SurvivalForecast {
     pub probability: f64,
     /// Completed quarters after origin up to first exit, censoring or horizon.
     pub observed: u32,
-    /// First exit at the end of observed follow-up. Null means no exit was seen.
+    /// First exit after at least one observed quarter. Borrowers admit only
+    /// `Default`. Null before the horizon indicates right censoring.
     pub event: Option<ExitCause>,
-    /// First quarter when this follow-up record was known.
+    /// First quarter when follow-up was known, at or after `origin + observed`.
+    /// An early exit may be known before the forecast window matures.
     pub available: i32,
 }
 
 /// Score a fixed-horizon cumulative incidence forecast using mature cohorts.
+///
+/// Only rows satisfying both `origin + horizon <= as_of` and
+/// `available <= as_of` enter the scores. The same borrower or facility
+/// may appear at multiple origins. Within the mature sample all reported
+/// first exits for that entity must agree in calendar quarter and cause.
+/// An event-free record must end before any known exit for that entity.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EvaluateSurvivalSpec {
     /// Common risk population of all predictions.
     pub population: RiskPopulation,
-    /// Target exit. Other first exits are controls in the probability forecast.
+    /// Target exit, necessarily `Default` for borrowers. Competing first
+    /// exits count as controls in facility forecasts.
     pub cause: ExitCause,
     /// Positive number of quarters in every forecast window.
     pub horizon: u32,
@@ -53,6 +66,11 @@ pub struct EvaluateSurvivalSpec {
 }
 
 /// Inverse-probability-of-censoring weighted evaluation and issuer uncertainty.
+///
+/// The forecast mean uses all mature records, including censored ones.
+/// The outcome scores require censoring support through the horizon.
+/// Missing scores and jackknife estimates carry explanations in `warnings`.
+/// A missing standard error does not invalidate the corresponding point estimate.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EvaluateSurvivalFit {
@@ -64,21 +82,24 @@ pub struct EvaluateSurvivalFit {
     pub censored: usize,
     /// Distinct issuer clusters among the evaluated records.
     pub issuers: usize,
-    /// Mean forecast probability across the mature sample.
+    /// Mean forecast probability across mature records, absent when `count` is zero.
     pub expected: Option<f64>,
-    /// Estimated cumulative incidence of the target.
+    /// Target cumulative incidence, absent without mature records or follow-up support.
     pub observed: Option<f64>,
-    /// Mean squared error adjusted for right censoring.
+    /// Mean squared probability error adjusted for censoring, absent when `observed` is absent.
     pub brier: Option<f64>,
-    /// Weighted concordance of cases versus all known controls, half credit for ties.
+    /// Weighted concordance, with half credit for ties. Requires supported
+    /// follow-up, target exits and controls. Otherwise absent.
     pub auc: Option<f64>,
     /// Delete-issuer jackknife standard error of cumulative incidence.
     /// Withheld alongside `auc_se` when the full-sample or any delete-issuer
     /// replicate lacks a defined AUC (missing target exits or controls).
     pub observed_se: Option<f64>,
-    /// Delete-issuer jackknife standard error of the Brier score.
+    /// Delete-issuer jackknife standard error of the Brier score. Can remain
+    /// available without both outcome classes, unlike `auc_se`.
     pub brier_se: Option<f64>,
-    /// Delete-issuer jackknife standard error of concordance.
+    /// Delete-issuer jackknife standard error of concordance, absent if any
+    /// deletion loses a class or jackknife variation is zero.
     pub auc_se: Option<f64>,
     /// Reasons that particular scores or sampling uncertainties could not be resolved.
     pub warnings: Vec<String>,
@@ -331,19 +352,63 @@ fn jackknife(scores: &[Score], metric: impl Fn(&Score) -> Option<f64>) -> Option
 ///
 /// Assumes independent censoring within the supplied cohort. Re-estimates
 /// censoring weights for each issuer deleted in the cluster jackknife.
-/// Pending windows never contribute early exits to a mature sample.
+/// Require both `origin + horizon <= as_of` and `available <= as_of` even
+/// after an early exit. Score exits before applying censoring at the same
+/// quarter close.
 /// For censored cohorts the two delete-issuer passes per replicate are
 /// limited to one billion total row visits. A larger request retains point
 /// estimates and a warning in place of jackknife standard errors.
 ///
 /// # Arguments
 ///
-/// * `spec` - One target cause, common horizon in quarters, inclusive outcome
-///   cutoff and frozen predictions with first-exit times and censoring.
+/// * `spec` - Supply [`crate::EvaluateSurvivalSpec`] with a target first exit,
+///   positive common horizon in quarters and inclusive release cutoff. Use default
+///   for borrowers. For each unique entity and origin give a frozen cumulative
+///   probability in `[0, 1]`, the completed follow-up length and the first exit if
+///   observed. Retain early censorings and competing first exits so the censoring
+///   weights and controls represent the full mature sample.
+///
+/// # Returns
+///
+/// Counts and warning messages remain available even with no mature rows.
+/// Without censoring support through the horizon, incidence, Brier and AUC
+/// are all absent. AUC additionally needs both cases and controls. See
+/// [`crate::EvaluateSurvivalFit`] for delete-issuer uncertainty.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     evaluate_survival, EvaluateSurvivalSpec, ExitCause, RiskPopulation, SurvivalForecast,
+/// };
+///
+/// let mut spec = EvaluateSurvivalSpec {
+///     population: RiskPopulation::Borrower,
+///     cause: ExitCause::Default, horizon: 4, as_of: 11,
+///     rows: vec![SurvivalForecast {
+///         issuer: "A".into(), facility: None, origin: 10, trained_through: 10,
+///         probability: 0.03, observed: 1, event: Some(ExitCause::Default), available: 11,
+///     }],
+/// };
+/// assert_eq!(evaluate_survival(&spec)?.pending, 1);
+/// spec.as_of = 14;
+/// let scores = evaluate_survival(&spec)?;
+/// assert_eq!(scores.count, 1);
+/// assert!(scores.auc.is_none()); // No control borrower.
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
-/// Rejects invalid timing, probabilities, population keys and duplicate decisions.
+/// Rejects invalid timing, probabilities, population keys, nondefault borrower
+/// exits, duplicate decisions and inconsistent first-exit histories across
+/// mature origins. Pending records still undergo row-level validation.
+///
+/// # References
+///
+/// Van Geloven et al. (2022), [Validation of prediction models in the
+/// presence of competing risks: a guide through modern methods](https://doi.org/10.1136/bmj-2021-069249).
+/// Here the unit of resampling for uncertainty is the issuer.
 pub fn evaluate_survival(spec: &EvaluateSurvivalSpec) -> Result<EvaluateSurvivalFit> {
     if spec.horizon == 0
         || spec.rows.is_empty()

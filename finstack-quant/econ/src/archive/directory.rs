@@ -1,4 +1,9 @@
 //! Directory invariants and field-level provenance comparisons.
+//!
+//! All operations enforce the same version, key and payload boundaries.
+//! Verification distinguishes a missing input from a changed field so a
+//! partial submission cannot be mistaken for a complete match.
+
 use super::{
     format::{MAX_BYTES, canonical, hash, invalid},
     types::*,

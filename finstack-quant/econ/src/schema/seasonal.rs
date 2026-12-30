@@ -1,3 +1,6 @@
+//! Quarterly X-11 adjustment example beginning in the first quarter of 2018. The additive
+//! series uses a single candidate with one seasonal difference.
+
 pub(super) fn seasonal_adjustment() -> crate::SeasonalSpec {
     crate::SeasonalSpec {
         y: vec![

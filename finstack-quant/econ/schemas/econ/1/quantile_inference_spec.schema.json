@@ -2,10 +2,10 @@
   "$defs": {
     "BootstrapSpec": {
       "additionalProperties": false,
-      "description": "Pointwise percentile intervals from resampling observations or independent groups.",
+      "description": "Pointwise percentile intervals from resampling observations or independent groups.\n\nEach draw resamples responses together with their predictors. All requested terms and\nquantiles share that draw. For clustered sampling the number of sampled groups stays\nfixed while the number of rows can change.\n\n# References\n\n* Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust\n  Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). Cluster\n  pairs draws resample whole groups. The failed-draw threshold is an Econ convention.",
       "properties": {
         "clusters": {
-          "description": "One group code per input row. Draw whole groups with replacement, or omit for independent rows.",
+          "description": "Optional group code per input row. Supply at least two distinct groups for\nwhole-group resampling with replacement. Omit to resample individual rows.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -41,11 +41,11 @@
       "type": "object"
     },
     "QuantileInference": {
-      "description": "Inference for each requested probability.",
+      "description": "Inference for each requested probability.\n\nChoose an analytic method for one covariance matrix per probability or resample pairs\nto preserve dependence among estimates across the grid.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "IID error sparsity using the 95% Hall–Sheather probability bandwidth.",
+          "description": "IID error sparsity using the 95% Hall–Sheather probability bandwidth. Both\nband endpoints must lie in (0, 1) with positive residual quantile spacing.",
           "properties": {
             "kind": {
               "const": "hall_sheather",
@@ -87,7 +87,7 @@
             },
             "settings": {
               "$ref": "#/$defs/BootstrapSpec",
-              "description": "Seed, replication count, coverage and optional cluster assignments."
+              "description": "Configure [`crate::BootstrapSpec`] for paired rows or whole clusters.\nCluster resampling needs at least two distinct groups."
             }
           },
           "required": [
@@ -190,7 +190,7 @@
       "type": "array"
     },
     "quantiles": {
-      "description": "Strictly increasing probabilities in (0,1).",
+      "description": "One or more strictly increasing probabilities in (0, 1). Each probability defines\na separate conditional quantile.",
       "items": {
         "format": "double",
         "type": "number"
@@ -202,7 +202,7 @@
       "description": "Numerical method for all point estimates and resamples."
     },
     "x": {
-      "description": "Finite predictors, flattened by observation, excluding the constant.",
+      "description": "Finite predictors flattened by observation in `names` order, excluding the\nconstant. For an intercept-only fit supply no values or labels.",
       "items": {
         "format": "double",
         "type": "number"
@@ -210,7 +210,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Finite response in observation order.",
+      "description": "One finite response per design row. Each probability uses the full response\nvector.",
       "items": {
         "format": "double",
         "type": "number"

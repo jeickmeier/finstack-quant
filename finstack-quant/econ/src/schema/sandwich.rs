@@ -1,3 +1,6 @@
+//! Spatial sandwich covariance example. Each regression row has a point on a line and the
+//! Bartlett weights use a Euclidean cutoff of two coordinate units.
+
 use crate::{Conley, CustomCovarianceSpec, DistanceMetric, SandwichSpec};
 pub(super) fn sandwich() -> SandwichSpec {
     SandwichSpec {

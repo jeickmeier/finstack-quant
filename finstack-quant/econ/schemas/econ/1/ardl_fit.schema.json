@@ -34,7 +34,7 @@
         },
         "order": {
           "$ref": "#/$defs/ArdlOrder",
-          "description": "Outcome and driver lag counts."
+          "description": "Candidate outcome lag count and largest included driver lag."
         },
         "spectral_radius": {
           "description": "Largest inverse root modulus of the autoregressive polynomial.",
@@ -56,7 +56,7 @@
     },
     "ArdlSpec": {
       "additionalProperties": false,
-      "description": "A common set of drivers and a predeclared grid of lag orders.",
+      "description": "A common set of drivers and a predeclared grid of lag orders.\n\n[`crate::ardl()`] requires the lags of the largest candidate orders\neven when fitting a shorter equation. A missing quarter can therefore\nexclude several target dates from every score.",
       "properties": {
         "names": {
           "description": "Distinct driver names in column order at each lag. Include at least one.",
@@ -79,7 +79,7 @@
         },
         "start": {
           "default": null,
-          "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+          "description": "Earliest fiscal quarter for outcomes and their lagged inputs, inclusive.\nOmit to allow the entire supplied history.",
           "format": "int32",
           "type": [
             "integer",

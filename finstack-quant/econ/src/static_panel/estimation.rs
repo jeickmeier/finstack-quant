@@ -1,3 +1,11 @@
+//! Transform complete level observations before fitting a static equation.
+//!
+//! Between regression collapses each entity to one mean. First differences use
+//! consecutive pairs only. Random effects and Mundlak quasi-demean using
+//! estimated variance components. Categorical absorption removes the joint
+//! dummy space. Each transformation records its own mapping back to input
+//! rows.
+
 use super::{CategoricalAbsorption, absorption};
 use crate::{
     Covariance, FeSpec, LinearFit, LinearSpec, PanelIndex, check_finite, check_level, check_names,
@@ -16,22 +24,31 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Complete observations for a static regression. Input order is arbitrary.
+///
+/// Use one row per observed entity–period key. Provide levels even for first
+/// differences and keep outcome and predictor units consistent across
+/// entities.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StaticPanelData {
-    /// Distinct labels for the slopes. Reserve "intercept" for the fitted constant.
+    /// At least one nonblank predictor label, unique after trimming. Reserve
+    /// `intercept` for the fitted constant.
     pub names: Vec<String>,
     /// Finite predictor rows, one entry per name, without an intercept.
     pub x: Vec<Vec<f64>>,
     /// Finite outcomes aligned with the predictor rows.
     pub y: Vec<f64>,
-    /// Entity identifiers, one per observation.
+    /// Entity identifiers aligned with outcomes, representing at least two units.
     pub entities: Vec<i32>,
     /// Ordinal dates, unique within each entity. A unit step means consecutive dates.
     pub periods: Vec<i32>,
 }
 
 /// Transformation applied before ordinary least squares.
+///
+/// With G entities, K predictors and V predictors varying within at least one
+/// entity, random and Mundlak fits need `G > K + 1` and more than `G + V` rows
+/// for variance component estimation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum StaticPanelMethod {
@@ -48,10 +65,14 @@ pub enum StaticPanelMethod {
 }
 
 /// Static estimator, sample and pointwise inference choices.
+///
+/// Provide at least one categorical axis for `Absorb` and leave `effects`
+/// empty otherwise. Clustering uses the entity and optionally the date of
+/// the last contributing source row. Between means exclude date clustering.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StaticPanelSpec {
-    /// Aligned observations and slope labels.
+    /// Complete level observations and slope labels before any transformation.
     pub data: StaticPanelData,
     /// Regression transformation, including its intercept convention.
     pub method: StaticPanelMethod,
@@ -77,17 +98,21 @@ pub struct SwamyArora {
     pub entity_variance: f64,
     /// Whether the untruncated entity component was negative.
     pub truncated: bool,
-    /// Entity identifiers in ascending order.
+    /// Distinct entity identifiers indexing the quasi-demeaning fractions in ascending order.
     pub entities: Vec<i32>,
     /// Fraction of each entity mean removed, in the order of the reported entities.
     pub theta: Vec<f64>,
 }
 
-/// Static regression results, with the exact input support of each transformed row.
+/// Static regression results with source indices for each transformed row.
+///
+/// Use `source_rows` to recover both endpoints of each change or every
+/// observation behind a group mean. For quasi-demeaning and absorption it
+/// identifies the outcome row even though the transformation uses other rows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StaticPanelFit {
-    /// Transformation applied to the data.
+    /// Transformation determining the support and scale of each fitted residual.
     pub method: StaticPanelMethod,
     /// Linear regression in transformed coordinates. For random and Mundlak
     /// effects the first explicit column is the quasi-demeaned constant.
@@ -366,14 +391,53 @@ pub(super) fn random(
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete named observations, method, optional categorical effects
-///   and covariance choice, and two-sided interval coverage in (0, 1).
+/// * `spec` - [`crate::StaticPanelSpec`] pairs complete
+///   [`crate::StaticPanelData`] for at least two entities with a transformation
+///   and coverage probability in (0, 1). Supply levels without a constant. Only
+///   absorption accepts and requires categorical code vectors. Omitting
+///   covariance selects classical inference. Between means permit entity
+///   clustering only, while other methods also support entity–date clustering.
+///
+/// # Returns
+///
+/// A regression in transformed coordinates and one source-index list per
+/// residual. Random and Mundlak estimates include variance components.
+/// Absorption instead reports singleton exclusions and dummy rank. Neither
+/// diagnostic applies to means or differences.
 ///
 /// # Errors
 ///
 /// Rejects duplicate keys, insufficient support, singular designs, invalid
 /// covariance choices or nonfinite data. Projection or numerical failures
 /// return computation errors.
+///
+/// # References
+///
+/// - Swamy and Arora (1972). [The Exact Finite Sample Properties of the
+///   Estimators of Coefficients in the Error Components Regression
+///   Models](https://ideas.repec.org/a/ecm/emetrp/v40y1972i2p261-75.html). The
+///   random-effects and Mundlak fits use an unbalanced-panel trace adjustment.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{StaticPanelData, StaticPanelMethod, StaticPanelSpec, static_panel};
+///
+/// let fit = static_panel(&StaticPanelSpec {
+///     data: StaticPanelData {
+///         names: vec!["sales".into()],
+///         x: vec![vec![1.], vec![2.], vec![5.], vec![2.], vec![4.], vec![6.]],
+///         y: vec![1., 3., 4., 2., 5., 9.],
+///         entities: vec![1, 1, 1, 2, 2, 2],
+///         periods: vec![1, 2, 4, 1, 2, 3],
+///     },
+///     method: StaticPanelMethod::FirstDifference,
+///     level: 0.95, covariance: None, effects: vec![],
+/// })?;
+/// // The gap between periods 2 and 4 excludes the third input row.
+/// assert_eq!(fit.source_rows, vec![vec![0, 1], vec![3, 4], vec![4, 5]]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn static_panel(spec: &StaticPanelSpec) -> Result<StaticPanelFit> {
     let data = &spec.data;
     check_level(spec.level)?;

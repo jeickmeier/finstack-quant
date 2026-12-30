@@ -1,7 +1,7 @@
 {
   "$defs": {
     "FactorAggregation": {
-      "description": "How a series measures the monthly common factors, newest month first.",
+      "description": "How a series measures the monthly common factors, newest month first.\n\nEvery rule except `Monthly` is eligible only in reference months `3q + 2`\nfor fiscal quarter ordinal q. The release can arrive on a later date.\nUse the same rule for all vintages of a series.",
       "oneOf": [
         {
           "const": "monthly",
@@ -15,12 +15,12 @@
         },
         {
           "const": "sum",
-          "description": "Quarterly flow, summing three months.",
+          "description": "Quarterly flow, summing the closing month and the two preceding monthly flows.",
           "type": "string"
         },
         {
           "const": "average",
-          "description": "Quarterly level, averaging three months.",
+          "description": "Quarterly level, equally weighting the closing month and the preceding two levels.",
           "type": "string"
         },
         {
@@ -103,7 +103,7 @@
           "type": "integer"
         },
         "name": {
-          "description": "Exact declared series name.",
+          "description": "Exact series label whose measurement rule determines target eligibility.",
           "type": "string"
         }
       },
@@ -278,7 +278,7 @@
       "type": "array"
     },
     "covariance": {
-      "description": "Mean innovation covariance, row-major.",
+      "description": "Posterior mean monthly innovation covariance, series by series in\nrow-major order, in products of monthly units.",
       "items": {
         "format": "double",
         "type": "number"
@@ -308,7 +308,7 @@
       "type": "array"
     },
     "mapped_responses": {
-      "description": "Corresponding measurements on publication dates, null between releases.\nPre-impact changes in the response are zero.",
+      "description": "Aggregated responses by horizon, response series, then shock. Horizon\nzero is the first month after the sample. Ineligible reference months\nare null and pre-impact changes contribute zero. Publication delays\nleave this grid unchanged.",
       "items": {
         "format": "double",
         "type": [
@@ -351,7 +351,7 @@
       "description": "Requested target summary, absent if no target was requested."
     },
     "response_months": {
-      "description": "Response dates, impact at the first future month through horizon H.",
+      "description": "Reference months `last_month + 1` through `last_month + 1 + H`, inclusive.",
       "items": {
         "format": "int32",
         "type": "integer"
@@ -367,7 +367,7 @@
       "type": "array"
     },
     "retained": {
-      "description": "Saved paths in iteration order, omitted in summary mode.",
+      "description": "Saved paths in post-burn-in iteration order, serialized as null in summary mode.",
       "items": {
         "$ref": "#/$defs/MixedVarDraw"
       },

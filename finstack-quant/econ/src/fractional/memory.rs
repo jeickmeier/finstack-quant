@@ -1,4 +1,6 @@
 //! Semiparametric estimation at the low positive Fourier frequencies.
+//! The retained grid starts just above the trimmed bins and ends at the
+//! inclusive bandwidth. Boundary optima carry no interior normal test.
 
 use crate::{
     check_work, check_workspace,
@@ -31,6 +33,9 @@ pub enum MemoryMethod {
 }
 
 /// Semiparametric test of a proposed fractional order.
+///
+/// The retained bins run from `trim + 1` through `bandwidth`. Both settings
+/// are counts of Fourier bins, independent of the units of the input levels.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryTestSpec {
@@ -38,7 +43,7 @@ pub struct MemoryTestSpec {
     pub y: Vec<f64>,
     /// Optional consecutive integer periods aligned with the observations.
     pub periods: Option<Vec<i32>>,
-    /// Regression or local spectral likelihood.
+    /// Choice of log-periodogram regression or restricted local Whittle fit.
     pub method: MemoryMethod,
     /// Highest positive Fourier bin to include, strictly below Nyquist.
     pub bandwidth: usize,
@@ -52,11 +57,11 @@ pub struct MemoryTestSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryTestFit {
-    /// Number of input rows.
+    /// Length of the regular series determining the Fourier grid.
     pub n_obs: usize,
-    /// Estimation convention.
+    /// Estimator used to obtain the order and asymptotic standard error.
     pub method: MemoryMethod,
-    /// Last included Fourier bin.
+    /// Index of the highest included positive Fourier frequency.
     pub bandwidth: usize,
     /// Number of omitted lowest positive bins.
     pub trim: usize,
@@ -87,13 +92,45 @@ pub struct MemoryTestFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Regular levels, optional dates, estimator, inclusive last Fourier
-///   bin, omitted low-bin count and proposed fractional order.
+/// * `spec` - In [`crate::MemoryTestSpec`], supply finite, equally spaced levels and
+///   choose log-periodogram regression or local Whittle estimation. Bandwidth is the
+///   last positive Fourier bin below Nyquist to include. After trimming the lowest
+///   positive bins, retain at least three. Set a null fractional order strictly
+///   between −0.5 and 0.5.
+///
+/// # Returns
+///
+/// A [`crate::MemoryTestFit`] over the selected bins. At a local Whittle
+/// boundary, the order is retained but the normal statistic and p-value
+/// are absent. Only GPH supplies a separate regression standard error.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{memory_test, MemoryMethod, MemoryTestSpec};
+///
+/// let fit = memory_test(&MemoryTestSpec {
+///     y: vec![2., -1., 4., 3., 1., -2., 3., 1., 0., 2., -3., -1.],
+///     periods: None, method: MemoryMethod::Gph, bandwidth: 5, trim: 1, null: 0.,
+/// })?;
+/// assert_eq!(fit.retained, 4);
+/// assert!(fit.regression_std_error.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects gaps, nonfinite levels, unsupported null values, invalid bin ranges,
 /// unresolved power, singular regression and excessive work or storage.
+///
+/// # References
+///
+/// - Geweke and Porter-Hudak (1983),
+///   [The Estimation and Application of Long Memory Time Series Models](https://doi.org/10.1111/j.1467-9892.1983.tb00371.x).
+///   See the log-periodogram estimator.
+/// - Robinson (1995),
+///   [Gaussian Semiparametric Estimation of Long Range Dependence](https://doi.org/10.1214/aos/1176324317).
+///   See the local Whittle estimator.
 pub fn memory_test(spec: &MemoryTestSpec) -> Result<MemoryTestFit> {
     let n = spec.y.len();
     regular_grid(&spec.y, spec.periods.as_deref())?;

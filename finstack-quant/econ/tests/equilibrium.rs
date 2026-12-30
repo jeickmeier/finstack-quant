@@ -1,3 +1,5 @@
+//! Vector error correction checks cover deterministic terms, cointegration spaces and the
+//! effect of changing normalization.
 //! Fixed dense R and archived urca results. See golden/equilibrium.md.
 
 use finstack_quant_core::Result;

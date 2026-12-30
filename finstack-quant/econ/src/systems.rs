@@ -1,4 +1,8 @@
 //! Feasible generalized least squares on a common observation axis.
+//!
+//! The common observation axis allows residuals to covary across
+//! equations within a date. Regressors may differ by equation. Stacking
+//! is equation-major for both restrictions and coefficient covariance.
 
 use crate::{
     check_finite, check_names, check_work, check_workspace, ensure_finite_computation,
@@ -17,6 +21,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Estimation procedure for an aligned equation system.
+///
+/// Choose SUR for exogenous regressors with correlated equation errors.
+/// Iterated SUR re-estimates the error weights. ThreeStage uses instruments
+/// for endogenous regressors and does not accept SUR restrictions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SystemMethod {
@@ -30,26 +38,34 @@ pub enum SystemMethod {
 }
 
 /// A structural regression in the system's common row order.
+///
+/// The row labels come from [`crate::SystemSpec`]. Match both the ordering
+/// and the sample before fitting. Equations may have different term counts.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SystemEquation {
-    /// Unique equation label.
+    /// Unique equation label used to interpret the corresponding coefficient block.
     pub name: String,
     /// Unique regressor labels in the order of columns of `x`.
     pub names: Vec<String>,
-    /// Full-column-rank design, observation by term. Include any constant explicitly.
+    /// Full-column-rank N × p design, with at least one term and p below N.
+    /// Supply one row per common identifier and include any constant explicitly.
     pub x: Vec<Vec<f64>>,
     /// Dependent variable in the supplied measurement units, one value per row.
     pub y: Vec<f64>,
 }
 
 /// A single linear equality imposed on the joint SUR solve.
+///
+/// Supply one weight per stacked coefficient, including zeros for terms
+/// outside this restriction. Equal coefficients across two equations use
+/// opposite unit weights and a zero target.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SystemRestriction {
     /// Linear combination in equation order, then term order, in original coefficient units.
     pub weights: Vec<f64>,
-    /// Required value of the linear combination.
+    /// Finite right-hand side in the units of the weighted coefficient sum.
     pub target: f64,
 }
 
@@ -62,6 +78,10 @@ fn default_iterations() -> usize {
 }
 
 /// Inputs and iteration policy for [`systems()`].
+///
+/// Rows label already aligned observations. No sorting or joining occurs.
+/// Supply instruments only for three-stage least squares, and include
+/// any intercept explicitly in each relevant design.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SystemSpec {
@@ -69,14 +89,16 @@ pub struct SystemSpec {
     pub rows: Vec<String>,
     /// At least two regressions. Order determines every stacked coefficient index.
     pub equations: Vec<SystemEquation>,
-    /// Defaults to a single SUR update.
+    /// Equation weighting and instrument policy, defaulting to one SUR update.
     #[serde(default)]
     pub method: SystemMethod,
     /// Independent equalities for either SUR method. Default is unrestricted.
     #[serde(default)]
     pub restrictions: Vec<SystemRestriction>,
     /// For 3SLS only, one shared matrix or one per equation, observation by instrument.
-    /// Include all exogenous regressors, including any constant. Defaults to empty.
+    /// For N rows and p terms, provide between p and N instrument columns for the
+    /// corresponding equation. Include all exogenous terms and any constant.
+    /// A shared block must cover the widest equation. Leave empty for SUR.
     #[serde(default)]
     pub instruments: Vec<Vec<Vec<f64>>>,
     /// Relative coefficient tolerance for iterated SUR in (0, 1), default 1e-8.
@@ -88,6 +110,10 @@ pub struct SystemSpec {
 }
 
 /// System estimates in original units. Coefficient arrays use equation then term order.
+///
+/// The weighting covariance comes from the preceding residual fit and
+/// can differ from the final residual covariance. The joint coefficient
+/// covariance uses the same stacking order as the restriction vectors.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SystemFit {
@@ -95,7 +121,7 @@ pub struct SystemFit {
     pub method: SystemMethod,
     /// Common row identifiers in estimation order.
     pub rows: Vec<String>,
-    /// Equation labels in stacking order.
+    /// Equation labels in coefficient-block order, also indexing residual rows.
     pub equations: Vec<String>,
     /// Regressor labels for each equation in stacking order.
     pub terms: Vec<Vec<String>>,
@@ -452,9 +478,54 @@ impl Weights {
 ///
 /// # Arguments
 ///
-/// * `spec` - Common observation identifiers, equations with explicit intercepts
-///   if desired, estimator, optional SUR equalities or 3SLS instrument matrices,
-///   and iteration controls. Every array follows the same observation order.
+/// * `spec` - [`crate::SystemSpec`] groups at least two equations sharing N
+///   ordered row identifiers, with N at least the equation count. Give each
+///   equation N outcomes and a finite N-row full-rank design with fewer
+///   terms than rows. Include any intercept as an explicit column. For SUR,
+///   leave instruments empty and stack any equality weights by equation
+///   then term. For three-stage least squares, omit restrictions and supply
+///   one common instrument matrix or one per equation. Iterated SUR stops
+///   on the requested relative coefficient tolerance or fails at the update
+///   limit.
+///
+/// # Returns
+///
+/// [`crate::SystemFit`] contains a stacked coefficient vector and its
+/// square joint covariance, with fitted values and residuals in separate
+/// equation rows. The Gaussian log likelihood is available for SUR only.
+/// The iteration count excludes the unrestricted pilot.
+///
+/// # References
+///
+/// - Zellner (1962), [An Efficient Method of Estimating Seemingly Unrelated Regressions and Tests for Aggregation Bias](https://doi.org/10.1080/01621459.1962.10480664),
+///   for feasible GLS with correlated equation errors.
+/// - Zellner and Theil (1962), [Three-Stage Least Squares: Simultaneous Estimation of Simultaneous Equations](https://doi.org/10.2307/1911287),
+///   for instrument projection followed by system weighting.
+///
+/// # Examples
+///
+/// Estimate two intercept equations using the same four dates. The
+/// columns of ones explicitly request equation-specific means.
+///
+/// ```
+/// use finstack_quant_econ::{SystemEquation, SystemMethod, SystemSpec, systems};
+///
+/// let equation = |name: &str, y| SystemEquation {
+///     name: name.to_owned(), names: vec!["mean".into()], x: vec![vec![1.]; 4], y,
+/// };
+/// let fit = systems(&SystemSpec {
+///     rows: ["Q1", "Q2", "Q3", "Q4"].map(String::from).to_vec(),
+///     equations: vec![
+///         equation("demand", vec![1., 2., 3., 4.]),
+///         equation("supply", vec![2., 4., 1., 3.]),
+///     ],
+///     method: SystemMethod::Sur, restrictions: vec![], instruments: vec![],
+///     tolerance: 1e-8, max_iterations: 100,
+/// })?;
+/// assert_eq!(fit.equations, ["demand", "supply"]);
+/// assert_eq!(fit.coefficients.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///

@@ -1,3 +1,5 @@
+//! Break tests compare fixed and trimmed scans and check recursive residuals against
+//! one-step forecasts.
 //! Fixed reference comparisons documented in golden/stability.md.
 
 use finstack_quant_econ::{BreaksSpec, StabilitySpec, breaks, stability};

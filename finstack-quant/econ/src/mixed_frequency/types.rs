@@ -1,3 +1,7 @@
+//! A vintage fixes which historical measurements condition the monthly VAR.
+//! Paths extend through H future months, while the separate response grid
+//! includes both the initial impact and H subsequent monthly responses.
+
 use crate::{FactorRelease, FactorSeries, MinnesotaPrior};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -11,7 +15,9 @@ pub enum MixedVarParameters {
         /// Equation-major, each row beginning with the optional intercept
         /// then series in order at lags one through p.
         coefficients: Vec<f64>,
-        /// Positive definite monthly innovation covariance, row-major.
+        /// Positive definite monthly innovation covariance, one row and column
+        /// per series. Flatten by row in declared series order, using products
+        /// of monthly innovation units.
         covariance: Vec<f64>,
     },
     /// Gibbs estimation with supplied innovation scales. A cross multiplier
@@ -23,13 +29,17 @@ pub enum MixedVarParameters {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MixedTarget {
-    /// Exact declared series name.
+    /// Exact series label whose measurement rule determines target eligibility.
     pub name: String,
     /// Grid or future month ordinal, with a full aggregation window.
     pub month: i32,
 }
 
 /// Exact observations of a Gaussian VAR on a monthly grid.
+///
+/// The initial rows fix monthly states even for quarterly measurements.
+/// Supply releases in the units of their aggregation rules and keep publication
+/// days separate from month ordinals. See [`crate::mixed_var()`] for an example.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MixedVarSpec {
@@ -44,13 +54,16 @@ pub struct MixedVarSpec {
     /// Inclusive publication day in days since 1970-01-01.
     pub cutoff: i32,
     /// Complete monthly values from the first month, date then series. Provide
-    /// at least p initial rows. Rows after p also enter the parameter likelihood.
+    /// at least p initial rows within the grid. Rows after p also enter the
+    /// parameter likelihood. Every fixed window must agree with any exact
+    /// release selected for it.
     pub initial: Vec<f64>,
     /// Positive VAR order p in months.
     pub lags: usize,
     /// Include a separate constant in every monthly equation.
     pub intercept: bool,
-    /// Positive number of additional months to forecast.
+    /// Positive number of additional months to forecast. Leave room in the
+    /// month ordinal for the final response at `last_month + horizon + 1`.
     pub horizon: usize,
     /// Fixed coefficients or a Litterman prior on monthly coefficients.
     pub parameters: MixedVarParameters,
@@ -64,7 +77,8 @@ pub struct MixedVarSpec {
     /// Return full saved draws in addition to summaries, default false.
     #[serde(default)]
     pub retain_draws: bool,
-    /// Optionally summarize the predictive distribution for a mapped cell.
+    /// Optional target in the historical or forecast grid. Omit to skip the
+    /// single-cell predictive summary while keeping the full paths of means.
     pub target: Option<MixedTarget>,
 }
 
@@ -100,6 +114,10 @@ pub struct MixedNowcast {
 }
 
 /// Conditional monthly paths and mapped structural responses at one vintage.
+///
+/// Use `months` for the path, its estimation prefix for `source_ids`, and
+/// `response_months` for both response arrays. Their final month is one
+/// month beyond the path because impact is indexed by horizon zero.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MixedVarFit {
@@ -115,22 +133,25 @@ pub struct MixedVarFit {
     pub monthly: Vec<f64>,
     /// Mapped means, null outside eligible dates or incomplete windows.
     pub mapped: Vec<Option<f64>>,
-    /// Response dates, impact at the first future month through horizon H.
+    /// Reference months `last_month + 1` through `last_month + 1 + H`, inclusive.
     pub response_months: Vec<i32>,
     /// Posterior mean Cholesky responses by horizon, response then shock.
     pub responses: Vec<f64>,
-    /// Corresponding measurements on publication dates, null between releases.
-    /// Pre-impact changes in the response are zero.
+    /// Aggregated responses by horizon, response series, then shock. Horizon
+    /// zero is the first month after the sample. Ineligible reference months
+    /// are null and pre-impact changes contribute zero. Publication delays
+    /// leave this grid unchanged.
     pub mapped_responses: Vec<Option<f64>>,
     /// Mean coefficient vector, equation-major with optional intercept first.
     pub coefficients: Vec<f64>,
-    /// Mean innovation covariance, row-major.
+    /// Posterior mean monthly innovation covariance, series by series in
+    /// row-major order, in products of monthly units.
     pub covariance: Vec<f64>,
     /// Largest absolute release discrepancy across conditional paths in published units.
     pub max_release_error: f64,
     /// Number of posterior paths entering the summaries.
     pub draws: usize,
-    /// Saved paths in iteration order, omitted in summary mode.
+    /// Saved paths in post-burn-in iteration order, serialized as null in summary mode.
     pub retained: Option<Vec<MixedVarDraw>>,
     /// Requested target summary, absent if no target was requested.
     pub nowcast: Option<MixedNowcast>,

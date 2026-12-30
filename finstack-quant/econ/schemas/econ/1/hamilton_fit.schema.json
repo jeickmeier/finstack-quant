@@ -47,7 +47,7 @@
       "type": "array"
     },
     "cycle": {
-      "description": "Observed minus predicted levels.",
+      "description": "Observed minus predicted levels in observation units, aligned to the target dates.",
       "items": {
         "format": "double",
         "type": "number"

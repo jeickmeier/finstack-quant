@@ -27,7 +27,7 @@
           "type": "array"
         },
         "destinations": {
-          "description": "Common ordered list of distinct final-use categories.",
+          "description": "Distinct final-use labels defining the shared column order of both\nmatrices. Each row must reproduce that sector’s reported final sales.",
           "items": {
             "type": "string"
           },
@@ -96,22 +96,22 @@
     },
     "IoMetadata": {
       "additionalProperties": false,
-      "description": "Descriptive information about one national table.",
+      "description": "Provenance and valuation of national or multi-region accounts.\nEvery text field must contain at least one non-whitespace character.",
       "properties": {
         "final_demand_label": {
-          "description": "Name of the final-use aggregate.",
+          "description": "Source label for the total sales to final users.",
           "type": "string"
         },
         "primary_input_label": {
-          "description": "Name of the value-added aggregate.",
+          "description": "Source label for the primary costs outside the intermediate matrix.",
           "type": "string"
         },
         "region": {
-          "description": "Economy or geographical area covered.",
+          "description": "Geographical coverage, matched exactly when comparing periods.",
           "type": "string"
         },
         "source": {
-          "description": "Provider and vintage identifier.",
+          "description": "Source and release of the accounts, retained for provenance.",
           "type": "string"
         },
         "unit": {
@@ -123,7 +123,7 @@
           "type": "string"
         },
         "year": {
-          "description": "Reference calendar year.",
+          "description": "Calendar year of the reported transactions, independent of publication date.",
           "format": "int32",
           "type": "integer"
         }
@@ -141,10 +141,10 @@
     },
     "IoSpec": {
       "additionalProperties": false,
-      "description": "National table, exogenous changes and optional household and extraction scenarios.",
+      "description": "National table, exogenous changes and optional household and extraction scenarios.\nUse one monetary scale and valuation basis throughout. Omit all shocks\nfor a baseline solve. Household closure affects only the closed multipliers.",
       "properties": {
         "cost_shock": {
-          "description": "Change in primary cost per unit output, in decimals relative to unit prices.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
+          "description": "Sector changes in primary cost per unit output, in decimals relative\nto unit prices. Omission leaves primary costs unchanged.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
           "items": {
             "format": "double",
             "type": "number"
@@ -166,7 +166,7 @@
           ]
         },
         "employment": {
-          "description": "Job counts by sector. Required for jobs per unit of final demand.",
+          "description": "Job counts by sector. Omit to skip employment multipliers.",
           "items": {
             "format": "double",
             "type": "number"
@@ -207,7 +207,7 @@
           ]
         },
         "household_consumption": {
-          "description": "Household purchases out of labor income by supplier, included in final demand.\nSupply together with income to request household-closed multipliers.",
+          "description": "Nonnegative household purchases by supplier, capped at that supplier’s\nfinal sales. Positive labor income must cover total purchases, and\nsome final demand must remain outside the household sector.\nSupply with income to request closed multipliers alongside the open results.\nOmission leaves households outside the production system.",
           "items": {
             "format": "double",
             "type": "number"
@@ -218,7 +218,7 @@
           ]
         },
         "income": {
-          "description": "Labor payments by sector in table units. Required for income multipliers.",
+          "description": "Nonnegative labor payments per sector, bounded by its primary inputs.\nOmit to skip income multipliers and household closure.",
           "items": {
             "format": "double",
             "type": "number"
@@ -244,7 +244,7 @@
             "format": "double",
             "type": "number"
           },
-          "description": "Final sale changes keyed by sector, with omitted sectors unchanged.",
+          "description": "Monetary changes keyed by exact sector label. Unlisted sectors retain\ntheir final sales. Do not combine with the dense demand shock.",
           "type": [
             "object",
             "null"
@@ -269,7 +269,7 @@
           "type": "array"
         },
         "tax_shock": {
-          "description": "Additive tax wedge per unit output, in decimals. Omission means zero.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
+          "description": "One additive tax wedge per sector in decimal price units. Omission means zero.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
           "items": {
             "format": "double",
             "type": "number"
@@ -310,7 +310,7 @@
       "type": "object"
     },
     "OutputDecomposition": {
-      "description": "Form of the two-period decomposition.",
+      "description": "How to combine polar paths and interpret the units of each sector contribution.",
       "oneOf": [
         {
           "const": "additive",
@@ -319,7 +319,7 @@
         },
         {
           "const": "multiplicative",
-          "description": "Geometric means of the two polar ratios for technology and demand.",
+          "description": "Geometric means of the two polar ratios for technology and unsplit\ndemand. Every intermediate switch must yield positive sector outputs.",
           "type": "string"
         }
       ]
@@ -329,17 +329,17 @@
       "oneOf": [
         {
           "const": "technology",
-          "description": "Total requirements matrix.",
+          "description": "Switch the Leontief inverse while holding current path demand fixed.",
           "type": "string"
         },
         {
           "const": "final_demand",
-          "description": "Unsplit vector of final sales.",
+          "description": "Switch the entire final-sales vector, including composition and scale.",
           "type": "string"
         },
         {
           "const": "level",
-          "description": "Aggregate volume of final sales.",
+          "description": "Switch total final expenditure while holding expenditure shares fixed.",
           "type": "string"
         },
         {
@@ -449,7 +449,7 @@
     "method": {
       "$ref": "#/$defs/OutputDecomposition",
       "default": "additive",
-      "description": "Defaults to additive changes."
+      "description": "Additive by default. Ratios require exactly technology and unsplit demand."
     }
   },
   "required": [

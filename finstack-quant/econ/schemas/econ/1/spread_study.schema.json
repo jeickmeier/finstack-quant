@@ -80,7 +80,7 @@
     },
     "CusumTest": {
       "additionalProperties": false,
-      "description": "OLS residual CUSUM test of parameter stability.",
+      "description": "OLS residual CUSUM test of parameter stability.\n\nThe test summarizes a full residual path and provides no estimated break date. Use\n[`crate::chow_test()`] for a prespecified date.",
       "properties": {
         "n_obs": {
           "description": "Number of observations in the fitted regression.",
@@ -131,7 +131,7 @@
           "type": "number"
         },
         "intercept": {
-          "description": "Fitted intercept in dependent-series units.",
+          "description": "First-stage levels intercept in dependent-series units, evaluated at time zero when a\ntrend is included.",
           "format": "double",
           "type": "number"
         },
@@ -217,7 +217,7 @@
           ]
         },
         "n_obs": {
-          "description": "Number of observed one-step transitions.",
+          "description": "Count of consecutive level pairs used to estimate persistence, one fewer than the input\nlevel count.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -276,7 +276,7 @@
     },
     "HalfLifeSpec": {
       "additionalProperties": false,
-      "description": "Reproducible grid bootstrap settings.",
+      "description": "Draw count, seed and coverage for inversion of signed AR(1) persistence tests.",
       "properties": {
         "level": {
           "default": 0.95,
@@ -351,17 +351,17 @@
           "type": "number"
         },
         "max_eigen_critical_10pct": {
-          "description": "Maximum eigenvalue 10% critical value.",
+          "description": "Upper-tail 10% cutoff for the largest remaining eigenvalue test against one additional\nrelation.",
           "format": "double",
           "type": "number"
         },
         "max_eigen_critical_1pct": {
-          "description": "Maximum eigenvalue 1% critical value.",
+          "description": "Upper-tail 1% cutoff for the largest remaining eigenvalue test against one additional\nrelation.",
           "format": "double",
           "type": "number"
         },
         "max_eigen_critical_5pct": {
-          "description": "Maximum eigenvalue 5% critical value.",
+          "description": "Upper-tail 5% cutoff for the largest remaining eigenvalue test against one additional\nrelation.",
           "format": "double",
           "type": "number"
         },
@@ -377,17 +377,17 @@
           "type": "number"
         },
         "trace_critical_10pct": {
-          "description": "Trace 10% critical value.",
+          "description": "Upper-tail 10% cutoff for testing rank at most `rank` with the trace statistic.",
           "format": "double",
           "type": "number"
         },
         "trace_critical_1pct": {
-          "description": "Trace 1% critical value.",
+          "description": "Upper-tail 1% cutoff for testing rank at most `rank` with the trace statistic.",
           "format": "double",
           "type": "number"
         },
         "trace_critical_5pct": {
-          "description": "Trace 5% critical value.",
+          "description": "Upper-tail 5% cutoff for testing rank at most `rank` with the trace statistic.",
           "format": "double",
           "type": "number"
         }
@@ -416,7 +416,7 @@
           "type": "integer"
         },
         "names": {
-          "description": "Two to twelve unique labels, in input column and hedge order.",
+          "description": "Two through twelve nonblank labels, unique after trimming. Their order indexes both the\nseries columns and each fitted hedge vector.",
           "items": {
             "type": "string"
           },
@@ -518,7 +518,7 @@
       "oneOf": [
         {
           "const": "constant",
-          "description": "Fluctuations about a constant level.",
+          "description": "Remove the fitted mean and test stationarity around a fixed level.",
           "type": "string"
         },
         {
@@ -533,28 +533,28 @@
       "description": "KPSS right-tailed test. Reject stationarity above the selected critical value.",
       "properties": {
         "bandwidth": {
-          "description": "Largest included Bartlett lag.",
+          "description": "Largest residual lag included in the Bartlett long-run variance, in observation periods.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "critical_10pct": {
-          "description": "Critical value at 10% significance.",
+          "description": "Right-tail 10% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_1pct": {
-          "description": "Critical value at 1% significance.",
+          "description": "Right-tail 1% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_2_5pct": {
-          "description": "Critical value at 2.5% significance.",
+          "description": "Right-tail 2.5% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_5pct": {
-          "description": "Critical value at 5% significance.",
+          "description": "Right-tail 5% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
@@ -653,10 +653,10 @@
       "properties": {
         "adf": {
           "$ref": "#/$defs/AdfTest",
-          "description": "Unit-root test including finite-sample cutoffs."
+          "description": "ADF unit-root test including finite-sample cutoffs for the selected deterministic terms."
         },
         "break_detected": {
-          "description": "Whether CUSUM rejects stability at the specified significance level.",
+          "description": "Whether CUSUM rejects stability at one minus coverage, absent when CUSUM is unavailable.",
           "type": [
             "boolean",
             "null"
@@ -676,7 +676,7 @@
               "type": "null"
             }
           ],
-          "description": "OLS residual CUSUM for the stable AR(1) with an intercept."
+          "description": "OLS residual CUSUM, absent without a stable AR(1) with an intercept."
         },
         "evidence": {
           "$ref": "#/$defs/StationarityEvidence",
@@ -691,7 +691,7 @@
               "type": "null"
             }
           ],
-          "description": "Half-life uncertainty in observation periods for stable, fixed-mean fits."
+          "description": "Half-life uncertainty in observation periods, absent without a stable fixed-mean fit."
         },
         "hurst": {
           "$ref": "#/$defs/HurstFit",
@@ -743,7 +743,7 @@
           "description": "Random-walk diagnostics at the requested holding periods."
         },
         "z_score": {
-          "description": "Last deviation from fitted equilibrium in stationary standard deviations.",
+          "description": "Last deviation in stationary standard deviations, absent without a stable fixed mean.",
           "format": "double",
           "type": [
             "number",
@@ -876,7 +876,7 @@
         },
         {
           "const": "nonstationary",
-          "description": "Only KPSS rejects.",
+          "description": "KPSS rejects stationarity while ADF fails to reject a unit root.",
           "type": "string"
         },
         {
@@ -886,7 +886,7 @@
         },
         {
           "const": "inconclusive",
-          "description": "Neither test rejects its null.",
+          "description": "Neither test rejects, leaving the distinction between the two nulls unresolved.",
           "type": "string"
         }
       ]
@@ -907,7 +907,7 @@
           "type": "integer"
         },
         "p_value": {
-          "description": "Unadjusted two-sided asymptotic normal probability.",
+          "description": "Two-sided normal p-value against a ratio of one, before adjustment across horizons.",
           "format": "double",
           "type": "number"
         },

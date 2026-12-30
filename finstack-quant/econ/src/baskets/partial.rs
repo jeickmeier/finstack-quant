@@ -1,5 +1,9 @@
 //! Partial cointegration with a diffuse permanent level and stationary AR component.
 //! The scalar innovations filter follows by conditioning on observed increments.
+//!
+//! A formation-only likelihood chooses the hedge and variance split. The state filter then
+//! processes observations chronologically under that fit, keeping permanent and transient
+//! estimates aligned with the original levels.
 
 use crate::{
     check_finite, check_work, check_workspace, checks::ensure_finite_computation,
@@ -102,7 +106,7 @@ impl Shape {
     }
 }
 
-/// Fit [partial cointegration](https://doi.org/10.1080/14697688.2017.1370122)
+/// Fit partial cointegration
 /// by profiling the hedge and shock scale over a caller-defined Gaussian grid.
 ///
 /// The permanent level absorbs any intercept. The initial transient state has
@@ -112,17 +116,48 @@ impl Shape {
 ///
 /// # Arguments
 ///
-/// * `y` - Finite dependent levels in fixed units at consecutive equally spaced dates.
-/// * `x` - Aligned explanatory levels in fixed units with training variation.
-/// * `training` - Formation row count, at least four and at most the series length.
-/// * `persistence` - Nonempty candidate AR coefficients strictly between −1 and 1.
-/// * `shares` - Nonempty transient shock variance fractions in `[0, 1]`. Include zero
-///   for a pure random walk and one for a stationary deviation around a fixed level.
+/// * `y` - Finite dependent levels observed at consecutive equally spaced dates, oldest
+///   first. These units determine the scale of both fitted spread components.
+/// * `x` - One finite explanatory level per value of `y` on the same dates. Keep its units
+///   fixed and supply variation on the formation prefix to identify the hedge slope.
+/// * `training` - Number of leading rows used for likelihood estimation, from four through
+///   the full series length. Later rows update only the filter state.
+/// * `persistence` - Nonempty grid of one-period transient AR coefficients strictly between
+///   −1 and 1. Each is tried with every variance share. Negative coefficients allow
+///   alternating deviations.
+/// * `shares` - Nonempty grid of transient fractions of total shock variance in `[0, 1]`,
+///   before propagation. Zero specifies a pure random walk and makes persistence irrelevant.
+///   One specifies a stationary deviation about a fixed level.
+///
+/// # Returns
+///
+/// The fitted hedge, shock scales and training likelihood plus full-length permanent and
+/// transient paths. Later rows update the filtered components with the formation parameters
+/// held fixed.
 ///
 /// # Errors
 ///
 /// Rejects malformed samples, invalid grids, singular hedges, excessive work
 /// and unresolved likelihood or filtering arithmetic.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::partial_cointegration;
+///
+/// let y = [20., 21., 19., 23., 24., 22., 27., 29., 26., 30.];
+/// let x = [10., 11., 9., 12., 13., 11., 14., 15., 13., 16.];
+/// let fit = partial_cointegration(&y, &x, 8, &[0.3, 0.7], &[0., 0.5, 1.])?;
+/// assert_eq!(fit.training, 8);
+/// assert_eq!(fit.transient.len(), 10); // Includes the later filter updates.
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Clegg and Krauss (2018). [Pairs Trading with Partial
+///   Cointegration](https://doi.org/10.1080/14697688.2017.1370122). Here the caller specifies
+///   the persistence and shock-share grid.
 pub fn partial_cointegration(
     y: &[f64],
     x: &[f64],

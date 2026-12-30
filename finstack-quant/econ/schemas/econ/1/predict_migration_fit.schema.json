@@ -52,7 +52,7 @@
   ],
   "properties": {
     "as_of": {
-      "description": "Origin quarter ordinal.",
+      "description": "Projection origin in calendar quarters, matching the training and hazard cutoffs.",
       "format": "int32",
       "type": "integer"
     },

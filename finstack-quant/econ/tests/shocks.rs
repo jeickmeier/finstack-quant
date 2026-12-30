@@ -1,3 +1,5 @@
+//! Structural shock tests cover impact normalization, horizon-specific variance shares and
+//! dated historical contributions.
 //! Fixed controls from golden/shocks.R and the Stage 9.6 two-variable example.
 use finstack_quant_core::{Error, Result};
 use finstack_quant_econ::{

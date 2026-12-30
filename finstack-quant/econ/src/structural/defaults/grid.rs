@@ -1,4 +1,8 @@
 //! Downward-closed level sets and matched Clenshaw-Curtis / Chebyshev increments.
+//!
+//! Node and polynomial indices must grow together on refinement. The state ordering is
+//! shared with reward and transition polynomials.
+
 use super::collocation::{CollocationSpec, invalid};
 use finstack_quant_core::{Error, Result, math::elementary::cos};
 use schemars::JsonSchema;

@@ -1,3 +1,5 @@
+//! Limited outcome tests cover censoring and selection, including the likelihood
+//! contribution at a censoring boundary.
 //! Independent references and declared tolerances are in golden/limited.md.
 use finstack_quant_core::Error;
 use finstack_quant_econ::{

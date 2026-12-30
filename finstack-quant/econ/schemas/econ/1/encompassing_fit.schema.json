@@ -2,7 +2,7 @@
   "$defs": {
     "ComparisonSample": {
       "additionalProperties": false,
-      "description": "Matched fiscal sample for one issuer, target, horizon, scenario and update slot.",
+      "description": "Matched fiscal sample for one issuer, target, horizon, scenario and update slot.\n\nCohort and post-close status also separate groups. Join both index fields\nto the original schedule. Even an empty sample retains its group identity.",
       "properties": {
         "excluded": {
           "description": "Count excluded by the common forecast evaluation, including pending outcomes.",
@@ -26,7 +26,7 @@
           "type": "array"
         },
         "tested_depth": {
-          "description": "Verified common reporting span in fiscal periods, absent without support.",
+          "description": "Common steps from verified base to target. Absent for post-close or\ncurrent-period estimates, mixed or unknown depths, or a matched count\nno greater than that depth.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -51,7 +51,7 @@
           "description": "Common origins for all directions and models."
         },
         "tests": {
-          "description": "Ordered model pairs. Empty if no origins matched.",
+          "description": "Baseline then challenger in model order, excluding self-pairs. Empty without matches.",
           "items": {
             "$ref": "#/$defs/EncompassingTest"
           },
@@ -66,7 +66,7 @@
     },
     "EncompassingTest": {
       "additionalProperties": false,
-      "description": "Incremental value of one challenger after allowing constant bias in the baseline.",
+      "description": "Incremental value of one challenger after allowing constant bias in the baseline.\n\nA zero slope means the challenger contributes no linear adjustment to\nthis baseline. Reversing the order changes both the regressor and response.",
       "properties": {
         "adjusted_p_value": {
           "description": "Holm step-down probability across this group's available tests, absent when `p_value` is absent.",
@@ -81,7 +81,7 @@
           "type": "string"
         },
         "challenger": {
-          "description": "Model supplying the challenger-minus-baseline regressor.",
+          "description": "Competing model whose point forecast minus the baseline prediction\nsupplies the regressor in target units.",
           "type": "string"
         },
         "intercept": {
@@ -93,7 +93,7 @@
           ]
         },
         "p_value": {
-          "description": "Two-sided Student t test of a zero weight with N minus two degrees of freedom.",
+          "description": "Two-sided Student t probability for a zero weight with N minus two\ndegrees of freedom. Absent without a supported standard error.",
           "format": "double",
           "type": [
             "number",
@@ -224,7 +224,7 @@
   ],
   "properties": {
     "groups": {
-      "description": "Each group uses one issuer and reporting calendar.",
+      "description": "One entry per scheduled series through the cutoff, including unmatched groups.",
       "items": {
         "$ref": "#/$defs/EncompassingGroup"
       },

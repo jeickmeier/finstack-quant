@@ -1,4 +1,8 @@
 //! Finite moving-average representations, with contemporaneous covariance per draw.
+//!
+//! Solve for the shift response to each innovation before forming second
+//! moments. Historical convolution uses averaged impulse paths, whereas
+//! covariances average the second moments computed within each draw.
 use super::{
     adapters::{slot, transform},
     kernel::*,

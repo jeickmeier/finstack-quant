@@ -1,5 +1,9 @@
 //! Log-space Hamilton filter and backward smoothing on the exact lag history.
 //! The current state is the least significant radix-K digit of each history.
+//!
+//! The conditioning prefix determines the distribution over lag histories
+//! before scoring starts. The training likelihood stops at the specified
+//! boundary, while the filter and smoother continue through all later rows.
 
 use super::{estimate, model::*, prediction};
 use crate::{check_finite, with_intercept_name};
@@ -299,14 +303,57 @@ impl Data<'_> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Chronological outcomes with optional consecutive ordinals, known
-///   predictors, regime count K, lag order p, switching policies, fixed equations
-///   or training prefix and optional seeded predictive simulation in outcome units.
+/// * `spec` - [`crate::SwitchingSpec`] with finite chronological outcomes, at
+///   least two regimes and one row of known predictors per outcome, flattened
+///   in name order. Include the first `lags` conditioning rows in all inputs
+///   and the training count. Supply equations matching the switching flags
+///   to filter, or omit them to estimate on the training prefix (all rows
+///   by default). An explicit initial distribution requires fixed equations.
+///   For simulation supply future predictors after the full observed sample.
+///
+/// # Returns
+///
+/// A probability row per modeled date, with columns in the returned state
+/// order. Contributions include the holdout, whereas `log_likelihood`
+/// includes only modeled training dates. The optional forecast starts
+/// after the **last observed row**, including any holdout updates.
 ///
 /// # Errors
 ///
 /// Rejects invalid probabilities, incomplete inputs, unidentifiable estimation,
 /// unconverged likelihoods, excessive work or memory, and nonfinite results.
+///
+/// # Examples
+///
+/// Filter a fixed two-state model with a shared innovation variance.
+///
+/// ```
+/// use finstack_quant_econ::{SwitchingParameters, SwitchingSpec, markov_switching};
+///
+/// let fit = markov_switching(&SwitchingSpec {
+///     y: vec![-0.7, 0.1, 0.9, 1.2],
+///     names: vec![], x: vec![], periods: None,
+///     regimes: 2, lags: 0,
+///     switching_variance: false, switching_ar: false,
+///     parameters: Some(SwitchingParameters {
+///         coefficients: vec![vec![-1.0], vec![1.0]],
+///         ar: vec![], variances: vec![0.5],
+///         transition: vec![vec![0.9, 0.1], vec![0.2, 0.8]],
+///     }),
+///     initial: Some(vec![0.5, 0.5]),
+///     train_rows: Some(3),
+///     forecast: None,
+/// })?;
+/// assert_eq!(fit.filtered.len(), 4);
+/// assert_eq!(fit.next.len(), 2);
+/// assert!(fit.score_norm.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Hamilton (1989), [A New Approach to the Economic Analysis of Nonstationary Time Series and the Business Cycle](https://doi.org/10.2307/1912559).
+///   Lagged departures use the regime at each lagged date.
 pub fn markov_switching(spec: &SwitchingSpec) -> Result<SwitchingFit> {
     let h = spec.validate()?;
     let p = spec.lags;

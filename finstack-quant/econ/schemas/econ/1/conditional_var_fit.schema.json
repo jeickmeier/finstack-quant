@@ -154,7 +154,7 @@
       "description": "Realized restriction, including the absolute target and the remaining discrepancy.",
       "properties": {
         "base": {
-          "description": "Original unrestricted driver mean.",
+          "description": "Unrestricted driver mean in original units before applying any scenario guidance.",
           "format": "double",
           "type": "number"
         },
@@ -164,7 +164,7 @@
           "type": "number"
         },
         "period": {
-          "description": "Restricted fiscal quarter ordinal.",
+          "description": "Fiscal quarter ordinal at which the restriction applies to the named driver.",
           "format": "int32",
           "type": "integer"
         },

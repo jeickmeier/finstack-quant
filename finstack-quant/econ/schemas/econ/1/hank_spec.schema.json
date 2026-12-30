@@ -92,7 +92,7 @@
         },
         "finding": {
           "default": 0.0,
-          "description": "Addition to the probability of moving from state zero to one, for two states only.",
+          "description": "Additive change to the transition probability from state zero to one. Use zero\nunless there are exactly two income states.",
           "format": "double",
           "type": "number"
         },
@@ -110,7 +110,7 @@
         },
         "separation": {
           "default": 0.0,
-          "description": "Addition to the probability of moving from state one to zero, for two states only.",
+          "description": "Additive change to the transition probability from state one to zero. Use zero\nunless there are exactly two income states.",
           "format": "double",
           "type": "number"
         }
@@ -119,7 +119,7 @@
     },
     "HouseholdFirm": {
       "additionalProperties": false,
-      "description": "Competitive constant returns technology with unit aggregate labour.",
+      "description": "Competitive constant returns technology with unit aggregate labour. The stationary\nmean efficiency must equal one. The lower rate plus depreciation must be positive.\nThis option excludes search.",
       "properties": {
         "depreciation": {
           "description": "Per-period capital depreciation fraction in `[0, 1]`.",
@@ -127,12 +127,12 @@
           "type": "number"
         },
         "productivity": {
-          "description": "Positive total factor productivity.",
+          "description": "Positive output multiplier at unit capital and effective labour.",
           "format": "double",
           "type": "number"
         },
         "share": {
-          "description": "Capital exponent in (0,1).",
+          "description": "Output elasticity with respect to capital, strictly between zero and one.",
           "format": "double",
           "type": "number"
         }
@@ -149,12 +149,12 @@
       "oneOf": [
         {
           "const": "rate",
-          "description": "Current asset return.",
+          "description": "Net decimal return on assets inherited at the input date.",
           "type": "string"
         },
         {
           "const": "transfer",
-          "description": "Uniform income transfer.",
+          "description": "Transfer in goods to all households at the input date.",
           "type": "string"
         },
         {
@@ -164,17 +164,17 @@
         },
         {
           "const": "finding",
-          "description": "Job finding probability.",
+          "description": "One-period finding probability from unemployed to employed. Requires\nexactly two income states.",
           "type": "string"
         },
         {
           "const": "separation",
-          "description": "Separation probability.",
+          "description": "Probability of losing a job before the next period. Requires exactly two\nincome states.",
           "type": "string"
         },
         {
           "const": "productivity",
-          "description": "Match productivity, including all hiring and wage feedback.",
+          "description": "Match productivity in a search market, including hiring and wage feedback.",
           "type": "string"
         }
       ]
@@ -197,7 +197,7 @@
               "type": "null"
             }
           ],
-          "description": "Cobb–Douglas production with one unit of inelastic effective labour."
+          "description": "Cobb–Douglas production with one unit of inelastic effective labour. Without a\nfirm, bonds alone absorb household saving."
         },
         "lower_rate": {
           "description": "Lower bound on the net real return, strictly above -1.",
@@ -205,7 +205,7 @@
           "type": "number"
         },
         "upper_rate": {
-          "description": "Upper bound on the net real return.",
+          "description": "Upper net decimal return, strictly above the lower bound. The bracket must\ncontain a market-clearing rate.",
           "format": "double",
           "type": "number"
         }
@@ -228,7 +228,7 @@
               "additionalProperties": false,
               "properties": {
                 "efficiency": {
-                  "description": "Matching efficiency, strictly positive.",
+                  "description": "Positive multiplier on the Cobb–Douglas flow of new matches.",
                   "format": "double",
                   "type": "number"
                 },
@@ -258,7 +258,7 @@
               "additionalProperties": false,
               "properties": {
                 "curvature": {
-                  "description": "Positive shape exponent.",
+                  "description": "Positive curvature parameter controlling how quickly matching rates\napproach their bounds.",
                   "format": "double",
                   "type": "number"
                 }
@@ -278,7 +278,7 @@
     },
     "HouseholdSearch": {
       "additionalProperties": false,
-      "description": "Search market calibrated to the supplied baseline transition probabilities.",
+      "description": "Search market calibrated to the two baseline transition probabilities. Match\nproductivity must exceed unemployment income. Search determines pay and job flows,\nso omit direct wage, finding and separation shocks.",
       "properties": {
         "bargaining": {
           "description": "Worker's Nash surplus share in (0,1).",
@@ -314,13 +314,13 @@
       "properties": {
         "finding": {
           "default": 0.0,
-          "description": "Increment to unemployed-to-employed transition probability.",
+          "description": "Additive probability change from unemployment to employment for the next\nperiod. Requires two states with neither a firm nor search.",
           "format": "double",
           "type": "number"
         },
         "productivity": {
           "default": 0.0,
-          "description": "Match productivity increment, passed through wages and hiring.",
+          "description": "Match productivity increment passed through wages and hiring. Use only\nwith a search market.",
           "format": "double",
           "type": "number"
         },
@@ -332,19 +332,19 @@
         },
         "separation": {
           "default": 0.0,
-          "description": "Increment to employed-to-unemployed transition probability.",
+          "description": "Additive probability change from employment to unemployment for the next\nperiod. Requires two states with neither a firm nor search.",
           "format": "double",
           "type": "number"
         },
         "transfer": {
           "default": 0.0,
-          "description": "Common nonasset transfer in goods.",
+          "description": "Additive transfer in goods to each household regardless of income or wealth.",
           "format": "double",
           "type": "number"
         },
         "wage": {
           "default": 0.0,
-          "description": "Pay increment per efficiency unit, or increment to employed earnings in search.",
+          "description": "Increment to the multiplier on endowments or efficiency units. Leave zero\nunder search, where the model determines wages.",
           "format": "double",
           "type": "number"
         }
@@ -353,15 +353,15 @@
     },
     "HouseholdSpec": {
       "additionalProperties": false,
-      "description": "One liquid asset and a finite Markov income process. Quantities are real levels per person.",
+      "description": "One liquid asset and a finite Markov income process. Quantities are real levels per person.\n\n[`crate::household()`] starts with a stationary solve. Set `inputs` and a positive\n`horizon` for date-by-date partial derivatives. A sequence of `shocks` instead\nspecifies an anticipated path in the original units of each input.",
       "properties": {
         "beta": {
-          "description": "Discount factor in (0,1).",
+          "description": "One-period utility discount factor strictly between zero and one.",
           "format": "double",
           "type": "number"
         },
         "curvature_step": {
-          "description": "If present, use this positive amplitude for a second-order expansion along the shock path.",
+          "description": "Amplitude of at least 1e-6 for a second-order expansion along a nonempty shock\npath. Omit to skip the directional expansion.",
           "format": "double",
           "type": [
             "number",
@@ -369,7 +369,7 @@
           ]
         },
         "grid": {
-          "description": "Strictly increasing asset nodes. The endpoints are hard borrowing and saving limits.",
+          "description": "At least two strictly increasing asset levels in goods. The first node fixes\nthe borrowing limit and the last the saving ceiling.",
           "items": {
             "format": "double",
             "type": "number"
@@ -392,7 +392,7 @@
           "type": "array"
         },
         "initial": {
-          "description": "Unit mass by state and grid point, selecting an invariant mixture if needed.",
+          "description": "Initial probabilities by income row and original asset node column, summing to\none across the entire grid. Supply to select a mixture when several invariant\nclasses exist.",
           "items": {
             "items": {
               "format": "double",
@@ -407,7 +407,7 @@
         },
         "inputs": {
           "default": [],
-          "description": "Unique requested partial-equilibrium inputs, in return order.",
+          "description": "Distinct partial-equilibrium inputs in return order. Use a nonempty list\nexactly when `horizon` is positive.",
           "items": {
             "$ref": "#/$defs/HouseholdInput"
           },
@@ -422,16 +422,16 @@
               "type": "null"
             }
           ],
-          "description": "Endogenous returns clearing saving against bonds and optionally productive capital."
+          "description": "Endogenous returns clearing saving against bonds and optionally productive\ncapital. Omit to hold the baseline rate fixed."
         },
         "rate": {
-          "description": "Net real return on inherited assets as a decimal, or initial trial within the market bracket.",
+          "description": "Net decimal real return on inherited assets, strictly above −1. With market\nclearing this is the trial rate and must lie in the supplied closed bracket.",
           "format": "double",
           "type": "number"
         },
         "refinements": {
           "default": 0,
-          "description": "Number of adaptive midpoint insertion passes, default zero.",
+          "description": "Number of adaptive midpoint insertion passes, from zero through twelve. Omit to\nretain the input grid.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -450,7 +450,7 @@
               "type": "null"
             }
           ],
-          "description": "Endogenous job transitions and wages for a two-state process."
+          "description": "Endogenous job transitions and wages for two states. Omit for an exogenous\nincome process."
         },
         "shocks": {
           "default": [],
@@ -461,7 +461,7 @@
           "type": "array"
         },
         "step": {
-          "description": "Central difference step for derivatives in level units, default 0.00001.",
+          "description": "Central difference step in input level units, at least 1e-9. Defaults to 1e-5.",
           "format": "double",
           "type": [
             "number",
@@ -469,7 +469,7 @@
           ]
         },
         "transition": {
-          "description": "Current-by-next state probabilities. Search uses unemployed then employed.",
+          "description": "Square probability matrix with current states in rows and next states in\ncolumns. Rows sum to one. Search uses unemployed then employed and requires\nboth off-diagonal probabilities strictly between zero and one.",
           "items": {
             "items": {
               "format": "double",
@@ -587,7 +587,7 @@
   "properties": {
     "bank": {
       "$ref": "#/$defs/HankBank",
-      "description": "Intermediation and loan demand parameters."
+      "description": "Stationary leverage, pricing, payout and firm demand parameters shared by both\npolicy paths."
     },
     "counterfactual": {
       "anyOf": [
@@ -602,21 +602,21 @@
     },
     "household": {
       "$ref": "#/$defs/HouseholdSpec",
-      "description": "Stationary income process and household preferences. Supply a fixed real\nrate yielding positive aggregate savings. Omit household market, search,\nsequence inputs and shocks. The household step controls the central\nlog-output differences used here, default 1e-5."
+      "description": "Stationary income process and household preferences. Supply a fixed real\nrate yielding positive aggregate savings. Omit household market, search,\nsequence inputs, curvature step and shocks. Set the household horizon to zero.\nThe household step controls central log-output differences, default 1e-5."
     },
     "max_iterations": {
       "default": 40,
-      "description": "Maximum Newton updates for each rule, default 40.",
+      "description": "Positive Newton update limit for each rule independently. Defaults to 40.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "rule": {
       "$ref": "#/$defs/HankRule",
-      "description": "Baseline policy rule."
+      "description": "Monetary rule applied to every date of the baseline experiment."
     },
     "shocks": {
-      "description": "One or more consecutive dates, including any desired recovery periods.",
+      "description": "One row per period starting at date zero. Supply at least one row and\ninclude any desired recovery periods with zero disturbances.",
       "items": {
         "$ref": "#/$defs/HankShock"
       },
@@ -629,7 +629,7 @@
     },
     "tolerance": {
       "default": 1e-9,
-      "description": "Maximum absolute equilibrium residual, default 1e-9.",
+      "description": "Absolute equilibrium residual tolerance in (0, 1), applied separately to each\nrule. Defaults to 1e-9.",
       "format": "double",
       "type": "number"
     }

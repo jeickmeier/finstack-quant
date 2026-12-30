@@ -66,13 +66,13 @@
       "type": "integer"
     },
     "lags": {
-      "description": "Positive common lag count for all equations.",
+      "description": "Positive number of lags of every series to include in each equation.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "names": {
-      "description": "Distinct labels defining both series and recursive shock order.",
+      "description": "At least two nonblank labels, unique after trimming. Their order\ndetermines which current series may enter each equation.",
       "items": {
         "type": "string"
       },

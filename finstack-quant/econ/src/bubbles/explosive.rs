@@ -1,4 +1,8 @@
 //! Phillips, Wu and Yu (2011) and Phillips, Shi and Yu (2015).
+//!
+//! Each endpoint admits a fixed-start statistic and a maximum across admissible starts.
+//! Calibrate both sequences pointwise and their maxima globally. Dated runs are
+//! retrospective and can change when the calibration sample grows.
 
 use super::simulation::{SimulatedTail, sign, simulated_tail, validate};
 use crate::{
@@ -31,18 +35,22 @@ pub enum BubbleCalibration {
 pub struct BubbleSpec {
     /// Complete, equally spaced levels from oldest to newest, in consistent units.
     pub y: Vec<f64>,
-    /// Integer date of the first level. Each observation advances one period.
+    /// Initial integer date, default zero. Each subsequent level advances one period and the
+    /// final date must fit in `i32`.
     #[serde(default)]
     pub first: i32,
-    /// Minimum usable regression rows after differencing and lagging, greater than lags + 2.
+    /// Minimum usable regression rows after differencing and lagging. Must exceed `lags + 2`
+    /// and leave at least one endpoint in the sample.
     pub min_window: usize,
     /// Fixed number of lagged differences, default zero. Every regression has an intercept.
     #[serde(default)]
     pub lags: usize,
-    /// Minimum consecutive significant endpoints for a dated episode, default one.
+    /// Minimum run of rejecting endpoints to report, default one. Choose from one through
+    /// `y.len() - min_window - lags`.
     #[serde(default = "one")]
     pub duration: usize,
-    /// Upper quantile in (0, B/(B+1)], default 0.95.
+    /// Upper critical probability, positive and at most `B / (B + 1)` for `B` replications. The
+    /// default 0.95 corresponds to a 5% upper-tail test.
     #[serde(default = "default_level")]
     pub level: f64,
     /// Random walk or wild bootstrap. Defaults to an independent Gaussian walk.
@@ -92,33 +100,36 @@ pub struct BubbleEpisode {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BubbleFit {
-    /// Number of original levels.
+    /// Count of consecutive input levels before lagging, including the initial condition.
     pub n_obs: usize,
-    /// Starting period of the levels.
+    /// Period code of the first supplied level, used as the fixed start in every expanding
+    /// window.
     pub first: i32,
-    /// Ending period of the levels.
+    /// Inclusive final level date and last endpoint in the recursive path.
     pub last: i32,
     /// Unit-root null tested against an explosive alternative.
     pub null: String,
-    /// Rejection direction, always right.
+    /// Right tail, where unusually large ADF statistics indicate evidence of explosiveness.
     pub tail: String,
-    /// Deterministic specification, always an intercept.
+    /// Intercept-only deterministic specification shared by observed and simulated ADF
+    /// regressions.
     pub regression: AdfRegression,
     /// Fixed lag order used on every actual and simulated window.
     pub lags: usize,
     /// Minimum regression sample size in usable differences.
     pub min_window: usize,
-    /// Minimum episode length in periods.
+    /// Minimum run of consecutive pointwise rejections required to report an episode.
     pub duration: usize,
     /// Probability of the simulated upper critical quantile.
     pub level: f64,
     /// Null path generator for all critical values.
     pub calibration: BubbleCalibration,
-    /// Number of independent simulated paths.
+    /// Number of independent null paths reused across all endpoints and both global maxima.
     pub replications: usize,
     /// Simulation seed, with PCG64 stream zero.
     pub seed: u64,
-    /// Maximum expanding-window statistic.
+    /// Largest expanding-window ADF statistic over endpoints, with the first input level fixed
+    /// as the start.
     pub sadf: f64,
     /// Global upper-tail test of the fixed-start maximum.
     pub sadf_test: SimulatedTail,
@@ -161,6 +172,9 @@ fn append(r: &mut [f64], row: &mut [f64]) {
     }
 }
 
+/// Visit starts in chronological order, initializing all endpoints at start
+/// zero. Later windows replace a maximum only on strict improvement, keeping
+/// its earliest start when statistics coincide.
 fn scan(y: &[f64], spec: &BubbleSpec) -> Result<Vec<Point>> {
     let lag = spec.lags;
     let first_end = spec.min_window + lag;
@@ -242,19 +256,50 @@ fn episodes(
 ///
 /// # Arguments
 ///
-/// * `spec` - Consecutive finite levels, first period, minimum usable window,
-///   fixed augmenting lags, minimum run duration, critical level and simulated
-///   null law. Windows beginning at level i use the first response at i + lags + 1.
-///   The Harvey-style wild bootstrap preserves the observed sequence of shock
-///   magnitudes. It assumes serially uncorrelated changes under the null.
-///   Pointwise dating uses the full sample for calibration and applies no
-///   global pretest.
+/// * `spec` - [`crate::BubbleSpec`] supplies consecutive finite levels in one unit and an
+///   integer start date. For a start at row `i`, the first usable response is at `i + lags +
+///   1`. Choose `min_window` in usable responses, `duration` in consecutive rejecting
+///   endpoints and `level` as an upper critical probability. Gaussian walks simulate fresh
+///   shocks. Wild calibration scales each observed increment by a random multiplier and
+///   assumes serially uncorrelated changes under the null. Pointwise dates use full-sample
+///   calibration without a global pretest.
+///
+/// # Returns
+///
+/// Global tests of both maxima, a chronological path of pointwise tests and inclusive
+/// episode dates for each sequence. A run starts at the first rejecting endpoint, which can
+/// precede confirmation by `duration - 1` periods. Empty episode lists indicate no
+/// qualifying runs.
 ///
 /// # Errors
 ///
 /// Rejects invalid dates, inadequate windows, unresolved regression variance,
 /// rank loss, excessive workspace or work, unsafe seeds and unattainable levels.
 /// Every simulated path must be estimable.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{BubbleCalibration, BubbleSpec, bubble_scan};
+///
+/// let scan = bubble_scan(&BubbleSpec {
+///     y: vec![9., 10., 9.5, 10.2, 10.1, 11., 10.4, 11.7, 12.4, 13.],
+///     first: 100, min_window: 5, lags: 0, duration: 2,
+///     calibration: BubbleCalibration::GaussianWalk, level: 0.95, replications: 99, seed: 7,
+/// })?;
+/// assert_eq!(scan.path[0].end, 105);
+/// assert_eq!(scan.last, 109);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Phillips, Wu and Yu (2011). [Explosive Behavior in the 1990s Nasdaq: When Did Exuberance
+///   Escalate Asset Values?](https://doi.org/10.1111/j.1468-2354.2010.00625.x). Fixed-start
+///   expanding windows.
+/// * Phillips, Shi and Yu (2015). [Testing for Multiple Bubbles: Historical Episodes of
+///   Exuberance and Collapse in the S&P 500](https://doi.org/10.1111/iere.12132). Varying-start
+///   windows and retrospective dating.
 pub fn bubble_scan(spec: &BubbleSpec) -> Result<BubbleFit> {
     let b = spec.replications;
     let last = validate(&spec.y, spec.first, spec.seed, b, spec.level)?;

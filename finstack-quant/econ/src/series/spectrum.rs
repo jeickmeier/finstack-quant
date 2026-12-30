@@ -1,4 +1,6 @@
 //! One-sided spectral estimates for equally spaced observations.
+//! Compute complex cross-products within complete segments, average them
+//! and apply smoothing before converting to coherence, gain and phase.
 
 use crate::{
     check_finite, check_work, check_workspace, ensure_finite_computation,
@@ -17,6 +19,10 @@ use serde::{Deserialize, Serialize};
 use std::f64::consts::{PI, TAU};
 
 /// Complete segments of regularly sampled observations for a one-sided spectrum.
+///
+/// Use the full sample and zero smoothing for a raw periodogram. Shorter
+/// segments average repeated estimates at coarser frequency resolution.
+/// Only complete segments contribute.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpectrumSpec {
@@ -39,6 +45,10 @@ pub struct SpectrumSpec {
 }
 
 /// Equal-weight averages of segment powers at nonnegative Fourier frequencies.
+///
+/// Every spectrum shares the frequency grid. A missing outer cross-series
+/// array indicates a single input. A missing bin within a ratio or angle
+/// array signals that the relevant power or cross magnitude was zero.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpectrumFit {
@@ -85,13 +95,44 @@ pub struct SpectrumFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Regularly spaced response, optional aligned input, segment
-///   and overlap lengths in periods, centering, taper and frequency smoothing.
+/// * `spec` - Provide [`crate::SpectrumSpec`] with at least three regular
+///   measurements in time order. To estimate gain and phase, use `y` as the response
+///   and `other` as the aligned input. Choose a segment length from three through N
+///   and fewer overlapping rows. Centering and tapering act within segments.
+///   Smoothing width counts Fourier bins.
+///
+/// # Returns
+///
+/// A [`crate::SpectrumFit`] in cycles per observation interval, starting
+/// at zero. Power is reported per frequency bin. With a paired input the
+/// cross-spectrum uses response times conjugate input. Inspect `dropped_tail`
+/// for dates excluded by the segment grid.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{SpectrumSpec, spectrum};
+///
+/// let fit = spectrum(&SpectrumSpec {
+///     y: vec![1., 3., 2., 4., 2., 5., 4.], periods: None, other: None,
+///     demean: true, taper: 0., segment_length: Some(4), overlap: 2, smooth: 0,
+/// })?;
+/// assert_eq!(fit.segments, 2);
+/// assert_eq!(fit.dropped_tail, 1);
+/// assert!(fit.coherence.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects gaps, mismatched lengths, nonfinite values, invalid windows,
 /// excessive direct-transform work or workspace, and unrepresentable powers.
+///
+/// # References
+///
+/// - Welch (1967),
+///   [The use of fast Fourier transform for the estimation of power spectra: A method based on time averaging over short, modified periodograms](https://doi.org/10.1109/TAU.1967.1161901).
+///   Applies to averaging periodograms over segments.
 pub fn spectrum(spec: &SpectrumSpec) -> Result<SpectrumFit> {
     let n = spec.y.len();
     let len = spec.segment_length.unwrap_or(n);

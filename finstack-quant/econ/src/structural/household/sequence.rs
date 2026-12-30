@@ -1,4 +1,8 @@
 //! Sparse fake news, job-market chain rules and perfect foresight with anticipated shocks.
+//!
+//! A Jacobian column changes one input at one date. The path solver can change several
+//! inputs together and include endogenous price feedback.
+
 use super::{
     economy::{Model, Prices, failed, invalid},
     grid::Stationary,

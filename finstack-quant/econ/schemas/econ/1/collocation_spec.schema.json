@@ -5,7 +5,7 @@
       "description": "Paired generalized impulses using identical future standard normal innovations.",
       "properties": {
         "initial": {
-          "description": "Initial state within the approximation domain.",
+          "description": "One starting level per declared state within its approximation bounds, shared\nacross all path pairs.",
           "items": {
             "format": "double",
             "type": "number"
@@ -13,7 +13,7 @@
           "type": "array"
         },
         "paths": {
-          "description": "Common innovations by path, transition date and shock, with equal horizons.",
+          "description": "One or more paths of standardized innovations, each with the same positive date\ncount and one entry per declared shock per date. Both branches reuse these\ndraws.",
           "items": {
             "items": {
               "items": {
@@ -62,7 +62,7 @@
       "description": "One term of a polynomial reward or transition law in physical coordinates.",
       "properties": {
         "coefficient": {
-          "description": "Finite multiplier of the monomial.",
+          "description": "Finite signed weight applied to the product of powers in physical units.",
           "format": "double",
           "type": "number"
         },
@@ -172,7 +172,7 @@
   "properties": {
     "adaptive_refinements": {
       "default": 0,
-      "description": "Maximum extra Smolyak index blocks, zero by default. At most sixteen.",
+      "description": "Maximum extra Smolyak index blocks, zero by default and at most sixteen. Use\nzero on tensor grids.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -205,7 +205,7 @@
       "type": "array"
     },
     "discount": {
-      "description": "Discount factor in [0,1).",
+      "description": "Per-period continuation weight in [0,1). Zero selects the current reward alone.",
       "format": "double",
       "type": "number"
     },
@@ -222,7 +222,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional common-path responses to a specified innovation."
+      "description": "Optional paired experiment requiring at least one shock. Omit to return just\nthe fitted policy and approximation diagnostics."
     },
     "max_iterations": {
       "description": "Positive maximum number of damped Newton steps per grid.",
@@ -231,7 +231,7 @@
       "type": "integer"
     },
     "orders": {
-      "description": "Tensor degrees (1–12) or Smolyak directional levels (1–5).",
+      "description": "One tensor degree (1–12) or Smolyak directional level (1–5) per state. The\nconstructed grid may contain at most 256 nodes.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -251,27 +251,27 @@
       "type": "array"
     },
     "quadrature": {
-      "description": "Normal quadrature order per shock, one of 5, 7, 10, 15 or 20.",
+      "description": "Normal quadrature order per shock, one of 5, 7, 10, 15 or 20. The joint rule\nmay contain at most 1,024 nodes.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "reward": {
-      "description": "Terms summed into the one-period reward before taking expectations.",
+      "description": "Nonempty list of monomials summed into the one-period reward before taking\nexpectations.",
       "items": {
         "$ref": "#/$defs/ProjectionTerm"
       },
       "type": "array"
     },
     "shocks": {
-      "description": "Independent standard normal innovation labels, empty for deterministic laws.",
+      "description": "At most four independent standard normal innovations, in polynomial and impulse\norder. Leave empty for deterministic laws.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "states": {
-      "description": "Unique state labels shared by bounds, transition laws and query points.",
+      "description": "One to eight state labels in the order of bounds, transition laws and probes.\nAll state, control and innovation names must be distinct.",
       "items": {
         "type": "string"
       },

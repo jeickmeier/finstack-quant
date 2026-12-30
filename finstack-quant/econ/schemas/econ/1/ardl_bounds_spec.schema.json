@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "none",
-          "description": "I. No constant or trend.",
+          "description": "I. Omit both deterministic terms and test the levels alone.",
           "type": "string"
         },
         {
@@ -15,17 +15,17 @@
         },
         {
           "const": "constant",
-          "description": "III. Unrestricted constant only.",
+          "description": "III. Include a constant outside the joint null and omit the trend.",
           "type": "string"
         },
         {
           "const": "restricted_trend",
-          "description": "IV. Unrestricted constant and trend included in the joint null.",
+          "description": "IV. Test the trend jointly with levels and leave the constant unrestricted.",
           "type": "string"
         },
         {
           "const": "trend",
-          "description": "V. Unrestricted constant and trend.",
+          "description": "V. Include both constant and trend outside the joint null.",
           "type": "string"
         }
       ]
@@ -35,23 +35,23 @@
       "oneOf": [
         {
           "const": "aic",
-          "description": "Akaike information criterion.",
+          "description": "Akaike penalty of two per fitted parameter.",
           "type": "string"
         },
         {
           "const": "bic",
-          "description": "Schwarz Bayesian information criterion.",
+          "description": "Schwarz penalty of the log sample size per fitted parameter.",
           "type": "string"
         },
         {
           "const": "hq",
-          "description": "Hannan–Quinn information criterion.",
+          "description": "Hannan–Quinn penalty of twice the log log sample size per parameter.",
           "type": "string"
         }
       ]
     },
     "ArdlReference": {
-      "description": "Source of the I(0) and I(1) critical points.",
+      "description": "Source of the I(0) and I(1) critical points.\n\nCount both branches of an asymmetric driver separately. Only `Simulation`\nsupplies tail probabilities. The other choices classify the observed\nstatistic using the supplied or tabulated cutoffs alone.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -122,7 +122,7 @@
             },
             "periods": {
               "default": null,
-              "description": "Effective regression rows per draw, defaulting to the estimation sample size.",
+              "description": "Effective regression rows per draw, strictly above the selected equation\nrank. Defaults to the estimation sample size.",
               "format": "uint",
               "minimum": 0,
               "type": [
@@ -148,7 +148,7 @@
     },
     "DistributedOrder": {
       "additionalProperties": false,
-      "description": "A candidate autoregressive order and potentially distinct distributed lags.",
+      "description": "A candidate autoregressive order and potentially distinct distributed lags.\n\nEvery candidate uses the same start date, after the longest outcome or\ndriver lag requested anywhere in the grid. Order distances count\nobservation periods.",
       "properties": {
         "p": {
           "description": "Number of lagged outcomes, at least one.",
@@ -157,7 +157,7 @@
           "type": "integer"
         },
         "q": {
-          "description": "Last included lag of each driver, zero for current levels only.",
+          "description": "One last included lag per original driver in `names` order, zero for\nthe current level alone. Both signed branches inherit this lag.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -287,7 +287,7 @@
       "type": "boolean"
     },
     "names": {
-      "description": "Distinct driver labels in column order before splitting.",
+      "description": "One nonblank label per driver before splitting. The original and\nexpanded names must each be unique after trimming and exclude\n`intercept`.",
       "items": {
         "type": "string"
       },
@@ -316,7 +316,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Consecutive, equally spaced outcome levels in chronological order.",
+      "description": "Finite outcome levels at consecutive, equally spaced dates in\nchronological order. Use one consistent response unit throughout.",
       "items": {
         "format": "double",
         "type": "number"

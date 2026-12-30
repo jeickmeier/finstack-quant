@@ -1,7 +1,7 @@
 {
   "$defs": {
     "BekkModel": {
-      "description": "Restriction on both feedback matrices.",
+      "description": "Restriction on both the innovation and lagged covariance coefficients.\nThe intercept can capture cross-series covariance under either choice.",
       "oneOf": [
         {
           "const": "scalar",
@@ -17,7 +17,7 @@
     },
     "BekkParameters": {
       "additionalProperties": false,
-      "description": "Coefficients of the BEKK(1,1) recursion.",
+      "description": "Coefficients of the BEKK(1,1) recursion.\n\nA scalar model takes one shock and one lag coefficient. A diagonal model\nuses one pair per series in input order. Each pair's sum of squares must\nbe strictly below one, including when filtering at fixed values.",
       "properties": {
         "factor": {
           "description": "Square lower triangular factor C of the intercept CC', positive diagonal.",
@@ -119,7 +119,7 @@
       "type": "integer"
     },
     "initial": {
-      "description": "Positive definite initial covariance. Defaults to uncentered second moments.",
+      "description": "Optional covariance before the first innovation, symmetric positive definite\nin squared decimal return units. Both axes follow `names`. The default\nis the mean outer product of **all** supplied innovation rows, even\nwith fixed coefficients. Supply a prior matrix for real-time filtering.",
       "items": {
         "items": {
           "format": "double",
@@ -133,7 +133,7 @@
       ]
     },
     "innovations": {
-      "description": "One row of zero-mean decimal return innovations per period.",
+      "description": "One row per period with one finite, already mean-adjusted decimal return\nper series in `names` order. Each column must vary over time.",
       "items": {
         "items": {
           "format": "double",
@@ -166,7 +166,7 @@
       "description": "Fixed coefficients for filtering. Omit for Gaussian quasi-maximum likelihood."
     },
     "periods": {
-      "description": "Consecutive increasing period labels.",
+      "description": "Consecutive integer ordinals, one per innovation row, leaving room for the forecast horizon.",
       "items": {
         "format": "int32",
         "type": "integer"

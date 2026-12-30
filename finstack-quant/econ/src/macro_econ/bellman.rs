@@ -36,7 +36,8 @@ pub enum BellmanMethod {
 pub struct BellmanSpec {
     /// Nonempty, unique labels for the n states in current and next-state order.
     pub states: Vec<String>,
-    /// Nonempty, unique labels for the k actions in tie-breaking order.
+    /// Nonempty, unique labels for the k actions. Earlier indices win ties
+    /// in the greedy policy.
     pub actions: Vec<String>,
     /// Finite n × k one-period rewards in common units. Infeasible entries are ignored.
     pub rewards: Vec<f64>,
@@ -347,9 +348,28 @@ impl MixingHistory {
 ///
 /// # Arguments
 ///
-/// * `spec` - State and action labels, row-major rewards, feasibility mask,
-///   conditional transition probabilities, discount factor in [0, 1), solver,
-///   positive absolute tolerance in reward units and positive iteration limit.
+/// * `spec` - [`crate::BellmanSpec`] defines n ordered states and k actions. Flatten
+///   the finite rewards and feasibility mask in state-by-action order with
+///   at least one available action per state. Supply n × k × n transition
+///   probabilities with next state varying fastest. Use all zeros for
+///   infeasible rows and unit mass within `1e-12` for feasible rows. A
+///   one-period discount factor in [0, 1) must leave each row contractive.
+///   Choose an iteration method, a positive iteration cap and a positive
+///   absolute residual tolerance in the same units as one-period rewards.
+///
+/// # Returns
+///
+/// A [`BellmanFit`] with values, zero-based greedy actions and the induced
+/// transition matrix in state order. The residual bounds the discrepancy
+/// of one further optimal update, measured in reward units.
+///
+/// # References
+///
+/// * QuantEcon, [Discrete Dynamic Programming](https://quanteconpy.readthedocs.io/en/stable/markov/ddp.html),
+///   for discounted value iteration and policy iteration.
+/// * Walker and Ni (2011), [Anderson Acceleration for Fixed-Point
+///   Iterations](https://doi.org/10.1137/10078356X). The accelerated solver
+///   here checks the Bellman residual before accepting an extrapolation.
 ///
 /// # Errors
 ///

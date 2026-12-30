@@ -1,3 +1,7 @@
+//! Diagnostic request examples. Durbin–Watson takes residuals directly, normality uses a
+//! one-column sample and the exponential goodness-of-fit test supplies a parameter and
+//! seed.
+
 pub(super) fn regression_diagnostic() -> crate::DiagnosticSpec {
     crate::DiagnosticSpec {
         test: crate::DiagnosticTest::DurbinWatson,

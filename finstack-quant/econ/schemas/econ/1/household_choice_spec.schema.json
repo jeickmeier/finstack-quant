@@ -10,7 +10,7 @@
           "type": "number"
         },
         "work_cost": {
-          "description": "Nonnegative utility cost of working.",
+          "description": "Nonnegative utility deduction in each period of work, measured in felicity\nunits.",
           "format": "double",
           "type": "number"
         }
@@ -62,7 +62,7 @@
       "type": "number"
     },
     "beta": {
-      "description": "Discount factor in (0,1).",
+      "description": "One-period weight on continuation utility, strictly between zero and one.",
       "format": "double",
       "type": "number"
     },
@@ -96,7 +96,7 @@
       "type": "array"
     },
     "initial": {
-      "description": "Optional unit mass in state, illiquid, liquid order for multiple recurrent classes.",
+      "description": "One probability per joint state, summing to one across income, illiquid stock\nand liquid assets with liquid assets varying fastest. Omit for a unique\ninvariant class.",
       "items": {
         "format": "double",
         "type": "number"
@@ -129,12 +129,12 @@
     },
     "taste_scale": {
       "default": 0.0,
-      "description": "Scale of mean-zero independent type-I extreme-value tastes. Zero selects the first maximizer.",
+      "description": "Nonnegative scale of independent mean-zero type-I extreme-value tastes in\nutility units. Defaults to zero, selecting the first maximizing action.",
       "format": "double",
       "type": "number"
     },
     "transition": {
-      "description": "Row-stochastic current-to-next productivity law.",
+      "description": "Productivity probabilities with current states in rows and next states in\ncolumns, each row summing to one.",
       "items": {
         "items": {
           "format": "double",

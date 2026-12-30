@@ -20,7 +20,7 @@
       "oneOf": [
         {
           "const": "constant",
-          "description": "Fluctuations about a constant level.",
+          "description": "Remove the fitted mean and test stationarity around a fixed level.",
           "type": "string"
         },
         {
@@ -51,28 +51,28 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Largest included Bartlett lag.",
+      "description": "Largest residual lag included in the Bartlett long-run variance, in observation periods.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "critical_10pct": {
-      "description": "Critical value at 10% significance.",
+      "description": "Right-tail 10% cutoff for the selected deterministic specification.",
       "format": "double",
       "type": "number"
     },
     "critical_1pct": {
-      "description": "Critical value at 1% significance.",
+      "description": "Right-tail 1% cutoff for the selected deterministic specification.",
       "format": "double",
       "type": "number"
     },
     "critical_2_5pct": {
-      "description": "Critical value at 2.5% significance.",
+      "description": "Right-tail 2.5% cutoff for the selected deterministic specification.",
       "format": "double",
       "type": "number"
     },
     "critical_5pct": {
-      "description": "Critical value at 5% significance.",
+      "description": "Right-tail 5% cutoff for the selected deterministic specification.",
       "format": "double",
       "type": "number"
     },

@@ -1,4 +1,7 @@
 //! Symmetric powers and generalized Sylvester solves without Kronecker matrices.
+//!
+//! Index each unordered monomial once. Preserve that ordering when moving between
+//! coefficient systems and the evaluated policy.
 
 use crate::{check_work, check_workspace};
 use finstack_quant_core::{Error, Result};

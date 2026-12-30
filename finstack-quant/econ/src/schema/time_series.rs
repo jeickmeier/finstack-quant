@@ -1,4 +1,6 @@
-//! Contracts for time-series estimation and forecast comparisons.
+//! Time-series estimation and forecast comparison schemas. Each example pairs a
+//! method-specific request with output produced by the corresponding estimator or test.
+
 use super::registry::econ_schema;
 use crate::{
     AccuracyFit, AccuracySpec, ArSpectrumFit, ArSpectrumSpec, ArdlBoundsFit, ArdlBoundsSpec,

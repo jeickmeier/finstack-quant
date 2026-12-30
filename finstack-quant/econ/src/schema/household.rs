@@ -1,4 +1,6 @@
-//! A stationary two-state household block.
+//! Stationary household examples. The savings problem has two Markov states with equal
+//! income and the portfolio problem supplies separate liquid and illiquid asset grids.
+
 pub(super) fn spec() -> crate::HouseholdSpec {
     crate::HouseholdSpec {
         grid: vec![0., 1., 2., 4.],

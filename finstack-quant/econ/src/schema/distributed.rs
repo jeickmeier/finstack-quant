@@ -1,3 +1,7 @@
+//! Distributed lag examples. The bounds test supplies critical values for an ARDL(1,1) with
+//! a constant. The MIDAS example separates driver dates from release dates and leaves the
+//! final target unobserved.
+
 use crate::distributed::*;
 
 pub(super) fn ardl_bounds() -> ArdlBoundsSpec {

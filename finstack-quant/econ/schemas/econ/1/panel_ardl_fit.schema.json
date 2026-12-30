@@ -28,7 +28,7 @@
       "description": "Joint test of equality to the unrestricted mean group long-run slopes.",
       "properties": {
         "df": {
-          "description": "Number of driver coefficients compared.",
+          "description": "Chi-square degrees of freedom, one per long-run driver slope.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -61,7 +61,7 @@
       "type": "object"
     },
     "PanelArdlMethod": {
-      "description": "Restrictions imposed across entities.",
+      "description": "Restrictions determining which relationships are shared across entities.\n\nUse MG for unrestricted heterogeneity, PMG for a common equilibrium\nwith distinct transitions, or DFE for common dynamics as well. Unit\nintercepts remain separate whenever included.",
       "oneOf": [
         {
           "const": "mg",
@@ -90,7 +90,7 @@
         },
         {
           "const": "constant",
-          "description": "Separate constant for each entity.",
+          "description": "An entity-specific intercept outside the long-run relation.",
           "type": "string"
         },
         {
@@ -110,7 +110,7 @@
           "type": "number"
         },
         "entity": {
-          "description": "Entity identifier.",
+          "description": "Original entity code for these retained equation dates.",
           "format": "int32",
           "type": "integer"
         },
@@ -436,10 +436,10 @@
     },
     "trend": {
       "$ref": "#/$defs/PanelArdlTrend",
-      "description": "Fitted deterministic terms."
+      "description": "Deterministic specification applied to each differenced equation."
     },
     "units": {
-      "description": "Conditional equation estimates by entity.",
+      "description": "One conditional equation per input entity in ascending code order.",
       "items": {
         "$ref": "#/$defs/PanelArdlUnit"
       },

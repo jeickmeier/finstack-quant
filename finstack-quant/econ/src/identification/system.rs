@@ -1,4 +1,8 @@
 //! Exact A/B restrictions and principal variance directions.
+//!
+//! An omitted matrix fixes the identity, while a missing cell in a supplied
+//! template adds a free coordinate. The share maximizers solve a different
+//! problem and only fix the target direction.
 use super::{
     IdentificationMethod,
     estimate::{Model, flat, invalid},

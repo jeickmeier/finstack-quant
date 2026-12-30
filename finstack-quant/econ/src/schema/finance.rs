@@ -1,4 +1,6 @@
-//! Small deterministic examples for financial studies and statistical tests.
+//! Examples for statistical tests, portfolio signals, volatility and risk. The schema
+//! round-trip checks exercise downstream calls with the published precision of fitted
+//! values.
 
 use std::sync::OnceLock;
 

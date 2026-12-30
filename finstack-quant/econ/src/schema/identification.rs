@@ -1,4 +1,5 @@
-//! Structural VAR and posterior examples.
+//! Structural VAR and posterior summary examples. Recursive identification orders output
+//! before the rate and the summary pairs each response draw with its log densities.
 
 pub(super) fn identify() -> crate::IdentificationSpec {
     crate::IdentificationSpec {

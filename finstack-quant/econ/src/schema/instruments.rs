@@ -1,3 +1,7 @@
+//! Instrumental variable examples with one endogenous treatment and one instrument. The
+//! same observations support a k-class fit at kappa one and a 95% Anderson–Rubin confidence
+//! grid.
+
 use crate::{AndersonRubinSetSpec, Covariance, IvSpec, KClassMethod, KClassSpec};
 pub(super) fn k_class() -> KClassSpec {
     KClassSpec {

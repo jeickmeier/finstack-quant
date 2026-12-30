@@ -118,12 +118,12 @@
       "oneOf": [
         {
           "const": "aea",
-          "description": "American Economic Association author-year bibliography.",
+          "description": "American Economic Association author-year text with source URLs, the default.",
           "type": "string"
         },
         {
           "const": "bibtex",
-          "description": "BibTeX database with one entry per publication.",
+          "description": "BibTeX database with one entry per publication and a numbered `@misc`\nentry for each distinct data credit.",
           "type": "string"
         },
         {
@@ -163,22 +163,22 @@
         },
         {
           "const": "engle_granger",
-          "description": "Bivariate residual-based cointegration test.",
+          "description": "Two-series cointegration test with a residual-based reference distribution.",
           "type": "string"
         },
         {
           "const": "johansen",
-          "description": "System rank inference.",
+          "description": "Cointegration rank inference from trace and maximum eigenvalue tests.",
           "type": "string"
         },
         {
           "const": "identify",
-          "description": "Structural shock identification.",
+          "description": "Structural shock identification, with additional restrictions described by a fit.",
           "type": "string"
         },
         {
           "const": "steady_state",
-          "description": "Stationary solution of structural equations.",
+          "description": "Deterministic steady-state solution of the structural model.",
           "type": "string"
         }
       ]
@@ -201,7 +201,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed-lag unit-root test.",
+          "description": "Dickey–Fuller test with its actual lag order and deterministic regression.",
           "properties": {
             "adf": {
               "$ref": "#/$defs/AdfTest"
@@ -214,7 +214,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Level or trend stationarity test.",
+          "description": "KPSS result identifying the stationarity null and deterministic terms.",
           "properties": {
             "kpss": {
               "$ref": "#/$defs/KpssTest"
@@ -227,7 +227,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Simulated reference, including search settings.",
+          "description": "Simulation-calibrated test including its statistic family and search settings.",
           "properties": {
             "unit_root": {
               "$ref": "#/$defs/RootFit"
@@ -240,7 +240,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Cointegrating regression and residual test.",
+          "description": "Estimated cointegrating regression with the selected residual test specification.",
           "properties": {
             "engle_granger": {
               "$ref": "#/$defs/EngleGrangerTest"
@@ -253,7 +253,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "System rank test.",
+          "description": "System rank test with its fitted deterministic specification.",
           "properties": {
             "johansen": {
               "$ref": "#/$defs/JohansenTest"
@@ -266,7 +266,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fitted VAR shock identification.",
+          "description": "Identified VAR shocks with the chosen identification method.",
           "properties": {
             "identify": {
               "$ref": "#/$defs/IdentificationFit"
@@ -293,7 +293,7 @@
       ]
     },
     "Covariance": {
-      "description": "Sampling covariance of the coefficient vector.",
+      "description": "Sampling covariance of the coefficient vector.\n\nChoose the independent, serial or clustered score model before fitting. Only the\nclustered estimators accept group arrays. HAC matches observed lags using the period\nordinals supplied to [`crate::LinearSpec`].\n\n# References\n\n* White (1980), [A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct\n  Test for Heteroskedasticity](https://doi.org/10.2307/1912934). The HC0 estimator uses\n  unadjusted influence products.\n* Newey and West (1987), [A Simple, Positive Semi-Definite, Heteroskedasticity and\n  Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). Bartlett\n  HAC is one of the available kernels.\n* Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust\n  Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). For\n  cluster tests the smallest marginal cluster count determines the reference degrees of\n  freedom.",
       "oneOf": [
         {
           "const": "classical",
@@ -397,7 +397,7 @@
           "type": "number"
         },
         "intercept": {
-          "description": "Fitted intercept in dependent-series units.",
+          "description": "First-stage levels intercept in dependent-series units, evaluated at time zero when a\ntrend is included.",
           "format": "double",
           "type": "number"
         },
@@ -484,7 +484,7 @@
     },
     "IdentificationFit": {
       "additionalProperties": false,
-      "description": "Structural impact estimates. Square arrays are row-major, response by shock.",
+      "description": "Structural impact estimates. Square arrays are row-major, response by shock.\n\nThe reported impact and response path belong to the same candidate.\nThe lower and upper envelopes can switch candidates between cells.\nOnly the chosen method's optional diagnostics are populated.",
       "properties": {
         "a": {
           "description": "Solved contemporaneous equation matrix when a structural system was requested.",
@@ -546,14 +546,14 @@
           "description": "Exact identification settings, including restrictions and seed."
         },
         "names": {
-          "description": "Ordered response and shock labels.",
+          "description": "One label per series in response-row and shock-column order.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "penalties": {
-          "description": "Uhlig penalty per retained candidate when requested.",
+          "description": "Penalty per retained candidate under soft signs, empty otherwise.",
           "items": {
             "format": "double",
             "type": "number"
@@ -569,10 +569,10 @@
               "type": "null"
             }
           ],
-          "description": "Instrument relevance and identification-robust sets for a proxy fit."
+          "description": "Instrument relevance and identification-robust sets, absent outside proxy identification."
         },
         "rejections": {
-          "description": "Counts by first failed restriction, in caller order.",
+          "description": "Counts by first failed restriction in request order, empty outside rotations.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -641,7 +641,7 @@
       "type": "object"
     },
     "IdentificationMethod": {
-      "description": "Identification strategy for the reduced-form covariance.",
+      "description": "Identification strategy for the reduced-form covariance.\n\nCholesky and LongRun use the supplied ordering. Rotations explore a\nset of admissible factors. Proxy and share criteria identify only one\ndirection, so avoid assigning economic names to their completion columns.\n\n# References\n\n- Blanchard and Quah (1988), [The Dynamic Effects of Aggregate Demand and Supply Disturbances](https://doi.org/10.3386/w2737),\n  for exclusion restrictions on cumulative responses.\n- Uhlig (2005), [What are the effects of monetary policy on output? Results from an agnostic identification procedure](https://doi.org/10.1016/j.jmoneco.2004.05.007),\n  for sign penalties. Here the penalty ranks a finite candidate set.",
       "oneOf": [
         {
           "const": "cholesky",
@@ -732,7 +732,7 @@
               "additionalProperties": false,
               "properties": {
                 "budget": {
-                  "description": "Maximum number of candidate draws. Exhaustion returns a validation error.",
+                  "description": "Proposal cap, at least `draws`. Exhausting it before filling the requested\nnumber of admissible rotations returns a validation error.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -751,13 +751,13 @@
                   "type": "array"
                 },
                 "seed": {
-                  "description": "PCG64 stream-zero seed.",
+                  "description": "PCG64 stream-zero seed for reproducible candidate rotations.",
                   "format": "uint32",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "uhlig": {
-                  "description": "Treat signs as soft Uhlig penalties and rank candidates across the full budget.\nOther constraints remain hard. False enforces strict signs and stops once filled.",
+                  "description": "Treat response signs as soft Uhlig penalties and rank the entire budget.\nTrue requires at least one response sign restriction.\nOther constraints remain hard. False enforces strict signs and stops once filled.",
                   "type": "boolean"
                 }
               },
@@ -784,7 +784,7 @@
               "additionalProperties": false,
               "properties": {
                 "instrument": {
-                  "description": "Finite scalar instrument per innovation date, in the same order.",
+                  "description": "One finite proxy per innovation date for at least three dates. The proxy\nmust vary and have nonzero sample covariance with the target innovation.",
                   "items": {
                     "format": "double",
                     "type": "number"
@@ -797,7 +797,7 @@
                   "type": "number"
                 },
                 "target": {
-                  "description": "Series whose impact normalizes the proxy and also the identified shock column.",
+                  "description": "Zero-based target response for normalization, also the identified shock column.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -824,7 +824,7 @@
               "additionalProperties": false,
               "properties": {
                 "end": {
-                  "description": "Last forecast horizon, no greater than the specification horizon.",
+                  "description": "Last included forecast step, at least `start` and no greater than the model horizon.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -836,13 +836,13 @@
                   "type": "integer"
                 },
                 "target": {
-                  "description": "Series and identified structural column.",
+                  "description": "Zero-based target series index, also the identified structural column.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "zero_impact": {
-                  "description": "Impose a zero impact on the target before maximizing.",
+                  "description": "Impose a zero impact on the target before maximizing. True requires at least two series.",
                   "type": "boolean"
                 }
               },
@@ -879,18 +879,18 @@
                   "type": "number"
                 },
                 "target": {
-                  "description": "Series and identified structural column.",
+                  "description": "Zero-based target series index, also the identified structural column.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "upper": {
-                  "description": "Inclusive upper frequency in radians per observation, at most pi.",
+                  "description": "Inclusive upper frequency in radians per observation, above `lower` and at most π.",
                   "format": "double",
                   "type": "number"
                 },
                 "zero_impact": {
-                  "description": "Impose a zero impact on the target before maximizing.",
+                  "description": "Impose a zero impact on the target before maximizing. True requires at least two series.",
                   "type": "boolean"
                 }
               },
@@ -921,17 +921,17 @@
           "type": "number"
         },
         "max_eigen_critical_10pct": {
-          "description": "Maximum eigenvalue 10% critical value.",
+          "description": "Upper-tail 10% cutoff for the largest remaining eigenvalue test against one additional\nrelation.",
           "format": "double",
           "type": "number"
         },
         "max_eigen_critical_1pct": {
-          "description": "Maximum eigenvalue 1% critical value.",
+          "description": "Upper-tail 1% cutoff for the largest remaining eigenvalue test against one additional\nrelation.",
           "format": "double",
           "type": "number"
         },
         "max_eigen_critical_5pct": {
-          "description": "Maximum eigenvalue 5% critical value.",
+          "description": "Upper-tail 5% cutoff for the largest remaining eigenvalue test against one additional\nrelation.",
           "format": "double",
           "type": "number"
         },
@@ -947,17 +947,17 @@
           "type": "number"
         },
         "trace_critical_10pct": {
-          "description": "Trace 10% critical value.",
+          "description": "Upper-tail 10% cutoff for testing rank at most `rank` with the trace statistic.",
           "format": "double",
           "type": "number"
         },
         "trace_critical_1pct": {
-          "description": "Trace 1% critical value.",
+          "description": "Upper-tail 1% cutoff for testing rank at most `rank` with the trace statistic.",
           "format": "double",
           "type": "number"
         },
         "trace_critical_5pct": {
-          "description": "Trace 5% critical value.",
+          "description": "Upper-tail 5% cutoff for testing rank at most `rank` with the trace statistic.",
           "format": "double",
           "type": "number"
         }
@@ -986,7 +986,7 @@
           "type": "integer"
         },
         "names": {
-          "description": "Two to twelve unique labels, in input column and hedge order.",
+          "description": "Two through twelve nonblank labels, unique after trimming. Their order indexes both the\nseries columns and each fitted hedge vector.",
           "items": {
             "type": "string"
           },
@@ -1088,7 +1088,7 @@
       "oneOf": [
         {
           "const": "constant",
-          "description": "Fluctuations about a constant level.",
+          "description": "Remove the fitted mean and test stationarity around a fixed level.",
           "type": "string"
         },
         {
@@ -1103,28 +1103,28 @@
       "description": "KPSS right-tailed test. Reject stationarity above the selected critical value.",
       "properties": {
         "bandwidth": {
-          "description": "Largest included Bartlett lag.",
+          "description": "Largest residual lag included in the Bartlett long-run variance, in observation periods.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "critical_10pct": {
-          "description": "Critical value at 10% significance.",
+          "description": "Right-tail 10% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_1pct": {
-          "description": "Critical value at 1% significance.",
+          "description": "Right-tail 1% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_2_5pct": {
-          "description": "Critical value at 2.5% significance.",
+          "description": "Right-tail 2.5% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_5pct": {
-          "description": "Critical value at 5% significance.",
+          "description": "Right-tail 5% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
@@ -1174,7 +1174,7 @@
       "type": "object"
     },
     "LinearDesign": {
-      "description": "Design used to estimate a vector of coefficients.",
+      "description": "Design used to estimate a vector of coefficients.\n\nOnly the ordinary with-intercept and through-origin variants support\n[`crate::predict()`]. Within and instrumented fits require their own design\ninformation to recover outcomes.",
       "oneOf": [
         {
           "const": "with_intercept",
@@ -1200,10 +1200,10 @@
     },
     "LinearFit": {
       "additionalProperties": false,
-      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.",
+      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.\n\nThe row axis follows `rows`, which can be a subset of the source sample after\nabsorption. Use [`crate::coefficient_table()`] for a labelled export and\n[`crate::predict()`] for conditional means from ordinary or weighted fits.",
       "properties": {
         "cluster_count": {
-          "description": "Number of distinct groups along the first clustering dimension.",
+          "description": "Distinct first-dimension groups on retained rows, absent without clustering.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -1220,7 +1220,7 @@
           "type": "array"
         },
         "cooks_distance": {
-          "description": "Cook's distances for linear fits, absent for a unit leverage or zero residual scale.",
+          "description": "Cook's distances in retained row order. Outer `None` means no influence\ndiagnostics for this fit. An individual row has `None` for an exact fit, zero\nresidual scale, leverage numerically indistinguishable from one, or a distance\noutside finite range.",
           "items": {
             "format": "double",
             "type": [
@@ -1254,7 +1254,7 @@
           "description": "Model design governing which out-of-sample operations are defined."
         },
         "intersection_count": {
-          "description": "Number of occupied joint cells, for two-way clustering.",
+          "description": "Occupied pairs of group codes, absent unless clustering is two-way.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -1268,7 +1268,7 @@
           "type": "number"
         },
         "leverage": {
-          "description": "Full diagonal of the whitened projection, available for ordinary linear fits.",
+          "description": "Diagonal of the whitened projection in retained row order. Absent when the fit\ndoes not provide influence diagnostics.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1294,7 +1294,7 @@
           "description": "Covariance estimator and small-sample correction used."
         },
         "n_obs": {
-          "description": "Number of retained observations.",
+          "description": "Number of retained observations, equal to the length of `rows` and `residuals`.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1311,7 +1311,7 @@
           "type": "boolean"
         },
         "other_cluster_count": {
-          "description": "Number of distinct groups along the second dimension, for two-way clustering.",
+          "description": "Distinct second-dimension groups, absent unless clustering is two-way.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -1408,7 +1408,7 @@
           "type": "array"
         },
         "weighted": {
-          "description": "Whether analytic weights were supplied.",
+          "description": "True for analytic weighting, including an explicit vector of unit weights.",
           "type": "boolean"
         }
       },
@@ -1443,17 +1443,17 @@
       "oneOf": [
         {
           "const": "identity",
-          "description": "Generic equilibrium restriction.",
+          "description": "Generic equality, the default role for an unclassified residual.",
           "type": "string"
         },
         {
           "const": "process",
-          "description": "Shock or state transition.",
+          "description": "Evolution equation linking a state to prior levels or innovations.",
           "type": "string"
         },
         {
           "const": "market_clearing",
-          "description": "Aggregate net supply minus demand.",
+          "description": "Market balance expressed as aggregate net supply minus demand.",
           "type": "string"
         },
         {
@@ -1468,7 +1468,7 @@
         },
         {
           "const": "optimality",
-          "description": "Marginal objective condition.",
+          "description": "First-order stationarity condition, also assigned to generated agent rows.",
           "type": "string"
         }
       ]
@@ -1494,7 +1494,7 @@
         },
         "role": {
           "$ref": "#/$defs/ModelRole",
-          "description": "Economic purpose of the equation."
+          "description": "Role declared by the caller or assigned while compiling agent conditions."
         },
         "source": {
           "description": "Original source reference or deterministic declaration path.",
@@ -1511,10 +1511,10 @@
     },
     "ProxyDiagnostics": {
       "additionalProperties": false,
-      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.",
+      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.\n\nCheck the sets even when the relevance statistic is large. One\ncoordinate can have a disconnected or unbounded confidence set.\nInstrument exclusion remains an assumption of the analysis.",
       "properties": {
         "level": {
-          "description": "Pointwise coverage used for inversion.",
+          "description": "Pointwise coverage probability used for Fieller confidence set inversion.",
           "format": "double",
           "type": "number"
         },
@@ -1594,7 +1594,7 @@
           "type": "integer"
         },
         "frequency": {
-          "description": "Selected or fixed Fourier frequency in cycles per sample.",
+          "description": "Selected or fixed cycles per sample for the fitted sine–cosine pair, absent for\nnon-Fourier methods.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -1648,7 +1648,7 @@
         },
         "method": {
           "$ref": "#/$defs/RootMethod",
-          "description": "Selected test family."
+          "description": "Test family determining the reported statistics and the reference null."
         },
         "n_obs": {
           "description": "Number of effective rows in the final estimating regression.",
@@ -1678,7 +1678,7 @@
           "type": "boolean"
         },
         "seed": {
-          "description": "PCG seed, stream zero.",
+          "description": "PCG64 seed used on stream zero to reproduce the null paths.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -1740,12 +1740,12 @@
       "oneOf": [
         {
           "const": "aic",
-          "description": "Akaike information criterion.",
+          "description": "Akaike information criterion, with a penalty of two per additional lag.",
           "type": "string"
         },
         {
           "const": "bic",
-          "description": "Schwarz information criterion.",
+          "description": "Schwarz information criterion, penalizing each additional lag by the log of the common\nsample size.",
           "type": "string"
         }
       ]
@@ -1840,7 +1840,7 @@
       "oneOf": [
         {
           "const": "level",
-          "description": "A step in the intercept.",
+          "description": "An intercept shift from the reported break period onward, keeping the trend slope\nunchanged.",
           "type": "string"
         },
         {
@@ -1890,7 +1890,7 @@
         },
         "tail": {
           "$ref": "#/$defs/RootTail",
-          "description": "Rejection direction."
+          "description": "Direction of evidence against the simulated null, used to count exceedances and choose\nthe critical value."
         }
       },
       "required": [
@@ -1909,18 +1909,18 @@
       "oneOf": [
         {
           "const": "left",
-          "description": "Smaller statistics reject.",
+          "description": "Reject for a statistic strictly below the simulated lower critical value.",
           "type": "string"
         },
         {
           "const": "right",
-          "description": "Larger statistics reject.",
+          "description": "Reject for a statistic strictly above the simulated upper critical value.",
           "type": "string"
         }
       ]
     },
     "ShockRestriction": {
-      "description": "Conditions on structural paths with zero-based shock, series and horizon indices.",
+      "description": "Conditions on structural paths with zero-based shock, series and horizon indices.\n\nCombine conditions on one rotation. Narrative and contribution conditions\nrequire innovations. Dated contributions include propagation of earlier\ninnovations, even when the date is beyond the requested response horizon.\n\n# References\n\nAntolín-Díaz and Rubio-Ramírez (2018), [Narrative Sign Restrictions for SVARs](https://doi.org/10.1257/aer.20161852),\nmotivate conditioning on historical innovations and their contributions.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -1940,13 +1940,13 @@
                   "type": "boolean"
                 },
                 "response": {
-                  "description": "Row of the response matrix.",
+                  "description": "Zero-based series row in the response matrix.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -1980,13 +1980,13 @@
                   "type": "integer"
                 },
                 "response": {
-                  "description": "Row of the response matrix.",
+                  "description": "Zero-based series row in the response matrix.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -2013,13 +2013,13 @@
               "additionalProperties": false,
               "properties": {
                 "response": {
-                  "description": "Row of the long-run multiplier.",
+                  "description": "Zero-based series row of the stable long-run multiplier.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -2045,7 +2045,7 @@
               "additionalProperties": false,
               "properties": {
                 "horizon": {
-                  "description": "Lag from the impulse.",
+                  "description": "Response lag in observation periods, zero for impact.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -2056,13 +2056,13 @@
                   "type": "number"
                 },
                 "response": {
-                  "description": "Response row.",
+                  "description": "Zero-based index of the affected series.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -2102,30 +2102,30 @@
                   "type": "integer"
                 },
                 "horizon": {
-                  "description": "Common response lag.",
+                  "description": "Common numerator and denominator lag, zero for impact.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "lower": {
-                  "description": "Inclusive lower ratio.",
+                  "description": "Inclusive lower bound on the signed response ratio.",
                   "format": "double",
                   "type": "number"
                 },
                 "response": {
-                  "description": "Numerator response row.",
+                  "description": "Zero-based series row supplying the ratio numerator.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "upper": {
-                  "description": "Inclusive upper ratio.",
+                  "description": "Inclusive upper bound on the signed response ratio.",
                   "format": "double",
                   "type": "number"
                 }
@@ -2163,7 +2163,7 @@
                   "type": "boolean"
                 },
                 "shock": {
-                  "description": "Structural innovation column.",
+                  "description": "Zero-based structural innovation column at the requested date.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -2206,13 +2206,13 @@
                   ]
                 },
                 "response": {
-                  "description": "Affected series.",
+                  "description": "Zero-based index of the series receiving the contribution.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -2235,7 +2235,7 @@
       ]
     },
     "SteadySolver": {
-      "description": "Nonlinear root strategy.",
+      "description": "How [`crate::steady_state()`] verifies or solves the static residual equations.\n\n# References\n\nPowell (1970), [A hybrid method for nonlinear equations](https://ndlsearch.ndl.go.jp/en/books/R100000136-I1570009750475515264).\nThe trust-region variant uses the dogleg step in scaled coordinates and\nreevaluates derivatives from the declared residuals.",
       "oneOf": [
         {
           "const": "analytic",
@@ -2267,7 +2267,7 @@
           "type": "array"
         },
         "equations": {
-          "description": "Equation labels in execution order.",
+          "description": "Row labels for residuals and derivative matrices, including generated optimality conditions.",
           "items": {
             "type": "string"
           },
@@ -2288,7 +2288,7 @@
           "type": "integer"
         },
         "jacobian": {
-          "description": "Derivative of the static system with all dates at the same level.",
+          "description": "Equation-by-variable matrix in row-major order, summing the three\ndated derivatives because a static displacement moves all dates together.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2312,7 +2312,7 @@
           "type": "array"
         },
         "levels": {
-          "description": "Solved levels in variable order.",
+          "description": "One equilibrium level per unknown, including calibrated variables in declaration order.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2325,7 +2325,7 @@
           "type": "number"
         },
         "residuals": {
-          "description": "Raw equation residuals.",
+          "description": "Raw residuals at the solution, one per compiled equation before scaling.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2340,7 +2340,7 @@
           "type": "array"
         },
         "shocks": {
-          "description": "Shock axis in declaration order.",
+          "description": "Innovation derivative column labels in declaration order, empty without shocks.",
           "items": {
             "type": "string"
           },
@@ -2351,7 +2351,7 @@
           "description": "Method used to verify this solution."
         },
         "variables": {
-          "description": "Variable axis in declaration order.",
+          "description": "Variable labels shared by levels and all three dated derivative blocks.",
           "items": {
             "type": "string"
           },
@@ -2403,7 +2403,7 @@
   "properties": {
     "data": {
       "default": [],
-      "description": "Plain-text dataset credits from the caller, including provider, vintage and link.",
+      "description": "Plain-text credits, typically provider, vintage and link. Give each\ncredit as one nonblank line. Identical credits are rendered once,\nafter the publication list.",
       "items": {
         "type": "string"
       },
@@ -2419,16 +2419,16 @@
         }
       ],
       "default": null,
-      "description": "Fitted result tagged by method. Mutually exclusive with method."
+      "description": "Fitted result supplying the method and its options. Omit when giving\na method directly or resolving explicit keys and credits alone."
     },
     "format": {
       "$ref": "#/$defs/CitationFormat",
       "default": "aea",
-      "description": "Bibliographic presentation, default AEA."
+      "description": "Rendering for the text field, defaulting to AEA author-year text."
     },
     "keys": {
       "default": [],
-      "description": "Additional case-sensitive publication keys, in first-use order.",
+      "description": "Additional case-sensitive keys appended after the method references.\nRepeated keys retain their first position and unknown keys are\nreported in [`crate::CitationFit::unknown`].",
       "items": {
         "type": "string"
       },

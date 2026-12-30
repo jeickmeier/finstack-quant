@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "constant",
-          "description": "Fluctuations about a constant level.",
+          "description": "Remove the fitted mean and test stationarity around a fixed level.",
           "type": "string"
         },
         {
@@ -28,7 +28,7 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Largest included Bartlett lag, between zero and N − 1.",
+      "description": "Largest included Bartlett lag, from zero through one less than the level count. Zero\nuses the residual variance alone.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

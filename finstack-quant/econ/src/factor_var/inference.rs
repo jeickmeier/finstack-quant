@@ -1,4 +1,8 @@
 //! Conditional kernel sandwiches and rotation-invariant diagnostics.
+//!
+//! Loading uncertainty conditions on scores and score uncertainty conditions
+//! on loadings. A singular density Jacobian can leave an error row unavailable
+//! even when the corresponding point estimates are defined.
 use super::{
     common::*,
     model::*,

@@ -31,7 +31,7 @@
           "type": "integer"
         },
         "names": {
-          "description": "Two to twelve unique labels, in input column and hedge order.",
+          "description": "Two through twelve nonblank labels, unique after trimming. Their order indexes both the\nseries columns and each fitted hedge vector.",
           "items": {
             "type": "string"
           },
@@ -288,7 +288,7 @@
     },
     "system": {
       "$ref": "#/$defs/JohansenSpec",
-      "description": "Column names, positive levels order p and unrestricted deterministic terms."
+      "description": "[`crate::JohansenSpec`] supplies the column order and unrestricted deterministic terms.\nIts positive levels order `p` determines `p − 1` lagged changes per series."
     }
   },
   "required": [

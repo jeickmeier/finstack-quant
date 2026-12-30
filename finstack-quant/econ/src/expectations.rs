@@ -1,4 +1,8 @@
 //! Product quadrature for nonlinear forecasts in a small number of dimensions.
+//!
+//! All requested moments share a tensor grid. The cost of a rule of order
+//! `k` in `d` dimensions grows as `k^d`, even for a term whose powers vanish
+//! in some coordinates. Refinement evaluates each new grid from scratch.
 use crate::{check_finite, check_work, check_workspace};
 use finstack_quant_core::{
     Error, Result,
@@ -14,35 +18,45 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{PI, SQRT_2};
 
-/// Conditional distribution of the forecast coordinates.
+/// Conditional distribution in 1 to 19 dimensions. The node budget
+/// further limits which dimensions are feasible at each order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ForecastLaw {
     /// Jointly Gaussian forecasts in caller-defined units.
     Normal {
-        /// Conditional mean of each series in input order.
+        /// One finite conditional mean per series, in input order and original units.
         mean: Vec<f64>,
-        /// Symmetric positive definite covariance in products of those units, by row.
+        /// Finite symmetric positive definite square matrix in products of
+        /// coordinate units. Both axes follow the order of `mean`.
         covariance: Vec<Vec<f64>>,
     },
     /// Independent draws on the unit interval.
     UnitUniform {
-        /// Number of independent uniform coordinates.
+        /// Number of independent unit-uniform coordinates, from 1 through 19.
         dimension: usize,
     },
 }
 
-/// One raw moment, optionally multiplied by exp(tilt · x).
+/// Product of coordinate powers, optionally multiplied by exp(tilt · x).
+/// The tilt is inside the expectation and has no normalizing denominator.
+/// With all powers zero the tilted term gives the moment-generating function.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastMoment {
-    /// Nonnegative integer exponent per coordinate, each at most 24.
+    /// One integer exponent from 0 through 24 per coordinate. Use zero
+    /// for any coordinate excluded from the polynomial part of the moment.
     pub powers: Vec<u8>,
-    /// Optional exponential loadings in inverse coordinate units. Omit for raw moments.
+    /// One finite exponential loading per coordinate in inverse coordinate
+    /// units, in the same order as `powers`. Omit for a raw moment.
     pub tilt: Option<Vec<f64>>,
 }
 
 /// Nonlinear moments of a forecast distribution by tensor quadrature.
+///
+/// Choose the initial rule for the specified distribution. Terms share
+/// nodes and refine together, so the most slowly converging term can
+/// determine the work and achieved order for the entire request.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExpectationSpec {
@@ -53,7 +67,10 @@ pub struct ExpectationSpec {
     /// Initial nodes per dimension. Gaussian accepts 5, 7, 10, 15 or 20,
     /// uniform accepts 2, 4, 8 or 16.
     pub order: usize,
-    /// Positive absolute/relative refinement target. Omit for a fixed rule.
+    /// Omit for a fixed rule. A finite positive tolerance requires each
+    /// successive estimate to change by at most this fraction of the
+    /// larger of one and its absolute size. Starting at the highest order
+    /// leaves no second estimate and cannot establish convergence.
     pub tolerance: Option<f64>,
 }
 
@@ -136,16 +153,49 @@ impl ExpectationSpec {
 /// times the larger of one and the new absolute estimate. This measures
 /// successive-rule agreement, without providing a rigorous error bound.
 ///
+/// # References
+///
+/// Golub and Welsch (1969), [Calculation of Gauss Quadrature Rules](https://doi.org/10.1090/S0025-5718-69-99647-1).
+/// Here the one-dimensional rules form a tensor product. The refinement
+/// criterion checks successive orders on the caller's requested moments.
+///
 /// # Arguments
 ///
-/// * `spec` - Forecast law, coordinate powers, optional exponential loadings,
-///   starting quadrature order and optional tolerance. Each rule is limited
-///   to one million joint nodes and the shared work budget.
+/// * `spec` - An [`crate::ExpectationSpec`] for 1 to 19 coordinates.
+///   Choose a [`crate::ForecastLaw`] and supply at least one
+///   [`crate::ForecastMoment`] with one power and, if tilted, one loading
+///   per coordinate in that order. Choose a supported starting order for
+///   the law. Omit `tolerance` for a single grid or set a finite positive
+///   target and leave at least one higher order for comparison. Each grid
+///   is limited to one million joint nodes and the shared work budget.
+///
+/// # Returns
+///
+/// One expectation per requested term in caller order and the cumulative
+/// node count. A fixed rule returns the requested order with no changes.
+/// With refinement, every term must meet the target at the same order.
+/// Exhaustion returns an error without partial estimates.
 ///
 /// # Errors
 ///
 /// Rejects malformed laws or terms, singular covariance, unsupported orders,
 /// excessive work, numerical overflow and exhaustion before convergence.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{ExpectationSpec, ForecastLaw, ForecastMoment, expectation};
+///
+/// let fit = expectation(&ExpectationSpec {
+///     law: ForecastLaw::UnitUniform { dimension: 1 },
+///     terms: vec![ForecastMoment { powers: vec![1], tilt: None }],
+///     order: 2, tolerance: None,
+/// })?;
+/// assert_eq!(fit.nodes, 2);
+/// assert_eq!(fit.values.len(), 1);
+/// assert!(fit.changes.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn expectation(spec: &ExpectationSpec) -> Result<ExpectationFit> {
     let (n, orders): (usize, &[usize]) = match &spec.law {
         ForecastLaw::Normal { mean, .. } => (mean.len(), &[5, 7, 10, 15, 20]),

@@ -1,4 +1,8 @@
 //! Regression and penalized B-splines with separate linear controls.
+//!
+//! The clamped basis already spans a constant. Keep linear controls separate
+//! from penalty rows and use the same knot vector for estimation and prediction.
+
 use super::common::{check_xy, control_width, finite, invalid};
 use finstack_quant_core::{
     Result,
@@ -11,7 +15,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SplinePenalty {
-    /// Ordinary least squares.
+    /// Unpenalized least squares on the full spline and control design.
     None,
     /// Positive multiplier on squared spline coefficients.
     Ridge(f64),
@@ -20,12 +24,16 @@ pub enum SplinePenalty {
 }
 
 /// Clamped B-spline regression inputs.
+///
+/// The basis contains `degree + 1 + knots.len()` columns. A roughness penalty
+/// needs at least three columns. Supplied linear controls must exclude a
+/// constant and have the same width for training and prediction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SplineSpec {
     /// Finite predictor values. The observed extrema define the boundary knots.
     pub x: Vec<f64>,
-    /// Finite responses in predictor order.
+    /// One finite outcome per predictor value in the same row order.
     pub y: Vec<f64>,
     /// Nonempty finite prediction points within the observed predictor range.
     pub grid: Vec<f64>,
@@ -45,7 +53,7 @@ pub struct SplineSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SplineFit {
-    /// Original predictor grid.
+    /// Supplied evaluation points in the original grid order.
     pub grid: Vec<f64>,
     /// Fitted responses in grid order, including supplied linear controls.
     pub fitted: Vec<f64>,
@@ -92,13 +100,48 @@ pub(crate) fn basis_at(x: f64, knots: &[f64], degree: usize) -> Result<Vec<f64>>
 ///
 /// # Arguments
 ///
-/// * `spec` - Predictor, response, interior knots, polynomial degree, penalty,
-///   grid and any unpenalized control rows for fitting and prediction.
+/// * `spec` - [`crate::SplineSpec`] pairs finite predictor and response rows.
+///   Choose a degree from one to five, strictly increasing knots inside
+///   the predictor range and a nonempty grid within its closed bounds.
+///   Use matching control columns at training and prediction points,
+///   without an intercept, or omit both control matrices. Choose ordinary
+///   least squares or a positive penalty on basis coefficients or their
+///   second differences. Controls remain unpenalized.
+///
+/// # Returns
+///
+/// One fitted response and one complete spline basis row per grid point.
+/// The coefficient vector places basis terms before any linear controls.
+/// The basis matrix excludes control columns, while predictions include
+/// their contribution.
 ///
 /// # Errors
 ///
 /// Rejects nonfinite data, malformed knots or controls, extrapolation,
 /// unsupported penalties, oversized work and rank-deficient systems.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{SplinePenalty, SplineSpec, spline};
+///
+/// let fit = spline(&SplineSpec {
+///     x: vec![0., 1., 2., 3., 4., 5.],
+///     y: vec![1., 3., 2., 4., 5., 7.],
+///     grid: vec![0., 2.5, 5.],
+///     degree: 2, knots: vec![2.5],
+///     controls: None, grid_controls: None,
+///     penalty: SplinePenalty::Roughness(0.1),
+/// })?;
+/// assert_eq!(fit.basis.len(), 3);
+/// assert_eq!(fit.coefficients.len(), 4);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Eilers and Marx (1996), [Flexible smoothing with B-splines and penalties](https://doi.org/10.1214/ss/1038425655).
+///   The roughness option penalizes second differences on the caller's knot sequence.
 pub fn spline(spec: &SplineSpec) -> Result<SplineFit> {
     check_xy(&spec.x, &spec.y)?;
     let n = spec.x.len();

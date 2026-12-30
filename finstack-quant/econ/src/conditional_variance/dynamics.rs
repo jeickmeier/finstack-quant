@@ -1,4 +1,9 @@
 //! Recursion state shared by fixed likelihoods, estimation and forecasts.
+//!
+//! Each state holds variance before the current shock. A missing residual
+//! in a forecast state stands for integration over the shock distribution.
+//! Pre-sample lags reuse the initial variance and the law's symmetric moments.
+
 use super::{ConditionalVarianceSpec, VarianceLaw, VarianceModel as Model, density::Density};
 use crate::{check_finite, check_work, ensure_finite_computation};
 use finstack_quant_core::{

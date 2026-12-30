@@ -1,3 +1,5 @@
+//! Batch simulation tests compare indexed paths with standalone streams and retain the
+//! failing replication index.
 //! Independent PCG64 controls and coverage protocol in golden/generators.md.
 use super::{Design, Outcome, Source, close};
 use finstack_quant_econ::{

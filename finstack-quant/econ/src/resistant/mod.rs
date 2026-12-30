@@ -1,4 +1,8 @@
 //! Score-based covariance for quantile and resistant linear fits.
+//!
+//! Use [`crate::resistant()`] to downweight large residuals, or
+//! [`crate::quantile_inference()`] to target a particular conditional quantile. Both
+//! take complete, row-major samples with an optional leading constant.
 
 mod common;
 mod quantiles;

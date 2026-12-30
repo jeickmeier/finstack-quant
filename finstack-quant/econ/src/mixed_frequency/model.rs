@@ -1,4 +1,8 @@
 //! Mixed-frequency conditional moments with a publication cutoff.
+//!
+//! Separate the measurement calendar from the information cutoff. Only selected
+//! cells condition latent states. The same aggregation weights map forecasts
+//! and impulse responses onto the reference grid beyond the observed sample.
 
 use super::{
     simulation::{Conditional, Parameters},
@@ -387,15 +391,56 @@ impl Report {
 ///
 /// # Arguments
 ///
-/// * `spec` - Ordered measurement rules, release archive and cutoff, fixed
-///   opening monthly history, VAR order, parameters or prior, seed and
-///   sampling counts, monthly horizon and optional mapped target.
+/// * `spec` - [`crate::MixedVarSpec`] fixes series and recursive shock order, the
+///   inclusive month grid and the publication cutoff in days since 1970-01-01. Flatten
+///   complete initial monthly values by month then series, covering at least the
+///   positive lag order. Supply fixed dynamics or a Minnesota prior and a positive draw
+///   count after burn-in. The forecast horizon counts additional months. Any target
+///   must be eligible with a complete measurement window.
+///
+/// # Returns
+///
+/// Monthly means and their measured counterparts for the sample and H future
+/// months. The impulse arrays each have `(H + 1) × k × k` entries for k series,
+/// with shock varying fastest. See [`crate::MixedVarFit`] for the distinct
+/// axes of source IDs, forecasts and responses.
 ///
 /// # Errors
 ///
 /// Rejects ambiguous publications, incomplete or conflicting constraints,
 /// invalid monthly dynamics, unsupported target dates, nonpositive draw
 /// counts, nonfinite paths, failed conditional checks and excessive budgets.
+///
+/// # References
+///
+/// Schorfheide and Song (2015), [Real-Time Forecasting With a Mixed-Frequency VAR](https://doi.org/10.1080/07350015.2014.954707),
+/// motivate monthly latent dynamics with lower-frequency observations.
+/// Econ imposes exact measurement constraints and fixes the initial monthly
+/// rows. Conditional paths use the approach of Durbin and Koopman (2002),
+/// [A simple and efficient simulation smoother for state space time series analysis](https://doi.org/10.1093/biomet/89.3.603).
+///
+/// # Examples
+///
+/// A quarterly flow aggregates the effects of a monthly innovation at
+/// quarter end. The response grid includes the impact month.
+///
+/// ```
+/// use finstack_quant_econ::{FactorAggregation, FactorSeries, MixedVarParameters,
+///     MixedVarSpec, mixed_var};
+///
+/// let fit = mixed_var(&MixedVarSpec {
+///     series: vec![FactorSeries { name: "flow".into(), aggregation: FactorAggregation::Sum }],
+///     first_month: 0, last_month: 2, cutoff: 90, releases: vec![],
+///     initial: vec![3., 6., 9.], lags: 1, intercept: false, horizon: 2,
+///     parameters: MixedVarParameters::Fixed { coefficients: vec![0.5], covariance: vec![4.] },
+///     seed: 17, draws: 4, burn_in: 0, retain_draws: false, target: None,
+/// })?;
+/// assert_eq!(fit.response_months, [3, 4, 5]);
+/// assert!(fit.mapped_responses[0].is_none());
+/// assert!(fit.mapped_responses[2].is_some());
+/// assert!(fit.retained.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn mixed_var(spec: &MixedVarSpec) -> Result<MixedVarFit> {
     let grid = Grid::new(spec)?;
     let mut params = Parameters::start(&grid)?;

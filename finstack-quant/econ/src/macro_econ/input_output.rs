@@ -16,23 +16,24 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Descriptive information about one national table.
+/// Provenance and valuation of national or multi-region accounts.
+/// Every text field must contain at least one non-whitespace character.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IoMetadata {
-    /// Economy or geographical area covered.
+    /// Geographical coverage, matched exactly when comparing periods.
     pub region: String,
-    /// Reference calendar year.
+    /// Calendar year of the reported transactions, independent of publication date.
     pub year: i32,
     /// Unit of all monetary flows, for example "million CAD".
     pub unit: String,
     /// Valuation convention, for example "basic prices".
     pub valuation: String,
-    /// Provider and vintage identifier.
+    /// Source and release of the accounts, retained for provenance.
     pub source: String,
-    /// Name of the final-use aggregate.
+    /// Source label for the total sales to final users.
     pub final_demand_label: String,
-    /// Name of the value-added aggregate.
+    /// Source label for the primary costs outside the intermediate matrix.
     pub primary_input_label: String,
 }
 
@@ -84,6 +85,8 @@ pub struct Extraction {
 }
 
 /// National table, exogenous changes and optional household and extraction scenarios.
+/// Use one monetary scale and valuation basis throughout. Omit all shocks
+/// for a baseline solve. Household closure affects only the closed multipliers.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IoSpec {
@@ -102,26 +105,32 @@ pub struct IoSpec {
     pub value_added: Option<Vec<f64>>,
     /// Final sale changes in table units. Omit for zero or when using named changes.
     pub demand_shock: Option<Vec<f64>>,
-    /// Final sale changes keyed by sector, with omitted sectors unchanged.
+    /// Monetary changes keyed by exact sector label. Unlisted sectors retain
+    /// their final sales. Do not combine with the dense demand shock.
     pub named_demand_shock: Option<BTreeMap<String, f64>>,
     /// Fixed gross output changes by sector in table units. These replace the
     /// corresponding demand equations. Supply no demand shock for fixed sectors.
     /// Must be at least `-output[i]` (fractional change `< -1.0` is rejected).
     pub fixed_output_change: Option<BTreeMap<String, f64>>,
-    /// Change in primary cost per unit output, in decimals relative to unit prices.
+    /// Sector changes in primary cost per unit output, in decimals relative
+    /// to unit prices. Omission leaves primary costs unchanged.
     /// Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
     /// unit prices (net subsidy exceeding 100%).
     pub cost_shock: Option<Vec<f64>>,
-    /// Additive tax wedge per unit output, in decimals. Omission means zero.
+    /// One additive tax wedge per sector in decimal price units. Omission means zero.
     /// Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
     /// unit prices (net subsidy exceeding 100%).
     pub tax_shock: Option<Vec<f64>>,
-    /// Labor payments by sector in table units. Required for income multipliers.
+    /// Nonnegative labor payments per sector, bounded by its primary inputs.
+    /// Omit to skip income multipliers and household closure.
     pub income: Option<Vec<f64>>,
-    /// Job counts by sector. Required for jobs per unit of final demand.
+    /// Job counts by sector. Omit to skip employment multipliers.
     pub employment: Option<Vec<f64>>,
-    /// Household purchases out of labor income by supplier, included in final demand.
-    /// Supply together with income to request household-closed multipliers.
+    /// Nonnegative household purchases by supplier, capped at that supplier’s
+    /// final sales. Positive labor income must cover total purchases, and
+    /// some final demand must remain outside the household sector.
+    /// Supply with income to request closed multipliers alongside the open results.
+    /// Omission leaves households outside the production system.
     pub household_consumption: Option<Vec<f64>>,
     /// Optional experiment on baseline industry connections.
     pub extraction: Option<Extraction>,
@@ -149,7 +158,7 @@ pub enum Linkage {
     Backward,
     /// Only the supplying linkage exceeds its average.
     Forward,
-    /// Neither linkage exceeds its average.
+    /// Active sector with neither linkage above the corresponding average.
     Independent,
     /// No gross output in the baseline.
     Inactive,
@@ -198,7 +207,7 @@ pub struct IoNetwork {
 pub struct ExtractionLoss {
     /// Gross output displaced in each sector, in table units.
     pub sector_loss: Vec<f64>,
-    /// Sum of displaced gross output.
+    /// Total gross output displaced across sectors, in table units.
     pub total_loss: f64,
     /// Gross loss divided by baseline aggregate gross output, as a fraction.
     pub output_share: f64,
@@ -212,7 +221,7 @@ pub struct ExtractionLoss {
 pub struct IoFit {
     /// Labels shared by all vectors and both matrix axes.
     pub sectors: Vec<String>,
-    /// Source and valuation units copied from the table.
+    /// Provenance copied from the input table, absent when none was supplied.
     pub metadata: Option<IoMetadata>,
     /// Baseline output in table units. Zero indicates an inactive industry.
     pub output: Vec<f64>,
@@ -246,7 +255,7 @@ pub struct IoFit {
     pub ghosh_value_change: Vec<f64>,
     /// Sector linkages and distances based on the open table.
     pub network: IoNetwork,
-    /// Counterfactual extraction losses if requested.
+    /// Baseline extraction losses, absent unless an extraction was specified.
     pub extraction: Option<ExtractionLoss>,
 }
 
@@ -262,9 +271,29 @@ pub struct IoFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Balanced national table and optional sector shocks. All monetary
-///   flows use one common unit and price basis. Use decimal per-unit changes
-///   for cost and tax. Omitted shocks are zero.
+/// * `spec` - [`crate::IoSpec`] supplies n distinct sector labels, an n × n
+///   matrix of nonnegative intermediate sales by supplier row and
+///   purchaser column, and n nonnegative final sales in the same monetary
+///   unit and valuation basis. Report output and primary inputs for
+///   reconciliation or omit them to derive both margins. Specify final
+///   sales changes by vector or by label, leaving demand unchanged for
+///   sectors with fixed output changes. Cost and tax changes are decimals
+///   per unit of output. Omitted shocks are zero. Supply labor income
+///   with household purchases to add closed multipliers.
+///
+/// # Returns
+///
+/// An [`IoFit`] in sector order. The open multipliers and network describe
+/// the baseline. Output and value-added changes use table units, while price
+/// changes are decimal deviations from unit prices. The closed multipliers
+/// and extraction losses are absent unless requested.
+///
+/// # References
+///
+/// Miller and Blair (2022), [Input–Output Analysis: Foundations and
+/// Extensions](https://doi.org/10.1017/9781108676212), third edition,
+/// for total requirements, multipliers and price propagation. The fixed-output
+/// scenario here replaces selected demand equations.
 ///
 /// # Errors
 ///
@@ -275,6 +304,24 @@ pub struct IoFit {
 /// absolute tolerance of `1e-9` on
 /// `(I - A)L - I` or `(I - B)G - I`, or inaccurate scenario solves (relative
 /// tolerance `1e-10`) return a computation error.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{IoSpec, leontief};
+///
+/// let fit = leontief(&IoSpec {
+///     sectors: vec!["A".into(), "B".into()],
+///     transactions: vec![vec![20., 5.], vec![20., 0.]],
+///     final_demand: vec![75., 30.],
+///     demand_shock: Some(vec![1., 0.]),
+///     ..Default::default()
+/// })?;
+/// assert_eq!(fit.output, [100., 50.]);
+/// assert_eq!(fit.output_change.len(), 2);
+/// assert!(fit.closed.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn leontief(spec: &IoSpec) -> Result<IoFit> {
     let n = spec.sectors.len();
     // Dense factors, solves, matrix products, row-major exports, optional

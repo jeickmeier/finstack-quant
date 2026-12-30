@@ -1,3 +1,7 @@
+//! Engle's ARCH LM auxiliary regression uses the lag-complete suffix.
+//! Rescaling before squaring protects the regression without changing its
+//! R². Only the multiplier accounts for fitted first-stage parameters.
+
 use crate::{check_workspace, scale::scaled_levels};
 use finstack_quant_core::{
     Error, Result,
@@ -7,6 +11,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Lags and first-stage parameter adjustment for the ARCH score test.
+///
+/// After dropping the first `lags` observations, the row count must exceed
+/// both `lags + 1` and `fit_df`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArchLmSpec {
@@ -42,15 +49,41 @@ pub struct ArchLmTest {
 ///
 /// # Arguments
 ///
-/// * `residuals` - Finite, consecutive, oldest-first innovations in common units
-///   from a fitted mean model. Supply standardized innovations to check a volatility fit.
-/// * `spec` - Lag order and number of fitted mean parameters. Allow positive
-///   residual degrees of freedom in the auxiliary regression.
+/// * `residuals` - Finite innovations from a fitted mean model, one per consecutive
+///   period in chronological order and common units. Use standardized
+///   residuals to test for remaining ARCH after a volatility fit. Squared
+///   innovations must vary over the regression sample.
+/// * `spec` - [`crate::ArchLmSpec`] selects a positive number of squared lags
+///   and the first-stage parameter count to subtract from the LM multiplier.
+///   After dropping those lags, keep more rows than both `lags + 1` and
+///   `fit_df`. The latter defaults to zero when omitted in serialized input.
+///
+/// # Returns
+///
+/// The auxiliary sample size and R², the statistic `(n_obs - fit_df) * R²`,
+/// and its upper-tail probability. The reference degrees of freedom equal
+/// the number of lags, independently of the first-stage adjustment.
 ///
 /// # Errors
 ///
 /// Rejects invalid orders, insufficient, nonfinite or singular samples, unresolved
 /// squared variation, arithmetic failures and excessive work or storage.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{ArchLmSpec, arch_lm};
+///
+/// let residuals = [0.4, -0.5, 1.2, -0.3, 0.8, -0.2, 0.5, 0.1];
+/// let test = arch_lm(&residuals, &ArchLmSpec { lags: 2, fit_df: 1 })?;
+/// assert_eq!(test.n_obs, 6);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Engle (1982), [Autoregressive Conditional Heteroscedasticity with Estimates of the Variance of United Kingdom Inflation](https://doi.org/10.2307/1912773).
+///   The optional first-stage adjustment changes the LM multiplier.
 pub fn arch_lm(residuals: &[f64], spec: &ArchLmSpec) -> Result<ArchLmTest> {
     let p = spec.lags;
     let n = residuals.len().saturating_sub(p);

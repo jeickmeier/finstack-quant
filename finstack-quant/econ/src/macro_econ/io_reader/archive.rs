@@ -1,4 +1,7 @@
 //! Check every member, including unselected data and internal XLSX parts.
+//! Validate names and bound expanded size before parsing the selected table.
+//! Nested content draws from the same remaining expansion budget.
+
 use super::reader::{INPUT_LIMIT, IoFormat, IoReadSpec, invalid};
 use crate::IoLayout;
 use finstack_quant_core::Result;

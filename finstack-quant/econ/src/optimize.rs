@@ -4,7 +4,8 @@
 //! log likelihoods are not least-squares problems. A dense inverse BFGS
 //! update on the existing nalgebra backend keeps the line search bounded
 //! and identical on native and browser targets, with no random restarts.
-//! See Nocedal and Wright (2006), sections 3.1 and 6.1.
+//! See Nocedal and Wright (2006), [Numerical Optimization](https://doi.org/10.1007/978-0-387-40065-5),
+//! sections 3.1 and 6.1.
 
 use finstack_quant_core::{Error, Result, math::elementary};
 use nalgebra::{DMatrix, DVector};
@@ -20,6 +21,7 @@ const STOP_TOL_SCALE: f64 = 1e-8;
 const STALL_TOL_FACTOR: f64 = 50.0;
 const CURVATURE_TOL: f64 = 1e-10;
 
+/// Accepted local minimum in the caller's parameterization and objective units.
 pub(crate) struct Optimum {
     pub(crate) point: Vec<f64>,
     pub(crate) value: f64,
@@ -30,6 +32,8 @@ fn failure(message: &str) -> Error {
     Error::Computation(format!("Likelihood optimization: {message}"))
 }
 
+/// Store the direction and gradient at separate scales to keep the Armijo
+/// descent test representable even when the unscaled dot product overflows.
 struct SearchStep {
     unit_dir: DVector<f64>,
     max_step: f64,
@@ -96,13 +100,19 @@ fn gradient(x: &DVector<f64>, f: &impl Fn(&[f64]) -> Result<f64>) -> Result<DVec
     Ok(grad)
 }
 
+/// Effect of a curvature pair on the inverse Hessian approximation.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum BfgsOutcome {
+    /// Accepted a finite symmetric update.
     Updated,
+    /// Retained the previous approximation because the pair was unusable.
     Skipped,
+    /// Restored the identity after an update overflowed.
     Reset,
 }
 
+/// Update in place from the accepted displacement and gradient change.
+/// Nonpositive or numerically weak curvature cannot support the update.
 pub(crate) fn bfgs_update(
     inverse: &mut DMatrix<f64>,
     step: &DVector<f64>,
@@ -150,12 +160,13 @@ pub(crate) fn bfgs_update(
     BfgsOutcome::Updated
 }
 
+/// Minimize a scalar objective with central differences in the supplied coordinates.
 pub(crate) fn minimize(start: &[f64], objective: impl Fn(&[f64]) -> f64) -> Result<Optimum> {
     minimize_checked(start, |p| Ok(objective(p)))
 }
 
-// Out-of-domain trials use Ok(INFINITY) so backtracking can shrink the
-// step. Errors from the checked objective propagate unchanged.
+/// Out-of-domain trials use `Ok(INFINITY)` so backtracking can shrink the
+/// step. Errors from the checked objective propagate unchanged.
 pub(crate) fn minimize_checked(
     start: &[f64],
     objective: impl Fn(&[f64]) -> Result<f64>,

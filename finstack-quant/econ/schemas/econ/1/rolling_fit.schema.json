@@ -111,7 +111,7 @@
       "type": "array"
     },
     "level": {
-      "description": "Pointwise two-sided coverage probability.",
+      "description": "Coverage fraction for each individual window and coefficient.",
       "format": "double",
       "type": "number"
     },

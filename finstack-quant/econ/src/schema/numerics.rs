@@ -1,4 +1,7 @@
-//! Checked matrix calculation contracts.
+//! Numerical schemas for bounded regression and matrix diagnostics. The examples constrain
+//! one coefficient and request strict inversion and Cholesky factorization of a diagonal
+//! matrix.
+
 use super::registry::econ_schema;
 use crate::{
     BoundedRegressionFit, BoundedRegressionSpec, CholeskyPolicy, InversePolicy,

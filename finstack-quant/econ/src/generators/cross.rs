@@ -1,4 +1,7 @@
 //! Cross-sectional regressors, latent outcomes and selection.
+//! Generate latent outcomes first. The engine applies selection to the outcome
+//! column only, leaving regressors available unless the caller masks them.
+
 use super::{Budget, CrossOutcome, Layout, Simulation, invalid};
 use crate::check_finite;
 use finstack_quant_core::{

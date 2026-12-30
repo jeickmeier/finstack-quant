@@ -1,4 +1,7 @@
-// Fixed dense R comparisons and hand controls in tests/golden/hp.md.
+//! Hodrick–Prescott filter checks cover the quarterly penalty, affine histories and
+//! repeated filtering of the previous residual on the original period grid.
+//! Fixed dense R comparisons and hand controls in tests/golden/hp.md.
+
 use finstack_quant_core::Error;
 use finstack_quant_econ::{HpSpec, hp};
 

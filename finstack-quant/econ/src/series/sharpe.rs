@@ -26,7 +26,7 @@ pub struct SharpeSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SharpeTest {
-    /// Number of matched return periods.
+    /// Number of aligned periods used for both ratios and paired inference.
     pub n_obs: usize,
     /// Observations per year used for square-root annualization.
     pub periods_per_year: f64,
@@ -34,9 +34,9 @@ pub struct SharpeTest {
     pub bandwidth: usize,
     /// Two-sided confidence level for the difference.
     pub level: f64,
-    /// Annualized arithmetic mean excess return divided by sample risk for A.
+    /// A's mean excess return divided by sample standard deviation, scaled by the square root of periods per year.
     pub sharpe_a: f64,
-    /// Annualized arithmetic mean excess return divided by sample risk for B.
+    /// B's ratio on the same annualization scale and matched observations.
     pub sharpe_b: f64,
     /// Annualized Sharpe of A minus that of B.
     pub difference: f64,
@@ -60,21 +60,52 @@ pub struct SharpeTest {
 /// Bartlett HAC operates on the paired difference of the influence scores
 /// with divisor N and no prewhitening or degrees-of-freedom adjustment.
 /// Inference assumes a jointly stationary, weakly dependent pair with finite
-/// fourth moments and can overreject in small samples.
+/// fourth moments and can overreject in small samples. The delta-method
+/// calculation follows Ledoit and Wolf (2008), §3.1.
 ///
 /// # Arguments
 ///
-/// * `a` - At least three consecutive finite decimal excess returns for the
-///   first strategy, oldest first. Subtract the matching per-period cash return
+/// * `a` - At least three consecutive finite decimal excess returns, oldest first,
+///   with nonzero sample volatility. Subtract the matching cash return each period
 ///   before calling.
-/// * `b` - Second strategy's decimal excess returns for exactly the same
-///   periods and in the same order as `a`.
-/// * `spec` - Annualization frequency, maximum included lag and interval coverage.
+/// * `b` - Second strategy’s finite decimal excess returns on exactly the same dates
+///   as `a`, also with nonzero sample volatility. Paired inference uses the first
+///   strategy minus this one.
+/// * `spec` - Choose a positive reporting frequency in [`crate::SharpeSpec`], using
+///   one for per-period results or observations per year for annualized results. The
+///   Bartlett bandwidth runs from zero through N − 1 lags. Supply an interval
+///   coverage fraction strictly between zero and one.
+///
+/// # Returns
+///
+/// A [`crate::SharpeTest`] reporting both ratios and a signed A-minus-B
+/// difference. The standard error and interval use the same reporting scale
+/// as that difference. The p-value tests equality in either direction.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{SharpeSpec, sharpe_test};
+///
+/// let a = [0.01, -0.02, 0.03, 0.02, -0.01, 0.01];
+/// let b = [0.02, 0.01, 0.01, -0.03, 0.02, 0.01];
+/// let test = sharpe_test(&a, &b, &SharpeSpec {
+///     periods_per_year: 12., bandwidth: 0, level: 0.95,
+/// })?;
+/// assert_eq!(test.n_obs, 6);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid samples or settings, constant returns, unresolved paired
 /// variation, excessive lag work or workspace and unrepresentable results.
+///
+/// # References
+///
+/// - Ledoit and Wolf (2008),
+///   [Robust performance hypothesis testing with the Sharpe ratio](https://doi.org/10.1016/j.jempfin.2008.03.002).
+///   Section 3.1 describes the delta method. This implementation uses Bartlett HAC.
 pub fn sharpe_test(a: &[f64], b: &[f64], spec: &SharpeSpec) -> Result<SharpeTest> {
     let n = a.len();
     if n < 3 || n != b.len() || a.iter().chain(b).any(|x| !x.is_finite()) {

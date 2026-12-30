@@ -2,10 +2,10 @@
   "$defs": {
     "SystemEquation": {
       "additionalProperties": false,
-      "description": "A structural regression in the system's common row order.",
+      "description": "A structural regression in the system's common row order.\n\nThe row labels come from [`crate::SystemSpec`]. Match both the ordering\nand the sample before fitting. Equations may have different term counts.",
       "properties": {
         "name": {
-          "description": "Unique equation label.",
+          "description": "Unique equation label used to interpret the corresponding coefficient block.",
           "type": "string"
         },
         "names": {
@@ -16,7 +16,7 @@
           "type": "array"
         },
         "x": {
-          "description": "Full-column-rank design, observation by term. Include any constant explicitly.",
+          "description": "Full-column-rank N × p design, with at least one term and p below N.\nSupply one row per common identifier and include any constant explicitly.",
           "items": {
             "items": {
               "format": "double",
@@ -44,7 +44,7 @@
       "type": "object"
     },
     "SystemMethod": {
-      "description": "Estimation procedure for an aligned equation system.",
+      "description": "Estimation procedure for an aligned equation system.\n\nChoose SUR for exogenous regressors with correlated equation errors.\nIterated SUR re-estimates the error weights. ThreeStage uses instruments\nfor endogenous regressors and does not accept SUR restrictions.",
       "oneOf": [
         {
           "const": "sur",
@@ -65,10 +65,10 @@
     },
     "SystemRestriction": {
       "additionalProperties": false,
-      "description": "A single linear equality imposed on the joint SUR solve.",
+      "description": "A single linear equality imposed on the joint SUR solve.\n\nSupply one weight per stacked coefficient, including zeros for terms\noutside this restriction. Equal coefficients across two equations use\nopposite unit weights and a zero target.",
       "properties": {
         "target": {
-          "description": "Required value of the linear combination.",
+          "description": "Finite right-hand side in the units of the weighted coefficient sum.",
           "format": "double",
           "type": "number"
         },
@@ -171,7 +171,7 @@
     },
     "instruments": {
       "default": [],
-      "description": "For 3SLS only, one shared matrix or one per equation, observation by instrument.\nInclude all exogenous regressors, including any constant. Defaults to empty.",
+      "description": "For 3SLS only, one shared matrix or one per equation, observation by instrument.\nFor N rows and p terms, provide between p and N instrument columns for the\ncorresponding equation. Include all exogenous terms and any constant.\nA shared block must cover the widest equation. Leave empty for SUR.",
       "items": {
         "items": {
           "items": {
@@ -194,7 +194,7 @@
     "method": {
       "$ref": "#/$defs/SystemMethod",
       "default": "sur",
-      "description": "Defaults to a single SUR update."
+      "description": "Equation weighting and instrument policy, defaulting to one SUR update."
     },
     "restrictions": {
       "default": [],

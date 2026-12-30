@@ -120,7 +120,7 @@
         },
         "order": {
           "$ref": "#/$defs/ArdlOrder",
-          "description": "Outcome and driver lag counts."
+          "description": "Candidate outcome lag count and largest included driver lag."
         },
         "spectral_radius": {
           "description": "Largest inverse root modulus of the autoregressive polynomial.",
@@ -142,7 +142,7 @@
     },
     "ArdlSpec": {
       "additionalProperties": false,
-      "description": "A common set of drivers and a predeclared grid of lag orders.",
+      "description": "A common set of drivers and a predeclared grid of lag orders.\n\n[`crate::ardl()`] requires the lags of the largest candidate orders\neven when fitting a shorter equation. A missing quarter can therefore\nexclude several target dates from every score.",
       "properties": {
         "names": {
           "description": "Distinct driver names in column order at each lag. Include at least one.",
@@ -165,7 +165,7 @@
         },
         "start": {
           "default": null,
-          "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+          "description": "Earliest fiscal quarter for outcomes and their lagged inputs, inclusive.\nOmit to allow the entire supplied history.",
           "format": "int32",
           "type": [
             "integer",
@@ -208,7 +208,7 @@
               "type": "null"
             }
           ],
-          "description": "Classical F test that the positive and negative coefficients coincide at every lag."
+          "description": "Classical F test of equal positive and negative coefficients at each lag, absent if the\njoint restriction cannot be evaluated."
         },
         "long_run_decrease": {
           "description": "Limiting effect of a −1 step, absent for unresolved adjustment.",
@@ -235,7 +235,7 @@
               "type": "null"
             }
           ],
-          "description": "Classical F test that their sums coincide, conditional on stable adjustment."
+          "description": "Classical F test of equal sums of signed coefficients. Absent for unresolved long-run\nadjustment or an unsupported restriction."
         },
         "name": {
           "description": "Driver label before the partial-sum decomposition.",
@@ -274,7 +274,7 @@
     },
     "WaldTest": {
       "additionalProperties": false,
-      "description": "Joint test of linear coefficient restrictions.",
+      "description": "Joint test of linear coefficient restrictions.\n\nRead `statistic` with `law` and both degrees-of-freedom fields. Only the classical F\nstatistic divides the quadratic form by the restriction count.",
       "properties": {
         "denominator_df": {
           "description": "Residual degrees of freedom for an F test, otherwise absent.",

@@ -1,4 +1,9 @@
 //! Generate checked-in JSON Schemas owned by the econ crate.
+//!
+//! The registry supplies each root type, metadata and example. Core renders
+//! the documents beneath `schemas/econ` and the catalogue in `schemas/index.json`.
+//! After changing a contract or its field docs, run `mise run gen-write` from
+//! the workspace root so downstream declarations see the same descriptions.
 
 use std::path::Path;
 

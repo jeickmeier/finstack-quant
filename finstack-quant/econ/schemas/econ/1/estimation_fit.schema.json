@@ -2,7 +2,7 @@
   "$defs": {
     "DrawSummary": {
       "additionalProperties": false,
-      "description": "Coordinatewise summaries pooled over chains using equal draw weights.",
+      "description": "Coordinatewise summaries pooled over chains using equal draw weights.\n\nEach vector follows the coordinate order of its parent result. Missing\nentries mark unavailable diagnostics for individual coordinates. Too few\ndraws for a variance makes the entire variance vector absent.\n\n# References\n\nGelman and Rubin (1992), [Inference from Iterative Simulation Using Multiple Sequences](https://doi.org/10.1214/ss/1177011136),\nmotivate comparing between-chain and within-chain variation. This fit\nreports the classical unsplit scale reduction diagnostic.",
       "properties": {
         "batch_size": {
           "description": "Full batch length, floor square root of retained draws per chain.",
@@ -33,7 +33,7 @@
           "type": "array"
         },
         "mean": {
-          "description": "Arithmetic means over retained draws.",
+          "description": "Arithmetic mean of each coordinate over all pooled retained draws.",
           "items": {
             "format": "double",
             "type": "number"
@@ -164,7 +164,7 @@
           "type": "array"
         },
         "states": {
-          "description": "State dimension k.",
+          "description": "Number of state coordinates in each conditional mean vector.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -189,7 +189,7 @@
     },
     "LinearStateFit": {
       "additionalProperties": false,
-      "description": "Conditional state paths, Gaussian likelihood and initialization diagnostics.",
+      "description": "Conditional state paths, Gaussian likelihood and initialization diagnostics.\n\nState moments and diagnostics retain all calendar dates. Compare\n`likelihood_terms` with the observed scalar count, especially after\nintegrating flat initial effects. Only full-sample estimates use later\nmeasurements at a given date when the model parameters are fixed.",
       "properties": {
         "diffuse_rank": {
           "description": "Rank of the remaining unidentified initial effects after each update.",
@@ -319,10 +319,10 @@
     },
     "ModelPosterior": {
       "additionalProperties": false,
-      "description": "Monte Carlo diagnostics at retained parameter values.",
+      "description": "Monte Carlo diagnostics at retained parameter values.\n\nBridge and Geweke estimates both require at least 20 retained draws\nacross chains and a positive move rate in every chain. Each estimator\nthen applies its own feasibility checks. A missing estimate leaves\nthe other diagnostics available. Suppressing storage of raw draws\nstill allows evidence calculations on the retained sample.\n\n# References\n\n- Meng and Wong (1996), [Simulating Ratios of Normalizing Constants via a\n  Simple Identity: A Theoretical Exploration](https://www3.stat.sinica.edu.tw/statistica/j6n4/j6n43/j6n43.htm).\n  The bridge here pairs equal numbers of prior and posterior draws.\n- Geweke (1999), [Using simulation methods for Bayesian econometric models:\n  inference, development, and communication](https://doi.org/10.1080/07474939908800428).\n  The reciprocal estimator uses separate fitting and evaluation draws.",
       "properties": {
         "bridge": {
-          "description": "Bridge log marginal density with the normalized prior as reference.",
+          "description": "Bridge log marginal density with the normalized prior as reference.\nRequires at least one feasible prior proposal and convergence of\nthe bridge iteration within 128 steps.",
           "format": "double",
           "type": [
             "number",
@@ -339,7 +339,7 @@
           "type": "array"
         },
         "draws": {
-          "description": "Retained natural values in chain-major order if requested.",
+          "description": "Natural parameter vectors in chain-major order with columns in free\nparameter order. Omitted when sample retention is disabled.",
           "items": {
             "items": {
               "format": "double",
@@ -353,7 +353,7 @@
           ]
         },
         "geweke": {
-          "description": "Geweke log marginal density with a truncated Gaussian reference in\nunconstrained coordinates. Absent if the reference is unresolved.",
+          "description": "Geweke log marginal density with a truncated Gaussian reference in\nunconstrained coordinates. Withheld if any prior draw is infeasible\nor the held-out reciprocal estimate cannot be resolved. With `d` free\ncoefficients, the first half must include at least `10 × (d + 1)` draws\nwith positive definite covariance. At least five held-out draws must\nfall inside the fitted Gaussian’s central 50% ellipsoid.",
           "format": "double",
           "type": [
             "number",
@@ -379,12 +379,12 @@
           "type": "number"
         },
         "prior_overlap": {
-          "description": "Prior importance effective sample size divided by draw count.",
+          "description": "Prior importance ESS divided by proposal count, zero without feasible\ndraws. Infeasible proposals contribute zero likelihood mass and\nremain in the denominator. [`crate::ParticleFit`] uses discrete overlap.",
           "format": "double",
           "type": "number"
         },
         "prior_predictive": {
-          "description": "Conditional predictive probability that the replicated whitened innovation sum of\nsquares exceeds the observed one, conditional on feasible prior draws.",
+          "description": "Conditional predictive probability that the replicated whitened innovation sum of\nsquares exceeds the observed one. Averages feasible prior draws only,\nand is absent if none are feasible.",
           "format": "double",
           "type": [
             "number",
@@ -396,7 +396,7 @@
           "description": "Means, variances, R-hat, batch ESS and standard errors in natural units."
         },
         "warnings": {
-          "description": "Flags low overlap, chain failures and untrustworthy evidence.",
+          "description": "Flags prior overlap below 0.05 or feasibility below 90%, a chain\nwith no moves, divergence, R-hat above 1.1 or missing ESS or ESS below 50.\nEvidence warnings include missing bridge or Geweke estimates and\nabsolute differences above one log unit from the bridge.",
           "items": {
             "type": "string"
           },
@@ -451,7 +451,7 @@
       "type": "object"
     },
     "StateInitialization": {
-      "description": "Prior at the first date, before conditioning on any measurements.",
+      "description": "Prior at the first date, before conditioning on any measurements.\n\nExplicit, stationary and large-variance starts are proper distributions\nand count the first observed density. Diffuse initialization integrates\nunrestricted effects and changes the likelihood normalization.",
       "oneOf": [
         {
           "const": "explicit",
@@ -495,7 +495,7 @@
               "additionalProperties": false,
               "properties": {
                 "states": {
-                  "description": "Unique zero-based indices of initial coordinates with improper priors.",
+                  "description": "Nonempty list of unique zero-based initial coordinates with improper priors.\nTheir prior covariance rows and columns are replaced. All must be identified\nby the observed sample.",
                   "items": {
                     "format": "uint",
                     "minimum": 0,
@@ -522,7 +522,7 @@
       "description": "Structural posterior population at unit likelihood power.",
       "properties": {
         "draws": {
-          "description": "Final natural parameter vectors in particle order if requested.",
+          "description": "One row per final particle in free parameter order. Omitted when\n[`ModelTempering::retain`] is false.",
           "items": {
             "items": {
               "format": "double",
@@ -899,13 +899,13 @@
       "type": "array"
     },
     "iterations": {
-      "description": "Accepted quasi-Newton updates.",
+      "description": "Accepted quasi-Newton updates, zero for a supplied calibration.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "laplace": {
-      "description": "Log marginal density by Laplace approximation at an interior posterior mode.",
+      "description": "Log marginal density by Laplace approximation for a posterior mode.\nAbsent for fixed evaluation and maximum likelihood.",
       "format": "double",
       "type": [
         "number",
@@ -928,14 +928,14 @@
       "type": "number"
     },
     "observables": {
-      "description": "Measurement axis.",
+      "description": "Measurement labels in data-column order for innovations and centers.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "parameters": {
-      "description": "Free coefficient axis.",
+      "description": "Selected coefficient names in input order, empty for a fully fixed model.",
       "items": {
         "type": "string"
       },
@@ -950,10 +950,10 @@
           "type": "null"
         }
       ],
-      "description": "Optional simulation report."
+      "description": "Chain summaries and evidence diagnostics when a sampler was requested."
     },
     "score": {
-      "description": "Likelihood derivative in natural coordinates.",
+      "description": "One likelihood derivative per free parameter, excluding prior and Jacobian terms.",
       "items": {
         "format": "double",
         "type": "number"
@@ -968,7 +968,7 @@
       "type": "array"
     },
     "shocks": {
-      "description": "Standardized shock axis.",
+      "description": "Shock names in model order for smoothed innovations and contributions.",
       "items": {
         "type": "string"
       },
@@ -1007,10 +1007,10 @@
           "type": "null"
         }
       ],
-      "description": "Optional tempered posterior population and log marginal density."
+      "description": "Posterior population and log marginal density only when tempering was requested."
     },
     "values": {
-      "description": "Selected natural parameter values.",
+      "description": "One natural value per free parameter at the evaluation point or fitted optimum.",
       "items": {
         "format": "double",
         "type": "number"
@@ -1018,7 +1018,7 @@
       "type": "array"
     },
     "variables": {
-      "description": "Structural variable axis.",
+      "description": "Variable names in declaration order for levels and historical effects.",
       "items": {
         "type": "string"
       },

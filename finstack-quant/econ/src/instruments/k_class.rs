@@ -1,3 +1,10 @@
+//! Structural estimation with one or more jointly endogenous columns.
+//!
+//! Use a fixed kappa to compare OLS and 2SLS on one design. LIML and
+//! Fuller require a supported generalized root. Distinguish the per-column
+//! first-stage tests from joint identification and check covariance
+//! assumptions before using the classical diagnostics.
+
 use crate::causal::iv::{Sample, first_stage};
 use crate::regression::covariance::{self, Scaling};
 use crate::{Covariance, InstrumentTest, LinearSpec, ensure_finite_computation, panel};
@@ -17,7 +24,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum KClassMethod {
-    /// Supply the weight directly.
+    /// Choose kappa directly instead of estimating a generalized root.
     Fixed {
         /// Finite weight, zero for OLS and one for two-stage least squares.
         kappa: f64,
@@ -32,6 +39,11 @@ pub enum KClassMethod {
 }
 
 /// One structural equation, with controls included in every first stage.
+///
+/// Include at least one endogenous column and at least as many excluded
+/// instruments as endogenous columns. Each matrix has `y.len()` rows.
+/// The instrument space also includes every control and any intercept.
+/// Retain more observations than columns in that complete instrument space.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KClassSpec {
@@ -63,7 +75,7 @@ pub struct KClassSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IvRelevance {
-    /// Endogenous variable label.
+    /// Treatment column whose first-stage relevance is being tested.
     pub treatment: String,
     /// Fraction of variation after controls explained by excluded instruments.
     pub partial_r_squared: f64,
@@ -77,7 +89,7 @@ pub struct IvRelevance {
 pub struct SarganTest {
     /// Sample size times explained fraction of structural residual variation.
     pub statistic: f64,
-    /// Excluded instruments less endogenous regressors.
+    /// Overidentifying degrees of freedom, the excluded instrument count less the endogenous column count.
     pub df: usize,
     /// Asymptotic chi-square upper-tail probability for valid instruments.
     pub p_value: f64,
@@ -99,7 +111,7 @@ pub struct KClassFit {
     pub covariance_method: Covariance,
     /// Fitted k-class weight after any Fuller adjustment.
     pub kappa: f64,
-    /// Observations less the structural rank.
+    /// Structural residual degrees of freedom after all fitted regressors and any intercept.
     pub residual_df: usize,
     /// Rank of the full instrument space including controls and any intercept.
     pub instrument_rank: usize,
@@ -421,13 +433,50 @@ fn overidentification(sample: &Sample, errors: &[f64], df: usize) -> Result<Opti
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned finite outcome, control, treatment and instrument data,
-///   matrix labels, constant convention, kappa rule and covariance assumptions.
+/// * `spec` - Supply [`crate::KClassSpec`] with one finite outcome per observation
+///   and separate matrices for included controls, endogenous treatments and excluded
+///   instruments. Flatten each by observation in its own label order. Omit the
+///   automatic intercept and use an empty control matrix when appropriate. Choose
+///   fixed kappa, LIML or Fuller. Supply a cluster identifier for every row only with
+///   CR0 or CR1 covariance.
+///
+/// # Returns
+///
+/// The fitted kappa, structural coefficients and covariance conditional on
+/// kappa, residuals and per-treatment relevance tests. Joint Cragg–Donald
+/// and Sargan diagnostics may be absent even when estimation succeeds.
+/// For inference on a single effect see [`crate::anderson_rubin_set()`].
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{k_class, Covariance, KClassMethod, KClassSpec};
+///
+/// let fit = k_class(&KClassSpec {
+///     y: vec![-4., -2., 0., 2., 4., 6., 8., 10.],
+///     controls: vec![], control_names: vec![],
+///     treatments: vec![-3., -3., -1., -1., 1., 1., 3., 3.],
+///     treatment_names: vec!["dose".into()],
+///     instruments: vec![-1., -1., -1., -1., 1., 1., 1., 1.],
+///     instrument_names: vec!["offer".into()],
+///     intercept: true, method: KClassMethod::Fixed { kappa: 1. },
+///     covariance: Covariance::Classical, clusters: None,
+/// })?;
+/// assert!(fit.sargan.is_none()); // Exactly identified.
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid shapes or labels, underidentification, rank-deficient
 /// designs, invalid covariance settings and numerically unresolved solves.
+///
+/// # References
+///
+/// Fuller (1977), [Some Properties of a Modification of the Limited
+/// Information Estimator](https://doi.org/10.2307/1912683) motivates the
+/// finite-sample adjustment. See also the [k-class and LIML formulas](https://bashtage.github.io/linearmodels/iv/mathematical-formula.html)
+/// for the unadjusted estimator.
 pub fn k_class(spec: &KClassSpec) -> Result<KClassFit> {
     let sample = spec.sample()?;
     let p = spec.control_names.len();

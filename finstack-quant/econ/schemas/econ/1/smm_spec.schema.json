@@ -2,11 +2,11 @@
   "$defs": {
     "MomentSpec": {
       "additionalProperties": false,
-      "description": "Observed contributions and estimation controls for smooth moment models.",
+      "description": "Observed contributions and estimation controls for smooth moment models.\n\nFor `p` parameters, `q` moments and `n` observations, use 1 to 32 parameters, `p` to\n128 moments and more than `p` observations. Each row in `observed` has `q` entries.\nApply the same units and ordering in the callback.",
       "properties": {
         "bandwidth": {
           "default": 0,
-          "description": "Number of positive Bartlett lags, zero by default for independent observations.",
+          "description": "Number of positive Bartlett lags, strictly below `n`. Zero uses only\ncontemporaneous products.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -27,7 +27,7 @@
           "type": "boolean"
         },
         "initial": {
-          "description": "Finite starting coefficients strictly inside any bounds.",
+          "description": "One finite starting coefficient per parameter in model units, strictly inside its\nbounds. Optimal weighting uses this vector as the consistent pilot.",
           "items": {
             "format": "double",
             "type": "number"
@@ -42,7 +42,7 @@
           "type": "array"
         },
         "observed": {
-          "description": "Finite observed contributions, one row per consecutive period, oldest first.",
+          "description": "An `n` by `q` matrix of finite contributions in `moments` order, one row per\nconsecutive period, oldest first. Limit the matrix to one million entries.",
           "items": {
             "items": {
               "format": "double",
@@ -60,7 +60,7 @@
           "type": "array"
         },
         "weight": {
-          "description": "Square symmetric positive definite matrix, required only for supplied weighting.",
+          "description": "Symmetric positive definite `q` by `q` matrix in moment order. Supply only for\n`MomentWeighting::Supplied`, which requires it.",
           "items": {
             "items": {
               "format": "double",
@@ -88,7 +88,7 @@
       "type": "object"
     },
     "MomentWeighting": {
-      "description": "Weight applied to the mean discrepancy vector.",
+      "description": "Weight applied to the mean discrepancy vector.\n\nThe identity and supplied choices fix the weight independently of the sample. The\nremaining choices estimate the inverse long-run covariance and can support the\noveridentification test.",
       "oneOf": [
         {
           "const": "identity",
@@ -124,7 +124,7 @@
     },
     "ParameterBound": {
       "additionalProperties": false,
-      "description": "Open interval for one parameter, in model units.",
+      "description": "Open interval for one parameter, in model units.\n\nUse finite endpoints where specified and place the initial value strictly inside the\ninterval. Omit both endpoints to leave this parameter unconstrained.",
       "properties": {
         "lower": {
           "description": "Strict lower limit, omitted for no lower limit.",
@@ -191,13 +191,13 @@
   ],
   "properties": {
     "burn_in": {
-      "description": "Additional leading periods simulated and discarded before averaging.",
+      "description": "Number of additional leading periods passed to the simulator and discarded before\naveraging. Use zero to retain the whole path.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "innovations": {
-      "description": "Fixed finite innovations, one per period including burn-in, instead of a seed.",
+      "description": "Fixed finite path in chronological order with `burn_in + simulation_length`\nvalues. Omit when `seed` supplies the path.",
       "items": {
         "format": "double",
         "type": "number"
@@ -212,7 +212,7 @@
       "description": "Observations, transforms and either identity or two-step weighting."
     },
     "seed": {
-      "description": "PCG64 stream-zero standard normal seed, mutually exclusive with innovations.",
+      "description": "PCG64 stream-zero seed for standard normal innovations. Required when\n`innovations` is absent and omitted for an explicit path.",
       "format": "uint32",
       "minimum": 0,
       "type": [

@@ -2,7 +2,7 @@
   "$defs": {
     "BootstrapFit": {
       "additionalProperties": false,
-      "description": "Bootstrap inference for every coefficient, flattened in quantile then coefficient order.\n\nUncertainty is absent if fewer than two draws succeed or more than 5% fail.\nIntervals are pointwise. They do not provide simultaneous coverage across terms.",
+      "description": "Bootstrap uncertainty for one complete set of regression coefficients.\n\nHuber vectors follow the single coefficient order in `RobustFit.names`.\nQuantile vectors list every coefficient for the first probability, then\nevery coefficient for the next, in the order of `QuantileFit.quantiles`.\n\nUncertainty is absent if fewer than two draws succeed or more than 5% fail.\nIntervals are pointwise. They do not provide simultaneous coverage across terms.",
       "properties": {
         "cluster_count": {
           "description": "Distinct resampling groups, absent for independent rows.",
@@ -20,12 +20,12 @@
           "type": "integer"
         },
         "level": {
-          "description": "Requested central coverage probability.",
+          "description": "Central coverage fraction for each supported coefficient interval.",
           "format": "double",
           "type": "number"
         },
         "lower": {
-          "description": "Lower interpolated percentiles in coefficient units.",
+          "description": "Interpolated lower percentile for each term, absent with the standard errors.",
           "items": {
             "format": "double",
             "type": "number"
@@ -48,7 +48,7 @@
           "type": "integer"
         },
         "std_errors": {
-          "description": "Sample deviations of successful estimates, in coefficient units.",
+          "description": "Sample standard deviations over successful draws in coefficient units. Absent\nwhen too few draws succeed or the failure rate exceeds 5%.",
           "items": {
             "format": "double",
             "type": "number"
@@ -66,7 +66,7 @@
           "type": "array"
         },
         "upper": {
-          "description": "Upper interpolated percentiles in coefficient units.",
+          "description": "Interpolated upper percentile for each term, absent with the standard errors.",
           "items": {
             "format": "double",
             "type": "number"
@@ -96,7 +96,7 @@
     },
     "QuantileFit": {
       "additionalProperties": false,
-      "description": "Results ordered by increasing requested probability. Fits are unconstrained across quantiles.",
+      "description": "Results ordered by increasing requested probability. Fits are unconstrained across quantiles.\n\nThe first matrix axis indexes `quantiles`. The second indexes `names` for\ncoefficients and training rows for fitted values and residuals. Check `crossings`\nbefore interpreting different fits as ordered distribution points.",
       "properties": {
         "coefficients": {
           "description": "Coefficients in original units, by quantile then term.",
@@ -204,7 +204,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional bootstrap summaries flattened in quantile-major, then coefficient order."
+          "description": "Absent unless resampling was requested. Summaries list all terms for the first\nprobability, then all terms for the next. Draw statuses survive failed inference."
         }
       },
       "required": [
@@ -250,7 +250,7 @@
           "type": "array"
         },
         "irf": {
-          "description": "Unit structural shock responses by horizon from zero, response and shock.",
+          "description": "Flat unit-shock responses from impact through the final horizon,\nthen by response, with shock varying fastest.",
           "items": {
             "format": "double",
             "type": "number"
@@ -478,7 +478,7 @@
       "type": "integer"
     },
     "names": {
-      "description": "Series and structural shock order.",
+      "description": "Input labels indexing equations and both response and shock dimensions.",
       "items": {
         "type": "string"
       },

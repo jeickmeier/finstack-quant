@@ -146,7 +146,7 @@
     },
     "policy": {
       "$ref": "#/$defs/AttentionPolicy",
-      "description": "Solution on the original menu."
+      "description": "Policy and optimality checks retaining every original choice column."
     }
   },
   "required": [

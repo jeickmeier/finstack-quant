@@ -15,7 +15,7 @@
         },
         "family": {
           "$ref": "#/$defs/VineFamily",
-          "description": "Selected or caller-specified family."
+          "description": "Copula used for this conditional root–child pair, including any rotation."
         },
         "log_likelihood": {
           "description": "Sum of log copula densities on the training prefix.",
@@ -44,12 +44,12 @@
       "oneOf": [
         {
           "const": "independence",
-          "description": "Independent uniforms, no fitted parameter.",
+          "description": "Independent uniforms. Conditioning leaves the child probability unchanged and adds no\nparameter to the AIC penalty.",
           "type": "string"
         },
         {
           "const": "gaussian",
-          "description": "Gaussian copula with fitted correlation.",
+          "description": "Gaussian copula with a fitted correlation between the two normal scores.",
           "type": "string"
         },
         {
@@ -59,47 +59,47 @@
         },
         {
           "const": "clayton",
-          "description": "Lower-tail Clayton.",
+          "description": "Clayton dependence concentrated in joint low observations.",
           "type": "string"
         },
         {
           "const": "clayton90",
-          "description": "Clayton with reflected root.",
+          "description": "Clayton rotated 90 degrees, coupling high roots with low children.",
           "type": "string"
         },
         {
           "const": "clayton180",
-          "description": "Survival Clayton with both margins reflected.",
+          "description": "Clayton rotated 180 degrees, concentrating dependence in the upper tail.",
           "type": "string"
         },
         {
           "const": "clayton270",
-          "description": "Clayton with reflected child.",
+          "description": "Clayton rotated 270 degrees, coupling low roots with high children.",
           "type": "string"
         },
         {
           "const": "gumbel",
-          "description": "Upper-tail Gumbel.",
+          "description": "Gumbel dependence concentrated in joint high observations.",
           "type": "string"
         },
         {
           "const": "gumbel90",
-          "description": "Gumbel with reflected root.",
+          "description": "Gumbel rotated 90 degrees, coupling low roots with high children.",
           "type": "string"
         },
         {
           "const": "gumbel180",
-          "description": "Survival Gumbel with both margins reflected.",
+          "description": "Gumbel rotated 180 degrees, concentrating dependence in the lower tail.",
           "type": "string"
         },
         {
           "const": "gumbel270",
-          "description": "Gumbel with reflected child.",
+          "description": "Gumbel rotated 270 degrees, coupling high roots with low children.",
           "type": "string"
         },
         {
           "const": "frank",
-          "description": "Frank with signed dependence parameter.",
+          "description": "Frank copula with a signed parameter for positive or negative association without\nrotating either margin.",
           "type": "string"
         }
       ]
@@ -187,7 +187,7 @@
       ]
     },
     "training": {
-      "description": "Number of formation rows.",
+      "description": "Length of the frozen training prefix, also the zero-based index of the first scored row.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

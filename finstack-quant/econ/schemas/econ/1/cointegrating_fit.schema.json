@@ -116,7 +116,7 @@
       "type": "array"
     },
     "dynamics": {
-      "description": "DOLS difference coefficients from furthest lag to furthest lead, in regressor order.",
+      "description": "DOLS difference coefficients from furthest lag through current change to furthest lead,\nin regressor order within each block. Empty for FMOLS and CCR.",
       "items": {
         "format": "double",
         "type": "number"
@@ -139,7 +139,7 @@
       "description": "Estimator applied after aligning the sample."
     },
     "n_obs": {
-      "description": "Number of response rows retained.",
+      "description": "Number of original response levels used in the final fit, after trimming for differences\nand any DOLS lags or leads.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

@@ -71,6 +71,12 @@ test('econ: forecast tables give errors and scores against the first release', (
   // Errors are forecast minus actual: 101 - 100 and 110 - 100.
   const errors = econ.forecastErrorsTable(evaluation);
   assert.deepEqual(column(errors, 'model'), ['challenger', 'management']);
+  assert.deepEqual(column(errors, 'schedule'), ['q3', 'q3']);
+  assert.deepEqual(column(errors, 'issued'), [178, 179]);
+  assert.deepEqual(column(errors, 'prediction'), [101, 110]);
+  assert.deepEqual(column(errors, 'actual'), ['initial', 'initial']);
+  assert.deepEqual(column(errors, 'actual_available'), [280, 280]);
+  assert.deepEqual(column(errors, 'actual_value'), [100, 100]);
   assert.deepEqual(column(errors, 'error'), [1, 10]);
   assert.deepEqual(column(econ.forecastScoresTable(evaluation), 'mae'), [1, 10]);
 });
@@ -819,6 +825,67 @@ test('econ: predictiveTable lists walk-forward forecasts', () => {
   assert.deepEqual(column(table, 'actual'), [0.03]);
 });
 
+test('econ: logitTable preserves fitted terms, Fisher errors and ridge omissions', () => {
+  // Saturated binomial log odds and inverse Fisher errors for two groups of four.
+  const x = [0, 0, 0, 0, 1, 1, 1, 1];
+  const y = [0, 0, 0, 1, 0, 1, 1, 1];
+  const spec = { names: ['signal'], intercept: true };
+  const fit = econ.logit(x, y, spec);
+  const table = econ.logitTable(fit);
+  assert.deepEqual(columnNames(table), ['term', 'estimate', 'std_error']);
+  assert.deepEqual(column(table, 'term'), ['intercept', 'signal']);
+  const estimates = column(table, 'estimate');
+  const errors = column(table, 'std_error');
+  assert.ok(Math.abs(estimates[0] - -1.0986122886681098) < 1e-10);
+  assert.ok(Math.abs(estimates[1] - 2.1972245773362196) < 1e-10);
+  assert.ok(Math.abs(errors[0] - 1.1547005383792515) < 1e-10);
+  assert.ok(Math.abs(errors[1] - 1.632993161855452) < 1e-10);
+  const penalized = econ.logit(x, y, { ...spec, ridge: 1 });
+  assert.deepEqual(column(econ.logitTable(penalized), 'std_error'), [null, null]);
+  const constant = econ.logit([], [0, 1, 1, 1], { names: [], intercept: true, ridge: 1 });
+  assert.ok(
+    Math.abs(column(econ.logitTable(constant), 'std_error')[0] - 1.1547005383792517) < 1e-10
+  );
+  assert.throws(() => econ.logitTable({ ...fit, std_errors: null }), /inconsistent logit fit/);
+  assert.throws(() => econ.logitTable({ ...fit, names: ['signal'] }), /named term/);
+});
+
+test('econ: robustTable keeps coefficient order and optional bootstrap summaries', () => {
+  // Each cluster has symmetric residuals of ±1 about y = 2 + 3x.
+  const x = [0, 0, 1, 1, 0, 0, 1, 1];
+  const y = [1, 3, 4, 6, 1, 3, 4, 6];
+  const spec = { names: ['x'], intercept: true };
+  const plain = econ.robustTable(econ.robust(x, y, spec));
+  assert.deepEqual(columnNames(plain), ['term', 'estimate', 'std_error', 'lower', 'upper']);
+  assert.deepEqual(column(plain, 'term'), ['intercept', 'x']);
+  assert.ok(Math.abs(column(plain, 'estimate')[0] - 2) < 1e-10);
+  assert.ok(Math.abs(column(plain, 'estimate')[1] - 3) < 1e-10);
+  for (const name of ['std_error', 'lower', 'upper']) {
+    assert.deepEqual(column(plain, name), [null, null]);
+  }
+  const fit = econ.robust(x, y, {
+    ...spec,
+    bootstrap: { seed: 42, replications: 8, clusters: [1, 1, 1, 1, 2, 2, 2, 2] },
+  });
+  const table = econ.robustTable(fit);
+  for (const error of column(table, 'std_error')) {
+    assert.ok(error !== null && Math.abs(error) < 1e-10);
+  }
+  for (const name of ['lower', 'upper']) {
+    const values = column(table, name);
+    assert.ok(Math.abs(values[0] - 2) < 1e-10);
+    assert.ok(Math.abs(values[1] - 3) < 1e-10);
+  }
+  assert.throws(
+    () => econ.robustTable({ ...fit, uncertainty: { ...fit.uncertainty, lower: [2] } }),
+    /rows/
+  );
+  assert.throws(
+    () => econ.robustTable({ ...fit, uncertainty: { ...fit.uncertainty, upper: null } }),
+    /present together/
+  );
+});
+
 test('econ: quantileTable pairs bootstrap standard errors with terms', () => {
   // Independent grouped quantiles and NumPy PCG64 draws in golden/2026-12-30-shared.md.
   const fit = econ.quantile([0, 1, 0, 1, 0, 1, 0, 1, 0, 1], [0, 2, 1, 4, 2, 8, 3, 15, 4, 19], {
@@ -1117,11 +1184,11 @@ test('econ: riskReplayTable preserves the actual column', () => {
   );
 });
 
-test('econ: all 43 table exports reject non-plain-object inputs with invalid_type', () => {
+test('econ: all 45 table exports reject non-plain-object inputs with invalid_type', () => {
   const tableExports = Object.keys(econ)
     .filter((key) => key.endsWith('Table'))
     .sort();
-  assert.equal(tableExports.length, 43);
+  assert.equal(tableExports.length, 45);
   for (const name of tableExports) {
     for (const badInput of ['{}', [], new Float64Array([1]), 1]) {
       assert.throws(

@@ -1,3 +1,7 @@
+//! Score signed lower-tail forecasts on matched dates. Replays can pass
+//! a sparse subset of their original calendar. Preserve the period keys
+//! so a missing submission cannot create a new adjacent transition.
+
 use crate::{
     HacKernel, check_work, check_workspace, regression::inference::quadratic,
     series::correlogram::long_run,
@@ -72,6 +76,10 @@ impl RiskTest {
 }
 
 /// VaR breach frequency, clustering, severity and joint ES calibration.
+///
+/// Tests report availability separately. In particular, joint calibration
+/// requires ES, both breach states, at least three matched dates, more dates
+/// than the bandwidth and usable score covariance.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RiskBacktest {
@@ -129,23 +137,64 @@ pub(super) fn check_forecast(var: f64, es: Option<f64>) -> Result<()> {
 /// A breach requires a strictly lower realization. Tests assume continuous
 /// outcomes at the forecast quantile. Inspect ties and expected breach counts
 /// before interpreting the asymptotic probabilities, especially in small tails.
+/// Coverage uses likelihood ratios. Joint calibration uses the two-sided
+/// simple test with the selected Bartlett bandwidth.
 /// Prepared forecasts must have been frozen before each period. Use
 /// [`crate::risk_replay()`] for a dated history with explicit issue periods.
 ///
 /// # Arguments
 ///
-/// * `actual` - Nonempty finite outcomes on consecutive nonoverlapping
-///   periods, oldest first, in signed decimal returns or common currency P&L.
-/// * `var` - One finite lower quantile per outcome, aligned with `actual` in
-///   the same signed units. Losses have negative signs.
-/// * `es` - One finite lower-tail expectation per outcome, at or below
-///   the paired `var`. Omit to skip joint calibration.
-/// * `spec` - Common tail confidence and Bartlett bandwidth for calibration.
+/// * `actual` - A nonempty sequence of finite, realized outcomes for consecutive
+///   nonoverlapping periods, oldest first. Use signed decimal returns
+///   or P&L in one currency. Losses are negative.
+/// * `var` - One finite lower quantile frozen before each corresponding
+///   `actual` period, using the same signed units. At confidence 0.99
+///   supply the 1% quantile. Only strictly lower outcomes breach it.
+/// * `es` - Optional lower-tail expected outcome for each period, in the same
+///   order and signed units. Every entry must be finite and no larger than
+///   the paired `var`. Pass `None` for VaR-only testing.
+/// * `spec` - [`crate::RiskSpec`] sets common confidence strictly between 0.5
+///   and 1. The Bartlett bandwidth is a lag count below the sample size.
+///   Zero uses only same-period scores for joint calibration.
+///
+/// # Returns
+///
+/// Breach and tie counts, adjacent transitions, conditional severity and
+/// separate coverage and calibration tests. A test can have an `unavailable`
+/// reason while the other results remain usable. Omitting ES leaves joint
+/// calibration unavailable.
 ///
 /// # Errors
 ///
 /// Rejects invalid settings, unmatched or nonfinite values, inverted tail
 /// forecasts, excessive work or workspace and unrepresentable statistics.
+///
+/// # Examples
+///
+/// Inspect the availability of tests for a short VaR-only history.
+///
+/// ```
+/// use finstack_quant_econ::{RiskSpec, risk_backtest};
+///
+/// let actual = [-0.01, 0.008, -0.025, 0.004];
+/// let var = [-0.015, -0.015, -0.020, -0.018];
+/// let result = risk_backtest(&actual, &var, None, &RiskSpec {
+///     confidence: 0.95,
+///     bandwidth: 0,
+/// })?;
+/// assert_eq!(result.n_obs, 4);
+/// assert!(result.joint_calibration.unavailable.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Kupiec (1995), [Techniques for Verifying the Accuracy of Risk Measurement Models](https://doi.org/10.3905/jod.1995.407942).
+///   Unconditional coverage measures the frequency of breaches.
+/// * Christoffersen (1998), [Evaluating Interval Forecasts](https://doi.org/10.2307/2527341).
+///   The independence and conditional coverage tests use consecutive outcomes.
+/// * Nolde and Ziegel (2017), [Elicitability and backtesting: Perspectives for banking regulation](https://doi.org/10.1214/17-AOAS1041).
+///   Joint calibration uses the signed VaR and expected shortfall scores.
 pub fn risk_backtest(
     actual: &[f64],
     var: &[f64],

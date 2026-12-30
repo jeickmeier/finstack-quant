@@ -1,4 +1,7 @@
 //! Quantile-specific interactive regressions, model comparison and growth risk.
+//!
+//! Each probability has its own score and loading spaces. Compare projectors
+//! across probabilities to avoid interpreting sign changes as economic shifts.
 use super::{
     common::*,
     inference,
@@ -227,15 +230,58 @@ fn growth(
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete chronological panel, rank, optional shared regressors,
-///   interior quantile grid, residual kernel scale, estimation tolerances,
-///   optional circular block test and growth forecast settings.
+/// * `spec` - [`crate::QuantileFactorsSpec`] supplies a complete unscaled
+///   date-by-series panel and increasing probabilities in `(0, 1)`. Optional shared
+///   regressors add a third axis per cell. Choose a positive bandwidth in residual
+///   units for inference and any smoothed objective, a sweep limit and a stopping
+///   tolerance. A block test compares the endpoint probabilities. Growth settings pair
+///   a separate aligned target with earlier factors.
+///
+/// # Returns
+///
+/// One fit and unsmoothed mean check loss per probability. Inspect `converged`
+/// on each fit and the count of adjacent crossings. A growth forecast can
+/// retain its raw quantiles while withholding both tail summaries if they
+/// cross and rearrangement is disabled.
 ///
 /// # Errors
 ///
 /// Rejects unsupported dimensions, rank loss, nonfinite inputs, invalid
 /// options, failed conditional fits and excessive work. A block test requires
 /// all endpoint estimates and bootstrap fits to converge.
+///
+/// # References
+///
+/// Chen, Dolado and Gonzalo (2021), [Quantile Factor Models](https://doi.org/10.3982/ECTA15746),
+/// motivate alternating regressions on scores and loadings. Smoothing,
+/// common panel regressors and direct growth forecasts are optional here.
+///
+/// # Examples
+///
+/// Estimate one median factor with a Gaussian convolution of check loss.
+///
+/// ```
+/// use finstack_quant_econ::{FactorPanelData, FactorQuantileSolver, FactorSmoothingKernel,
+///     QuantileFactorsSpec, quantile_factors};
+///
+/// let result = quantile_factors(&QuantileFactorsSpec {
+///     panel: FactorPanelData {
+///         names: vec!["x".into(), "y".into(), "z".into()],
+///         values: vec![
+///             vec![-3., -6., -9.], vec![-2., -4., -6.], vec![-1., -2., -3.],
+///             vec![1., 2., 3.], vec![2., 4., 6.], vec![3., 6., 9.],
+///         ],
+///         rank: 1,
+///     },
+///     quantiles: vec![0.5],
+///     solver: FactorQuantileSolver::Smooth { kernel: FactorSmoothingKernel::Gaussian },
+///     iterations: 10, tolerance: 1e-6, bandwidth: 0.5, hac_lags: 0,
+///     covariates: None, block_test: None, growth: None,
+/// })?;
+/// assert_eq!(result.fits.len(), 1);
+/// assert_eq!(result.fits[0].factors.len(), 6);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn quantile_factors(spec: &QuantileFactorsSpec) -> Result<QuantileFactorsFit> {
     let x = panel(&spec.panel)?;
     let shared = validate(spec, &x)?;

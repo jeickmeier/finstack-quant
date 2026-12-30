@@ -32,7 +32,7 @@
     },
     "ShockPair": {
       "additionalProperties": false,
-      "description": "Pairwise dependence diagnostics on marginally standardized shocks.",
+      "description": "Pairwise dependence diagnostics on marginally standardized shocks.\n\nThe three measures describe one pair without separate permutation\nprobabilities. Inspect them alongside the joint tests because dependence\ncan involve three or more components.",
       "properties": {
         "cramer_von_mises": {
           "description": "Mean squared joint versus product empirical CDF discrepancy.",
@@ -40,12 +40,12 @@
           "type": "number"
         },
         "distance_covariance": {
-          "description": "Biased squared distance covariance.",
+          "description": "Biased squared distance covariance between the two standardized shocks.",
           "format": "double",
           "type": "number"
         },
         "first": {
-          "description": "First zero-based column.",
+          "description": "Lower zero-based component index in the supplied shock order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -56,7 +56,7 @@
           "type": "number"
         },
         "second": {
-          "description": "Second zero-based column.",
+          "description": "Higher zero-based component index in the supplied shock order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -73,7 +73,7 @@
     },
     "ShockStatistic": {
       "additionalProperties": false,
-      "description": "Permutation reference conditional on the supplied component observations.",
+      "description": "Permutation reference conditional on the supplied component observations.\n\nTies count toward the upper tail. The observed assignment is included\nonce in the probability calculation, so a finite permutation run cannot\nreport a zero probability.",
       "properties": {
         "exceedances": {
           "description": "Permuted draws at least as extreme as the observed statistic.",
@@ -82,7 +82,7 @@
           "type": "integer"
         },
         "p_value": {
-          "description": "Plus-one upper-tail probability including ties.",
+          "description": "Upper-tail probability counting ties and the observed assignment once.",
           "format": "double",
           "type": "number"
         },
@@ -175,7 +175,7 @@
       "description": "Joint dHSIC using a unit-bandwidth Gaussian kernel on each standardized component."
     },
     "n_obs": {
-      "description": "Number of complete dates.",
+      "description": "Number of complete shock rows used in every test.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -195,7 +195,7 @@
       "type": "array"
     },
     "pairs": {
-      "description": "Pairwise statistics in lexicographic order.",
+      "description": "One descriptive row per unordered pair in lexicographic column order.",
       "items": {
         "$ref": "#/$defs/ShockPair"
       },

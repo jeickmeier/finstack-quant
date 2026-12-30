@@ -1,4 +1,7 @@
 //! Nonlinear pair formation and frozen out-of-sample regression.
+//!
+//! Distance correlation screens pairs without a target direction. Kernel regression instead
+//! treats the last column as the target and learns the hedge from a prefix of the panel.
 
 use super::{dimensions, score, spread_scale};
 use crate::{check_work, check_workspace, checks::ensure_finite_computation, scale::scaled_levels};
@@ -14,7 +17,7 @@ use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Formation dependence and single-linkage groups.
+/// Pairwise dependence and connected groups inferred from the same formation sample.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ClusterFit {
@@ -48,7 +51,7 @@ fn distances(values: &[f64]) -> Result<Vec<f64>> {
     Ok(out)
 }
 
-/// Group related securities by [distance correlation](https://doi.org/10.1214/009053607000000505).
+/// Group related securities by distance correlation.
 ///
 /// Connect any pair at or above the cutoff and return connected components.
 /// A chain can connect weakly related endpoints. Dependence is unsigned
@@ -56,15 +59,42 @@ fn distances(values: &[f64]) -> Result<Vec<f64>> {
 ///
 /// # Arguments
 ///
-/// * `x` - At least four aligned formation rows of finite observations, flattened
-///   row first, in fixed units per column. Use returns for a return similarity screen.
-/// * `names` - Unique, nonempty column labels for two or more securities.
-/// * `cutoff` - Inclusive distance correlation threshold in `[0, 1]`.
+/// * `x` - Aligned panel flattened by row with at least four complete observations of every
+///   security. Use finite values in fixed units and allow variation in each column. Supply
+///   returns to screen return dependence or levels to screen level dependence.
+/// * `names` - At least two nonblank security labels, unique after trimming. The order sets
+///   the width of each row and maps the returned group labels to securities.
+/// * `cutoff` - Minimum distance correlation needed to connect two securities, inclusive and
+///   in `[0, 1]`. Securities linked through intermediate names can share a group even when
+///   their direct correlation falls below this threshold.
+///
+/// # Returns
+///
+/// The square dependence matrix and one connected-component label per column. Labels start
+/// at zero and follow first appearance in input order.
 ///
 /// # Errors
 ///
 /// Rejects invalid inputs, constant columns, excessive quadratic memory or
 /// work and numerically unresolved dependence.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::pair_clusters;
+///
+/// let levels = [1., 2., 2., 4., 3., 5., 5., 2., 2., 7., 6., 8.];
+/// let clusters = pair_clusters(&levels, &["A".into(), "B".into()], 0.7)?;
+/// assert_eq!(clusters.labels.len(), 2);
+/// assert_eq!(clusters.dependence.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Székely, Rizzo and Bakirov (2007). [Measuring and Testing Dependence by Correlation of
+///   Distances](https://doi.org/10.1214/009053607000000505). Thresholding the sample measure
+///   and grouping connected securities is a separate screening choice.
 pub fn pair_clusters(x: &[f64], names: &[String], cutoff: f64) -> Result<ClusterFit> {
     let (n, k) = dimensions(x, names)?;
     if n < 4 || !(0.0..=1.).contains(&cutoff) {
@@ -127,19 +157,46 @@ pub fn pair_clusters(x: &[f64], names: &[String], cutoff: f64) -> Result<Cluster
 ///
 /// # Arguments
 ///
-/// * `x` - Aligned finite rows flattened in chronological order. The last column
-///   is the target in fixed units. Earlier columns are contemporaneous predictors.
-/// * `names` - Unique column names in panel order, target last, at least two.
-/// * `training` - Number of training rows, at least two, leaving one or more later rows.
-/// * `bandwidth` - Positive Gaussian length scale after population standardization
-///   of each predictor on training rows only.
-/// * `penalty` - Positive diagonal ridge added to the kernel matrix for a summed
-///   squared error objective. The intercept is unpenalized.
+/// * `x` - Finite panel flattened oldest row first with one column per name. The last column
+///   is the dependent level in the desired residual units. All preceding columns are
+///   contemporaneous predictors, each with positive training dispersion.
+/// * `names` - Nonblank column labels, unique after trimming, with at least one predictor
+///   followed by the target. Their count defines the row width of `x`.
+/// * `training` - Number of leading rows used to fit predictor scales and the regression.
+///   Supply at least two and leave at least one later row for scoring.
+/// * `bandwidth` - Finite positive Gaussian length scale in population-standardized
+///   predictor units. Increasing it makes the kernel decay more slowly with distance from a
+///   training observation.
+/// * `penalty` - Finite positive ridge added to the kernel diagonal for a summed squared
+///   error objective. A larger value penalizes the fitted nonlinear component more strongly.
+///   The intercept remains unpenalized.
+///
+/// # Returns
+///
+/// One signed error in target units per holdout row, starting at zero-based row `training`.
+/// Positive values indicate a target above its contemporaneous fitted value.
 ///
 /// # Errors
 ///
 /// Rejects invalid shapes, constant training predictors, excessive work,
 /// and unresolved numerical solves or predictions.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::kernel_residuals;
+///
+/// let panel = [1., 2., 2., 4., 3., 8., 2.5, 5., 3.5, 9.];
+/// let errors = kernel_residuals(&panel, &["factor".into(), "target".into()], 3, 1., 0.1)?;
+/// assert_eq!(errors.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Saunders, Gammerman and Vovk (1998). [Ridge Regression Learning Algorithm in Dual
+///   Variables](https://eprints.soton.ac.uk/258942/1/Dualrr_ICML98.pdf). The Gaussian kernel
+///   fit here also includes an unpenalized intercept.
 pub fn kernel_residuals(
     x: &[f64],
     names: &[String],

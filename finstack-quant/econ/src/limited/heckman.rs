@@ -1,4 +1,9 @@
 //! Normal sample selection by generated-regressor correction or full likelihood.
+//!
+//! Outcome presence defines the observed selection indicator. The probit
+//! uses the full sample. The selected sample identifies the outcome equation
+//! and, in the two-step estimator, the inverse Mills ratio coefficient.
+
 use super::common::{Design, budget, inverse_information, log_phi, observed};
 use crate::regression::require_score_overlap;
 use crate::{check_finite, optimize::minimize_checked, scale::Standardized, with_intercept_name};
@@ -26,6 +31,10 @@ pub enum HeckmanMethod {
 }
 
 /// Observed sample with selection identified by the presence of an outcome.
+///
+/// Keep both designs aligned to the complete sample, including rows with
+/// `None` outcomes. Require at least one such row, a varying selection
+/// predictor and more than `names.len() + 2` selected observations.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HeckmanSpec {
@@ -33,13 +42,13 @@ pub struct HeckmanSpec {
     pub y: Vec<Option<f64>>,
     /// Finite outcome design on all rows, excluding the implicit constant.
     pub x: Vec<Vec<f64>>,
-    /// Outcome slope labels.
+    /// Labels indexing the outcome design columns, excluding the implicit intercept.
     pub names: Vec<String>,
     /// Probit design on all rows, excluding the implicit constant.
     pub selection: Vec<Vec<f64>>,
-    /// Selection slope labels.
+    /// Labels indexing the probit design columns, excluding the implicit intercept.
     pub selection_names: Vec<String>,
-    /// Correction or likelihood estimator.
+    /// Choose two-step covariance correction or joint likelihood estimation.
     pub method: HeckmanMethod,
 }
 
@@ -47,19 +56,19 @@ pub struct HeckmanSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HeckmanFit {
-    /// Estimator used.
+    /// Fitted estimator determining the covariance and likelihood conventions.
     pub method: HeckmanMethod,
-    /// Number of observed outcomes.
+    /// Rows with an observed outcome entering the selected regression.
     pub selected: usize,
-    /// Outcome coefficient labels, intercept first.
+    /// Outcome coefficient labels indexing both covariance axes, with intercept first.
     pub names: Vec<String>,
     /// Latent outcome regression in original units.
     pub coefficients: Vec<f64>,
     /// Corrected two-step or joint observed-information covariance for outcome coefficients.
     pub covariance: Vec<Vec<f64>>,
-    /// Selection coefficient labels, intercept first.
+    /// Probit coefficient labels indexing both selection covariance axes, with intercept first.
     pub selection_names: Vec<String>,
-    /// Selection probit coefficients.
+    /// Probit coefficients in `selection_names` order, on the unit-normal latent scale.
     pub selection_coefficients: Vec<f64>,
     /// Probit or joint covariance of the selection coefficients.
     pub selection_covariance: Vec<Vec<f64>>,
@@ -171,13 +180,30 @@ impl Sample {
 /// Fit correlated normal outcome and selection equations.
 ///
 /// # Arguments
-/// * `spec` - Full-sample probit and outcome designs with implicit intercepts.
-///   Each missing outcome identifies a nonselected row. The two-step estimator
-///   requires variation in the inverse Mills ratio beyond the outcome regressors.
+///
+/// * `spec` - Give [`crate::HeckmanSpec`] a finite outcome design and a finite
+///   selection design in their respective label orders. Keep one row in both designs
+///   for every observation and omit both intercepts. Use `None` for each unobserved
+///   outcome to identify nonselection. Choose joint estimation or the two-step
+///   correction, which needs variation in the inverse Mills ratio beyond the selected
+///   outcome regressors.
+///
+/// # Returns
+///
+/// Separate outcome and selection coefficient vectors and covariance
+/// blocks in original units, plus the latent disturbance scale, correlation
+/// and selection adjustment. Only the joint estimator reports log likelihood.
 ///
 /// # Errors
 /// Rejects degenerate selection, rank-deficient designs, invalid variance or
 /// correlation, and estimation or information matrix failures.
+///
+/// # References
+///
+/// Heckman (1979), [Sample Selection Bias as a Specification
+/// Error](https://www.jstor.org/stable/1912352) describes the two-step
+/// selection correction. The joint alternative estimates the outcome and
+/// selection likelihood together.
 pub fn heckman(spec: &HeckmanSpec) -> Result<HeckmanFit> {
     let n = spec.y.len();
     let m = spec.selection_names.len() + 1;

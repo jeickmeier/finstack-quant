@@ -1,4 +1,10 @@
 //! A borrower remains under observation when one of its facilities exits.
+//!
+//! Freeze the last verified grade and opening exposure before projecting.
+//! Default is shared across the borrower and loan paths. Refinancing and
+//! prepayment compete conditional on survival. See the Bank of England's
+//! [ordered rating model](https://www.bankofengland.co.uk/working-paper/2001/stability-of-ratings-transitions)
+//! and the R survival package's [competing risks guide](https://stat.ethz.ch/R-manual/R-devel/library/survival/doc/compete.pdf).
 
 use super::{
     BTreeMap, FCF_UNIT, FIRST, Issuer, JUNIPER, Loan, REVIEW, Result, Study, Trace, econ, json,
@@ -327,6 +333,23 @@ fn project(
     ))
 }
 
+/// Project the credit cohort at the September review before scoring outcomes.
+///
+/// # Arguments
+///
+/// * `data` - Credit histories with dated grade observations and loan events.
+/// * `spec` - Focused archive whose first decision supplies the inclusive cutoff.
+/// * `run` - Frozen issuer cash flow forecasts by scenario and quarter.
+/// * `trace` - Optional trace of estimation, projection and scoring calls.
+///
+/// # Returns
+///
+/// Prints exclusions and selected projections, appending calls when tracing.
+///
+/// # Errors
+///
+/// Propagates failed required fits, missing projected exposures and invalid
+/// loan, rating or evaluation paths.
 pub(super) fn run(
     data: &Study,
     spec: &super::forecast::StudyArchive,
@@ -541,8 +564,25 @@ fn score(
     Ok(())
 }
 
-// BoxCo refinanced at the June close. Move only the July loan confirmation
-// across the September cutoff and require exactly that exposure to change.
+/// Check which BoxCo refinancing records qualify at the September cutoff.
+///
+/// # Arguments
+///
+/// * `issuer` - Mutable BoxCo fixture. The check changes the Q2 grade release
+///   and July loan confirmation in place.
+/// * `cutoff` - Last eligible day from 1970-01-01.
+///
+/// # Returns
+///
+/// Completes after checking both sides of the cutoff.
+///
+/// # Errors
+///
+/// Propagates a missing opening exposure when both records should be visible.
+///
+/// # Panics
+///
+/// Asserts the fixture identity, expected loan start and exclusion of late records.
 pub(super) fn check_opening(issuer: &mut Issuer, cutoff: i32) -> Result<()> {
     let i = usize::try_from(REVIEW - FIRST)?;
     assert_eq!(issuer.name, "BoxCo");

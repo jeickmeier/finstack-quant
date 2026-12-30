@@ -5493,6 +5493,7 @@
     "actual_available",
     "actual_id",
     "actual_row",
+    "actual_value",
     "errors",
     "exclusion",
     "first_actual_id",
@@ -5501,6 +5502,7 @@
     "horizon",
     "issued",
     "post_close",
+    "predictions",
     "reasons",
     "schedule",
     "schedule_row"

@@ -1,4 +1,9 @@
 //! VAR responses, finite forecast-error spectra, historical attribution and bands.
+//!
+//! [`crate::identify()`] selects a structural factor. [`crate::shocks()`]
+//! then evaluates structural and generalized paths on the same reduced
+//! form. Historical attribution requires a full history, while impulse
+//! and variance responses can use fixed parameters alone.
 
 mod accounting;
 mod inference;

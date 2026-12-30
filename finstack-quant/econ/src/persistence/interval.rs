@@ -1,4 +1,8 @@
 //! Candidate-specific bootstrap quantiles for the nonexplosive AR(1) model.
+//!
+//! Invert tests on signed persistence before mapping the accepted hull to decay times. Both
+//! unit-root boundaries imply unbounded magnitude half-life, and a hull spanning zero
+//! admits immediate decay.
 
 use super::statistics::centered;
 use crate::{
@@ -14,7 +18,7 @@ use finstack_quant_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Reproducible grid bootstrap settings.
+/// Draw count, seed and coverage for inversion of signed AR(1) persistence tests.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HalfLifeSpec {
@@ -44,7 +48,8 @@ impl HalfLifeSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HalfLifeInterval {
-    /// Number of observed one-step transitions.
+    /// Count of consecutive level pairs used to estimate persistence, one fewer than the input
+    /// level count.
     pub n_obs: usize,
     /// Unrestricted AR(1) persistence point estimate.
     pub phi: f64,
@@ -82,7 +87,7 @@ fn validate_half_life_input(y: &[f64], spec: &HalfLifeSpec) -> Result<usize> {
 
 /// Invert a grid of two-sided persistence tests and map the hull through |phi|.
 ///
-/// Follows [Hansen's grid-t approach](https://users.ssc.wisc.edu/~behansen/papers/restat_99.pdf)
+/// Follows Hansen’s grid-t approach
 /// with an intercept, iid innovations and a fixed demeaned initial condition.
 /// At each candidate from −1 through 1, resample the centered unrestricted
 /// innovations and compare the observed t statistic with the two bootstrap
@@ -92,16 +97,45 @@ fn validate_half_life_input(y: &[f64], spec: &HalfLifeSpec) -> Result<usize> {
 ///
 /// # Arguments
 ///
-/// * `y` - At least eight equally spaced finite levels, oldest first, without
-///   missing periods. Half-life is measured in those observation periods.
-/// * `spec` - Seed, replications per coefficient and two-sided coverage.
-///   Each tail must have resolution of at least one draw out of B + 1.
+/// * `y` - At least eight finite levels in common units, oldest first on a complete equally
+///   spaced grid. Their spacing defines the period for the fitted AR coefficient and all
+///   decay bounds.
+/// * `spec` - [`crate::HalfLifeSpec`] sets the reproducible innovation draws per candidate
+///   and equal-tail coverage. For `B` replications use positive coverage at most `1 − 2/(B +
+///   1)` so that both tails have at least one attainable draw.
+///
+/// # Returns
+///
+/// The unrestricted point estimate, accepted coefficient hull and corresponding decay
+/// interval in observation periods. Check `unbounded` before using the upper endpoint. The
+/// point estimate itself can be absent even when the confidence set contains stable
+/// coefficients.
 ///
 /// # Errors
 ///
 /// Rejects malformed observations or settings, degenerate regressions,
 /// excessive work, unresolved resamples exceeding 5% of draws and an empty
 /// confidence set.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{HalfLifeSpec, half_life_interval};
+///
+/// let levels = [1., 3., 2., 2., 5., 7., 6., 8., 6., 5., 7., 9.];
+/// let bounds = half_life_interval(&levels, &HalfLifeSpec {
+///     seed: 14, replications: 99, level: 0.95,
+/// })?;
+/// assert_eq!(bounds.n_obs, 11);
+/// assert_eq!(bounds.upper.is_none(), bounds.unbounded);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Hansen (1999). [The Grid Bootstrap and the Autoregressive
+///   Model](https://users.ssc.wisc.edu/~behansen/papers/restat_99.pdf). The persistence
+///   confidence set is transformed to a decay interval.
 pub fn half_life_interval(y: &[f64], spec: &HalfLifeSpec) -> Result<HalfLifeInterval> {
     validate_half_life_input(y, spec)?;
     let fit = mean_reversion(y)?;

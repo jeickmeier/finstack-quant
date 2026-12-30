@@ -1,4 +1,8 @@
 //! Shared balanced-panel checks, orientation, and measurement algebra.
+//!
+//! Measurement rows run from oldest to newest. Internal matrix storage is
+//! column-major, so flatten in observation order before calling estimators
+//! that expect contiguous series values at each date.
 use super::model::FactorPanelData;
 use crate::{PcaSpec, check_finite, check_names, check_work, check_workspace, pca};
 use finstack_quant_core::{

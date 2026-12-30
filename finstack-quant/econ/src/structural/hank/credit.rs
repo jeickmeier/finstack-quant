@@ -1,4 +1,8 @@
 //! Forward Phillips curve, nominal rule, bank cash flows and loan pricing.
+//!
+//! An announced write-down reduces the value of inherited credit. New loans carry the
+//! current quote and determine exposure to the next date's default.
+
 use super::types::*;
 use crate::check_finite;
 use finstack_quant_core::{

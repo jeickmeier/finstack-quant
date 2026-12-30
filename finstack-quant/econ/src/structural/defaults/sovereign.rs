@@ -1,4 +1,8 @@
 //! Joint borrower and zero-profit lender equations.
+//!
+//! A price schedule indexes the debt chosen now. The repayment decision indexes debt
+//! inherited from the preceding period. Both use the same face-value grid.
+
 use super::{
     borrower::{Choice, DefaultMethod, decide, interpolate, utility},
     events::{DefaultSimulation, DefaultStudy, study},
@@ -16,12 +20,19 @@ use serde::{Deserialize, Serialize};
 
 /// Markov endowment economy with geometric debt maturity. All debt is
 /// recorded as nonnegative face liabilities in the same real units as income.
+///
+/// Pass this request to [`crate::sovereign_default()`]. A maturity fraction of one
+/// retires all inherited face each period. For smaller fractions, continuing debt also
+/// carries coupons and a resale value. Use the same real goods units for income,
+/// default output and face values.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DefaultSpec {
-    /// Strictly increasing positive real income levels.
+    /// Nonempty, strictly increasing positive real income levels in the order used by
+    /// default output and both axes of the transition matrix.
     pub income: Vec<f64>,
-    /// Income probabilities by current row and next column, each row summing to one.
+    /// Square income transition probabilities by current row and next column. Each row
+    /// must sum to one within 1e-12.
     pub transition: Vec<Vec<f64>>,
     /// Positive output in default and exclusion, at most each income level.
     /// Supply the loss schedule directly to express caps or nonlinear penalties.
@@ -53,15 +64,20 @@ pub struct DefaultSpec {
     pub tolerance: f64,
     /// Positive joint fixed-point iteration limit.
     pub max_iterations: usize,
-    /// Optional reproducible simulation and default event study.
+    /// Optional seeded study of the converged debt policy. Omit to solve the value,
+    /// price and policy equations alone.
     pub simulation: Option<DefaultSimulation>,
 }
 
 /// Jointly checked equilibrium. All matrices have current income rows and debt columns.
+///
+/// For a fixed income row, read the policy at the inherited face and the price at the
+/// promised next face. A policy entry is a conditional mean over repayment choices and
+/// need not coincide with a grid node.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DefaultFit {
-    /// Income levels labelling rows.
+    /// Current income levels indexing borrower decisions, prices and exclusion values.
     pub income: Vec<f64>,
     /// Debt levels labelling columns, inherited for decisions and issued for prices.
     pub debt: Vec<f64>,
@@ -91,7 +107,8 @@ pub struct DefaultFit {
     pub policy_residual: f64,
     /// Per-iteration maximum of the undamped pricing and Bellman residuals.
     pub residual_history: Vec<f64>,
-    /// Optional simulated moments and complete-window event profiles.
+    /// Retained-sample moments and complete event profiles. Absent when simulation was
+    /// omitted.
     pub study: Option<DefaultStudy>,
 }
 
@@ -386,19 +403,58 @@ fn result(
 /// A repayment delivers the maturing principal, coupons on continuing debt
 /// and its resale value. Default extinguishes liabilities and starts exclusion.
 /// The lender receives a specified fraction of scheduled service from outside
-/// the sovereign budget. Default ties favor repayment. See
-/// [Arellano (2008)](https://doi.org/10.1257/aer.98.3.690) for the short-debt model.
+/// the sovereign budget. Default ties favor repayment.
 ///
 /// # Arguments
 ///
-/// * `spec` - Income states, default output, debt faces in income units,
-///   transition probabilities, borrower preferences, lender pricing and
-///   debt terms, absolute stopping criteria and optional simulation settings.
+/// * `spec` - [`crate::DefaultSpec`]. Order positive income levels and supply one
+///   default output per level, positive and no larger than its corresponding income. The
+///   square transition matrix gives next-income probabilities by current income row.
+///   Express face values on an increasing grid beginning at zero in the same goods
+///   units. Set the fraction of principal maturing each period, per-period decimal
+///   risk-free rate and repayment choice method. Include [`crate::DefaultSimulation`]
+///   only to simulate the solved economy.
+///
+/// # Returns
+///
+/// A [`crate::DefaultFit`] indexed by income and debt with borrower decisions, default
+/// probabilities, lender prices and residuals. A simulation request also produces
+/// retained-sample statistics and complete event windows.
 ///
 /// # Errors
 ///
 /// Rejects invalid domains, oversized work, numerical overflow and failure
 /// of any of the value, price or policy checks within the iteration budget.
+///
+/// # References
+///
+/// - Arellano (2008), [Default Risk and Income Fluctuations in Emerging
+///   Economies](https://doi.org/10.1257/aer.98.3.690). The short-debt benchmark
+///   links default to the price of new borrowing.
+/// - Chatterjee and Eyigungor (2012), [Maturity, Indebtedness, and Default
+///   Risk](https://doi.org/10.1257/aer.102.6.2674). Motivates long debt and
+///   transitory repayment shocks. Here the repayment shock is uniform and the
+///   default loss schedule is supplied explicitly.
+///
+/// # Examples
+///
+/// Price short debt for a borrower with constant income and a loss of half its output
+/// during exclusion.
+///
+/// ```
+/// use finstack_quant_econ::{DefaultMethod, DefaultSpec, sovereign_default};
+///
+/// let fit = sovereign_default(&DefaultSpec {
+///     income: vec![1.0], transition: vec![vec![1.0]], default_output: vec![0.5],
+///     debt: vec![0.0, 0.1], discount: 0.8, risk_aversion: 1.0,
+///     rate: 0.04, maturity: 1.0, coupon: 0.0, recovery: 0.0, reentry: 0.25,
+///     lender_risk: 0.0, method: DefaultMethod::Discrete, damping: 1.0,
+///     tolerance: 1e-10, max_iterations: 300, simulation: None,
+/// })?;
+/// assert_eq!(fit.prices[0].len(), 2);
+/// assert!(fit.study.is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn sovereign_default(spec: &DefaultSpec) -> Result<DefaultFit> {
     spec.validate()?;
     let kernel = spec.kernel()?;

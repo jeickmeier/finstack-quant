@@ -1,3 +1,5 @@
+//! Unit root tests separate the ADF and KPSS null hypotheses and compare lag orders over a
+//! common effective sample.
 //! Fixed arch, R and independent Monte Carlo references in golden/roots.md.
 
 use finstack_quant_econ::{

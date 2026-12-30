@@ -35,22 +35,22 @@
         },
         {
           "const": "glejser",
-          "description": "Absolute residual LM test.",
+          "description": "LM test regressing absolute residuals on the mean predictors.",
           "type": "string"
         },
         {
           "const": "harvey",
-          "description": "Log squared residual LM test.",
+          "description": "LM test regressing log squared residuals on the mean predictors.",
           "type": "string"
         },
         {
           "const": "arch",
-          "description": "Engle squared residual lag regression.",
+          "description": "Engle LM test for dependence on lagged squared residuals.",
           "type": "string"
         },
         {
           "const": "durbin_watson",
-          "description": "First difference energy divided by residual energy.",
+          "description": "First difference energy divided by residual energy, reported without a p-value.",
           "type": "string"
         },
         {
@@ -97,7 +97,7 @@
     },
     "GarchSpec": {
       "additionalProperties": false,
-      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.\n\nUse a fixed zero mean for centered innovations or estimate a constant\nlocation with the variance dynamics. The shock distribution sets both\nthe likelihood and the absolute-shock centering term for EGARCH.",
       "properties": {
         "distribution": {
           "$ref": "#/$defs/VolatilityDistribution",
@@ -112,7 +112,7 @@
         "model": {
           "$ref": "#/$defs/GarchModel",
           "default": "garch",
-          "description": "Equation for the conditional variance."
+          "description": "First-order variance recursion, symmetric GARCH by default."
         }
       },
       "type": "object"
@@ -122,7 +122,7 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Standard Gaussian shocks.",
+          "description": "Gaussian shocks with zero mean and unit variance.",
           "type": "string"
         },
         {
@@ -171,7 +171,7 @@
   ],
   "properties": {
     "additions": {
-      "description": "Extra aligned columns for the unrestricted likelihood ratio or score regression.",
+      "description": "Additional predictors by observation, required only for LikelihoodRatio\nand Score. Omit for other tests. Do not repeat the restricted design.",
       "items": {
         "items": {
           "format": "double",
@@ -185,7 +185,7 @@
       ]
     },
     "epsilon": {
-      "description": "Strictly positive BDS proximity threshold in innovation units.",
+      "description": "Finite positive proximity threshold in innovation units for Bds.\nRequired for Bds and absent for every other test.",
       "format": "double",
       "type": [
         "number",
@@ -202,7 +202,7 @@
       ]
     },
     "order": {
-      "description": "Serial lag count, maximum RESET power or BDS embedding dimension.",
+      "description": "Positive lag count for Arch, BreuschGodfrey, BoxPierce or LjungBox.\nFor Reset supply the maximum power (at least two), for Bds the\nembedding dimension (at least two, leaving at least three embedded\nrows). Omit for every other test.",
       "format": "uint",
       "minimum": 0,
       "type": [

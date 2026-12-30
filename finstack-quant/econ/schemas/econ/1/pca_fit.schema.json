@@ -139,7 +139,7 @@
       "type": "array"
     },
     "n_obs": {
-      "description": "Training observation count.",
+      "description": "Number of complete rows used to estimate the axes.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

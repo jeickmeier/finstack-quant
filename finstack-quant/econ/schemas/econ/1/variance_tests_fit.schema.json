@@ -35,7 +35,7 @@
     },
     "VarianceHorizon": {
       "additionalProperties": false,
-      "description": "Variance-scaling evidence for one horizon.",
+      "description": "Variance ratios and rank and sign tests at one overlapping holding horizon.",
       "properties": {
         "first_response": {
           "description": "Date of the first usable difference at this horizon.",
@@ -43,7 +43,7 @@
           "type": "integer"
         },
         "horizon": {
-          "description": "Periods per overlapping difference.",
+          "description": "Number of one-step increments in each overlapping change at this horizon.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -64,12 +64,12 @@
           "type": "number"
         },
         "robust_statistic": {
-          "description": "Heteroskedasticity-robust Lo–MacKinlay statistic.",
+          "description": "Signed deviation from a ratio of one, standardized allowing time-varying increment\nvariance.",
           "format": "double",
           "type": "number"
         },
         "statistic": {
-          "description": "Homoskedastic Lo–MacKinlay statistic.",
+          "description": "Signed deviation from a ratio of one, standardized under constant increment variance.",
           "format": "double",
           "type": "number"
         },
@@ -109,12 +109,12 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Independent standard normal draws.",
+          "description": "Multiply each centered increment by a fresh standard Gaussian draw.",
           "type": "string"
         },
         {
           "const": "rademacher",
-          "description": "Independent equiprobable signs.",
+          "description": "Preserve each centered increment’s magnitude and randomize its sign with equal\nprobability.",
           "type": "string"
         }
       ]
@@ -130,7 +130,7 @@
         },
         "score": {
           "$ref": "#/$defs/WrightScore",
-          "description": "Score type and critical-value source."
+          "description": "Rank or sign transformation and the null randomization used for its simulated tail."
         },
         "statistic": {
           "description": "Signed standardized departure of the score ratio from one.",
@@ -348,11 +348,11 @@
       "type": "string"
     },
     "deterministic": {
-      "description": "Drift convention for variance ratios.",
+      "description": "Constant drift estimated from the one-period increments for the variance ratios.",
       "type": "string"
     },
     "first": {
-      "description": "Date of the first level.",
+      "description": "Integer period of the initial level, before the first usable difference at any horizon.",
       "format": "int32",
       "type": "integer"
     },
@@ -373,7 +373,7 @@
       "description": "Optional wild calibration of the maximum absolute robust statistic."
     },
     "lag_selection": {
-      "description": "Horizon selection convention.",
+      "description": "Fixed caller-specified horizons, shared across null draws and the observed sample.",
       "type": "string"
     },
     "last": {
@@ -428,7 +428,7 @@
       "type": "string"
     },
     "tests": {
-      "description": "Horizon results in supplied order.",
+      "description": "One set of ratio, rank and sign tests per supplied horizon, in input order.",
       "items": {
         "$ref": "#/$defs/VarianceHorizon"
       },
@@ -443,7 +443,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional Kim multiplier distribution."
+      "description": "Kim multiplier law, absent when no wild tests were requested. Wright tests still use\nsimulation."
     }
   },
   "required": [

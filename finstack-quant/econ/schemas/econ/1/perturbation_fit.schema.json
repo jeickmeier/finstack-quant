@@ -151,7 +151,7 @@
   ],
   "properties": {
     "covariance": {
-      "description": "Stationary covariance by variable through the requested order. Gaussian odd\nmoments vanish, so higher corrections first enter at degree four.",
+      "description": "Stationary covariance with both axes in `variables` order, through the\nrequested Taylor degree. Odd Gaussian moments vanish, so higher corrections\nfirst enter at degree four.\nAbsent when the first-order law is nonstationary.",
       "items": {
         "items": {
           "format": "double",
@@ -207,7 +207,7 @@
       "type": "array"
     },
     "levels": {
-      "description": "Deterministic steady state levels.",
+      "description": "Deterministic steady-state levels by variable, before adding any risk\ncorrection.",
       "items": {
         "format": "double",
         "type": "number"
@@ -226,13 +226,13 @@
       ]
     },
     "order": {
-      "description": "Highest retained total degree.",
+      "description": "Highest retained total Taylor degree shared by the policy and pruned paths.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "paths": {
-      "description": "Number of paired paths averaged.",
+      "description": "Number of baseline and shocked pairs contributing to each response row.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -296,7 +296,7 @@
       "type": "array"
     },
     "scale": {
-      "description": "Common innovation standard deviation.",
+      "description": "Common standard deviation applied to both baseline and impulse innovations.",
       "format": "double",
       "type": "number"
     },
@@ -349,7 +349,7 @@
       "type": "array"
     },
     "variables": {
-      "description": "Variable names in output order.",
+      "description": "Model variable names indexing levels, coefficient rows and response columns.",
       "items": {
         "type": "string"
       },

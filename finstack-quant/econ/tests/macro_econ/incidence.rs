@@ -1,3 +1,5 @@
+//! Network incidence tests distinguish marginal responses to tiny shocks from changes in
+//! finite scenarios.
 //! Independent closed forms and tolerances in tests/golden/incidence.md.
 use finstack_quant_econ::{
     IncidenceSpec, IoSpec, NetworkAdjustment, NetworkFactors, NetworkSpec, incidence,

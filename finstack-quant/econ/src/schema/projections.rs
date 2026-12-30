@@ -1,4 +1,5 @@
-//! Small deterministic local projection cases.
+//! Local projection examples. The dated study uses horizons zero and one on a single series
+//! and the structural case requests only the impact response.
 
 pub(super) fn projections() -> crate::ProjectionStudySpec {
     crate::ProjectionStudySpec {

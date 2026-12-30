@@ -1,3 +1,9 @@
+//! Survivor estimation, grade propagation and release-aware evaluation.
+//!
+//! Repeated-origin cases check grade chronology and issuer clustering.
+//! An outcome may be economically mature without being published by the
+//! cutoff, so these tests vary endpoint and release quarters separately.
+
 use super::*;
 use crate::RiskPopulation;
 use crate::schema::credit::{

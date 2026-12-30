@@ -1,4 +1,7 @@
 //! Conditional and stationary predictors at a given parameter point.
+//! Lag coefficients must match history in chronological order. For stationary
+//! prediction the conditional errors propagate jointly through the lower
+//! triangular forecast factor, including shocks between future dates.
 
 use super::arfima::{ArfimaMethod, ArfimaSpec};
 use crate::ensure_finite_computation;

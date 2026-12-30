@@ -1,4 +1,7 @@
 //! Bounded provider and generic input-output decoding from caller-owned bytes.
+//! Verify the original digest before choosing an archive member or a sheet.
+//! Generic tables need explicit axes. Provider layouts recover them from headers.
+
 use super::super::providers::{IoLayout, provider_table};
 use super::{archive, workbook};
 use crate::{FinalUse, IoMetadata, IoSector, IoSpec, RegionalTable};
@@ -30,13 +33,13 @@ pub(crate) fn digest(bytes: &[u8]) -> String {
 pub enum IoFormat {
     /// UTF-8 comma-delimited text, with doubled quotes inside quoted fields.
     Csv,
-    /// UTF-8 tab-delimited text.
+    /// UTF-8 text with a tab separating successive fields on each line.
     Tsv,
     /// UTF-8 text separated by runs of whitespace.
     Text,
-    /// Office Open XML workbook.
+    /// Excel Open XML workbook. Select a sheet explicitly when several exist.
     Xlsx,
-    /// Legacy Excel compound document, BIFF8.
+    /// Legacy BIFF8 Excel workbook with the same sheet selectors as Open XML.
     Xls,
 }
 
@@ -49,27 +52,32 @@ pub enum IoFormat {
     deny_unknown_fields
 )]
 pub enum IoSheet {
-    /// Exact case-sensitive sheet name.
+    /// Match this name exactly, including case, in the selected workbook.
     Name(String),
     /// Zero-based sheet position in workbook order.
     Index(usize),
 }
 
-/// File bytes and their independent accounting labels and provenance.
+/// Source document and accounting conventions for reading or inspecting a table.
+/// Select a format for the contained document, even when supplying an archive.
+/// Archive members and internal XLSX parts share a 256 MiB expansion limit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IoReadSpec {
-    /// Raw bytes of the entire file or outer ZIP, up to 128 MiB.
+    /// Nonempty original file or outer ZIP, at most 128 MiB before extraction.
     pub bytes: Vec<u8>,
-    /// Optional expected SHA-256 of those bytes, 64 hexadecimal digits.
+    /// Expected SHA-256 of the original bytes in 64 case-insensitive hex digits.
+    /// Omit to compute and report the digest without comparing it to a pin.
     pub sha256: Option<String>,
     /// Selected file format, including inside a ZIP.
     pub format: IoFormat,
     /// Exact safe ZIP path. Omit for a unique text member or unique matching year.
     pub member: Option<String>,
-    /// Required for multiple worksheets and invalid for text.
+    /// Select a worksheet by exact name or zero-based index. Omit for the
+    /// only worksheet. Text files reject worksheet selection.
     pub sheet: Option<IoSheet>,
-    /// Replace nonnumeric generic worksheet cells with zero and report them. Default false.
+    /// Replace nonnumeric generic worksheet cells with zero and report them.
+    /// Defaults to false. Text files and provider layouts reject this option.
     #[serde(default)]
     pub zero_non_numeric: bool,
     /// Generic numeric rectangle or provider-specific labelled layout.
@@ -80,7 +88,8 @@ pub struct IoReadSpec {
     /// Generic final-use keys in the remaining column order. Omit for providers.
     #[serde(default)]
     pub uses: Vec<FinalUse>,
-    /// Source, year, units, valuation and aggregate labels.
+    /// Original year, scale, valuation and source labels. The year helps select
+    /// among dated archive members. Provider layouts require a year within the release.
     pub metadata: IoMetadata,
 }
 
@@ -108,11 +117,11 @@ pub struct IoReadFit {
     pub sha256: String,
     /// Selected outer ZIP member, if any.
     pub member: Option<String>,
-    /// Selected worksheet name, if any.
+    /// Resolved worksheet name for a workbook, absent for delimited text.
     pub sheet: Option<String>,
     /// Applied provider transformation and subdivision settings.
     pub layout: IoLayout,
-    /// Substitutions in row-major order.
+    /// Cells replaced with zero in row-major order, empty when no substitutions occurred.
     pub replacements: Vec<IoReplacement>,
     /// Output less intermediate purchases and primary inputs by sector in table units.
     pub purchase_rounding: Vec<f64>,
@@ -132,11 +141,11 @@ pub struct IoInspection {
     pub sha256: String,
     /// Selected outer ZIP member, if any.
     pub member: Option<String>,
-    /// Selected worksheet name, if any.
+    /// Resolved worksheet name for a workbook, absent for delimited text.
     pub sheet: Option<String>,
     /// Applied provider transformation and subdivision settings.
     pub layout: IoLayout,
-    /// Substitutions in row-major order.
+    /// Cells replaced with zero in row-major order, empty when no substitutions occurred.
     pub replacements: Vec<IoReplacement>,
     /// Output less intermediate purchases and primary inputs by sector in table units.
     pub purchase_rounding: Vec<f64>,
@@ -343,15 +352,61 @@ fn generic(
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete source bytes, optional file digest, member and sheet
-///   selectors, provider layout, accounting labels and provenance. Supply a
-///   headerless supplier-by-purchaser matrix followed by final-use columns
-///   for a generic file. All amounts use the monetary units in metadata.
+/// * `spec` - [`crate::IoReadSpec`] contains up to 128 MiB of original file or
+///   archive bytes. The optional SHA-256 pin covers those bytes before
+///   extraction. Specify the inner format and select a ZIP member or
+///   worksheet when needed to disambiguate the source. For a generic
+///   headerless rectangle, identify the n suppliers in row order. Its first
+///   n columns must have the same purchaser order, followed by one column
+///   per final-use key. Provider layouts read labels from the file instead.
+///   Set the reporting year, monetary units and valuation in `metadata`.
+///
+/// # Returns
+///
+/// An [`IoReadFit`] containing the balanced regional table, its national
+/// view, the selected source and the digest of the original bytes. The
+/// national view sums final uses while preserving producers. For an
+/// unreconciled source, use [`crate::inspect_io()`] to review discrepancies.
+///
+/// # References
+///
+/// Yamano, Alsamawi, Webb, Cimper, Zürcher and Chiapin Pechansky (2023),
+/// [Development of the OECD Inter Country Input-Output Database 2023](https://doi.org/10.1787/5a5d0665-en),
+/// for the OECD inter-country accounts. The generic layout uses the
+/// caller’s own axes and valuation metadata.
 ///
 /// # Errors
 ///
 /// Rejects ambiguous selection, hash mismatch, excessive expansion, malformed
 /// documents, invalid labels, inconsistent dimensions and contradictory margins.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     read_io, FinalUse, IoFormat, IoLayout, IoMetadata, IoReadSpec, IoSector,
+/// };
+///
+/// let fit = read_io(&IoReadSpec {
+///     bytes: b"2,8\n".to_vec(),
+///     format: IoFormat::Csv,
+///     layout: IoLayout::Generic,
+///     sha256: None,
+///     member: None,
+///     sheet: None,
+///     zero_non_numeric: false,
+///     sectors: vec![IoSector { region: "CA".into(), industry: "food".into() }],
+///     uses: vec![FinalUse { region: "CA".into(), category: "households".into() }],
+///     metadata: IoMetadata {
+///         region: "CA".into(), year: 2020, unit: "million CAD".into(),
+///         valuation: "basic prices".into(), source: "illustrative account".into(),
+///         final_demand_label: "final".into(), primary_input_label: "value added".into(),
+///     },
+/// })?;
+/// assert_eq!(fit.national.final_demand, [8.]);
+/// assert!(fit.replacements.is_empty());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn read_io(spec: &IoReadSpec) -> Result<IoReadFit> {
     let (raw, national) = decode(spec, false)?;
     Ok(IoReadFit {
@@ -371,10 +426,28 @@ pub fn read_io(spec: &IoReadSpec) -> Result<IoReadFit> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Same bytes, source pin, selection, units and axes as [`read_io`].
-///   Keep original subdivisions so that offsetting discrepancies remain visible.
-///   Missing output is derived from sales and missing primary inputs from
-///   purchaser output less intermediate purchases, including negative differences.
+/// * `spec` - [`crate::IoReadSpec`] selects source bytes, archive member, sheet
+///   and layout as in [`crate::read_io()`]. Supply original monetary units
+///   and labels. For generic data give the supplier axis and final-use keys,
+///   leaving them empty for provider layouts. Keep original subdivisions
+///   so that offsetting discrepancies remain visible. Signed flows are
+///   allowed. Missing output is derived from sales and missing primary
+///   inputs from purchaser output less intermediate purchases, including
+///   negative differences.
+///
+/// # Returns
+///
+/// An [`IoInspection`] with signed flows, the available output margins
+/// and residuals in source units. This call does not adjust inconsistent
+/// totals. Use [`crate::balance()`] for an explicit repair with chosen
+/// targets and a sign convention.
+///
+/// # References
+///
+/// United Nations (2018), [Handbook on Supply, Use and Input-Output Tables
+/// with Extensions and Applications](https://unstats.un.org/unsd/nationalaccount/capdev/resources/details?resourceid=36&resourcetype=handbook),
+/// for the distinction between reported signed flows and the balanced
+/// accounts used in downstream requirements calculations.
 ///
 /// # Errors
 ///

@@ -1,4 +1,8 @@
 //! Symmetric whitening and multivariate normality tests.
+//!
+//! Keep marginal statistics in the input coordinates. Joint calculations
+//! require full-rank whitening, so a degenerate column fails the whole
+//! request and preserves the specified dimension of the null.
 
 use crate::{check_work, check_workspace, ensure_finite_computation, scale::Standardized};
 use finstack_quant_core::{
@@ -37,7 +41,7 @@ pub struct NormalityTest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NormalityFit {
-    /// Number of complete observations.
+    /// Complete observation count shared by every marginal and joint statistic.
     pub n_obs: usize,
     /// Jarque–Bera statistics on the original variables in input column order.
     pub components: Vec<NormalityTest>,
@@ -157,13 +161,28 @@ fn hz(statistic: f64, b2: f64, p: f64) -> Result<NormalityTest> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete observation-major finite measurements on fixed scales.
-///   Supply at least eight independent observations and fewer variables than rows.
+/// * `spec` - Use [`crate::NormalitySpec`] with one complete finite row per
+///   independent observation and the same variable order and units throughout.
+///   Include at least eight rows and at least one variable, with fewer variables than
+///   rows. Every column needs variation and the correlation matrix must have full
+///   rank for joint whitening.
+///
+/// # Returns
+///
+/// One marginal Jarque–Bera result per input column and joint tests
+/// using the common complete sample. Interpret each probability under
+/// its own reference law. Mardia kurtosis uses a two-sided probability.
 ///
 /// # Errors
 ///
 /// Rejects ragged rows, constant or linearly dependent columns, unresolved
 /// whitening or reference laws, and excessive pairwise work or workspace.
+///
+/// # References
+///
+/// Mardia (1970), [Measures of multivariate skewness and kurtosis with
+/// applications](https://doi.org/10.1093/biomet/57.3.519) gives the joint
+/// moment measures. The result reports their test-scale transformations.
 pub fn normality(spec: &NormalitySpec) -> Result<NormalityFit> {
     let n_obs = spec.rows.len();
     let width = spec.rows.first().map_or(0, Vec::len);

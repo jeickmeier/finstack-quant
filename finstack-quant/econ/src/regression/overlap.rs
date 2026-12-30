@@ -1,4 +1,8 @@
 //! Score-overlap separation check shared across discrete-choice regression estimators.
+//!
+//! The check works on signed observations in score space. A positive balancing vector
+//! rules out a separating direction even if a fit appears to have converged after
+//! probabilities saturated.
 
 use finstack_quant_core::math::stats::{DesignOptions, PreparedDesign};
 use finstack_quant_core::{Error, Result};

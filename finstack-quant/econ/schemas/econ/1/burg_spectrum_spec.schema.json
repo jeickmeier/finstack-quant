@@ -35,7 +35,7 @@
       "type": "boolean"
     },
     "frequency": {
-      "description": "Increasing cycles per observation between zero and 0.5 inclusive.",
+      "description": "Nonempty, strictly increasing grid from zero through 0.5 cycles per observation.",
       "items": {
         "format": "double",
         "type": "number"

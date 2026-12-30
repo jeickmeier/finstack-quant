@@ -1,3 +1,9 @@
+//! Stationarity, variance scaling and continuous-time decay for complete level series.
+//!
+//! KPSS uses a tabulated right tail, variance ratios use normal tests across a family of
+//! holding periods, and the OU fit maps an estimated discrete transition to parameters in
+//! the supplied time unit.
+
 use crate::{
     PValueAdjustment, adjust_p_values, check_workspace,
     regression::linear::negligible_residual,
@@ -21,17 +27,19 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum KpssRegression {
-    /// Fluctuations about a constant level.
+    /// Remove the fitted mean and test stationarity around a fixed level.
     Constant,
     /// Fluctuations about a fitted linear trend.
     Trend,
 }
 
-/// Settings for the KPSS stationary-null test.
+/// Choose the stationary null and autocovariance window for [`crate::kpss()`].
+/// The deterministic component fixes which critical-value table is used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KpssSpec {
-    /// Largest included Bartlett lag, between zero and N − 1.
+    /// Largest included Bartlett lag, from zero through one less than the level count. Zero
+    /// uses the residual variance alone.
     pub bandwidth: usize,
     /// Deterministic terms removed before calculating partial sums.
     pub regression: KpssRegression,
@@ -53,7 +61,7 @@ pub enum KpssBound {
 pub struct KpssTest {
     /// Number of levels in the series.
     pub n_obs: usize,
-    /// Largest included Bartlett lag.
+    /// Largest residual lag included in the Bartlett long-run variance, in observation periods.
     pub bandwidth: usize,
     /// Fitted deterministic component under the null hypothesis.
     pub regression: KpssRegression,
@@ -63,13 +71,13 @@ pub struct KpssTest {
     pub p_value: f64,
     /// Direction beyond the table, absent for an in-range statistic.
     pub p_bound: Option<KpssBound>,
-    /// Critical value at 1% significance.
+    /// Right-tail 1% cutoff for the selected deterministic specification.
     pub critical_1pct: f64,
-    /// Critical value at 2.5% significance.
+    /// Right-tail 2.5% cutoff for the selected deterministic specification.
     pub critical_2_5pct: f64,
-    /// Critical value at 5% significance.
+    /// Right-tail 5% cutoff for the selected deterministic specification.
     pub critical_5pct: f64,
-    /// Critical value at 10% significance.
+    /// Right-tail 10% cutoff for the selected deterministic specification.
     pub critical_10pct: f64,
 }
 
@@ -77,19 +85,47 @@ pub struct KpssTest {
 ///
 /// Use the same deterministic terms as in a complementary unit-root test.
 /// The right tail is linearly interpolated from Table 1 of
-/// [Kwiatkowski et al. (1992)](https://doi.org/10.1016/0304-4076(92)90104-Y).
+/// Kwiatkowski et al. (1992).
 ///
 /// # Arguments
 ///
-/// * `y` - At least three consecutive finite levels in chronological order,
-///   equally spaced and measured in common units such as basis points.
-/// * `spec` - Constant or trend null and fixed maximum Bartlett lag in periods.
-///   A zero bandwidth uses only contemporaneous residual variance.
+/// * `y` - At least three consecutive finite levels in chronological order, equally spaced
+///   and measured in common units such as basis points. The series must retain variation
+///   after removal of the fitted deterministic terms.
+/// * `spec` - [`crate::KpssSpec`] selects stationarity around a constant or a linear trend
+///   and the largest Bartlett lag in periods. Choose a lag from zero through `y.len() - 1`.
+///   Zero retains only contemporaneous residual variance.
+///
+/// # Returns
+///
+/// The partial-sum statistic, four right-tail critical values and a table-based p-value.
+/// Inspect `p_bound` to distinguish censored probabilities from interpolation within the
+/// table.
 ///
 /// # Errors
 ///
 /// Rejects invalid observations or bandwidth, negligible detrended variation,
 /// excessive work or workspace, and unrepresentable long-run variance.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{KpssRegression, KpssSpec, kpss, variance_ratio};
+///
+/// let levels = [102., 101., 99., 100., 103., 102., 98., 101., 100., 99.];
+/// let test = kpss(&levels, &KpssSpec { regression: KpssRegression::Constant, bandwidth: 1 })?;
+/// let scaling = variance_ratio(&levels, &[2, 4])?;
+/// assert_eq!(test.n_obs, 10);
+/// assert_eq!(scaling.tests[1].horizon, 4);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Kwiatkowski, Phillips, Schmidt and Shin (1992). [Testing the Null Hypothesis of
+///   Stationarity Against the Alternative of a Unit
+///   Root](https://doi.org/10.1016/0304-4076(92)90104-Y). Table 1 supplies the asymptotic
+///   cutoffs.
 pub fn kpss(y: &[f64], spec: &KpssSpec) -> Result<KpssTest> {
     let n = y.len();
     if spec.bandwidth >= n || n.saturating_mul(spec.bandwidth + 1) > crate::MAX_WORK {
@@ -163,7 +199,7 @@ pub struct VarianceRatio {
     pub ratio: f64,
     /// Signed heteroskedasticity-robust normal statistic against a ratio of one.
     pub statistic: f64,
-    /// Unadjusted two-sided asymptotic normal probability.
+    /// Two-sided normal p-value against a ratio of one, before adjustment across horizons.
     pub p_value: f64,
     /// Holm-adjusted probability over the requested horizons.
     pub adjusted_p_value: f64,
@@ -181,22 +217,47 @@ pub struct VarianceRatioTest {
 
 /// Test random-walk variance scaling with estimated drift at several horizons.
 ///
-/// The [Lo–MacKinlay](https://www.nber.org/papers/w2168) statistic uses
+/// The Lo–MacKinlay statistic uses
 /// overlapping debiased variances and a heteroskedasticity-robust null law.
 /// Ratios below one suggest negatively correlated changes. They alone cannot
 /// establish stationary levels.
 ///
 /// # Arguments
 ///
-/// * `y` - Equally spaced, consecutive finite levels, oldest first. Use log
-///   prices when one-period changes should be continuously compounded returns.
-/// * `horizons` - Nonempty list of distinct integer holding periods from two
-///   to the number of levels minus two. Together these form one Holm family.
+/// * `y` - At least four consecutive finite levels, oldest first and equally spaced. The
+///   test forms differences internally. Supply log prices for continuously compounded
+///   changes and retain variation in the increments.
+/// * `horizons` - Distinct overlapping holding lengths in observation periods, each from two
+///   through `y.len() - 2`. Supply at least one. All entries form one Holm adjustment family
+///   and results follow this order.
+///
+/// # Returns
+///
+/// One signed robust test per requested horizon, preserving input order. Each result
+/// includes both the marginal p-value and the Holm-adjusted p-value across all supplied
+/// horizons.
 ///
 /// # Errors
 ///
 /// Rejects invalid horizons, nonfinite data, constant changes, unresolved
 /// robust variance, excessive work or workspace and numerical failure.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::variance_ratio;
+///
+/// let tests = variance_ratio(&[1., 3., 2., 2., 5., 7., 6., 8., 6., 5., 7., 9.], &[4, 2])?;
+/// assert_eq!(tests.tests[0].horizon, 4); // Holm adjustment preserves input order.
+/// assert_eq!(tests.tests[1].horizon, 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Lo and MacKinlay (1987). [Stock Market Prices Do Not Follow Random Walks: Evidence From a
+///   Simple Specification Test](https://www.nber.org/papers/w2168). The reported normal test
+///   uses the heteroskedasticity-robust variance. Holm adjustment is applied separately.
 pub fn variance_ratio(y: &[f64], horizons: &[usize]) -> Result<VarianceRatioTest> {
     let n = y.len().saturating_sub(1);
     let max = horizons.iter().copied().max().unwrap_or_default();
@@ -306,7 +367,8 @@ pub(super) fn centered(y: &[f64]) -> Result<Vec<f64>> {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OuFit {
-    /// Number of one-step transitions.
+    /// Count of observed transitions used in the conditional likelihood, one less than the
+    /// level count.
     pub n_obs: usize,
     /// Elapsed time per sample, in the caller's chosen unit.
     pub time_step: f64,
@@ -332,15 +394,41 @@ pub struct OuFit {
 ///
 /// # Arguments
 ///
-/// * `y` - At least four chronological, equally spaced finite levels,
-///   for example spreads in basis points with no missing observations.
-/// * `time_step` - Positive finite time per observation. Use 1 for periods
-///   or 1/252 for annual units with 252 equally spaced trading observations.
+/// * `y` - At least four finite spread levels observed in order at a fixed interval, with no
+///   missing periods. Use consistent level units, such as basis points. Calibration requires
+///   positive residual variance and a fitted one-step persistence strictly between zero and
+///   one.
+/// * `time_step` - Finite positive duration of one observation interval. Use 1 for periods
+///   or 1/252 for annual units with 252 equally spaced observations per year. This choice
+///   sets the time scale of speed, diffusion and half-life.
+///
+/// # Returns
+///
+/// The fitted discrete persistence, equilibrium, instantaneous diffusion and stationary
+/// dispersion. Speed is per chosen time unit and half-life uses that same unit.
 ///
 /// # Errors
 ///
 /// Rejects nonpositive or unstable persistence, zero residual variance,
 /// invalid observations or time steps, and unrepresentable parameters.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{ou_fit, ou_passage};
+///
+/// // With one time unit per observation, both durations are in observation periods.
+/// let fit = ou_fit(&[0., 1., 2., 3., 2., 1., 0., 1., 2., 1., 0.], 1.)?;
+/// let wait = ou_passage(0., fit.equilibrium, fit.equilibrium, fit.speed, fit.diffusion)?;
+/// assert!(wait > 0.);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Uhlenbeck and Ornstein (1930). [On the Theory of the Brownian
+///   Motion](https://doi.org/10.1103/PhysRev.36.823). The fit uses the exact Gaussian
+///   transition of the mean-reverting process on a regular grid.
 pub fn ou_fit(y: &[f64], time_step: f64) -> Result<OuFit> {
     if y.len() < 4 || !time_step.is_finite() || time_step <= 0.0 {
         return Err(Error::Validation(

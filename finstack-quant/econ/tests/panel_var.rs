@@ -1,3 +1,5 @@
+//! Dynamic panel tests check instrument blocks and preserve whole issuer histories in
+//! bootstrap re-estimation.
 //! Fixed independent dense-design and vertex controls in golden/panel_var.R.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{

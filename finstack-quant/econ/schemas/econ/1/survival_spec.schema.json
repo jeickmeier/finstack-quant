@@ -10,12 +10,12 @@
         },
         {
           "const": "maturity",
-          "description": "Scheduled payoff of a loan.",
+          "description": "Scheduled loan payoff at the contractual term, applicable only to facilities.",
           "type": "string"
         },
         {
           "const": "prepayment",
-          "description": "Early retirement without refinancing.",
+          "description": "Facility repaid before maturity without a replacement loan.",
           "type": "string"
         },
         {
@@ -30,7 +30,7 @@
       "oneOf": [
         {
           "const": "borrower",
-          "description": "One record per borrower, followed across refinancings.",
+          "description": "One history per borrower, followed across refinancings. Only default ends exposure.",
           "type": "string"
         },
         {

@@ -30,7 +30,9 @@ pub struct StabilitySpec {
     /// Dated first-release outcomes, predictors, trimming, significance level
     /// and Gaussian null simulation settings. Always includes a fitted constant.
     pub data: BreaksSpec,
-    /// Optional prespecified first period of a new regime for a Chow test.
+    /// Optional period code for a prespecified Chow test. It must identify the first
+    /// observation of the new regime in the visible sample, leaving positive residual degrees
+    /// of freedom on each side.
     #[serde(default)]
     pub known_period: Option<i32>,
     /// Assumed true break count for joint date inference, between one and
@@ -48,7 +50,8 @@ pub struct StabilitySpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StabilityTest {
-    /// Observed dimensionless statistic.
+    /// Observed dimensionless scan summary or recursive path statistic, with larger values
+    /// indicating instability.
     pub statistic: f64,
     /// Inclusive upper tail with one added to the exceedances and draw count.
     pub p_value: f64,
@@ -65,7 +68,8 @@ pub struct StabilityScan {
     pub values: Vec<f64>,
     /// First new-regime period for the earliest maximizer.
     pub peak_period: i32,
-    /// Maximum over dates.
+    /// Largest statistic on the trimmed date grid, calibrated against simulated maxima on that
+    /// grid.
     pub supremum: StabilityTest,
     /// Equally weighted arithmetic mean over dates.
     pub average: StabilityTest,
@@ -123,12 +127,14 @@ pub struct StabilityFit {
     pub alpha: f64,
     /// Number of null draws used in each simulated comparison.
     pub replications: usize,
-    /// PCG seed for reproducibility.
+    /// Seed used to repeat the fixed-design Gaussian simulation at the reported replication
+    /// count.
     pub seed: u32,
     /// BIC-optimal segment estimates, OLS CUSUM and single-split diagnostics.
     /// Historical monitoring is suppressed for smoothed-factor regressions.
     pub fit: BreaksFit,
-    /// Optional fixed-date classical Chow test.
+    /// Classical Chow test for the prespecified first period of a new regime, absent when no
+    /// known date was supplied.
     pub chow: Option<ChowTest>,
     /// First new-regime period for each admissible split.
     pub scan_periods: Vec<i32>,
@@ -163,9 +169,12 @@ pub struct StabilityFit {
     pub date_sets: Vec<BreakDateSet>,
     /// Smoothed monthly scores by period and factor if an archive was supplied.
     pub factor_scores: Option<Vec<Vec<f64>>>,
-    /// Estimated BIC-segment sensitivities to each smoothed factor in model order.
+    /// Sensitivities by BIC-selected segment and then by smoothed factor in
+    /// model order. Absent without a factor archive. The regression treats
+    /// the estimated scores as fixed, excluding first-stage uncertainty.
     pub factor_loadings: Option<Vec<Vec<f64>>>,
-    /// Conditional inference and calibration limitations.
+    /// Cautions on the assumed break count, calibration and treatment of any estimated factors
+    /// as fixed regressors.
     pub warnings: Vec<String>,
 }
 
@@ -505,15 +514,51 @@ fn factor_design(spec: &StabilitySpec, n: usize) -> Result<Cow<'_, BreaksSpec>> 
 ///
 /// # Arguments
 ///
-/// * `spec` - Consecutive first-release observations, trimming and Gaussian
-///   simulation controls, optional fixed date, fixed count for confidence
-///   sets and optional matching monthly dynamic factor archive. The initial
-///   coefficient-count rows must span the fitted design.
+/// * `spec` - [`crate::StabilitySpec`] embeds first-release observations and an inclusive
+///   publication cutoff in [`crate::BreaksSpec`]. The initial block of as many rows as
+///   coefficients must span the fitted design. Supply a known period for a fixed-date Chow
+///   test or omit it for the scans alone. A prespecified break count fixes the date-set
+///   dimension. Any appended monthly factors must match the visible grid and cutoff.
+///
+/// # Returns
+///
+/// Dated scan paths, recursive diagnostics, optimal partitions by count and projected
+/// confidence sets conditional on the assumed count. A prespecified date also produces a
+/// Chow test. See [`crate::breaks()`] for a workflow comparing historical dating with
+/// fixed-date evidence.
 ///
 /// # Errors
 ///
 /// Rejects impossible trimming, missing dates, rank deficiency, unresolved
 /// residual scales, mismatched factor vintages and excessive simulation work.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{BreaksSpec, StabilitySpec, stability};
+///
+/// let fit = stability(&StabilitySpec {
+///     data: BreaksSpec {
+///         names: vec![], x: vec![vec![]; 12],
+///         y: vec![2., 3., 1., 2., 5., 4., 6., 7., 5., 8., 6., 9.],
+///         periods: (100..112).collect(), available: (200..212).collect(), as_of: 211,
+///         min_segment: 4, max_breaks: 1, alpha: 0.05, replications: 99, seed: 8,
+///     },
+///     known_period: None, confidence_breaks: Some(1), factors: None,
+/// })?;
+/// assert!(fit.chow.is_none()); // No date was prespecified.
+/// assert_eq!(fit.date_sets.len(), 1); // Conditional on one change.
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Andrews (1993). [Tests for Parameter Instability and Structural Change With Unknown Change
+///   Point](https://doi.org/10.2307/2951764). The unknown-date scans use fixed-design
+///   simulation here.
+/// * Bai and Perron (2003). [Computation and Analysis of Multiple Structural Change
+///   Models](https://doi.org/10.1002/jae.659). Multiple-change partitions are optimized for
+///   each allowed count.
 pub fn stability(spec: &StabilitySpec) -> Result<StabilityFit> {
     let n = structural_change::validate(&spec.data)?;
     if spec

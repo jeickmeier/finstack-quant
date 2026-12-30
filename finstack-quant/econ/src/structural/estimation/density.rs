@@ -1,3 +1,9 @@
+//! Resolve named free parameters, normalize bounded priors and map coordinates.
+//!
+//! Optimization evaluates the natural density at a decoded point. Posterior
+//! transitions also need the change-of-variables Jacobian. Prior proposals
+//! start inside the declared bounds but can still fail policy validation.
+
 use super::{measurements::Sample, types::*};
 use crate::{
     LinearStateSpec, ModelSpec, PolicySpec, check_finite, check_names,

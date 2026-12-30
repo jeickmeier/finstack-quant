@@ -1,3 +1,5 @@
+//! Archive tests check reconstruction of predictions from stored regression inputs and
+//! replay of compressed studies.
 //! Independent wire bytes, analytical controls and corruption cases in golden/archive.md.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{

@@ -73,7 +73,7 @@
       "type": "number"
     },
     "n_obs": {
-      "description": "Number of observations used.",
+      "description": "Length of the original sample, including all calendar rows.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

@@ -1,4 +1,8 @@
 //! Switching regressions and time-varying exposures on consecutive observations.
+//!
+//! A threshold assigns the equation by an observed trigger, a regime fit
+//! infers a hidden two-state chain and a dynamic regression lets coefficients
+//! evolve continuously. The three designs share chronological predictor rows.
 
 mod dynamic;
 mod regime;

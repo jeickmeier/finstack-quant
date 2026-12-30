@@ -25,7 +25,7 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Standard Gaussian shocks.",
+          "description": "Gaussian shocks with zero mean and unit variance.",
           "type": "string"
         },
         {
@@ -76,7 +76,7 @@
     "model": {
       "$ref": "#/$defs/GarchModel",
       "default": "garch",
-      "description": "Equation for the conditional variance."
+      "description": "First-order variance recursion, symmetric GARCH by default."
     }
   },
   "title": "GarchSpec",

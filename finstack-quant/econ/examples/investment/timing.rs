@@ -1,4 +1,8 @@
-//! Re-run the linked decision with hostile changes to future records.
+//! Verify that releases after the decision cannot change the frozen forecasts.
+//!
+//! Compare the same credit and market decisions after changing only later
+//! records. Then move selected releases across the cutoff to exercise both
+//! inclusion and exclusion on adjacent calendar days.
 
 use super::{
     Result, Study, Value, credit, econ, focus_archive, forecast, json, markets, selection_issuers,
@@ -55,6 +59,26 @@ fn freeze(data: &Study, spec: &forecast::StudyArchive) -> Result<Vec<Value>> {
     Ok(frozen)
 }
 
+/// Check for dependence on information released after the review.
+///
+/// # Arguments
+///
+/// * `data` - Owned credit and market panel to perturb without changing the caller's data.
+/// * `original` - Full issuer and macro archive used to select the review.
+/// * `cutoff` - Inclusive review date in whole days from 1970-01-01.
+///
+/// # Returns
+///
+/// Prints confirmation once the linked decisions and cutoff checks agree.
+///
+/// # Errors
+///
+/// Propagates forecast failures or a change to a decision after perturbation.
+///
+/// # Panics
+///
+/// The fixture checks assert the expected BoxCo identity, exposure and market
+/// history around the publication cutoff.
 pub(super) fn check(mut data: Study, original: forecast::StudyArchive, cutoff: i32) -> Result<()> {
     let mut spec = focus_archive(&original, &data);
     let before = freeze(&data, &spec)?;

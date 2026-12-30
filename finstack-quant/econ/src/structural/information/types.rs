@@ -1,4 +1,9 @@
 //! Contracts for information experiments.
+//!
+//! [`crate::InformationSpec`] selects the decision or estimation problem. Match the
+//! corresponding [`crate::InformationFit`] variant before interpreting gains,
+//! likelihoods or response arrays.
+
 use crate::{AttentionFit, AttentionSpec, KalmanSpec, LinearFit};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -42,9 +47,11 @@ pub struct InformationCohort {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InformationHousehold {
-    /// Population fraction. Across households the fractions sum to one.
+    /// Positive population probability for this type. The weights across all supplied
+    /// types must sum to one.
     pub mass: f64,
-    /// Prior variance of the scalar news, in squared input units.
+    /// Strictly positive prior variance of the scalar announcement in squared input
+    /// units.
     pub variance: f64,
     /// Marginal optimum response to a unit of news.
     pub exposure: f64,
@@ -52,29 +59,42 @@ pub struct InformationHousehold {
     pub curvature: f64,
     /// Signal constraint specific to this household.
     pub budget: InformationBudget,
-    /// Full-information sequence Jacobian by response date then announcement target date.
+    /// Nonempty square full-information Jacobian, with response dates in rows and
+    /// announcement target dates in columns. All household types share the same date
+    /// grid.
     pub jacobian: Rows,
     /// Optional finite-action environment with its own Shannon constraint in nats.
     pub choices: Option<AttentionSpec>,
 }
 
 /// Structural information experiment with row-major nested input matrices.
+///
+/// [`crate::information()`] returns the matching [`crate::InformationFit`] variant.
+/// The Gaussian experiment can supply a stationary system for likelihood comparison.
+/// Sticky and dispersed experiments approximate a history with finitely many
+/// coefficients. Supply nonempty square, symmetric positive semidefinite
+/// covariances and tracking loss matrices with a common state order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum InformationSpec {
     /// Quadratic Gaussian tracking for one decision or a stationary Markov system.
     Gaussian {
-        /// Prior covariance for one decision, or innovation covariance under a transition.
+        /// Square positive semidefinite covariance in state order. It describes
+        /// pre-signal uncertainty for a single decision or the innovation covariance
+        /// for a Markov state.
         prior: Rows,
-        /// Positive semidefinite quadratic loss on tracking errors.
+        /// Symmetric positive semidefinite tracking loss matrix with both axes in the
+        /// state order of `prior`.
         loss: Rows,
         /// Capacity, information price or exact information.
         budget: InformationBudget,
-        /// Stable state transition. Omit for a single independent decision.
+        /// Stable one-period transition in state order. Omit for a single independent
+        /// decision.
         transition: Option<Rows>,
         /// Discount on future error costs in [0,1), default zero.
         discount: Option<f64>,
-        /// Loadings of a target forecast on the current state, default first coordinate.
+        /// One loading per current state for the forecast used in the
+        /// error-on-revision slope. Omit to forecast the first state coordinate.
         target: Option<Vec<f64>>,
     },
     /// Anticipated changes in uncertainty or information constraints with stationary continuation.
@@ -83,16 +103,19 @@ pub enum InformationSpec {
         initial: Rows,
         /// Stable physical transition in state order.
         transition: Rows,
-        /// Current quadratic tracking loss.
+        /// Square tracking loss matrix in the same state order as `initial`, shared
+        /// across regimes.
         loss: Rows,
-        /// Intertemporal discount in [0,1).
+        /// Per-period discount on future tracking losses in [0,1).
         discount: f64,
-        /// Chronological regimes. The last one persists beyond the path.
+        /// Nonempty path of regimes in decision order. The final regime determines the
+        /// stationary continuation beyond the supplied dates.
         regimes: Vec<InformationRegime>,
     },
     /// Blocks target a direct linear exposure plus other blocks' average actions.
     Strategic {
-        /// Common prior state covariance.
+        /// Prior covariance indexed by the state columns of `exposures` on both axes,
+        /// common to all decision blocks.
         prior: Rows,
         /// Direct target exposures, one row per decision block, columns in state order.
         exposures: Rows,
@@ -105,21 +128,27 @@ pub enum InformationSpec {
     },
     /// Select an information regime by exact Gaussian likelihood over a finite grid.
     Estimate {
-        /// Candidate systems returned by Gaussian, sticky or dispersed solutions.
+        /// One or more candidate systems with zero forecast horizon, such as those
+        /// returned by Gaussian, sticky or dispersed solutions.
         /// Each must measure the same ordered variables in identical units.
         systems: Vec<KalmanSpec>,
-        /// Chronological observation rows, with missing cells represented by null.
+        /// Rectangular sample in chronological rows and common measurement order. Use
+        /// `None` for missing cells. At least one observation must be present.
         observations: Vec<Vec<Option<f64>>>,
     },
     /// Consensus error on revision regression, all entries matched to the same outturn.
     Revisions {
-        /// Realized outcomes in consecutive target-date order.
+        /// Realizations for at least three consecutive target dates in the same units
+        /// as the forecasts.
         realized: Vec<f64>,
-        /// Consensus forecasts made at the later origin.
+        /// One later-origin consensus forecast per realized target. Its difference
+        /// from `previous` is the revision.
         current: Vec<f64>,
-        /// Previous consensus forecasts for the same targets.
+        /// Earlier-origin consensus forecasts in the same order, units and target
+        /// dates as `current`.
         previous: Vec<f64>,
-        /// Nonnegative Bartlett HAC truncation lag in target periods.
+        /// Bartlett HAC truncation lag in target periods, from zero through one less
+        /// than the number of matched targets.
         bandwidth: usize,
     },
     /// Heterogeneous endogenous gains, sequence responses and finite-action choices.
@@ -135,20 +164,26 @@ pub enum InformationSpec {
         lag: Rows,
         /// Square coefficient on the full-information one-period-ahead expectation.
         lead: Rows,
-        /// Same-date structural innovation covariance.
+        /// Square covariance of contemporaneous innovations, with both axes in the
+        /// order of the lag equations.
         covariance: Rows,
-        /// Cohort-specific refresh probabilities and equilibrium coefficients.
+        /// One or more cohorts with refresh probabilities and square loadings matching
+        /// the equation dimension.
         cohorts: Vec<InformationCohort>,
-        /// Number of moving-average coefficients including impact.
+        /// Positive count of moving-average coefficient blocks starting with the
+        /// contemporaneous response.
         horizon: usize,
-        /// Optional complete chronological observations by variable for Whittle inference.
+        /// At least two complete chronological rows in equation order for the Whittle
+        /// likelihood. Omit to solve only the equilibrium and response moments.
         observations: Option<Rows>,
     },
     /// Dispersed forecasts from histories of a noisy public state with idiosyncratic errors.
     Dispersed {
-        /// Stable state transition.
+        /// Stable transition with next-state rows and current-state columns in
+        /// fundamental state order.
         transition: Rows,
-        /// Covariance of the fundamental innovations.
+        /// Innovation covariance in the state order of `transition`, before adding
+        /// signal noise.
         covariance: Rows,
         /// Covariance of white signal noise shared across observers.
         common: Rows,
@@ -156,9 +191,11 @@ pub enum InformationSpec {
         private: Rows,
         /// Square loading on consensus, with identity less this loading on fundamentals.
         feedback: Rows,
-        /// Number of signal dates retained including today and number of response lags.
+        /// Positive number of retained signal dates including today. This also
+        /// sets the length of the response sequence.
         horizon: usize,
-        /// Optional complete chronological consensus observations for Whittle inference.
+        /// At least two complete chronological rows of consensus observations in state
+        /// order for the Whittle likelihood. Omit to skip likelihood evaluation.
         observations: Option<Rows>,
     },
 }
@@ -167,9 +204,9 @@ pub enum InformationSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InformationAllocation {
-    /// Pre-signal error covariance.
+    /// State-by-state error covariance immediately before the current signal arrives.
     pub prior: Rows,
-    /// Individual posterior error covariance.
+    /// State-by-state error covariance after one individual incorporates the signal.
     pub posterior: Rows,
     /// Consensus response to the true state innovation in original coordinates.
     pub gain: Rows,
@@ -183,7 +220,7 @@ pub struct InformationAllocation {
     pub bits: Option<f64>,
     /// Marginal loss saved per nat. At zero capacity this is the entry threshold.
     pub price: f64,
-    /// Number of informative signal directions.
+    /// Dimension of the subspace on which the optimal signal conveys information.
     pub rank: usize,
     /// Population error-on-revision slope for the requested stationary target.
     /// Absent on transition paths or when consensus revisions have zero variance.
@@ -198,6 +235,9 @@ pub struct InformationAllocation {
 }
 
 /// Finite moving-average equilibrium and spectral diagnostics.
+///
+/// Inspect `truncated` even when the fixed point converges. Autocovariances, the state
+/// representation and any spectral likelihood describe the retained finite filter.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InformationMovingAverage {
@@ -210,11 +250,12 @@ pub struct InformationMovingAverage {
     pub weights: Rows,
     /// Mean-zero shift-register representation of the reported finite filter.
     pub system: KalmanSpec,
-    /// Gaussian frequency-domain log likelihood, excluding the estimated mean.
+    /// Gaussian frequency-domain log likelihood excluding the estimated mean. Absent
+    /// when observations were omitted.
     pub whittle: Option<f64>,
     /// Iterations in the tail or consensus fixed point.
     pub iterations: usize,
-    /// Largest scaled equilibrium discrepancy.
+    /// Largest scaled equation discrepancy in the retained finite system.
     pub residual: f64,
     /// Largest remaining cohort mass or boundary response relative to path scale.
     pub truncation: f64,
@@ -226,16 +267,19 @@ pub struct InformationMovingAverage {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum InformationFit {
-    /// One-period or stationary tracking allocation.
+    /// One-period or stationary tracking allocation with forecast gains and posterior
+    /// uncertainty.
     Gaussian(Box<InformationAllocation>),
     /// Forward and backward path under anticipated regimes.
     Dynamic {
-        /// Allocations in chronological order.
+        /// One allocation per supplied regime in chronological order, excluding the
+        /// stationary continuation.
         path: Vec<InformationAllocation>,
         /// Stationary allocation under the last regime.
         terminal: Box<InformationAllocation>,
     },
-    /// Coupled independent signal experiments.
+    /// Coupled decisions under independent signals, with information use and responses
+    /// by block.
     Strategic {
         /// Consensus exposure to fundamentals by block.
         responses: Rows,
@@ -264,13 +308,16 @@ pub enum InformationFit {
     Household {
         /// Endogenous updating gains in household order.
         gains: Vec<f64>,
-        /// Population-weighted news-adjusted sequence Jacobian.
+        /// Population-weighted response after accounting for news, with response dates
+        /// in rows and target dates in columns.
         jacobian: Rows,
         /// Solved discrete menus when supplied, in household order.
         choices: Vec<Option<AttentionFit>>,
     },
-    /// Sticky cohort responses.
+    /// Finite responses and cumulative updating weights for sticky-information
+    /// cohorts.
     Sticky(Box<InformationMovingAverage>),
-    /// Dispersed consensus responses.
+    /// Finite consensus responses to fundamentals and common signal errors under
+    /// dispersed information.
     Dispersed(Box<InformationMovingAverage>),
 }

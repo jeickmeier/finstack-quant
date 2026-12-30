@@ -1,3 +1,5 @@
+//! Instrumental variables tests cover fixed k-class limits and estimated choices of the k
+//! parameter.
 //! Offline R and orthogonal-contrast references in golden/instruments.md.
 use finstack_quant_econ::{
     AndersonRubinSetSpec, Covariance, IvSpec, KClassMethod, KClassSpec, PanelIndex, TestLaw,

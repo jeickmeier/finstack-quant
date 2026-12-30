@@ -1,3 +1,5 @@
+//! Seasonal adjustment tests check reconstruction on the requested scale after accounting
+//! for calendar effects.
 //! Independent R and Gregorian calendar controls documented in golden/seasonal.md.
 
 use finstack_quant_econ::{

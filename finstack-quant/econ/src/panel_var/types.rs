@@ -1,18 +1,30 @@
+//! Calendar inputs, model choices and response layouts for dynamic panel GMM.
+//!
+//! Series labels determine both coefficient blocks and the order of recursive
+//! shocks. A candidate changes the instrument design and lag width while all
+//! candidates share the retained entity–date sample.
+
 use crate::DynamicPanelFit;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// A panel of jointly endogenous series, with gaps represented by absent dates.
+/// A panel of jointly endogenous series, with gaps represented by absent
+/// dates.
+///
+/// Input row order is arbitrary. [`crate::panel_var()`] restarts history at
+/// each gap, while [`crate::panel_causality()`] needs uninterrupted
+/// observations within every entity.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelVarData {
-    /// Distinct series labels in equation and shock order.
+    /// At least two distinct series labels in equation and shock order.
     pub names: Vec<String>,
-    /// Entity identifiers aligned with observations.
+    /// One entity identifier per row of `values`, in the same input order.
     pub entities: Vec<i32>,
     /// Integer calendar periods, unique within entity.
     pub periods: Vec<i32>,
-    /// Observation by series, in finite original units.
+    /// One row per entity–period pair and one finite level per label in
+    /// `names`. Keep each series in consistent units across observations.
     pub values: Vec<Vec<f64>>,
 }
 
@@ -22,11 +34,16 @@ pub struct PanelVarData {
 pub enum PanelVarTransform {
     /// First differences with initial noise covariance DD′.
     Fd,
-    /// Forward orthogonal deviations dated at the following period.
+    /// Forward orthogonal deviations dated at the following period. The
+    /// forward mean ends at the last consecutive date in that run.
     Fod,
 }
 
 /// A candidate lag order and moment window.
+///
+/// The outcome lag count sets the common width of each series block. The
+/// inclusive instrument window determines the available level instruments for
+/// the transformed equation. All distances count calendar periods.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelVarModel {
@@ -34,7 +51,7 @@ pub struct PanelVarModel {
     pub lags: usize,
     /// Earliest level instrument, at least two periods back.
     pub min_lag: usize,
-    /// Deepest level instrument lag, inclusive.
+    /// Last instrument lag, at least `min_lag` and supported by a consecutive run.
     pub max_lag: usize,
 }
 
@@ -51,6 +68,10 @@ pub enum PanelVarCriterion {
 }
 
 /// Dynamic panel VAR specification with explicit entity bootstrap schedules.
+///
+/// The common sample requires the largest `max(lags + 1, min_lag)` history
+/// in the candidate list. Each design needs at least as many instruments as
+/// slopes per equation and fewer instruments than contributing entities.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelVarSpec {
@@ -60,15 +81,17 @@ pub struct PanelVarSpec {
     pub transform: PanelVarTransform,
     /// Add level equations using one-period lagged changes as instruments.
     pub system: bool,
-    /// Pool transformed and level moments separately across dates for each lag.
+    /// Pool transformed and level moments separately across dates for each
+    /// lag. False creates distinct date-specific instruments.
     pub collapse: bool,
     /// Estimate efficient issuer weights after one-step estimation.
     pub two_step: bool,
-    /// Correct two-step uncertainty for weight estimation.
+    /// Apply the Windmeijer covariance correction. Requires `two_step`.
     pub windmeijer: bool,
     /// Nonempty candidate list. Comparing multiple models requires two steps.
     pub models: Vec<PanelVarModel>,
-    /// Criterion minimized across models on a common retained date sample.
+    /// Criterion minimized across models on a common sample. Ties select the
+    /// earliest candidate. A single one-step fit reports no objective.
     pub selection: PanelVarCriterion,
     /// Positive final response horizon, measured in calendar periods.
     pub horizon: usize,
@@ -81,11 +104,11 @@ pub struct PanelVarSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelVarScore {
-    /// Candidate specification in input order.
+    /// Lag and instrument window for this candidate score.
     pub model: PanelVarModel,
     /// Number of moment columns in each equation.
     pub instruments: usize,
-    /// Total overidentifying restrictions across equations.
+    /// Sum of overidentifying restrictions across equations, zero for exact identification.
     pub df: usize,
     /// Summed efficient criteria, null for one step. This is a selection
     /// objective with correlated equations, without a joint chi-square claim.
@@ -104,17 +127,21 @@ pub struct PanelVarScore {
 pub struct PanelVarWald {
     /// Label of the predictor being excluded.
     pub cause: String,
-    /// Label of the response equation.
+    /// Series whose conditional equation contains the tested lag block.
     pub response: String,
-    /// Number of lag restrictions.
+    /// Chi-square degrees of freedom, one restriction per fitted lag.
     pub df: usize,
     /// Wald statistic, absent for unsupported or singular restrictions.
     pub statistic: Option<f64>,
-    /// Upper-tail chi-square probability when estimable.
+    /// Upper-tail chi-square probability, absent whenever the statistic is unresolved.
     pub p_value: Option<f64>,
 }
 
 /// Dynamic estimates, diagnostics and Cholesky impulse responses.
+///
+/// For K series and final horizon H, response arrays contain `(H + 1) × K × K`
+/// entries and variance shares contain `H × K × K`. Shock varies fastest.
+/// Bootstrap paths use these same layouts and are empty without draws.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelVarFit {
@@ -132,13 +159,14 @@ pub struct PanelVarFit {
     /// Raw instruments by equation row and moment column. Within each entity
     /// the transformed block precedes the corresponding optional level block.
     pub instrument_matrix: Vec<Vec<f64>>,
-    /// Level innovation covariance under serial independence, in squared units.
+    /// Level innovation covariance in series order on both axes, estimated
+    /// from differenced residuals under serial independence.
     pub covariance: Vec<Vec<f64>>,
     /// Largest modulus of the companion eigenvalues.
     pub spectral_radius: f64,
     /// True when all companion roots are resolved inside the unit circle.
     pub stable: bool,
-    /// Robust zero-lag-block tests for each ordered pair of distinct series.
+    /// Joint tests that all lag coefficients vanish, by response then distinct predictor.
     pub granger: Vec<PanelVarWald>,
     /// Orthogonal responses from impact through horizon, then response and shock.
     pub irf: Vec<f64>,

@@ -29,6 +29,8 @@ pub struct SparseIoEdge {
 }
 
 /// Request for sparse unit-demand or unit-cost responses.
+/// Enter coefficients per unit of purchaser output. Omit zero entries.
+/// The solver checks productivity while factoring the system in sector order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SparseIoSpec {
@@ -36,15 +38,18 @@ pub struct SparseIoSpec {
     pub sectors: Vec<String>,
     /// Distinct nonzero entries of the nonnegative technical matrix A.
     pub coefficients: Vec<SparseIoEdge>,
-    /// Distinct zero-based columns to return in request order. Omit for all columns.
+    /// Nonempty list of distinct zero-based sector indices in shock order.
+    /// Omit to solve all columns, in the original sector order.
     pub columns: Option<Vec<usize>>,
     /// Solve the price dual (I−A)ᵀ instead of the demand system I−A.
     pub transpose: bool,
     /// Omit individual sector values, retaining sums by group.
     pub aggregate_only: bool,
-    /// Positive upper bound on simultaneously solved right-hand sides.
+    /// Maximum simultaneous right-hand sides, from one through `u32::MAX`.
+    /// Smaller blocks reduce temporary storage without changing shock order.
     pub block_size: usize,
-    /// Nonblank group label per output sector. Omit for the single group "total".
+    /// One nonblank group per sector. Labels are trimmed and grouped in
+    /// first-occurrence order. Omit for the single group "total".
     pub groups: Option<Vec<String>>,
 }
 
@@ -52,9 +57,9 @@ pub struct SparseIoSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SparseIoFit {
-    /// Sector axis in input order.
+    /// Original sector labels indexing response vectors and the requested shock columns.
     pub sectors: Vec<String>,
-    /// Shock indices in request order.
+    /// Zero-based shock indices in request order, or all indices in sector order.
     pub columns: Vec<usize>,
     /// Whether the requested inverse is the price dual.
     pub transpose: bool,
@@ -353,16 +358,51 @@ fn labels(spec: &SparseIoSpec, budget: &mut Budget<'_>) -> Result<(Vec<String>, 
 ///
 /// # Arguments
 ///
-/// * `spec` - Nonempty ordered sectors, distinct positive technical entries,
-///   optional selected zero-based columns and sector groups, direction,
-///   aggregate-only flag and positive maximum right-hand-side block size.
-///   Omitted columns request all shocks. Omitted groups give a single total.
+/// * `spec` - [`crate::SparseIoSpec`] defines the sector order and one positive
+///   coefficient per nonzero supplier–purchaser pair, measured as input
+///   per unit of purchaser output. Use zero-based indices for both edges
+///   and requested shock columns. Omit columns to solve all shocks. Set
+///   `transpose` for the price dual and `aggregate_only` to retain only
+///   group sums. Supply one group label per sector or omit groups for one
+///   economy-wide total. A positive `block_size` caps simultaneous solves.
+///
+/// # Returns
+///
+/// A [`SparseIoFit`] in requested shock order. Each inner response vector
+/// follows sector order or group order for totals. Aggregate-only requests
+/// return empty `values`. Residuals are indexed by group for the adjoint
+/// solve and by shock for the forward solve.
+///
+/// # References
+///
+/// Berman and Plemmons (1994), [Nonnegative Matrices in the Mathematical
+/// Sciences](https://doi.org/10.1137/1.9781611971262), chapter 6, for the
+/// nonsingular M-matrix criterion used to check productivity during elimination.
 ///
 /// # Errors
 ///
 /// Rejects invalid labels, dimensions, entries, indices, nonproductive
 /// systems, excessive work or storage including fill, and absolute equation
 /// errors above 1e−9 for any indicator or unit shock.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{sparse_io, SparseIoSpec, SparseIoEdge};
+///
+/// let fit = sparse_io(&SparseIoSpec {
+///     sectors: vec!["steel".into(), "cars".into()],
+///     coefficients: vec![SparseIoEdge { supplier: 0, purchaser: 1, value: 0.25 }],
+///     columns: Some(vec![1]),
+///     transpose: false,
+///     aggregate_only: false,
+///     block_size: 1,
+///     groups: None,
+/// })?;
+/// assert_eq!(fit.columns, [1]);
+/// assert_eq!(fit.values[0], [0.25, 1.0]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn sparse_io(spec: &SparseIoSpec) -> Result<SparseIoFit> {
     let n = spec.sectors.len();
     let k = spec.columns.as_ref().map_or(n, Vec::len);

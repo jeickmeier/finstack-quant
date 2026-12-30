@@ -43,7 +43,8 @@ pub struct HurstFit {
 /// Estimate the Hurst exponent from the variance scaling of a level series.
 ///
 /// For each lag h, compute the population standard deviation of `y[t] − y[t−h]`.
-/// Regress its logarithm on log(h) with an intercept and equal weight per lag.
+/// The variance method regresses its
+/// logarithm on log(h) with an intercept and equal weight per lag.
 /// Under fractional Brownian scaling, a slope below 0.5 suggests antipersistent
 /// increments and a slope above 0.5 suggests persistent increments. Estimates
 /// depend on the lag range and can fall outside (0, 1). Use [`crate::adf()`]
@@ -51,16 +52,40 @@ pub struct HurstFit {
 ///
 /// # Arguments
 ///
-/// * `y` - At least four finite, equally spaced levels in chronological order,
-///   such as a spread or log price. Resolve missing periods before fitting.
-/// * `max_lag` - Largest lag in periods, from two through the number of levels
-///   minus two. Every integer lag starting at one enters the regression.
+/// * `y` - At least four finite levels on an equally spaced grid, oldest first, such
+///   as a spread or log price. Each fitted lag must give nonconstant increments.
+///   Resolve gaps before fitting.
+/// * `max_lag` - Largest separation in sampling periods, from two through the number
+///   of levels minus two. All lags from one through this bound receive equal
+///   regression weight, including long lags with fewer pairs.
+///
+/// # Returns
+///
+/// A [`crate::HurstFit`] with the unrestricted scaling slope and lag dispersions
+/// in level units, beginning at lag one. Compare estimates over the same
+/// sampling interval and lag range.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::hurst;
+///
+/// let fit = hurst(&[2., 4., 3., 5., 8., 7., 4., 3., 6.], 3)?;
+/// assert_eq!(fit.lag_std_dev.len(), 3);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid lags, nonfinite levels, constant increments at any fitted
 /// lag, unrepresentable differences or moments, excessive workspace and
 /// workloads above one billion observation-lag visits.
+///
+/// # References
+///
+/// - Di Sciorio, Molero González and Trinidad-Segovia (2026),
+///   [Identifying market dynamics through the Hurst exponent](https://doi.org/10.3934/DSFE.2026004).
+///   See the variance method for scaling across horizons.
 pub fn hurst(y: &[f64], max_lag: usize) -> Result<HurstFit> {
     let n = y.len();
     if max_lag < 2 || max_lag > n.saturating_sub(2) {
@@ -267,19 +292,45 @@ pub(crate) fn ar1_fit(y: &[f64]) -> Result<Ar1Series> {
 ///
 /// With |phi| < 1 the equilibrium is intercept / (1 − phi) and the fitted
 /// shock magnitude decays as |phi|^h after h periods. The half-life uses
-/// continuous interpolation, including when the sign alternates. The fit
+/// continuous interpolation, including when the sign alternates. Half-life
 /// alone does not establish stationarity. Near a unit root both the mean
 /// and the half-life are sensitive to small changes in the sample.
 ///
 /// # Arguments
 ///
-/// * `y` - At least three finite, equally spaced levels, oldest first, with
-///   no missing periods. Daily inputs give a half-life in daily observations.
+/// * `y` - At least three finite, equally spaced levels, oldest first, without
+///   missing periods. The lagged levels must vary to identify the slope. The spacing
+///   sets the half-life unit, so daily levels give a half-life in daily
+///   observations.
+///
+/// # Returns
+///
+/// A [`crate::MeanReversion`] on adjacent transitions. A nonstationary estimate
+/// still reports the intercept and slope but leaves equilibrium and half-life
+/// absent. A zero slope instead has a half-life of zero.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::mean_reversion;
+///
+/// let fit = mean_reversion(&[1., 2., 4., 8., 16.])?;
+/// assert_eq!(fit.n_obs, 4);
+/// assert!(fit.half_life.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects short or nonfinite samples, constant lagged levels, excessive
 /// workspace and results outside the finite floating-point range.
+///
+/// # References
+///
+/// - Lee, Park and Zachariadis (2023),
+///   [Non-linearities in international prices](https://doi.org/10.1111/caje.12672).
+///   See the linear AR(1) half-life benchmark. Negative coefficients here
+///   describe decay of the magnitude of an alternating response.
 pub fn mean_reversion(y: &[f64]) -> Result<MeanReversion> {
     Ok(ar1_fit(y)?.fit)
 }

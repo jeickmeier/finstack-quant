@@ -65,7 +65,7 @@
     },
     "start": {
       "default": null,
-      "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+      "description": "Earliest fiscal quarter for outcomes and their lagged inputs, inclusive.\nOmit to allow the entire supplied history.",
       "format": "int32",
       "type": [
         "integer",

@@ -16,7 +16,7 @@
           "type": "integer"
         },
         "p_value": {
-          "description": "Unadjusted two-sided asymptotic normal probability.",
+          "description": "Two-sided normal p-value against a ratio of one, before adjustment across horizons.",
           "format": "double",
           "type": "number"
         },

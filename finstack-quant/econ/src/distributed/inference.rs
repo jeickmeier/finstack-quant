@@ -1,4 +1,8 @@
 //! PSS conditional-level restrictions and simulated unit-root nulls.
+//!
+//! Compare the right tail for joint restrictions and the left tail for
+//! adjustment. Always preserve I(0), I(1) order even though the second
+//! critical point is more negative for the t test.
 
 use super::{
     bounds::{ArdlBoundsSpec, ArdlCase, DistributedOrder},
@@ -19,6 +23,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Source of the I(0) and I(1) critical points.
+///
+/// Count both branches of an asymmetric driver separately. Only `Simulation`
+/// supplies tail probabilities. The other choices classify the observed
+/// statistic using the supplied or tabulated cutoffs alone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ArdlReference {
@@ -41,7 +49,8 @@ pub enum ArdlReference {
         draws: usize,
         /// Unsigned 32-bit PCG seed. Both bounds share the same independent innovations.
         seed: u32,
-        /// Effective regression rows per draw, defaulting to the estimation sample size.
+        /// Effective regression rows per draw, strictly above the selected equation
+        /// rank. Defaults to the estimation sample size.
         #[serde(default)]
         periods: Option<usize>,
     },
@@ -53,7 +62,7 @@ pub enum ArdlReference {
 pub enum ArdlDecision {
     /// Strictly beyond both critical values in the rejection direction.
     Reject,
-    /// Strictly outside the rejection region for either integration order.
+    /// On the nonrejection side of both critical points, excluding ties.
     DoNotReject,
     /// Between the two critical points or tied at a boundary.
     Inconclusive,

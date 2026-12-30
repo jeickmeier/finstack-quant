@@ -1,4 +1,8 @@
 //! Pointwise bootstrap inference, retaining complete vectors and nested rotations.
+//!
+//! A refit is the outer sampling unit. Keep the same number of rotation
+//! paths for each accepted refit so pooled quantiles weight refits equally.
+//! Report estimation and identification failures separately.
 
 use super::{
     model::*,

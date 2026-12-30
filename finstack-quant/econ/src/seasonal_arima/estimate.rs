@@ -1,4 +1,8 @@
 //! Profile the regression and variance analytically at each dynamics point.
+//!
+//! The optimizer works in reflection coefficients. Convert each candidate to
+//! expanded polynomial coefficients before whitening both the response and
+//! regressors, so least squares sees the same filter on every column.
 use super::{
     filter::{Data, Filtered, forecast, whiten},
     types::*,

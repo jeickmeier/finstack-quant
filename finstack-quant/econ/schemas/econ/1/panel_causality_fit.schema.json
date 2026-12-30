@@ -34,7 +34,7 @@
   ],
   "properties": {
     "entities": {
-      "description": "Entity IDs in ascending order.",
+      "description": "Entity identifiers indexing individual Wald statistics in ascending order.",
       "items": {
         "format": "int32",
         "type": "integer"
@@ -42,7 +42,7 @@
       "type": "array"
     },
     "p_value": {
-      "description": "Two-sided normal probability for z_tilde.",
+      "description": "Two-sided normal probability for the finite-time adjustment `z_tilde`.",
       "format": "double",
       "type": "number"
     },
@@ -68,7 +68,7 @@
       ]
     },
     "z_bar_p": {
-      "description": "Two-sided asymptotic normal probability for z_bar.",
+      "description": "Two-sided normal probability for `z_bar`, absent for unequal run lengths.",
       "format": "double",
       "type": [
         "number",

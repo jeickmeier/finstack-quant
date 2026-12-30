@@ -1,3 +1,5 @@
+//! Panel covariance tests preserve calendar gaps after absorption and restrict residual
+//! moments to overlapping observations.
 //! Dense matrix references prepared in base R 4.6.1. See golden/panel_errors.md.
 
 use finstack_quant_core::Result;

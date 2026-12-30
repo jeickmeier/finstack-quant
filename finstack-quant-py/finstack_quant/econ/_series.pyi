@@ -27,11 +27,21 @@ def hp(spec: HpSpec) -> HpFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains an unserializable value.
     ValueError
-        The data contain gaps or invalid levels, settings are invalid or work exceeds limits.
+        Periods have gaps, fewer than three finite levels are supplied, lambda is negative,
+        iterations is zero or the requested passes exceed work limits.
     RuntimeError
-        Numerical evaluation fails or a result cannot be represented.
+        The filter cannot resolve a curvature pivot or a trend or cycle overflows.
+
+    Sources
+    -------
+    - Hodrick and Prescott (1997). Postwar U.S. Business Cycles: An Empirical Investigation.
+      https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation
+    - Phillips and Shi (2019, revised 2020). Boosting: Why You Can Use the HP Filter.
+      https://arxiv.org/abs/1905.00175
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -61,16 +71,26 @@ def spectrum(spec: SpectrumSpec) -> SpectrumFit:
         Frequencies in cycles per period, power in squared units per bin, segment counts
         and omitted tail length. With other as input X and y as response Y, includes
         Y times conjugate X, squared coherence, gain and phase in radians. Undefined
-        ratios and angles are None at bins with insufficient power.
+        ratios and angles are None at bins with insufficient power. With one unsmoothed
+        segment, coherence is one wherever both powers are positive by construction.
 
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains an unserializable value.
     ValueError
-        The data contain gaps or invalid levels, settings are invalid or work exceeds limits.
+        Series or dates are misaligned, data are nonfinite, the taper or segment settings
+        are invalid, the smoothing window is too wide or work exceeds limits.
     RuntimeError
-        Numerical evaluation fails or a result cannot be represented.
+        Spectral power or a cross product cannot be represented in the original units.
+
+    Sources
+    -------
+    - Welch (1967). The use of fast Fourier transform for the estimation of power spectra: A
+      method based on time averaging over short, modified periodograms.
+      https://doi.org/10.1109/TAU.1967.1161901
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------

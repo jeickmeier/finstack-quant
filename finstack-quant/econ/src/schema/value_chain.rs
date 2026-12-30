@@ -1,4 +1,5 @@
-//! A component supplier, a final assembler and a domestic service producer.
+//! Value chain example with a parts supplier, assembler and service producer. Region B
+//! assembles the final product and is the designated exporter.
 
 pub(super) fn spec() -> crate::ValueChainSpec {
     crate::ValueChainSpec {

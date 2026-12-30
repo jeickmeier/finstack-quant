@@ -524,25 +524,27 @@ class ArdlSimulationPlots(_ObjectPlots):
         Parameters
         ----------
         periods : sequence of str or None
-            One display label per simulated step, such as ``"2025Q4"``. Defaults
+            One distinct label per simulated step, such as ``"2025Q4"``. Defaults
             to the fiscal quarter ordinals on the simulation. Labels change
             only the ticks and the keys used for reference markers.
         label : str or None
-            Scenario name for the legend, used to tell overlays apart.
+            Optional scenario prefix for both median and band legend entries.
         band : str
-            Legend text for the shaded band. Defaults to ``"P10 to P90"``.
+            Legend text for the band. Defaults to ``"P10 to P90"``. Changing
+            the label leaves the simulated 10th and 90th percentiles unchanged.
         ylabel : str
             Name of the forecast variable for the vertical axis. Defaults to
             ``"Forecast"``.
         currency : str or None
             Currency code when the values are amounts, such as ``"USD"``. The axis
-            then reads with thousands separators, in millions or billions from one
-            million. Omit for a unitless variable.
+            then reads in whole units, millions or billions according to the
+            largest absolute bound or reference. The data stay in the original
+            currency. Omit to use the original numeric scale.
         references : mapping of str to float or (str, float), or None
             Labelled reference levels in the same units as the quantiles, such
             as a management budget. A level draws a horizontal line across the
-            horizon; a ``(period, level)`` pair marks the level on that one
-            period only, such as a budget for the fourth quarter. Omit for none.
+            horizon. A ``(period, level)`` pair marks one period by exact display
+            label, such as a budget for the fourth quarter. Omit for none.
             When overlaying scenarios, a reference whose label is already on the
             axes is not drawn again.
         legend_loc : str
@@ -562,7 +564,8 @@ class ArdlSimulationPlots(_ObjectPlots):
         ------
         ValueError
             The path is empty, a replication failed and quantiles are missing,
-            a label is missing or repeated, or a reference names an unknown period.
+            the step labels are misaligned or repeated, a reference names an
+            unknown period, or Matplotlib rejects the legend location.
         ModuleNotFoundError
             If Matplotlib is unavailable.
         """

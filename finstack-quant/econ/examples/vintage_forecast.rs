@@ -2,6 +2,11 @@
 //!
 //! All series are synthetic monthly growth in percent. Set the model parameters
 //! before observing the target. The final release is reserved for scoring.
+//!
+//! Run `cargo run -p finstack-quant-econ --example vintage_forecast`.
+//! Keep the original AR and VAR benchmarks fixed while the
+//! [Kalman filter](https://doi.org/10.1115/1.3662552) incorporates the revised
+//! prior month and the new survey. Changes are in percentage points.
 use finstack_quant_core::dates::{days_since_epoch, parse_iso_date};
 use finstack_quant_econ::{
     ArimaSpec, ForecastActual, ForecastEvaluationSpec, ForecastLoss, ForecastPoint,

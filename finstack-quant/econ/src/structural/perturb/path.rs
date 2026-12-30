@@ -1,4 +1,7 @@
 //! Pruned updates shared by paired simulations and particle inference.
+//!
+//! Propagate each Taylor degree separately. Feeding the entire simulated level back
+//! through higher powers would introduce terms beyond the requested order.
 
 use super::{
     algebra::{Budget, Matrix, finite, inverse},

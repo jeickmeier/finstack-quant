@@ -1,4 +1,7 @@
 //! Streaming worksheet cells, bounded before rectangularization.
+//! Keep sheet selection separate from numeric conversion so replacements
+//! can be traced back to the original worksheet coordinates.
+
 use super::reader::{CELL_LIMIT, COLUMN_LIMIT, Grid, INPUT_LIMIT, IoSheet, ROW_LIMIT, invalid};
 use calamine::{Data, DataRef, Reader, Xls, XlsOptions, Xlsx};
 use finstack_quant_core::Result;

@@ -1,4 +1,8 @@
 //! Smooth-transition autoregression using separable nonlinear least squares.
+//!
+//! The auxiliary regressions and nonlinear profile use the same lag-complete
+//! sample. Estimate the driver scale once and retain it when applying the
+//! transition to supplied or recursively generated forecast triggers.
 
 use super::forecast::{RegimeForecast, RegimeForecastSpec, forecast};
 use crate::{
@@ -22,7 +26,7 @@ pub enum TransitionFamily {
     /// Select ESTR for the smallest quadratic-test probability and LSTR1 otherwise.
     #[default]
     Auto,
-    /// Increasing logistic with one location.
+    /// Increasing logistic with equal weight on both equations at its single location.
     Lstr1,
     /// Logistic of the product of distances from two ordered locations.
     Lstr2,
@@ -35,10 +39,14 @@ fn default_grid() -> usize {
 }
 
 /// Chronological data and profile search settings for a STAR model.
+///
+/// After removing the larger of the lag order `p` and the self-exciting delay
+/// (zero for external drivers), more than `max(4p + 1, 2p + 5)` rows must remain.
+/// The driver must vary on those rows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SmoothTransitionSpec {
-    /// Consecutive finite levels, oldest first.
+    /// Consecutive finite outcomes in a common unit, oldest first.
     pub y: Vec<f64>,
     /// Positive autoregressive order, common to both equations.
     pub lags: usize,
@@ -46,7 +54,8 @@ pub struct SmoothTransitionSpec {
     pub driver: Option<Vec<f64>>,
     /// Positive delay in periods, default one. Omit for an external driver.
     pub delay: Option<usize>,
-    /// Transition family or automatic selection by sequential tests.
+    /// Transition family, defaulting to automatic selection between ESTR and
+    /// LSTR1. Request LSTR2 explicitly for two ordered locations.
     #[serde(default)]
     pub family: TransitionFamily,
     /// Initial grid size per axis, 3 to 20 inclusive. Defaults to seven.
@@ -73,9 +82,9 @@ pub struct TransitionTest {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SmoothTransitionFit {
-    /// Number of fitted dates.
+    /// Number of response rows retained after lag and delay conditioning.
     pub n_obs: usize,
-    /// Zero-based first fitted date.
+    /// Zero-based input row corresponding to the first weight and fitted value.
     pub first: usize,
     /// Self-exciting delay in periods, absent for an external transition variable.
     pub delay: Option<usize>,
@@ -83,7 +92,7 @@ pub struct SmoothTransitionFit {
     pub family: TransitionFamily,
     /// Family recommended by the sequential tests, independent of a fixed request.
     pub recommended: TransitionFamily,
-    /// Intercept and newest lag first.
+    /// Coefficient labels in order, intercept then outcome lags from newest to oldest.
     pub terms: Vec<String>,
     /// Coefficients of equations weighted by one minus G and by G, respectively.
     pub coefficients: [Vec<f64>; 2],
@@ -95,11 +104,11 @@ pub struct SmoothTransitionFit {
     pub driver_sd: f64,
     /// Transition weights G at the fitted dates.
     pub weights: Vec<f64>,
-    /// Conditional fitted levels, oldest first.
+    /// Weighted equation predictions in outcome units starting at `first`.
     pub fitted: Vec<f64>,
-    /// Observed minus fitted levels.
+    /// Observed outcome minus the weighted prediction on each fitted row.
     pub residuals: Vec<f64>,
-    /// Residual sum of squares.
+    /// Sum of squared residuals on the common sample in squared outcome units.
     pub rss: f64,
     /// Homoskedastic Gauss-Newton standard errors for both coefficient vectors,
     /// speed, then locations. Absent for boundary fits or a rank-deficient Jacobian.
@@ -118,7 +127,7 @@ pub struct SmoothTransitionFit {
     pub grid_rss: f64,
     /// Accepted BFGS iterations for the nonlinear parameters.
     pub iterations: usize,
-    /// Recursive forecast bands when requested.
+    /// Recursive conditional forecasts, absent unless requested in the specification.
     pub forecast: Option<RegimeForecast>,
 }
 
@@ -412,15 +421,59 @@ const MAX_REFINEMENT: usize = 1500;
 ///
 /// # Arguments
 ///
-/// * `spec` - Full chronological series, positive lag order, external trigger
-///   or self-exciting delay, transition family, grid size and optional forecast.
-///   External forecasts use future triggers in original units and retain the
-///   estimation sample's center and scale.
+/// * `spec` - [`crate::SmoothTransitionSpec`] pairs finite consecutive levels
+///   with a positive outcome lag order. Provide a known driver per date
+///   and omit the delay, or omit the driver and use a positive delay
+///   (default one) on past outcomes. Select the transition family or use
+///   automatic testing and specify 3 to 20 grid nodes per axis. Forecasts
+///   with an external driver require one future trigger in original units
+///   per step. Leave `future_x` empty for these autoregressive equations.
+///
+/// # Returns
+///
+/// Two coefficient rows, transition parameters and one weight per fitted
+/// response, followed by linearity tests and any requested forecasts. A
+/// boundary solution or singular Jacobian can leave standard errors absent.
+/// The bootstrap samples the pooled centered residuals at fixed coefficients
+/// and holds any external driver scenario fixed.
 ///
 /// # Errors
 ///
 /// Rejects unsupported combinations, singular auxiliary regressions, excessive
 /// work, missing transition support, and unsuccessful profile refinement.
+///
+/// # Examples
+///
+/// Fit a logistic transition with one observed driver per response.
+///
+/// ```
+/// use finstack_quant_econ::{SmoothTransitionSpec, TransitionFamily, smooth_transition};
+///
+/// let fit = smooth_transition(&SmoothTransitionSpec {
+///     y: vec![
+///         2.0, 0.79052, 0.15417, 1.37112, 0.65125, 1.32149, 0.47906, 1.41385, 0.85043,
+///         0.14722, -0.27876, -0.43388, 1.57458, 0.68552, 1.27609, 0.49257, 1.39584,
+///         0.79796, 0.11854, -0.31178, -0.44134, 1.58536, 0.71169, 1.23456, 0.41002,
+///         1.48313, 0.80208, 0.12233, -0.321, -0.4713, 1.58067, 0.69559, 1.26657,
+///         0.47463, 1.42812, 0.81183, 0.11543,
+///     ],
+///     driver: Some(vec![
+///         0.0, -2.0, -1.0, 1.0, 0.0, 1.5, -0.5, 2.0, 0.5, -1.5,
+///         -2.0, -1.0, 1.0, 0.0, 1.5, -0.5, 2.0, 0.5, -1.5,
+///         -2.0, -1.0, 1.0, 0.0, 1.5, -0.5, 2.0, 0.5, -1.5,
+///         -2.0, -1.0, 1.0, 0.0, 1.5, -0.5, 2.0, 0.5, -1.5,
+///     ]),
+///     lags: 1, delay: None, family: TransitionFamily::Lstr1, grid: 9, forecast: None,
+/// })?;
+/// assert_eq!(fit.first, 1);
+/// assert_eq!(fit.weights.len(), 36);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Teräsvirta (1994), [Specification, Estimation, and Evaluation of Smooth Transition Autoregressive Models](https://doi.org/10.1080/01621459.1994.10476462).
+///   Automatic selection compares the sequential Taylor tests for ESTR and LSTR1.
 pub fn smooth_transition(spec: &SmoothTransitionSpec) -> Result<SmoothTransitionFit> {
     let p = spec.lags;
     let delay = if let Some(d) = &spec.driver {

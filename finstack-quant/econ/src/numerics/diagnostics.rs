@@ -1,3 +1,9 @@
+//! Rank and conditioning of the original matrix with independent residual checks.
+//!
+//! Compare each product against the matrix the operation actually uses.
+//! For example, a truncated inverse is checked against the retained singular
+//! subspace, while the fit reports the discarded spectral share separately.
+
 use super::{CholeskyPolicy, InversePolicy, MatrixDiagnosticsFit, MatrixDiagnosticsSpec};
 use crate::{check_finite, check_work, check_workspace, map_core_numeric, max_abs};
 use finstack_quant_core::{
@@ -225,11 +231,19 @@ fn cholesky(a: &Matrix, policy: CholeskyPolicy, out: &mut MatrixDiagnosticsFit) 
 ///
 /// # Arguments
 ///
-/// * `spec` - Nonempty finite rectangular rows, optional relative cutoff
-///   and optional operations. A right-hand side requires an unmodified
-///   full-rank square matrix. Ridge and jitter are separate positive
-///   diagonal shifts in matrix units. Neither changes the identification
-///   test. Without additional options only the original spectrum is reported.
+/// * `spec` - [`MatrixDiagnosticsSpec`] with one finite row per equation
+///   and one column per unknown. Supply just the rectangular matrix for a
+///   spectrum and rank check, or set the relative singular value cutoff
+///   to control which directions are retained. Adding a right-hand side
+///   requests a unique solution on the original full-rank square matrix.
+///   Inversion and Cholesky factorization are independent requests. Ridge
+///   and jitter shift only their respective operations, in matrix units.
+///
+/// # Returns
+///
+/// [`MatrixDiagnosticsFit`] records the original spectrum and numerical rank.
+/// Each requested solve, inverse or factorization includes its own residual.
+/// The pivot order maps elimination positions back to input indices.
 ///
 /// # Errors
 ///
@@ -237,6 +251,32 @@ fn cholesky(a: &Matrix, policy: CholeskyPolicy, out: &mut MatrixDiagnosticsFit) 
 /// invalid shifts, singular identifying equations, failed decompositions
 /// and relative max-entry discrepancies exceeding 1e−8. A zero target uses
 /// an absolute discrepancy.
+///
+/// # Examples
+///
+/// Inspect a redundant design without imposing a unique solution.
+///
+/// ```
+/// use finstack_quant_econ::{InversePolicy, MatrixDiagnosticsSpec, matrix_diagnostics};
+///
+/// let fit = matrix_diagnostics(&MatrixDiagnosticsSpec {
+///     matrix: vec![vec![1., 0.], vec![0., 0.]],
+///     inverse: Some(InversePolicy::Pseudo),
+///     ..Default::default()
+/// })?;
+/// assert_eq!(fit.rank, 1);
+/// assert!(fit.condition.is_none());
+/// assert!(fit.inverse_residual.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Golub and Reinsch (1970), [Singular value decomposition and least squares
+///   solutions](https://doi.org/10.1007/BF02163027), for the singular spectrum
+///   and least-squares solve.
+/// * Penrose (1955), [A generalized inverse for matrices](https://doi.org/10.1017/S0305004100030401),
+///   for the four identities checked on the retained matrix.
 pub fn matrix_diagnostics(spec: &MatrixDiagnosticsSpec) -> Result<MatrixDiagnosticsFit> {
     let (rows, columns, workspace_bytes) = validate(spec)?;
     let matrix = Matrix::from_fn(rows, columns, |i, j| spec.matrix[i][j]);

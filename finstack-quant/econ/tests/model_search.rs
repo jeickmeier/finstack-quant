@@ -1,3 +1,5 @@
+//! Variable selection checks track mandatory terms, candidate scores and influence across
+//! search directions.
 //! Fixed R and analytic controls documented in golden/model_search.md.
 
 use finstack_quant_econ::{

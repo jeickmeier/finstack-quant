@@ -1,3 +1,8 @@
+//! Validate dimensions before constructing vector paths.
+//! Driver order is fixed by the design. Simulated shocks and time-varying
+//! weights belong to the realized path, while frozen regimes have distinct
+//! population targets.
+
 use super::{
     VectorDesign as Design, VectorLaw, shocks,
     system::{Mat, System, matrix},

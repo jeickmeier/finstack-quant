@@ -1,3 +1,6 @@
+//! Strategy selection tests for the deflated Sharpe ratio and joint loss comparisons.
+//! Duplicate strategies share resampling indices and ties count in the reality check tail.
+
 use finstack_quant_econ::{
     DeflatedSharpeSpec, SelectionSpec, deflated_sharpe, reality_check, spa_test,
 };

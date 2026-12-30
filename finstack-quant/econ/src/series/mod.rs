@@ -1,4 +1,7 @@
 //! Time-series models, lag diagnostics, transformations and principal components.
+//! Most estimators take complete, consecutive histories. A correlogram can
+//! use explicit integer lags across gaps, while Kalman models advance on
+//! each date and condition on the measurements available for that date.
 
 pub(crate) mod adf;
 pub(crate) mod arima;

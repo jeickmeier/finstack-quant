@@ -5,7 +5,7 @@
       "description": "One consecutive non-null transformed spell with enough context to reconstruct levels.",
       "properties": {
         "anchors": {
-          "description": "Original levels immediately before the first transformed period, oldest first.",
+          "description": "Original levels immediately before the first transformed period,\noldest first. Supply no anchors for codes 1 and 4, one for 2 and 5,\nor two for 3, 6 and 7. Codes 5–7 require positive anchors.",
           "items": {
             "format": "double",
             "type": "number"
@@ -20,24 +20,24 @@
           "type": "integer"
         },
         "entity": {
-          "description": "Entity for this path.",
+          "description": "Peer identifier shared by every observation on this path.",
           "type": "string"
         },
         "first": {
-          "description": "First period represented by values.",
+          "description": "Period ordinal of the first value, immediately after any anchors.",
           "format": "int32",
           "type": "integer"
         },
         "name": {
-          "description": "Output variable name.",
+          "description": "Output column label identifying the variable across spells.",
           "type": "string"
         },
         "unit": {
-          "description": "Original level unit.",
+          "description": "Measurement unit of the source levels before transformation.",
           "type": "string"
         },
         "values": {
-          "description": "Transformed observations, optionally extended with consecutive forecasts.",
+          "description": "Nonempty finite sequence starting at `first`, one transformed value\nper consecutive period. Append forecasts in the same units. Code 7\nuses changes in decimal growth, with no percentage scaling.",
           "items": {
             "format": "double",
             "type": "number"

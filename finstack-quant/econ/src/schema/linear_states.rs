@@ -1,4 +1,6 @@
-//! Local-level controls, including a missing observation date.
+//! Local level examples for filtering and the Riccati equation. The observation mask marks
+//! the second value as missing even though its numeric placeholder is zero.
+
 use crate::{KalmanSpec, LinearStateSpec, RiccatiSpec, StateInitialization};
 
 fn level(horizon: usize) -> KalmanSpec {

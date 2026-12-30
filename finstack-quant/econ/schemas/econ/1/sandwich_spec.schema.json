@@ -2,14 +2,14 @@
   "$defs": {
     "Conley": {
       "additionalProperties": false,
-      "description": "Spatial and optional time taper. Self pairs always receive unit weight.",
+      "description": "Spatial and optional time taper. Self pairs always receive unit weight.\n\nA spatial weight is multiplied by the time taper when both time controls are present.\nRepeated periods and irregular spacing use the absolute difference of the supplied\nperiod codes.",
       "properties": {
         "bartlett": {
           "description": "Linear taper to zero at the cutoff. False uses an inclusive rectangular window.",
           "type": "boolean"
         },
         "coordinates": {
-          "description": "One location per observation, in regression order.",
+          "description": "One finite pair per regression row. Supply planar `[x, y]` or `[latitude,\nlongitude]` in degrees, within ±90° and ±180° respectively.",
           "items": {
             "items": {
               "format": "double",
@@ -27,7 +27,7 @@
           "type": "number"
         },
         "max_lag": {
-          "description": "Maximum lag L, with time weight 1 - lag/(L+1) inside the window.",
+          "description": "Maximum lag L in grid periods. Weight each pair by `1 - lag/(L+1)` through L and\nzero beyond. Set L to zero for same-period pairs only. Omit both time fields for\npurely spatial weights.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -40,7 +40,7 @@
           "description": "Distance convention and coordinate units."
         },
         "periods": {
-          "description": "Integer observation periods. Omit both time fields for purely spatial dependence.",
+          "description": "Integer grid position per observation. Supply with `max_lag` or omit both to\nignore time separation.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -61,11 +61,11 @@
     },
     "CustomCovarianceSpec": {
       "additionalProperties": false,
-      "description": "Complete observation rows for a single least-squares covariance callback.",
+      "description": "Complete observation rows for a single least-squares covariance callback.\n\nSupply more rows than fitted terms and keep each grouping dimension in the same\nobservation order as `y`. Grouping labels travel to the callback unchanged.",
       "properties": {
         "groups": {
           "default": [],
-          "description": "Optional grouping dimensions, each containing one nonblank string ID per observation.",
+          "description": "Group labels by dimension then observation. Each dimension requires one nonblank\nlabel per row. An empty outer vector requests no grouping information.",
           "items": {
             "items": {
               "type": "string"
@@ -86,7 +86,7 @@
           "type": "array"
         },
         "weights": {
-          "description": "Positive finite analytic inverse-variance weights. Omit for unit weights.",
+          "description": "Positive finite inverse-variance weights, one per response. Omit for unit\nweights. The callback receives influence scores with these weights already\napplied.",
           "items": {
             "format": "double",
             "type": "number"
@@ -97,7 +97,7 @@
           ]
         },
         "x": {
-          "description": "One finite row per observation, excluding the constant.",
+          "description": "One finite predictor row per outcome, with one column per label in `names` order.\nFor an intercept alone, supply one empty row per outcome.",
           "items": {
             "items": {
               "format": "double",
@@ -108,7 +108,7 @@
           "type": "array"
         },
         "y": {
-          "description": "Finite outcomes in row order.",
+          "description": "One finite outcome per row of `x`, aligned with weights and all grouping\ndimensions.",
           "items": {
             "format": "double",
             "type": "number"
@@ -238,7 +238,7 @@
   "properties": {
     "adjust": {
       "default": false,
-      "description": "Apply CR1 separately to each cluster intersection. Unavailable for spatial HAC.",
+      "description": "Apply the CR1 degrees-of-freedom correction separately to each cluster\nintersection. Defaults to false and must remain false for spatial HAC.",
       "type": "boolean"
     },
     "conley": {
@@ -254,7 +254,7 @@
     },
     "project": {
       "default": false,
-      "description": "Clip negative eigenvalues to zero before inference. Otherwise reject indefinite estimates.",
+      "description": "Set negative covariance eigenvalues to zero before inference and report how many\nwere clipped. Defaults to false, so an indefinite estimate fails validation.",
       "type": "boolean"
     },
     "regression": {

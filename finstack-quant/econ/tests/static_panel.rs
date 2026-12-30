@@ -1,3 +1,5 @@
+//! Static panel checks distinguish the observations supporting between estimates from those
+//! forming consecutive differences.
 //! Independent GLS, dummy regression and specification tests in golden/static_panel.md.
 
 use finstack_quant_core::Result;

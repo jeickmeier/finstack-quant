@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from html import escape
-from itertools import count
+from itertools import batched, count
 from math import inf, isfinite, isnan, nan
 import sys
 from typing import TYPE_CHECKING, Any
@@ -26,10 +26,103 @@ if TYPE_CHECKING:
     from pandas.io.formats.style import Styler
     from pandas.io.formats.style_render import CSSStyles, ExtFormatter
 
-__all__ = ["heatmap", "show", "style"]
+    from finstack_quant._wire import econ as _wire
+    from finstack_quant.econ import LinearFit, LogitFit, QuantileFit, RobustFit
+
+__all__ = ["forecast_grid", "heatmap", "predictions", "show", "style"]
 
 type _Formats = str | Mapping[Hashable, str] | None
 _TABLE_IDS = count()
+
+
+def _forecast_record(fit: object) -> Mapping[str, Any]:
+    """Unwrap the fitted model without copying unrelated diagnostics or simulation draws."""
+    from finstack_quant.econ import VarFit
+
+    if isinstance(fit, Mapping):
+        fit = fit.get("fit", fit.get("system", fit))
+    if isinstance(fit, VarFit):
+        return {"spec": fit.spec, "forecasts": fit.forecasts}
+    if isinstance(fit, Mapping) and ("forecasts" in fit or "transitory_radius" in fit):
+        return fit
+    raise TypeError("Expected a multivariate forecast fit.")
+
+
+def forecast_grid(
+    fit: _wire.VarFit
+    | _wire.VarAnalysisFit
+    | _wire.BvarFit
+    | _wire.SvecFit
+    | _wire.VecmSystemFit
+    | _wire.StructuralProjectionFit,
+    *,
+    names: Sequence[str] | None = None,
+) -> pd.DataFrame:
+    """Display multivariate forecasts by future step and series without refitting.
+
+    Parameters
+    ----------
+    fit : VarFit or structured fit
+        Fitted VAR, VAR analysis, Bayesian VAR, structural VECM, VECM system or
+        structural projection. Uses the unrestricted VAR path, posterior predictive
+        means for BVAR and zero-shock forecasts for direct projections. All values
+        retain their original series units.
+    names : sequence of str or None
+        Original series labels in estimation order. Required for SVEC and VECM
+        system results, which omit the complete series labels. For other fits
+        omit this argument or supply exactly the stored order.
+
+    Returns:
+    -------
+    pandas.DataFrame
+        One column per series and a one-based integer index named ``horizon``.
+        Unsupported BVAR means and projection steps remain missing in nullable
+        floating-point columns. The original fit retains the diagnostic reasons.
+
+    Raises:
+    ------
+    TypeError
+        If the result is not a supported fit.
+    ValueError
+        If series labels or path dimensions disagree, required labels are missing
+        or a VECM system withholds the complete forecast.
+
+    Examples:
+    --------
+    >>> from finstack_quant import econ
+    >>> from finstack_quant.reporting import tables
+    >>> model = {"names": ["output"], "lags": 1, "intercept": True, "horizon": 2}
+    >>> fit = econ.var([[0], [1], [0], [2], [1], [2], [3]], model)
+    >>> tables.forecast_grid(fit).index.tolist()
+    [1, 2]
+    """
+    import pandas as pd
+
+    record = _forecast_record(fit)
+    forecasts = record.get("forecasts")
+    if forecasts is None:
+        raise ValueError(record.get("unavailable") or "The fit has no forecast path.")
+    model = record.get("model", record.get("spec"))
+    stored = model["names"] if model is not None else record.get("names")
+    labels = stored if names is None else names
+    if labels is None or isinstance(labels, str) or not len(labels):
+        raise ValueError("Supply the original series names in estimation order.")
+    columns = list(labels)
+    if any(not isinstance(n, str) or not n.strip() for n in columns):
+        raise ValueError("Series names must be nonempty strings.")
+    if len({n.strip() for n in columns}) != len(columns) or (stored is not None and columns != stored):
+        raise ValueError("Series names must be distinct and match the original column order.")
+    width = len(columns)
+    if model is not None:
+        if len(forecasts) != model["horizon"] * width:
+            raise ValueError("Forecast count must match the declared horizon and series names.")
+        rows = list(batched(forecasts, width))
+    else:
+        if any(row is not None and len(row) != width for row in forecasts):
+            raise ValueError("Each forecast row must have one value per series name.")
+        rows = [row if row is not None else [None] * width for row in forecasts]
+    index = pd.RangeIndex(1, len(rows) + 1, name="horizon")
+    return pd.DataFrame(rows, index=index, columns=columns, dtype="Float64")
 
 
 def _rules(frame: pd.DataFrame) -> CSSStyles:
@@ -412,3 +505,69 @@ def heatmap(
             text_color_threshold=0.179,
         )
     return view
+
+
+def predictions(fit: LinearFit | LogitFit | RobustFit | QuantileFit, cases: pd.DataFrame) -> pd.DataFrame:
+    """Predict regression outcomes for a labelled set of scenarios.
+
+    Parameters
+    ----------
+    fit : LinearFit, LogitFit, RobustFit or QuantileFit
+        Fitted regression from ``econ.linear``, ``econ.logit``, ``econ.robust``
+        or ``econ.quantile``. Each prediction uses the fitted scale and parameters.
+    cases : pandas.DataFrame
+        One row per case, with finite predictors in training units. Use the
+        exact slope names in fitted order and omit the constant. For an
+        intercept-only model supply one indexed row with no columns.
+
+    Returns:
+    -------
+    pandas.DataFrame
+        Original case index and point predictions in response units. Linear
+        fits give a ``mean`` column, Huber fits a ``location`` column and logit
+        fits a ``probability`` column in [0, 1]. Quantile fits use numeric
+        quantile levels as columns, preserving crossings. For confidence
+        intervals or crossing counts use ``econ.predict`` or ``econ.predict_quantile``.
+
+    Raises:
+    ------
+    TypeError
+        The model is unsupported, the cases are not a DataFrame or the
+        predictor values or labels have incompatible types.
+    ValueError
+        The case matrix is empty, has invalid values or does not match the
+        model's slope names and order, or the restored model is inconsistent.
+    RuntimeError
+        A linear predictor or its uncertainty cannot be represented.
+    ModuleNotFoundError
+        pandas is unavailable.
+
+    Examples:
+    --------
+    >>> import pandas as pd
+    >>> from finstack_quant import econ
+    >>> from finstack_quant.reporting import tables
+    >>> fit = econ.quantile([], [0, 1, 3, 5, 100], {"names": [], "intercept": True, "quantiles": [0.25, 0.75]})
+    >>> float(tables.predictions(fit, pd.DataFrame(index=["Base"])).loc["Base", 0.75])
+    5.0
+    """
+    import pandas as pd
+
+    from finstack_quant import econ
+
+    if not isinstance(cases, pd.DataFrame):
+        raise TypeError("Supply cases as a pandas DataFrame with named predictor columns.")
+    if len(cases.index) == 0:
+        raise ValueError("Supply at least one case.")
+    names = cases.columns.tolist()
+    x = cases.to_numpy()
+    if isinstance(fit, econ.LinearFit):
+        return pd.DataFrame({"mean": econ.predict(fit, x, names)["mean"]}, index=cases.index)
+    if isinstance(fit, econ.LogitFit):
+        return pd.DataFrame({"probability": econ.predict_logit(fit, x, names)}, index=cases.index)
+    if isinstance(fit, econ.RobustFit):
+        return pd.DataFrame({"location": econ.predict_robust(fit, x, names)}, index=cases.index)
+    if isinstance(fit, econ.QuantileFit):
+        values = econ.predict_quantile(fit, x, names)["predictions"]
+        return pd.DataFrame(values, index=pd.Index(fit.quantiles, name="quantile"), columns=cases.index).T
+    raise TypeError("Expected a linear, logit, robust or quantile regression result.")

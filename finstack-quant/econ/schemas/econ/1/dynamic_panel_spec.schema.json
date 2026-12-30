@@ -319,19 +319,19 @@
       "type": "array"
     },
     "max_lag": {
-      "description": "Last instrument lag, inclusive. Collapse pools instrument columns across dates.",
+      "description": "Last instrument lag, at least `min_lag` and strictly below the row count.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "min_lag": {
-      "description": "First instrument lag in periods, at least two. Every equation needs this much history.",
+      "description": "First instrument lag in periods, at least two. Retain an equation only\nafter this many consecutive prior observations of its issuer.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "names": {
-      "description": "Strictly exogenous control names in column order, excluding the lag and intercept.",
+      "description": "Strictly exogenous control labels, unique after trimming and in column\norder. Reserve `lag_y` for the automatic lag. Omit any intercept.",
       "items": {
         "type": "string"
       },
@@ -346,11 +346,11 @@
       "type": "array"
     },
     "two_step": {
-      "description": "Update the weight with one-step issuer moment products (corrected by default).",
+      "description": "Required weighting choice. In [`crate::dynamic_panel()`], true updates the\nweight from issuer moments and applies the Windmeijer correction. False\nuses one step without correction. In [`crate::system_gmm()`], this flag\nselects weighting alone and `windmeijer` controls correction.",
       "type": "boolean"
     },
     "x": {
-      "description": "Finite control levels, flat by row. Use an empty array for no controls.",
+      "description": "Finite level controls as a flat `y.len() × names.len()` row-major\ndesign. Use an empty array for no controls.",
       "items": {
         "format": "double",
         "type": "number"

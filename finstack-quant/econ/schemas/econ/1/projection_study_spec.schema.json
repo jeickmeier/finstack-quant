@@ -1,7 +1,7 @@
 {
   "$defs": {
     "ProjectionInference": {
-      "description": "Dependence allowed between shock-date observations.",
+      "description": "Dependence allowed between shock-date observations.\n\nWhite applies to either design. Use HAC for a single series and\nDriscoll–Kraay for a panel. The common bandwidth must be below the input\nrow count and is used as supplied, without a horizon-specific increase.",
       "oneOf": [
         {
           "const": "white",
@@ -61,7 +61,7 @@
       ]
     },
     "ProjectionMethod": {
-      "description": "Shock identification, smoothing or adjustment for horizon regressions.",
+      "description": "Shock identification, smoothing or adjustment for horizon regressions.\n\nUse IV with a single row-level instrument. Joint GMM takes a separate\nrectangular instrument matrix and estimates supported leads together.\nState and propensity methods require predictors aligned to the original\nobservations, before exclusions at any horizon.",
       "oneOf": [
         {
           "const": "linear",
@@ -76,7 +76,7 @@
               "additionalProperties": false,
               "properties": {
                 "grid": {
-                  "description": "Strictly increasing candidate effects in outcome units per shock unit.",
+                  "description": "Nonempty, strictly increasing finite effects in outcome units per shock unit.",
                   "items": {
                     "format": "double",
                     "type": "number"
@@ -103,7 +103,7 @@
               "additionalProperties": false,
               "properties": {
                 "instruments": {
-                  "description": "Excluded instruments in original observation order. Exclude controls and constant.",
+                  "description": "One finite row per observation with at least one instrument and fewer\ncolumns than observations. Exclude controls and constant.",
                   "items": {
                     "items": {
                       "format": "double",
@@ -127,13 +127,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Cubic B-splines in horizon with free controls at each horizon.",
+          "description": "Cubic B-splines over at least two distinct horizons with free controls at each lead.",
           "properties": {
             "smooth": {
               "additionalProperties": false,
               "properties": {
                 "knots": {
-                  "description": "Strictly increasing knots strictly inside the horizon range.",
+                  "description": "Finite knots in calendar periods, strictly increasing and\ninterior to the horizon range. An empty vector omits interior knots.",
                   "items": {
                     "format": "double",
                     "type": "number"
@@ -166,7 +166,7 @@
               "additionalProperties": false,
               "properties": {
                 "midpoint": {
-                  "description": "State where each regime has half weight.",
+                  "description": "Finite state value where each regime has half weight.\nHigher states increase the weight on the high-state response.",
                   "format": "double",
                   "type": "number"
                 },
@@ -199,7 +199,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Binary-treatment inverse probability weighting on each horizon sample.",
+          "description": "Single-series inverse probability weighting requiring shocks of exactly zero or one.",
           "properties": {
             "propensity": {
               "additionalProperties": false,
@@ -209,7 +209,7 @@
                   "type": "boolean"
                 },
                 "probabilities": {
-                  "description": "Known treatment probabilities in original row order. Omit to estimate binary logit.",
+                  "description": "One known treatment probability strictly between zero and\none per input row, in original order. Omit to fit a binary\nlogit with intercept on the retained controls at each horizon.\nBoth treatment arms must remain represented.",
                   "items": {
                     "format": "double",
                     "type": "number"
@@ -235,11 +235,11 @@
     },
     "ProjectionRow": {
       "additionalProperties": false,
-      "description": "One dated observation. Use the same sampling frequency and measurement units throughout.",
+      "description": "One dated observation. Use the same sampling frequency and measurement units throughout.\n\nPeriods need only be unique within an entity. Missing calendar periods\ncan remove different rows at different horizons. Each optional column\nmust be present on every row or absent throughout.",
       "properties": {
         "controls": {
           "default": [],
-          "description": "Predetermined controls known before this shock, in a fixed order without a constant.",
+          "description": "Predetermined finite controls known before this shock. Use the\nsame width and order throughout. Exclude the constant and lags\nalready requested in the specification. Use an empty vector for none.",
           "items": {
             "format": "double",
             "type": "number"
@@ -247,7 +247,7 @@
           "type": "array"
         },
         "instrument": {
-          "description": "One excluded instrument for the current shock. Set for every row or none.",
+          "description": "Finite excluded instrument for the current shock. Set for every\nrow or none. An IV interpretation assumes relevance and exclusion\nconditional on the controls.",
           "format": "double",
           "type": [
             "number",
@@ -270,7 +270,7 @@
           "type": "number"
         },
         "state": {
-          "description": "Observable state at this date. If set throughout, split by the state one period earlier.",
+          "description": "Observable state at this date. Local and panel projections split\nthe sample by the previous period's state when supplied throughout.\nMissing predecessor dates exclude those origins. Omit for [`crate::projections()`].",
           "type": [
             "boolean",
             "null"
@@ -359,7 +359,7 @@
       "type": "boolean"
     },
     "entities": {
-      "description": "Optional aligned entity codes. Absorb entity effects separately at each horizon.",
+      "description": "Omit for a single series with distinct periods. For a panel,\nsupply one integer code per row and unique entity-period pairs.\nEntity effects are absorbed separately at each horizon.",
       "items": {
         "format": "int32",
         "type": "integer"
@@ -380,22 +380,22 @@
     },
     "inference": {
       "$ref": "#/$defs/ProjectionInference",
-      "description": "Sandwich calculation with an explicit common truncation lag."
+      "description": "Dependence assumptions for the sandwich covariance. Use White\nfor independent rows, HAC for a series or Driscoll–Kraay for a panel.\nAny supplied bandwidth applies unchanged to all horizons."
     },
     "lags": {
-      "description": "Number of consecutive lags of both outcome and shock.",
+      "description": "Number of consecutive lags of both outcome and shock. Zero omits\nautomatic lags. Missing required dates exclude that origin.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "level": {
-      "description": "Two-sided normal coverage in (0,1).",
+      "description": "Central normal interval coverage strictly between zero and one.",
       "format": "double",
       "type": "number"
     },
     "method": {
       "$ref": "#/$defs/ProjectionMethod",
-      "description": "Shock and conditioning model."
+      "description": "Estimation method and any method-specific instruments or conditioning variables."
     },
     "rows": {
       "description": "Dated observations. Omit binary state. Supply the instrument only for IV.",

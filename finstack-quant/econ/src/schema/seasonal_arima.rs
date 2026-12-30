@@ -1,4 +1,6 @@
-//! Fixed Gaussian AR(1) reference.
+//! Gaussian AR(1) example using exact likelihood with the seasonal terms disabled. The
+//! coefficient and innovation variance are fixed for a two-step forecast.
+
 use crate::{
     SarimaCriterion, SarimaFixed, SarimaMethod, SarimaOrder, SarimaSearch, SarimaSpec, SarimaTerm,
 };

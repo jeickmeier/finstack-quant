@@ -22,12 +22,17 @@ use serde::{Deserialize, Serialize};
 pub(crate) const ROOT_LIMIT: f64 = 1.0 - 64.0 * f64::EPSILON;
 
 /// Specification of an unrestricted VAR with a common lag order.
+///
+/// Use [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]
+/// to fit exactly that order. Changing the series order changes the recursive
+/// shock identification.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarSpec {
     /// Nonempty, unique series labels in observation and Cholesky shock order.
     pub names: Vec<String>,
     /// Positive number of consecutive past periods used by every equation.
+    /// For [`crate::select_lags()`] this is the inclusive maximum order.
     pub lags: usize,
     /// Include a separate unrestricted constant in each equation when true.
     pub intercept: bool,
@@ -56,7 +61,7 @@ pub struct LagScore {
 pub struct LagSelection {
     /// Number of observations used by every candidate after maximum lag trimming.
     pub n_obs: usize,
-    /// Order with minimum Akaike criterion.
+    /// Number of lags minimizing the Akaike criterion on the common sample.
     pub aic: usize,
     /// Order with minimum Hannan–Quinn criterion.
     pub hq: usize,
@@ -144,16 +149,44 @@ pub struct VarFit {
 ///
 /// # Arguments
 ///
-/// * `x` - Finite chronological observations in the same evenly spaced
-///   row-major series order as [`var`](fn@var).
-/// * `spec` - Names and intercept choice for every candidate. The positive
-///   lag count is the inclusive upper bound. Horizon must be positive and
-///   has no effect on selection.
+/// * `x` - Finite levels in chronological row-major order with one column per
+///   series. Align all series on a complete regular grid. Every order uses the same
+///   response rows after excluding the maximum lag count.
+/// * `spec` - Set the positive upper lag bound in [`crate::VarSpec`]. Supply unique
+///   labels in column order and one intercept policy for all orders. The largest
+///   model needs at least one residual degree of freedom per series in each
+///   equation. The horizon must be positive but does not affect selection.
+///
+/// # Returns
+///
+/// A [`crate::LagSelection`] with one score row per order from one through
+/// `spec.lags`. The three winners may differ. To refit a chosen order, set
+/// `lags` to the selected value before calling [`crate::var()`].
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{VarSpec, select_lags};
+///
+/// let spec = VarSpec {
+///     names: vec!["growth".into()], lags: 2, intercept: true, horizon: 1,
+/// };
+/// let result = select_lags(&[2., 4., 3., 5., 8., 7., 4., 3., 6.], &spec)?;
+/// assert_eq!(result.n_obs, 7);
+/// assert_eq!(result.scores.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid shapes or names, insufficient common rows, a deficient
 /// candidate design or singular innovations. Propagates numerical failures.
+///
+/// # References
+///
+/// - Pfaff (2008),
+///   [VAR, SVAR and SVEC Models: Implementation Within R Package vars](https://www.jstatsoft.org/article/view/v027i04).
+///   The common estimation window follows the `VARselect` convention.
 pub fn select_lags(x: &[f64], spec: &VarSpec) -> Result<LagSelection> {
     let nobs = validate(x, spec, false)?;
     let n = nobs as f64;
@@ -194,15 +227,40 @@ pub fn select_lags(x: &[f64], spec: &VarSpec) -> Result<LagSelection> {
 /// Forecasts condition on the final p observed vectors and zero future
 /// innovations. Finite-horizon outputs are also returned for unstable fits.
 /// A unit shock has variance one and moves series in their original units.
+/// The recursive ordering follows the [VAR convention](https://cran.r-project.org/web/packages/vars/refman/vars.html).
+/// For other identifying restrictions see [`crate::identify()`].
 ///
 /// # Arguments
 ///
-/// * `x` - Finite, evenly spaced observations, oldest first. Each consecutive
-///   row has one value per entry of `spec.names`. The caller must align dates
-///   and resolve missing periods before fitting.
-/// * `spec` - Series and shock order, positive lag order, constant choice and
-///   positive horizon. For k series and p lags, at least k residual degrees
-///   of freedom are required after fitting k × p slopes and any intercept.
+/// * `x` - Finite, evenly spaced observations flattened by row, oldest first. Each
+///   row has one value per entry of `spec.names`. Align dates and resolve gaps
+///   before fitting. Supply each series in the units desired for forecasts.
+/// * `spec` - Use [`crate::VarSpec`] to order the series and their recursive shocks.
+///   With k series and p positive lags, leave at least k residual degrees of freedom
+///   after fitting k × p slopes and any intercept per equation. The positive horizon
+///   sets the forecast length and final response lag.
+///
+/// # Returns
+///
+/// A [`crate::VarFit`] with one coefficient row per response and flat
+/// date-major forecast arrays. Impulses include impact at horizon zero,
+/// whereas forecast means, error covariances and variance shares start at
+/// step one. Inspect `stable` before interpreting persistent responses.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{VarSpec, var};
+///
+/// let spec = VarSpec {
+///     names: vec!["level".into()], lags: 1, intercept: false, horizon: 2,
+/// };
+/// let fit = var(&[1., 2., 3., 6., 9.], &spec)?;
+/// assert!(!fit.stable);
+/// assert_eq!(fit.forecasts.len(), 2);
+/// assert_eq!(fit.irf.len(), 3);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -210,6 +268,12 @@ pub fn select_lags(x: &[f64], spec: &VarSpec) -> Result<LagSelection> {
 /// rank-deficient designs and numerically singular innovation covariance.
 /// Returns a computation error if a decomposition fails to converge or
 /// original-unit estimates or dynamics cannot be represented.
+///
+/// # References
+///
+/// - Lütkepohl (2005),
+///   [New Introduction to Multiple Time Series Analysis](https://doi.org/10.1007/978-3-540-27752-1).
+///   Chapters 2–3 cover stable VARs, estimation and impulse responses.
 pub fn var(x: &[f64], spec: &VarSpec) -> Result<VarFit> {
     let (fit, spectral_radius) = reduced_form(x, spec, true)?;
     let k = spec.names.len();

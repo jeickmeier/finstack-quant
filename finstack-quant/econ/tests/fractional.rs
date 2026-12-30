@@ -1,4 +1,7 @@
-// Independent dense Gaussian and FFT controls in golden/fractional.R.
+//! Fractional integration checks distinguish conditional and stationary histories,
+//! including the forecast variance and frequency bins used for memory estimation.
+//! Independent dense Gaussian and FFT controls in golden/fractional.R.
+
 use finstack_quant_core::Error;
 use finstack_quant_econ::{
     ArfimaFixed, ArfimaMethod, ArfimaSpec, MemoryMethod, MemoryTestSpec, arfima, memory_test,

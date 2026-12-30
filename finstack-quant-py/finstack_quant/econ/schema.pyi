@@ -1,5 +1,11 @@
 """Inspect and validate econometric model specifications and results.
 
+Field descriptions come from the Rust types that define the JSON format.
+For a reference such as ``crate::LinearSpec``, look up ``LinearSpec`` in the
+index or the enclosing schema's ``$defs``. Supply ordinary dictionaries with
+the keys and enum strings in the schema. Use the Python function's help
+for any separate arrays, callbacks or fitted objects it takes.
+
 Examples
 --------
 >>> import json
@@ -16,8 +22,9 @@ def index() -> str:
     Returns
     -------
     str
-        JSON object with an ordered artifacts array of paths, schema IDs,
-        type names, input or output kinds, descriptions and sizes in bytes.
+        JSON text. Parse it with json.loads() and read the "artifacts" list.
+        Each record includes "path", "$id", "type_name", "kind", "title",
+        "summary" and "bytes". Pass the path or ID to get() or validate().
 
     Raises
     ------
@@ -39,10 +46,14 @@ def get(selector: str, profile: str = "canonical") -> str:
     Parameters
     ----------
     selector : str
-        Complete filename, registry path or schema ID listed by the index.
+        Exact filename, registry path or "$id" in this domain's index.
+        For LinearSpec use "linear_spec.schema.json". The Python type name
+        alone does not select a schema.
     profile : str
-        Use "canonical" (default) for validation, "bundled" to inline references,
-        or "llm" for a simplified projection intended for structured generation.
+        Use "canonical" (default) for validation with the shared registry.
+        Use "bundled" for a standalone validator that needs all referenced
+        definitions in one document. Use "llm" for a simplified projection
+        for structured generation. Validate generated data with validate().
 
     Returns
     -------
@@ -51,6 +62,8 @@ def get(selector: str, profile: str = "canonical") -> str:
 
     Raises
     ------
+    TypeError
+        The selector or profile is not a string.
     KeyError
         If no registered document matches the selector.
     ValueError
@@ -71,19 +84,24 @@ def validate(selector: str, payload: str) -> str:
     Parameters
     ----------
     selector : str
-        Complete filename, registry path or schema ID for the expected type.
+        Exact filename, registry path or "$id" from index() for the expected
+        input or result. The same selectors work with get().
     payload : str
-        JSON text of the proposed specification or result.
+        JSON text of the proposed specification or result. Encode a dictionary
+        with json.dumps() or pass the string returned by a fitted object's to_json().
 
     Returns
     -------
     str
-        JSON array of failures with pointers and messages. An empty array
-        means the document matches the schema. Estimation checks such as
-        design rank still run when the estimator is called.
+        JSON text encoding a list of failures. Each "pointer" locates the
+        offending value by JSON Pointer (the empty string denotes the root)
+        and "message" explains the violation. An empty list means the document
+        matches the schema. Checks such as design rank run at estimation time.
 
     Raises
     ------
+    TypeError
+        The selector or payload is not a string.
     KeyError
         If the selector is unknown.
     ValueError

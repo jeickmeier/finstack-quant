@@ -1,4 +1,9 @@
 //! Ordered real Schur systems, two-sided inverse and spectral-factor changes.
+//!
+//! Keep conjugate pairs together in every root selection. Stable inverse
+//! coordinates propagate forward from the left boundary and explosive
+//! coordinates backward from the right boundary. Both boundaries affect
+//! the recovered shocks before trimming.
 use super::model::{System, matrix};
 use crate::{check_finite, ensure_finite_computation};
 use finstack_quant_core::{Error, Result, math::elementary::log};

@@ -1,4 +1,9 @@
 //! Input normalization and vintage-first orchestration.
+//!
+//! The calendar resolves revisions and orders rows before donors are chosen.
+//! After repairs the calendar recomputes shifts, while a parallel date matrix
+//! carries the latest contributing release through each transformation.
+
 use super::{repairs::repair, transforms::analyze, types::*, views::check_output_names};
 use crate::{
     CalendarSpec, SampleRow, SampleSpec, calendar_sample, check_finite, check_names,
@@ -186,9 +191,64 @@ fn source_names(s: &PreparationSpec) -> Result<Vec<String>> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Original-order typed columns and observation keys, fixed peers and inclusive
-///   period and day cutoffs. Selection precedes renaming. Missing observations remain null
-///   unless explicitly repaired. Common-sample deletion acts on the dense view only.
+/// * `spec` - Supply a [`crate::PreparationSpec`] with one row per release
+///   and one aligned value per row in every input column. Use consecutive
+///   period ordinals on one frequency, preserving gaps. Within the fixed
+///   peer list, `origin` bounds the period, `data_cutoff` bounds its end day
+///   and `as_of` bounds publication. Both day fields count from 1970-01-01
+///   and all three limits are inclusive. The latest eligible revision
+///   replaces the whole row. Select source names before renaming. Missing
+///   levels stay null unless a repair is requested. Common-sample deletion
+///   affects the dense view only.
+///
+/// # Returns
+///
+/// A [`crate::PreparationFit`] with the repaired calendar, nullable
+/// transformed matrix, per-cell release days and inverse paths. Use
+/// `fit.retained` to map dense rows to the calendar, then
+/// `fit.calendar.sample.source_rows` to recover original indices.
+/// Run preparation again at each decision date. A later vintage may
+/// select a different revision or a donor unavailable at the earlier date.
+///
+/// # Examples
+///
+/// An observation released on day two needs a later donor for interpolation.
+/// The earlier vintage keeps the cell missing. Days are relative to 1970-01-01.
+///
+/// ```
+/// use finstack_quant_econ::{PreparationSpec, prepare_sample, prepared_table};
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let mut request: PreparationSpec = serde_json::from_value(serde_json::json!({
+///     "rows": [
+///         {"id":"a1", "entity":"a", "period":1, "period_end":1, "available":1},
+///         {"id":"a2", "entity":"a", "period":2, "period_end":2, "available":2},
+///         {"id":"a3", "entity":"a", "period":3, "period_end":3, "available":4}
+///     ],
+///     "columns": {"price":{"values":{"integer":[10,null,14]}, "unit":"EUR"}},
+///     "peers":["a"], "frequency":12, "origin":3, "data_cutoff":3, "as_of":3,
+///     "missing":"interpolate", "common_sample":true
+/// }))?;
+/// let early = prepare_sample(&request)?;
+/// assert_eq!(early.column("price")?[1], None);
+/// assert_eq!(early.retained, [0]);
+/// assert_eq!(prepared_table(&early)?.row_count, 2);
+///
+/// request.as_of = 4;
+/// let later = prepare_sample(&request)?;
+/// assert!(later.uses_future);
+/// assert_eq!(later.calendar.sample.rows[1].available, 2);
+/// assert_eq!(later.usable[1][0], Some(4));
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # References
+///
+/// McCracken and Ng (2016), [FRED-MD: A Monthly Database for Macroeconomic Research](https://doi.org/10.1080/07350015.2015.1086655),
+/// supply the transformation codes. Each contiguous spell starts a fresh
+/// transformation. The optional level decomposition uses one two-sided
+/// pass of Hodrick and Prescott (1997), [Postwar U.S. Business Cycles: An
+/// Empirical Investigation](https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation).
 ///
 /// # Errors
 ///

@@ -1,4 +1,8 @@
 //! Minimum distance with common innovations across all objective and derivative evaluations.
+//!
+//! [`crate::match_model()`] keeps empirical targets in request order throughout
+//! weighting, residual reporting and local identification checks.
+
 use super::{
     common::{Mat, covariance, index, invalid, stationary},
     projection::positive_root,
@@ -26,17 +30,57 @@ use std::cell::Cell;
 ///
 /// # Arguments
 ///
-/// * `spec` - Declared stationary model, parameter list, labelled targets
-///   and positive definite weighting matrix. Supply structural VAR or
-///   projection responses in level units with their innovation scales.
-///   Simulation draws must follow the model's declared shock order and
-///   include all dates discarded as burn-in.
+/// * `spec` - [`crate::MatchSpec`]. Select one to 32 distinct coefficients of a
+///   stationary model and at least as many ordered targets. Use a symmetric positive
+///   definite weight matrix with one row and column per target. Match responses in level
+///   deviations for the specified positive impulse size in model standard deviations.
+///   For simulated targets only, supply common draws by date then declared innovation,
+///   including discarded burn-in dates. Leave at least two overlapping retained
+///   observations per simulated covariance.
+///
+/// # Returns
+///
+/// A [`crate::MatchFit`] with coefficients in parameter order, fitted values and
+/// signed residuals in target order, and a target-by-parameter sensitivity matrix. Its
+/// weighted singular values diagnose local identification.
 ///
 /// # Errors
 ///
 /// Rejects inconsistent scales, dates, names, invalid or unstable starting
 /// models, singular local identification, exhausted work budgets, and
 /// failure of the objective or numerical derivatives to converge.
+///
+/// # References
+///
+/// - Christiano, Eichenbaum and Evans (2005), [Nominal Rigidities and the Dynamic
+///   Effects of a Shock to Monetary Policy](https://doi.org/10.1086/426038).
+///   Illustrates matching structural impulse responses. This routine accepts
+///   externally identified responses and can combine them with covariance and
+///   simulation targets.
+///
+/// # Examples
+///
+/// Fit persistence in the published autoregression to a one-period response. The
+/// innovation loading stays fixed at its declared value.
+///
+/// ```
+/// use finstack_quant_core::schema::find_schema_artifact;
+/// use finstack_quant_econ::{MatchSpec, MatchTarget, ModelSpec, match_model, schema::ARTIFACTS};
+///
+/// let document = find_schema_artifact(ARTIFACTS, "model_spec.schema.json")?.generate()?;
+/// let mut model: ModelSpec = serde_json::from_value(document["examples"][0].clone())?;
+/// model.parameters[0].value = 0.5;
+/// let fit = match_model(&MatchSpec {
+///     model, parameters: vec!["rho".into()],
+///     targets: vec![MatchTarget::Impulse {
+///         variable: "x".into(), shock: "e".into(), horizon: 1, scale: 1.0, value: 0.24,
+///     }],
+///     weight: vec![vec![1.0]], draws: None, burn: 0,
+/// })?;
+/// assert_eq!(fit.parameters, ["rho"]);
+/// assert_eq!(fit.rank, 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn match_model(spec: &MatchSpec) -> Result<MatchFit> {
     let fit = Problem::new(spec)?;
     let initial = fit

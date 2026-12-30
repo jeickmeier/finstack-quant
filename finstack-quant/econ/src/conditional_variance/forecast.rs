@@ -1,4 +1,9 @@
 //! Conditional expected variance, including nonlinear moment checks.
+//!
+//! For log models the recursion alone predicts log variance. Accumulate
+//! exponential moment corrections before reporting mean variance, and retain
+//! only the finite prefix if the shock law rules out a later expectation.
+
 use super::{
     ConditionalVarianceSpec, VarianceModel as Model,
     density::Moment,

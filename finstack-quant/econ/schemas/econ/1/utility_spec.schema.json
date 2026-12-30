@@ -59,7 +59,7 @@
   ],
   "properties": {
     "annualization": {
-      "description": "Positive number of periods per year for continuously compounded yield quotes.",
+      "description": "Positive number of model periods per year for annual continuously compounded\nyields. For example, use four for quarterly inputs.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -91,17 +91,17 @@
       "type": "number"
     },
     "inflation_growth": {
-      "description": "Signed log inflation response to a unit transitory growth shock z.",
+      "description": "Signed change in log inflation per standard normal transitory growth\ninnovation, before scaling the consumption innovation.",
       "format": "double",
       "type": "number"
     },
     "inflation_loading": {
-      "description": "Signed loading on the expected growth deviation x.",
+      "description": "Signed change in conditional mean log inflation per unit of the current\nexpected log growth deviation.",
       "format": "double",
       "type": "number"
     },
     "inflation_news": {
-      "description": "Signed log inflation response to a unit growth news shock e.",
+      "description": "Signed change in log inflation per standard normal news innovation shared with\nnext period's expected growth.",
       "format": "double",
       "type": "number"
     },

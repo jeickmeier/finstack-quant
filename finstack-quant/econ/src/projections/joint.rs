@@ -1,4 +1,9 @@
-//! FWL reduction at each horizon, followed by a single stacked fit.
+//! Frisch–Waugh–Lovell reduction by horizon followed by a stacked fit.
+//!
+//! Partial out the horizon-specific nuisance regressors before coupling
+//! the response coefficients across horizons. Keep the origin indices
+//! for covariance calculations on the original calendar.
+
 use super::{
     common::{align, covariance, finite, invalid},
     study::{Frame, ProjectionMethod, ProjectionStudyFit, ProjectionStudySpec, limits},

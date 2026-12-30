@@ -44,7 +44,7 @@
           "type": "integer"
         },
         "entity": {
-          "description": "Security identifier. Use a new identifier following any relisting.",
+          "description": "Nonblank security identifier distinct from the benchmark and cash\nlabels. Use a new identifier following any relisting.",
           "type": "string"
         },
         "kind": {
@@ -52,7 +52,7 @@
           "description": "Economic reason the security ceases trading."
         },
         "period": {
-          "description": "Last period earning a security return, inclusive.",
+          "description": "Last period earning a security return, inclusive. A delayed entry\nafter this period has no security outcome. Otherwise cash accrues\non any remaining proceeds from the next period onward.",
           "format": "int32",
           "type": "integer"
         }
@@ -276,7 +276,7 @@
   ],
   "properties": {
     "as_of": {
-      "description": "Last inclusive scoring period for returns and events.",
+      "description": "Inclusive cutoff for observing returns, revisions and exits. A later\ncutoff can change outcomes while leaving a past decision fixed.",
       "format": "int32",
       "type": "integer"
     },
@@ -289,7 +289,7 @@
       "type": "string"
     },
     "delays": {
-      "description": "Distinct waiting periods after each decision before investing. Zero enters immediately.",
+      "description": "Nonempty list of distinct nonnegative waiting periods. Use `[0]`\nfor immediate entry after the decision. Each window end must fit\nthe signed 32-bit period grid.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -299,14 +299,14 @@
     },
     "exits": {
       "default": [],
-      "description": "At most one terminal event per security. Missing returns never imply an exit.",
+      "description": "At most one terminal event per security. Defaults to no exits.\nOnly events observable by `as_of` affect the outcome. Missing\nreturns never imply an exit.",
       "items": {
         "$ref": "#/$defs/SignalExit"
       },
       "type": "array"
     },
     "horizons": {
-      "description": "Distinct positive holding lengths, for example 1, 3, 6 and 12 on a monthly grid.",
+      "description": "Nonempty list of distinct positive holding lengths in output order,\nfor example 1, 3, 6 and 12 on a monthly grid.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -320,7 +320,7 @@
       "type": "number"
     },
     "names": {
-      "description": "Column names for all predictors and controls in the cross-sectional regression.",
+      "description": "One or more nonblank names, unique after trimming, in signal-value\norder. The regression uses every column and reserves `intercept`.",
       "items": {
         "type": "string"
       },
@@ -333,18 +333,18 @@
       "type": "integer"
     },
     "returns": {
-      "description": "Single-period simple decimal total returns for securities, benchmark and cash.\nA terminal return must include the value of exit proceeds.",
+      "description": "One-period [`crate::ReturnRelease`] history for securities, benchmark\nand cash. Use simple decimal returns of at least −1, including exit\nproceeds in the terminal return. The latest vintage available by\n`as_of` wins for each entity and period. An explicit missing value\ndoes not fall back to a previous vintage.",
       "items": {
         "$ref": "#/$defs/ReturnRelease"
       },
       "type": "array"
     },
     "signal": {
-      "description": "Exact name in names for correlations and sorted portfolios.",
+      "description": "Exact column name from `names` for correlations and portfolio sorting.",
       "type": "string"
     },
     "signals": {
-      "description": "Membership and characteristics available at each decision, including revisions.",
+      "description": "Nonempty [`crate::SignalRelease`] history with one value or explicit\nmissing entry per name. Each entity and decision period uses the\nlatest release known then, including its membership flag. Revisions\nmust have distinct availability periods.",
       "items": {
         "$ref": "#/$defs/SignalRelease"
       },

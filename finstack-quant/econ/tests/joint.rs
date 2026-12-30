@@ -1,3 +1,6 @@
+//! Multiple testing checks preserve the input hypothesis order, joint resampling support
+//! and tail counts for ties. Invalid callbacks must fail the whole family.
+
 use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
 use finstack_quant_econ::{
     Alternative, JointMetricSpec, MetricValues, PValueAdjustment, adjust_p_values,

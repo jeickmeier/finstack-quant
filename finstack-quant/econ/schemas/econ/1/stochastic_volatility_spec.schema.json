@@ -2,28 +2,28 @@
   "$defs": {
     "SamplingSpec": {
       "additionalProperties": false,
-      "description": "Independent chains with a common retention schedule.",
+      "description": "Independent chains with a common retention schedule.\n\nEach chain runs `burn_in + thin * draws` transitions. The first saved\niteration is `burn_in + thin`. Retaining paths does not change which\niterations enter the summaries.",
       "properties": {
         "burn_in": {
-          "description": "Initial transitions discarded per chain.",
+          "description": "Initial transitions discarded per chain, zero to start thinning immediately.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "chains": {
-          "description": "Positive number of independent chains.",
+          "description": "Positive count of independent chains using distinct simulation streams.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "draws": {
-          "description": "Positive retained count per chain.",
+          "description": "Positive retained count per chain after warm-up and thinning.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "retain": {
-          "description": "Also return individual draws in chain-major order.",
+          "description": "Keep individual draws in chain-major order. False computes the same summaries\nwithout storing the returned paths.",
           "type": "boolean"
         },
         "seed": {
@@ -51,7 +51,7 @@
     },
     "VolatilityPrior": {
       "additionalProperties": false,
-      "description": "Independent normal priors on unconstrained parameters. Centers are given in model units.",
+      "description": "Independent normal priors on unconstrained parameters. Centers are given in model units.\n\nSupply four widths for Gaussian observations or five for Student\nobservations, all finite and nonnegative. Choose zero widths for fixed\nparameters, including zero leverage when a symmetric model is required.",
       "properties": {
         "leverage": {
           "description": "Correlation of the Gaussian observation driver with the next log variance shock, in (−1,1).",
@@ -59,7 +59,7 @@
           "type": "number"
         },
         "mean": {
-          "description": "Long-run mean of the natural logarithm of conditional variance.",
+          "description": "Long-run mean of log conditional variance in the squared observation units.\nIts exponential must be representable, finite and strictly positive.",
           "format": "double",
           "type": "number"
         },
@@ -149,10 +149,10 @@
     },
     "sampling": {
       "$ref": "#/$defs/SamplingSpec",
-      "description": "Chain schedule and draw storage."
+      "description": "Independent chains, proposal schedule, seed and optional draw storage."
     },
     "y": {
-      "description": "Nonempty complete residual series in consistent units. Zero observations are allowed.",
+      "description": "Nonempty chronological residual series in consistent units. Supply finite centered\nobservations at every step. Zero observations are allowed.",
       "items": {
         "format": "double",
         "type": "number"

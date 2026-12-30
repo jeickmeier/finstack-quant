@@ -1,7 +1,7 @@
 {
   "$defs": {
     "BekkModel": {
-      "description": "Restriction on both feedback matrices.",
+      "description": "Restriction on both the innovation and lagged covariance coefficients.\nThe intercept can capture cross-series covariance under either choice.",
       "oneOf": [
         {
           "const": "scalar",
@@ -17,7 +17,7 @@
     },
     "BekkParameters": {
       "additionalProperties": false,
-      "description": "Coefficients of the BEKK(1,1) recursion.",
+      "description": "Coefficients of the BEKK(1,1) recursion.\n\nA scalar model takes one shock and one lag coefficient. A diagonal model\nuses one pair per series in input order. Each pair's sum of squares must\nbe strictly below one, including when filtering at fixed values.",
       "properties": {
         "factor": {
           "description": "Square lower triangular factor C of the intercept CC', positive diagonal.",
@@ -185,7 +185,7 @@
   ],
   "properties": {
     "correlation": {
-      "description": "Implied correlation in observation order.",
+      "description": "Unit-diagonal correlation matrix for each covariance, in the same period and series order.",
       "items": {
         "items": {
           "items": {
@@ -199,7 +199,7 @@
       "type": "array"
     },
     "covariance": {
-      "description": "Conditional covariance before each observation, squared decimal units per period.",
+      "description": "One matrix per observed period, before that row's update, in squared\ndecimal return units. The default initial state and estimated parameters\nboth use the full panel, so this history can depend on later innovations.",
       "items": {
         "items": {
           "items": {
@@ -235,7 +235,7 @@
       "type": "array"
     },
     "initial": {
-      "description": "Covariance before the first observation.",
+      "description": "Starting covariance, computed from the whole panel unless explicitly supplied.",
       "items": {
         "items": {
           "format": "double",
@@ -258,10 +258,10 @@
     },
     "model": {
       "$ref": "#/$defs/BekkModel",
-      "description": "Feedback restriction."
+      "description": "Scalar or series-specific feedback applied to shocks and lagged covariances."
     },
     "names": {
-      "description": "Series labels.",
+      "description": "Series labels in the original innovation column order.",
       "items": {
         "type": "string"
       },
@@ -269,10 +269,10 @@
     },
     "parameters": {
       "$ref": "#/$defs/BekkParameters",
-      "description": "Fitted or supplied coefficients."
+      "description": "Coefficients used for both filtering and forecasting, estimated when omitted."
     },
     "periods": {
-      "description": "Dates of observed innovations.",
+      "description": "Observed period ordinals indexing the outer axis of the filtered paths.",
       "items": {
         "format": "int32",
         "type": "integer"

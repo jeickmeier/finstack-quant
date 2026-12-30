@@ -1,4 +1,8 @@
 //! Basket projection, hedge application and spread signals.
+//!
+//! The projection uses all lagged columns to predict the current basket. Weight
+//! normalization fixes the arbitrary sign and scale of a fitted direction. Subsequent
+//! spread construction preserves the caller's chosen units and orientation.
 
 use crate::{
     check_finite, check_names, check_work, check_workspace,
@@ -28,23 +32,47 @@ pub(super) fn dimensions(x: &[f64], names: &[String]) -> Result<(usize, usize)> 
     Ok((x.len() / k, k))
 }
 
-/// Screen pairs by [Gatev et al.](https://www.nber.org/papers/w7032) normalized path distance.
+/// Screen pairs by the squared distance between normalized paths.
 ///
-/// Returns a symmetric square matrix in column order, with zero diagonal.
 /// Each entry sums squared differences after rebasing each column to one
 /// at the first row. Smaller values indicate closer paths over this window.
 /// This is a formation statistic. It does not test cointegration.
 ///
 /// # Arguments
 ///
-/// * `x` - At least two aligned chronological formation rows, flattened row
-///   first. Use strictly positive finite total-return indices in consistent
-///   units per column, including reinvested distributions.
-/// * `names` - Distinct nonempty column labels for at least two securities.
+/// * `x` - Formation panel flattened by date, oldest first, with at least two complete rows
+///   of `names.len()` strictly positive finite total-return indices. Include reinvested
+///   distributions. Each column is rebased to its own first value, so scales can differ
+///   across columns.
+/// * `names` - One nonblank security label per column, unique after trimming. Supply at
+///   least two. Their order fixes both axes of the distance matrix.
+///
+/// # Returns
+///
+/// A symmetric square distance matrix with both axes in `names` order and zero diagonal.
+/// Distances are sums over the full formation window, so comparisons should use the same
+/// dates.
 ///
 /// # Errors
 ///
 /// Rejects invalid panels, excessive work or unrepresentable distances.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::pair_distances;
+///
+/// let d = pair_distances(&[100., 50., 102., 52., 101., 53.], &["A".into(), "B".into()])?;
+/// assert_eq!(d.len(), 2);
+/// assert_eq!(d[0].len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Gatev, Goetzmann and Rouwenhorst (1999). [Pairs Trading: Performance of a Relative Value
+///   Arbitrage Rule](https://www.nber.org/papers/w7032). The normalized path distance is the
+///   formation screen.
 pub fn pair_distances(x: &[f64], names: &[String]) -> Result<Vec<Vec<f64>>> {
     let (_, k) = dimensions(x, names)?;
     check_workspace(x.len().saturating_add(k.saturating_mul(k + 3)))?;
@@ -93,6 +121,8 @@ pub(super) struct BasketProjection {
     pub(super) model: BoundedSvd,
 }
 
+/// Align rows 0 through n−2 as predictors of rows 1 through n−1. Keep the
+/// response scales for translating directions back to the original leg units.
 pub(super) fn project_basket(x: &[f64], names: &[String]) -> Result<BasketProjection> {
     let (rows, k) = dimensions(x, names)?;
     let n = rows - 1;
@@ -149,24 +179,49 @@ pub(super) fn project_basket(x: &[f64], names: &[String]) -> Result<BasketProjec
 }
 
 /// Fit the least predictable unconstrained basket using the
-/// [Box–Tiao criterion](https://proceedings.mlr.press/v28/cuturi13.pdf).
+/// Box–Tiao criterion.
 ///
 /// Minimize the in-sample R² of the basket on all lagged legs and an
-/// intercept. The predictor is a VAR(1). Returns weights in original column
-/// units with the first largest absolute coefficient normalized to +1.
+/// intercept. The predictor is a VAR(1).
 /// This dense direction neither enforces neutrality nor establishes stationarity.
 ///
 /// # Arguments
 ///
-/// * `x` - Finite consecutive equally spaced training levels, oldest first,
-///   flattened by row. Use at least 2k + 2 rows for k columns, with consistent
-///   units per leg. Interpret predictability on stationary inputs.
-/// * `names` - Distinct nonempty labels in column order, at least two.
+/// * `x` - Chronological row-major panel of finite, equally spaced training levels. For `k`
+///   securities supply at least `2k + 2` complete rows and keep each column in fixed units.
+///   Both the current and lagged blocks must have full rank after centering. Interpret
+///   fitted predictability on stationary inputs.
+/// * `names` - At least two nonblank security labels, unique after trimming. Their order
+///   defines the row width of `x` and the order of the returned hedge weights.
+///
+/// # Returns
+///
+/// One signed multiplier per input column in original level units. The first largest
+/// absolute coefficient is normalized to +1. Use the entire vector with
+/// [`crate::basket_spread()`].
 ///
 /// # Errors
 ///
 /// Rejects incomplete data, rank loss, a tied minimum, excessive work and
 /// numerically unresolved coefficients.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{basket_spread, least_predictable_basket};
+///
+/// let levels = [1., 2., 2., 4., 3., 5., 5., 2., 2., 7., 6., 8., 9., 2., 4., 8.];
+/// let weights = least_predictable_basket(&levels, &["A".into(), "B".into()])?;
+/// let later = basket_spread(&[3., 9., 7., 3.], &weights)?;
+/// assert_eq!(later.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Cuturi and d’Aspremont (2013). [Mean Reversion with a Variance
+///   Threshold](https://proceedings.mlr.press/v28/cuturi13.html). Uses the predictability
+///   criterion here without a variance floor.
 pub fn least_predictable_basket(x: &[f64], names: &[String]) -> Result<Vec<f64>> {
     let BasketProjection {
         response,
@@ -219,14 +274,39 @@ pub(super) fn direction(
 ///
 /// # Arguments
 ///
-/// * `data` - One or more finite chronological rows of aligned leg levels,
-///   flattened by row, in the units assumed by the weights.
-/// * `weights` - Two or more finite signed multipliers in column order, at
-///   least one nonzero. Positive buys the leg for a long spread. No rescaling.
+/// * `data` - One or more chronological rows of finite aligned levels, flattened by row with
+///   exactly `weights.len()` columns. Preserve the column order and units used to fit or
+///   specify the hedge.
+/// * `weights` - Fixed signed multipliers for at least two legs. Supply one finite value per
+///   column with at least one nonzero entry. A positive multiplier buys the leg for a long
+///   spread. The same multipliers apply to every row without normalization.
+///
+/// # Returns
+///
+/// One signed spread level per input row in chronological order. The result includes no
+/// intercept, financing or transaction costs.
 ///
 /// # Errors
 ///
 /// Rejects an incomplete panel, invalid weights or numerical overflow.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::basket_spread;
+///
+/// // One row per date, with issuer and hedge index in that order.
+/// let spread = basket_spread(&[103., 50., 108., 52.], &[1., -2.])?;
+/// assert_eq!(spread, [3., 4.]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Cuturi and d’Aspremont (2013). [Mean Reversion with a Variance
+///   Threshold](https://proceedings.mlr.press/v28/cuturi13.html). The linear spread
+///   construction applies to any fixed direction, including weights supplied without
+///   optimization.
 pub fn basket_spread(data: &[f64], weights: &[f64]) -> Result<Vec<f64>> {
     let k = weights.len();
     if k < 2 || data.is_empty() || !data.len().is_multiple_of(k) || weights.iter().all(|w| *w == 0.)
@@ -264,14 +344,40 @@ pub(crate) fn score(cs: &CenterScale, level: f64) -> Result<f64> {
 ///
 /// # Arguments
 ///
-/// * `training` - Finite, nonconstant historical spread levels. The variance
-///   divisor is the full training count.
-/// * `holdout` - One or more later finite spread levels in the same units and
-///   hedge convention, oldest first. Returns one dimensionless Z-score per row.
+/// * `training` - Historical spread levels used to fit the reference mean and population
+///   standard deviation. Supply finite values with positive dispersion. The variance divisor
+///   is the full training count.
+/// * `holdout` - One or more subsequent finite levels, oldest first, using the training
+///   hedge and units. Each receives a score without updating the reference moments.
+///
+/// # Returns
+///
+/// One dimensionless Z-score per holdout level. All scores use the same training mean and
+/// population standard deviation.
 ///
 /// # Errors
 ///
 /// Rejects empty windows, nonfinite levels, constant training data and overflow.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{basket_spread, spread_scores, band_positions};
+///
+/// let weights = [1., -1.];
+/// let training = basket_spread(&[11., 10., 9., 10., 12., 11., 10., 11.], &weights)?;
+/// let held_out = basket_spread(&[10., 10., 12., 10., 11., 11.], &weights)?;
+/// let scores = spread_scores(&training, &held_out)?;
+/// let targets = band_positions(&scores, 2., 0.5)?;
+/// assert_eq!(targets, [0, -1, 0]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Gatev, Goetzmann and Rouwenhorst (1999). [Pairs Trading: Performance of a Relative Value
+///   Arbitrage Rule](https://www.nber.org/papers/w7032). Formation-period dispersion motivates
+///   this scale. Here both mean and population variance are frozen.
 pub fn spread_scores(training: &[f64], holdout: &[f64]) -> Result<Vec<f64>> {
     if holdout.is_empty() {
         return Err(Error::Validation("Missing holdout spread".into()));
@@ -287,15 +393,39 @@ pub fn spread_scores(training: &[f64], holdout: &[f64]) -> Result<Vec<f64>> {
 ///
 /// # Arguments
 ///
-/// * `y` - Finite consecutive spread levels in fixed units, oldest first.
-/// * `window` - Number of prior observations for each population mean and
-///   standard deviation, from two to one less than the series length.
-///   Output starts at zero-based row `window`.
+/// * `y` - Chronological series of finite, consecutive spread levels in a fixed hedge
+///   convention. The first `window` levels provide history only. Every trailing reference
+///   window must have positive dispersion.
+/// * `window` - Number of prior levels used for each population mean and standard deviation,
+///   from two through `y.len() - 1`. The observation being scored is excluded from its own
+///   window.
+///
+/// # Returns
+///
+/// A vector of `y.len() - window` dimensionless Z-scores. Entry zero scores the observation
+/// at zero-based index `window` against the preceding levels.
 ///
 /// # Errors
 ///
 /// Rejects invalid windows, any constant history window, nonfinite data,
 /// excessive work and unrepresentable results.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::rolling_spread_scores;
+///
+/// let scores = rolling_spread_scores(&[1., 3., 5., 4., 6.], 2)?;
+/// assert_eq!(scores.len(), 3); // The first two levels initialize the first window.
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Gatev, Goetzmann and Rouwenhorst (1999). [Pairs Trading: Performance of a Relative Value
+///   Arbitrage Rule](https://www.nber.org/papers/w7032). The formation-window convention
+///   provides context. This rolling variant updates the reference sample before each
+///   observation.
 pub fn rolling_spread_scores(y: &[f64], window: usize) -> Result<Vec<f64>> {
     if window < 2 || window >= y.len() {
         return Err(Error::Validation(
@@ -315,23 +445,55 @@ pub fn rolling_spread_scores(y: &[f64], window: usize) -> Result<Vec<f64>> {
 
 /// Generate contrarian spread targets on outward threshold crossings.
 ///
-/// Start flat. Enter short at an upward crossing of +entry, long at a downward
-/// crossing of −entry. Touching the threshold counts from strictly inside.
-/// Exit a long at or above −exit and a short at or below +exit. A jump across
-/// both bands closes an open trade without reversing on that row. No forced
-/// final close. Targets are known after observing each score and imply no fill.
+/// Start flat. While flat, enter short when the previous score was below
+/// `+entry` and the new score reaches or exceeds it. Enter long when the
+/// previous score was above `−entry` and the new score reaches or falls below
+/// it. Only the crossed threshold matters, so a jump from −3 to +2 with an
+/// entry threshold of 2 qualifies for a short target.
+///
+/// While holding, exit a long at or above `−exit` and a short at or below
+/// `+exit`. A jump across both bands closes an open position without reversing
+/// on that row. There is no forced final close. Targets become known after
+/// observing each score and imply no fill.
 ///
 /// # Arguments
 ///
-/// * `scores` - Nonempty finite chronological Z-scores. The first establishes
-///   the previous reading. Returns one direction per score, +1 long the
-///   supplied basket, −1 short or 0 flat.
-/// * `entry` - Positive finite outer threshold in standard deviations.
-/// * `exit` - Finite inner threshold in standard deviations, in [0, entry).
+/// * `scores` - Nonempty chronological series of finite spread Z-scores, with larger scores
+///   indicating a higher spread in the chosen hedge orientation. The first reading sets the
+///   crossing baseline and always produces a flat target.
+/// * `entry` - Finite positive outer distance from zero, in standard deviations. While flat,
+///   crossing the positive boundary opens a short target and crossing the negative boundary
+///   opens a long target.
+/// * `exit` - Inner distance from zero, in standard deviations, finite and in `[0, entry)`.
+///   A value of zero requires reaching or crossing the mean to close. Positive values allow
+///   an earlier exit on reversion.
+///
+/// # Returns
+///
+/// One direction per score, starting with zero. A value of +1 means long the supplied
+/// spread, −1 means short and zero means flat. Repeated values retain the same target.
 ///
 /// # Errors
 ///
 /// Rejects nonfinite values, missing scores and invalid threshold ordering.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::band_positions;
+///
+/// // The first jump starts flat. The next jump starts short and can only close.
+/// let targets = band_positions(&[-3., 2., -3., -3.], 2., 0.5)?;
+/// assert_eq!(targets, [0, -1, 0, 0]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Gatev, Goetzmann and Rouwenhorst (1999). [Pairs Trading: Performance of a Relative Value
+///   Arbitrage Rule](https://www.nber.org/papers/w7032). The relative-value rule motivates the
+///   signal. Here the crossing and exit thresholds are configurable and the output contains
+///   only targets.
 pub fn band_positions(scores: &[f64], entry: f64, exit: f64) -> Result<Vec<i8>> {
     if scores.is_empty() || !entry.is_finite() || !(0.0..entry).contains(&exit) {
         return Err(Error::Validation(

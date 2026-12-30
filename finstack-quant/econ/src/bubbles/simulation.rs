@@ -1,3 +1,9 @@
+//! Shared Monte Carlo upper-tail decisions for recursive scans and variance ratios.
+//!
+//! The caller supplies a signed or absolute statistic and draws on that same scale. Count
+//! numerical ties as exceedances and require strict separation from the critical value for
+//! rejection.
+
 use crate::{
     check_finite, check_level,
     series::metric::{critical_value, exceedance_count_with_ties, inclusive_p_value},

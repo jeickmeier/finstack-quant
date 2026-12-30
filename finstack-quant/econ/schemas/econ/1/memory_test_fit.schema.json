@@ -38,7 +38,7 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Last included Fourier bin.",
+      "description": "Index of the highest included positive Fourier frequency.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -54,10 +54,10 @@
     },
     "method": {
       "$ref": "#/$defs/MemoryMethod",
-      "description": "Estimation convention."
+      "description": "Estimator used to obtain the order and asymptotic standard error."
     },
     "n_obs": {
-      "description": "Number of input rows.",
+      "description": "Length of the regular series determining the Fourier grid.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

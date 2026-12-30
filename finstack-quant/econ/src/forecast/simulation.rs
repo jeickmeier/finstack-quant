@@ -372,7 +372,7 @@ pub struct ArdlSimulationSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArdlSimulationStep {
-    /// Simulated fiscal quarter ordinal.
+    /// Fiscal quarter ordinal shared by all paths at this step.
     pub period: i32,
     /// Simulated 10th percentile in target units, absent if any replication failed.
     pub p10: Option<f64>,
@@ -390,7 +390,8 @@ pub struct ArdlSimulationStep {
 pub struct ArdlSimulation {
     /// Simulated summaries for each forecast quarter after the last released outcome through `end`.
     pub steps: Vec<ArdlSimulationStep>,
-    /// Contemporaneous residual dependence between fitted ARDL residuals and supplied macro innovations.
+    /// Contemporaneous dependence of fitted ARDL residuals and macro innovations.
+    /// Absent when the caller omitted the macro innovation history.
     pub residual_dependence: Option<ResidualDependence>,
 }
 
@@ -413,16 +414,37 @@ fn simulation_workspace_elements(spec: &ArdlSimulationSpec, driver_cols: usize) 
 
 /// Simulate predictive ARDL paths combining Gaussian macro scenario draws and block-bootstrapped outcome innovations.
 ///
+/// Sample from every contiguous four-quarter residual window. Gaps may
+/// separate windows. Center residuals over the union of supported dates,
+/// counting each date once even if it belongs to several windows. Macro and
+/// outcome innovations use independent streams with the fitted coefficients fixed.
+///
 /// # Arguments
 ///
-/// * `spec` - Frozen ARDL fit, outcome history, pre-scenario driver rows, joint
-///   macro path covering pending and forecast quarters through `end`, optional
-///   macro innovations for residual independence diagnostics and simulation settings.
+/// * `spec` - [`crate::ArdlSimulationSpec`] combines a frozen equation with dated
+///   outcomes in target units, driver history before `path.first` in fitted column
+///   order and a Gaussian macro path matched by name. Set `end` on the path after the
+///   latest outcome. Request at least two replications and choose a seed for paired
+///   comparisons. Optional historical macro innovations inform the dependence
+///   diagnostic only.
+///
+/// # Returns
+///
+/// Quarterly predictive percentiles and diagnostics from the first pending
+/// outcome through `end`. A failed recursion counts against every step and
+/// suppresses the simulated percentiles and negative frequencies. Review
+/// `distribution.failures` before using retained draws for paired comparisons.
 ///
 /// # Errors
 ///
 /// Rejects invalid fits, missing or non-covering macro paths, duplicate dates, nonfinite
-/// entries, gapped four-quarter residual blocks, invalid covariances or excessive workspace.
+/// entries, no contiguous four-quarter residual block, invalid covariances or excessive workspace.
+///
+/// # References
+///
+/// Künsch (1989), [The Jackknife and the Bootstrap for General Stationary Observations](https://doi.org/10.1214/aos/1176347265),
+/// motivates resampling dependent observations in blocks. The four-quarter
+/// length and gap-aware centering here apply specifically to outcome residuals.
 pub fn simulate_ardl(spec: &ArdlSimulationSpec) -> Result<ArdlSimulation> {
     spec.fit.spec.validate()?;
     spec.simulation.validate()?;

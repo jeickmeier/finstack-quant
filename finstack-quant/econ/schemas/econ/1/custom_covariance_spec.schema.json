@@ -27,7 +27,7 @@
   "properties": {
     "groups": {
       "default": [],
-      "description": "Optional grouping dimensions, each containing one nonblank string ID per observation.",
+      "description": "Group labels by dimension then observation. Each dimension requires one nonblank\nlabel per row. An empty outer vector requests no grouping information.",
       "items": {
         "items": {
           "type": "string"
@@ -48,7 +48,7 @@
       "type": "array"
     },
     "weights": {
-      "description": "Positive finite analytic inverse-variance weights. Omit for unit weights.",
+      "description": "Positive finite inverse-variance weights, one per response. Omit for unit\nweights. The callback receives influence scores with these weights already\napplied.",
       "items": {
         "format": "double",
         "type": "number"
@@ -59,7 +59,7 @@
       ]
     },
     "x": {
-      "description": "One finite row per observation, excluding the constant.",
+      "description": "One finite predictor row per outcome, with one column per label in `names` order.\nFor an intercept alone, supply one empty row per outcome.",
       "items": {
         "items": {
           "format": "double",
@@ -70,7 +70,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Finite outcomes in row order.",
+      "description": "One finite outcome per row of `x`, aligned with weights and all grouping\ndimensions.",
       "items": {
         "format": "double",
         "type": "number"

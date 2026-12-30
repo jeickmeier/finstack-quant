@@ -1,4 +1,7 @@
 //! Long-run covariance, spectral inference and historical Fourier projections.
+//! Frequencies are cycles per observation. Empirical powers live on discrete
+//! bins while parametric transfer functions give a continuous two-sided
+//! density evaluated on the nonnegative half of the frequency grid.
 
 mod covariance;
 mod filters;

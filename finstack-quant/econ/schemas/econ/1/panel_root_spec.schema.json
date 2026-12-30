@@ -160,13 +160,13 @@
   ],
   "properties": {
     "factors": {
-      "description": "Positive retained loading rank for Moon–Perron and PANIC, zero otherwise.",
+      "description": "For Moon–Perron and PANIC use positive rank strictly below `min(N, T − 1)`\nfor N units and T dates. All other tests require zero.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "lags": {
-      "description": "Fixed lagged differences. For Hadri and Moon–Perron this is instead the\nmaximum Bartlett lag. No data-dependent lag search is performed.",
+      "description": "Fixed lagged differences. For Hadri and Moon–Perron this is instead the\nmaximum Bartlett lag. Require `lags < T` for T dates. Moon–Perron\nrequires `lags < T − 1`, the transition count. No lag search is performed.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -184,7 +184,7 @@
     },
     "method": {
       "$ref": "#/$defs/PanelRootMethod",
-      "description": "Statistic to compute and calibrate."
+      "description": "Statistic determining the null, rejection direction and simulation law."
     },
     "names": {
       "description": "Unique nonempty unit labels in the row order of `levels`.",

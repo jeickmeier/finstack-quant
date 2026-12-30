@@ -1,4 +1,9 @@
 //! Reports for fits retaining marginal pairs-bootstrap summaries.
+//!
+//! Only stored pointwise percentiles can be reproduced from summaries.
+//! Cross-term dependence and alternate quantiles cannot be inferred from
+//! the reported endpoints.
+
 use super::{estimates::*, types::*};
 use crate::{BootstrapFit, QuantileFit, RobustFit};
 use finstack_quant_core::Result;

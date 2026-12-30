@@ -1,3 +1,7 @@
+//! Pruned policy paths and paired impulses for [`crate::perturbation()`]. A baseline
+//! and its shocked counterpart share the same standard innovations. Only the second
+//! path receives the extra impact innovation.
+
 use super::{PerturbationFit, PerturbationSpec, PrunedPolicy};
 use crate::{check_finite, check_workspace, structural::dynamics::flat};
 use finstack_quant_core::{
@@ -13,16 +17,53 @@ use finstack_quant_core::{
 ///
 /// # Arguments
 ///
-/// * `spec` - Dated equations, Taylor order two or three, common shock
-///   standard deviation, initial deviations, impact impulse in standard
-///   deviations and positive horizon and path counts. The same generated
-///   or supplied standardized draws drive both members of each pair.
+/// * `spec` - [`crate::PerturbationSpec`]. Use a unique first-order policy with at least
+///   one shock. Choose Taylor degree two or three, a nonnegative common innovation scale
+///   and positive path and date counts. Supply initial deviations in variable order or
+///   omit them to start at steady state. The impulse has one entry per declared shock in
+///   standard deviations. Optional standardized draws replace seeded draws in path,
+///   date, shock order. Both paths share those draws and only the shocked path receives
+///   the extra impulse on date zero.
+///
+/// # Returns
+///
+/// A [`crate::PerturbationFit`] with ordered Taylor coefficients, the first baseline
+/// path by degree and a date-by-variable impulse averaged over all pairs. Stationary
+/// moments are omitted for a nonstationary law.
 ///
 /// # Errors
 ///
 /// Rejects missing or nonunique first-order policies, unresolved coefficient
 /// recursions, invalid axes or scales, infeasible levels, undefined model
 /// expressions on realized paths and excessive work.
+///
+/// # References
+///
+/// - Schmitt-Grohé and Uribe (2001 draft), [Solving Dynamic General Equilibrium
+///   Models Using a Second-Order Approximation to the Policy
+///   Function](https://faculty.wcas.northwestern.edu/lchrist/papers/perturbation.pdf).
+///   Derives the second-order expansion. This implementation also supports cubic
+///   terms and pruned simulations.
+///
+/// # Examples
+///
+/// Use the scalar policy example to isolate the impact impulse. Providing zero
+/// baseline draws makes this a deterministic comparison of two paths.
+///
+/// ```
+/// use finstack_quant_core::schema::find_schema_artifact;
+/// use finstack_quant_econ::{PerturbationSpec, perturbation, schema::ARTIFACTS};
+///
+/// let document = find_schema_artifact(ARTIFACTS, "policy_spec.schema.json")?.generate()?;
+/// let fit = perturbation(&PerturbationSpec {
+///     policy: serde_json::from_value(document["examples"][0].clone())?,
+///     order: 3, scale: 1.0, initial: None, impulse: vec![1.0],
+///     horizon: 3, paths: 1, seed: 42, innovations: Some(vec![0.0, 0.0, 0.0]),
+/// })?;
+/// assert_eq!(fit.response.len(), 3);
+/// assert_eq!(fit.paths, 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn perturbation(spec: &PerturbationSpec) -> Result<PerturbationFit> {
     if !matches!(spec.order, 2 | 3) || spec.paths == 0 || spec.horizon == 0 {
         return Err(Error::Validation(

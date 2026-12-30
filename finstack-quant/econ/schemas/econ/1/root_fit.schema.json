@@ -25,12 +25,12 @@
       "oneOf": [
         {
           "const": "aic",
-          "description": "Akaike information criterion.",
+          "description": "Akaike information criterion, with a penalty of two per additional lag.",
           "type": "string"
         },
         {
           "const": "bic",
-          "description": "Schwarz information criterion.",
+          "description": "Schwarz information criterion, penalizing each additional lag by the log of the common\nsample size.",
           "type": "string"
         }
       ]
@@ -125,7 +125,7 @@
       "oneOf": [
         {
           "const": "level",
-          "description": "A step in the intercept.",
+          "description": "An intercept shift from the reported break period onward, keeping the trend slope\nunchanged.",
           "type": "string"
         },
         {
@@ -175,7 +175,7 @@
         },
         "tail": {
           "$ref": "#/$defs/RootTail",
-          "description": "Rejection direction."
+          "description": "Direction of evidence against the simulated null, used to count exceedances and choose\nthe critical value."
         }
       },
       "required": [
@@ -194,12 +194,12 @@
       "oneOf": [
         {
           "const": "left",
-          "description": "Smaller statistics reject.",
+          "description": "Reject for a statistic strictly below the simulated lower critical value.",
           "type": "string"
         },
         {
           "const": "right",
-          "description": "Larger statistics reject.",
+          "description": "Reject for a statistic strictly above the simulated upper critical value.",
           "type": "string"
         }
       ]
@@ -282,7 +282,7 @@
       "type": "integer"
     },
     "frequency": {
-      "description": "Selected or fixed Fourier frequency in cycles per sample.",
+      "description": "Selected or fixed cycles per sample for the fitted sine–cosine pair, absent for\nnon-Fourier methods.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -336,7 +336,7 @@
     },
     "method": {
       "$ref": "#/$defs/RootMethod",
-      "description": "Selected test family."
+      "description": "Test family determining the reported statistics and the reference null."
     },
     "n_obs": {
       "description": "Number of effective rows in the final estimating regression.",
@@ -366,7 +366,7 @@
       "type": "boolean"
     },
     "seed": {
-      "description": "PCG seed, stream zero.",
+      "description": "PCG64 seed used on stream zero to reproduce the null paths.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"

@@ -1,3 +1,9 @@
+//! Quarterly first-exit histories, empirical age curves and scenario paths.
+//!
+//! Calendar quarters determine which outcomes are available. Age aligns
+//! risk sets across vintages. Predictions index steps from one, even for
+//! a facility that enters the projected path partway through its life.
+
 use super::hazards;
 use crate::check_workspace;
 use finstack_quant_core::{Error, Result};
@@ -12,7 +18,7 @@ pub(crate) const MAX_CAUSES: usize = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RiskPopulation {
-    /// One record per borrower, followed across refinancings.
+    /// One history per borrower, followed across refinancings. Only default ends exposure.
     Borrower,
     /// Separate spells for each loan of a borrower.
     Facility,
@@ -24,9 +30,9 @@ pub enum RiskPopulation {
 pub enum ExitCause {
     /// Default of the entity at risk.
     Default,
-    /// Scheduled payoff of a loan.
+    /// Scheduled loan payoff at the contractual term, applicable only to facilities.
     Maturity,
-    /// Early retirement without refinancing.
+    /// Facility repaid before maturity without a replacement loan.
     Prepayment,
     /// Replacement of the loan by other funding.
     Refinancing,
@@ -63,6 +69,12 @@ pub struct SurvivalHistory {
 }
 
 /// Histories to reconstruct at one cutoff for a Kaplan–Meier or competing-exit curve.
+///
+/// Each spell contributes its consecutive prefix of outcomes released by
+/// `as_of`. The first unresolved outcome stops the prefix even if a later
+/// quarter is already available. A retained prefix ending without an exit
+/// is right censored at its final close. Use [`crate::survival()`] for
+/// empirical curves or [`crate::competing_risks()`] to fit predictor effects.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SurvivalSpec {
@@ -91,6 +103,10 @@ pub struct SurvivalPoint {
 }
 
 /// Aalen–Johansen cumulative incidence and Kaplan–Meier all-exit survival by age.
+///
+/// Read `at_risk`, `censored` and `curve` in parallel. Each point's age
+/// identifies the risk interval, which may begin after age one with delayed
+/// entry. `pending` counts histories whose first interval is still unreleased.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SurvivalFit {
@@ -98,9 +114,9 @@ pub struct SurvivalFit {
     pub population: RiskPopulation,
     /// Cause order used throughout the result.
     pub causes: Vec<ExitCause>,
-    /// Inclusive calendar quarter cutoff.
+    /// Inclusive calendar quarter cutoff for released historical outcomes.
     pub as_of: i32,
-    /// Number of histories without any known outcomes at the cutoff.
+    /// Number of histories whose first interval is still unreleased at the cutoff.
     pub pending: usize,
     /// Counts immediately before each quarter's exits.
     pub at_risk: Vec<usize>,
@@ -254,12 +270,48 @@ pub(super) fn append(curve: &mut Vec<SurvivalPoint>, quarter: u32, hazards: Vec<
 ///
 /// # Arguments
 ///
-/// * `spec` - One population of unique spells, ordered causes and inclusive
-///   outcome cutoff in quarter ordinals. Histories must cover each intervening age.
+/// * `spec` - Build [`crate::SurvivalSpec`] with one unique history per borrower or
+///   facility, using a common list of causes in the desired column order. Borrower
+///   histories allow default only. Record consecutive calendar quarters from the
+///   first observed one-based age and keep right-censored histories. Set `as_of` to
+///   the last quarter whose released outcomes are admissible, inclusive.
+///
+/// # Returns
+///
+/// A curve by observed age with risk counts before exits and censoring
+/// counts after exits. Hazard and cumulative incidence vectors follow the
+/// requested cause order.
+/// For covariate-dependent hazards use [`crate::competing_risks()`].
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{survival, ExitCause, RiskPopulation, SurvivalHistory,
+///     SurvivalQuarter, SurvivalSpec};
+///
+/// let fit = survival(&SurvivalSpec {
+///     population: RiskPopulation::Borrower, causes: vec![ExitCause::Default], as_of: 8,
+///     histories: vec![SurvivalHistory {
+///         issuer: "A".into(), facility: None, entry: 1,
+///         quarters: vec![SurvivalQuarter {
+///             period: 8, available: 8, known: 7, x: vec![], event: None,
+///         }],
+///     }],
+/// })?;
+/// assert_eq!(fit.at_risk, [1]);
+/// assert_eq!(fit.censored, [1]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid spells, missing risk sets between ages and an empty sample.
+///
+/// # References
+///
+/// Aalen and Johansen (1978), [An Empirical Transition Matrix for
+/// Non-Homogeneous Markov Chains Based on Censored Observations](https://www.math.ku.dk/bibliotek/arkivet/preprints-fra-ims/1977/preprint_1977_-_no_6_aalen__odd__johansen__s_ren_-_an_empirical_transition_matrix_for_non-homogeneous---.pdf)
+/// (preprint). Here every cause is an absorbing first exit.
 pub fn survival(spec: &SurvivalSpec) -> Result<SurvivalFit> {
     let (records, pending) = exposures(spec)?;
     let mut sets = BTreeMap::new();
@@ -305,10 +357,15 @@ pub fn survival(spec: &SurvivalSpec) -> Result<SurvivalFit> {
 }
 
 /// Discrete-time logit hazards conditional on the start of each interval.
+///
+/// Train on predictor rows available before each risk interval. Keep
+/// one predictor order across all spells. The continued-exposure category
+/// is the logit reference. When maturity is deterministic its payoff is
+/// imposed at prediction, so only the remaining causes get fitted slopes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompetingRisksSpec {
-    /// Training histories and outcome cutoff.
+    /// Training histories and inclusive outcome cutoff, with one predictor vector per interval.
     pub sample: SurvivalSpec,
     /// Ordered names of the raw predictors supplied in each quarter.
     pub names: Vec<String>,
@@ -325,11 +382,11 @@ pub struct CompetingRisksSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompetingRisksFit {
-    /// Population of the training sample.
+    /// Borrowers or facilities, determining the admissible exit causes at prediction.
     pub population: RiskPopulation,
-    /// Outcome order excluding continued exposure.
+    /// Probability column order for exits, excluding the continued-exposure reference.
     pub causes: Vec<ExitCause>,
-    /// Training cutoff in calendar quarters.
+    /// Last calendar quarter permitted for training information, inclusive.
     pub as_of: i32,
     /// Raw predictor labels, excluding the intercept and optional log age.
     pub names: Vec<String>,
@@ -346,7 +403,7 @@ pub struct CompetingRisksFit {
     pub counts: Vec<usize>,
     /// Sum of unpenalized log probabilities over resolved intervals.
     pub log_likelihood: f64,
-    /// Number of optimizer iterations.
+    /// Number of optimizer iterations used to fit the hazard coefficients.
     pub iterations: usize,
 }
 
@@ -354,14 +411,30 @@ pub struct CompetingRisksFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Ordered predictor names, risk histories and nonnegative ridge
-///   penalty. Every interval supplies the same predictors in the same units.
-///   Enabling duration adds the log of one-based age in quarters to every equation.
+/// * `spec` - Use [`crate::CompetingRisksSpec`] to align each risk interval with a
+///   finite vector of predictors in the named order, known strictly before that
+///   quarter. Omit the intercept and any duration column. Enabling duration adds the
+///   log of one-based age in quarters. Set a nonnegative ridge multiplier on the raw
+///   slopes, zero for an unpenalized fit. For deterministic facility payoff, supply
+///   the contractual age and include maturity in the exit list.
+///
+/// # Returns
+///
+/// Logit coefficients relative to continued exposure, training counts and
+/// unpenalized log likelihood. A fixed maturity has no coefficient row.
+/// Use the saved fit with [`crate::predict_survival()`] to obtain probabilities.
 ///
 /// # Errors
 ///
 /// Rejects invalid risk sets, absent classes, inconsistent columns, unresolved
 /// optimization and unpenalized samples without established outcome overlap.
+///
+/// # References
+///
+/// Heyard et al. (2019), [Dynamic clinical prediction models for discrete
+/// time-to-event data with competing risks](https://doi.org/10.1002/bimj.201700259)
+/// provides the discrete competing-risk framework. The credit application
+/// here uses quarterly intervals and can impose deterministic maturity.
 pub fn competing_risks(spec: &CompetingRisksSpec) -> Result<CompetingRisksFit> {
     let (rows, _) = exposures(&spec.sample)?;
     hazards::fit(spec, rows)
@@ -371,7 +444,7 @@ pub fn competing_risks(spec: &CompetingRisksSpec) -> Result<CompetingRisksFit> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PredictSurvivalSpec {
-    /// Saved quarterly logit model.
+    /// Quarterly logit fit from `competing_risks`, including the predictor order and term rule.
     pub fit: CompetingRisksFit,
     /// Nonblank label such as base or downside.
     pub scenario: String,
@@ -387,9 +460,9 @@ pub struct PredictSurvivalSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PredictSurvivalFit {
-    /// Original risk population.
+    /// Risk population copied from the training histories.
     pub population: RiskPopulation,
-    /// Cause order for probabilities.
+    /// Column order shared by conditional hazards and cumulative incidence.
     pub causes: Vec<ExitCause>,
     /// Inclusive training cutoff in quarter ordinals.
     pub as_of: i32,
@@ -407,12 +480,28 @@ pub struct PredictSurvivalFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Saved fit, starting age and named predictor path, with one
-///   consecutive row for each forecast quarter starting at horizon one.
+/// * `spec` - Use [`crate::PredictSurvivalSpec`] with a saved quarterly hazard fit
+///   and one named scenario. Set `entry` to the one-based age at the first projected
+///   quarter. Supply one consecutive predictor row per step from horizon one, using
+///   the fitted names, order and units. Leave the intercept and any log-age term to
+///   the model.
+///
+/// # Returns
+///
+/// One probability record per future quarter, starting at step one.
+/// Each contains conditional hazards and cumulative incidence in fitted
+/// cause order, plus the probability of remaining exposed through that close.
 ///
 /// # Errors
 ///
 /// Rejects malformed saved fits, predictor misalignment and nonfinite scores.
+///
+/// # References
+///
+/// Heyard et al. (2019), [Dynamic clinical prediction models for discrete
+/// time-to-event data with competing risks](https://doi.org/10.1002/bimj.201700259)
+/// provides the discrete competing-risk framework. The credit application
+/// here uses quarterly intervals and can impose deterministic maturity.
 pub fn predict_survival(spec: &PredictSurvivalSpec) -> Result<PredictSurvivalFit> {
     hazards::project(spec)
 }

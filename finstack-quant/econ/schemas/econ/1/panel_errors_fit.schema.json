@@ -17,7 +17,7 @@
           "type": "integer"
         },
         "entities": {
-          "description": "Number of retained entities.",
+          "description": "Distinct entity count after recursive singleton removal.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -58,7 +58,7 @@
           "type": "array"
         },
         "time_effects": {
-          "description": "Whether date indicators were absorbed.",
+          "description": "True if date indicators contributed to the within transformation.",
           "type": "boolean"
         }
       },
@@ -155,7 +155,7 @@
           "type": "null"
         }
       ],
-      "description": "Effect rank, projection convergence and singleton exclusions for within fits."
+      "description": "Rank, projection convergence and exclusions for within fits, absent for pooled fits."
     },
     "coefficients": {
       "description": "Estimated coefficients in response units per predictor unit.",
@@ -166,7 +166,7 @@
       "type": "array"
     },
     "covariance": {
-      "description": "Sampling covariance, without degrees-of-freedom scaling.",
+      "description": "Square sampling covariance in `names` order, without degrees-of-freedom scaling.",
       "items": {
         "items": {
           "format": "double",
@@ -201,7 +201,7 @@
       "type": "array"
     },
     "overlap": {
-      "description": "Dates used to estimate each residual cross moment, empty for HAC.",
+      "description": "Shared date counts by entity pair in `entities` order on both axes, empty for HAC.",
       "items": {
         "items": {
           "format": "uint",
@@ -238,7 +238,7 @@
       "type": "array"
     },
     "rows": {
-      "description": "Retained zero-based source indices.",
+      "description": "Zero-based retained input indices in original order, aligned with residuals.",
       "items": {
         "format": "uint",
         "minimum": 0,

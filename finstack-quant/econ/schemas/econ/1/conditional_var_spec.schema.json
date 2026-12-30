@@ -5,7 +5,7 @@
       "description": "Joint Gaussian prior moments for pending quarterly driver coordinates.",
       "properties": {
         "covariance": {
-          "description": "Row-major joint covariance matrix in squared driver units, matching `mean.len()` per side.",
+          "description": "Joint covariance flattened by row, in products of the two driver units.\nBoth axes follow `mean` and have length `mean.len()`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -79,7 +79,7 @@
           "type": "string"
         },
         "restrictions": {
-          "description": "Nonempty restrictions with independent guidance errors.",
+          "description": "Nonempty restrictions with distinct driver and horizon pairs within\nthis scenario. Guidance errors are independent across coordinates.",
           "items": {
             "$ref": "#/$defs/Restriction"
           },
@@ -240,7 +240,7 @@
         }
       ],
       "default": null,
-      "description": "Optional joint bridge mean and covariance covering pending quarters through `current`."
+      "description": "Required joint moments from the first quarter after `history` through\n`current` when releases are pending. Omit if `history` reaches `current`."
     },
     "max_lags": {
       "default": 1,
@@ -250,7 +250,7 @@
       "type": "integer"
     },
     "names": {
-      "description": "Distinct nonblank driver series labels in row order.",
+      "description": "Distinct nonblank driver labels in the column order of every history row.",
       "items": {
         "type": "string"
       },
@@ -258,7 +258,7 @@
     },
     "scenarios": {
       "default": [],
-      "description": "Named scenario restriction sets conditioned jointly on the fitted baseline VAR.",
+      "description": "Each named set conditions the same baseline independently. Restrictions\nwithin a set apply jointly. An empty list returns only the baseline.",
       "items": {
         "$ref": "#/$defs/Scenario"
       },

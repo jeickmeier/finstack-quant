@@ -32,7 +32,7 @@
               "type": "number"
             },
             "variable": {
-              "description": "Responding endogenous variable.",
+              "description": "Declared variable whose level deviation is measured at the requested\nhorizon.",
               "type": "string"
             }
           },
@@ -61,7 +61,7 @@
               "type": "integer"
             },
             "other": {
-              "description": "Label of the lagged series.",
+              "description": "Declared model variable measured the specified number of periods earlier.",
               "type": "string"
             },
             "value": {
@@ -70,7 +70,7 @@
               "type": "number"
             },
             "variable": {
-              "description": "Current series label.",
+              "description": "Declared model variable measured at the current date.",
               "type": "string"
             }
           },
@@ -103,7 +103,7 @@
               "type": "number"
             },
             "variable": {
-              "description": "Model series label.",
+              "description": "Model variable whose simulated deviations enter the raw moment.",
               "type": "string"
             }
           },
@@ -130,7 +130,7 @@
               "type": "integer"
             },
             "other": {
-              "description": "Lagged model series.",
+              "description": "Model variable on the earlier side of each overlapping pair.",
               "type": "string"
             },
             "value": {
@@ -139,7 +139,7 @@
               "type": "number"
             },
             "variable": {
-              "description": "Current model series.",
+              "description": "Model variable on the current side of each overlapping pair.",
               "type": "string"
             }
           },
@@ -159,7 +159,7 @@
       "description": "Discounted flow objective or Lagrangian. Include multipliers in the\nobjective explicitly when constraints affect marginal incentives.",
       "properties": {
         "controls": {
-          "description": "Endogenous symbols optimized by this agent.",
+          "description": "Controls in first-order condition order. Each must be a declared variable\nand may be optimized only once across all agents.",
           "items": {
             "type": "string"
           },
@@ -167,7 +167,7 @@
         },
         "discount": {
           "default": 1.0,
-          "description": "Discount factor in (0, 1], default one.",
+          "description": "Per-period discount factor in `(0, 1]`, default one. A control entering\na future flow as a lag contributes its discounted marginal payoff.",
           "format": "double",
           "type": "number"
         },
@@ -180,7 +180,7 @@
         },
         "information_cost": {
           "default": [],
-          "description": "Optional flow information cost subtracted before differentiation.",
+          "description": "Optional postfix cost in payoff units subtracted before differentiation.\nLeave empty for a zero information cost.",
           "items": {
             "$ref": "#/$defs/ModelOp"
           },
@@ -188,18 +188,18 @@
         },
         "laws": {
           "default": [],
-          "description": "Additional constraints or laws of motion, default empty.",
+          "description": "Additional residuals appended after this agent’s optimality conditions,\ndefault empty. They do not add multipliers to the objective automatically.",
           "items": {
             "$ref": "#/$defs/ModelEquation"
           },
           "type": "array"
         },
         "name": {
-          "description": "Agent label used as a prefix on generated optimality conditions.",
+          "description": "Unique agent label forming row names of the form `agent.foc.control`.",
           "type": "string"
         },
         "objective": {
-          "description": "Flow payoff in postfix order.",
+          "description": "One period’s scalar payoff before information costs, in postfix order.",
           "items": {
             "$ref": "#/$defs/ModelOp"
           },
@@ -225,12 +225,12 @@
           "type": "array"
         },
         "name": {
-          "description": "Unique block name.",
+          "description": "Nonblank name used by other blocks when declaring dependencies.",
           "type": "string"
         },
         "requires": {
           "default": [],
-          "description": "Other blocks that must precede this one. Defaults to none.",
+          "description": "Names of blocks that must precede this one. Dependencies may be\ndeclared later but cycles are invalid. Defaults to no dependencies.",
           "items": {
             "type": "string"
           },
@@ -252,7 +252,7 @@
           "type": "string"
         },
         "residual": {
-          "description": "Scalar postfix expression.",
+          "description": "Postfix operations yielding one scalar in the equation’s residual units.",
           "items": {
             "$ref": "#/$defs/ModelOp"
           },
@@ -270,7 +270,7 @@
           "type": "number"
         },
         "source": {
-          "description": "Optional source reference such as a file and line or paper equation.",
+          "description": "File location or paper equation for diagnostics. If absent, the compiled\nrow records its path through the declaration.",
           "type": [
             "string",
             "null"
@@ -288,11 +288,11 @@
       "description": "A custom quadrature grid for laws, objectives and information costs.",
       "properties": {
         "name": {
-          "description": "Unique grid symbol.",
+          "description": "Name shared by the point operator and its enclosing integration operator.",
           "type": "string"
         },
         "points": {
-          "description": "Finite, strictly increasing support.",
+          "description": "Nonempty, strictly increasing finite support in the units of the integrand’s input.",
           "items": {
             "format": "double",
             "type": "number"
@@ -300,7 +300,7 @@
           "type": "array"
         },
         "weights": {
-          "description": "Positive probabilities summing to one, in point order.",
+          "description": "One positive probability per point in support order, summing to one within `1e-12`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -320,7 +320,7 @@
       "description": "Conditional distribution of hidden innovations at a given information set.\nOther innovations and all dated levels are conditioned on as supplied.",
       "properties": {
         "hidden": {
-          "description": "Innovation symbols integrated out in each conditional expectation.",
+          "description": "Nonempty, distinct declared shock names, fixing the column order of `outcomes`.",
           "items": {
             "type": "string"
           },
@@ -331,7 +331,7 @@
           "type": "string"
         },
         "outcomes": {
-          "description": "Joint shock realizations, one row per outcome in hidden symbol order.",
+          "description": "Nonempty rows of finite joint innovations in the equation units of the hidden shocks.",
           "items": {
             "items": {
               "format": "double",
@@ -342,7 +342,7 @@
           "type": "array"
         },
         "weights": {
-          "description": "Positive conditional probabilities summing to one.",
+          "description": "One positive conditional probability per outcome row, summing to one within `1e-12`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -359,11 +359,11 @@
       "type": "object"
     },
     "ModelOp": {
-      "description": "Postfix scalar operations. Binary operators consume the left operand\nfollowed by the right. A complete formula leaves exactly one value.",
+      "description": "Postfix scalar operations. Binary operators consume the left operand\nfollowed by the right. A complete formula leaves exactly one value.\n\nFor example, `[Current(\"x\".into()), Constant(2.), Sub]` represents\n`x(t) − 2`. Use [`ModelOp::Integrate`] to bind a grid point and\n[`ModelOp::Expect`] to average over hidden innovations. See\n[`crate::steady_state()`] for an equation with a dated variable.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Finite real constant.",
+          "description": "Push a finite literal in the units required by the surrounding formula.",
           "properties": {
             "constant": {
               "format": "double",
@@ -377,7 +377,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Value of a declared parameter.",
+          "description": "Push a fixed coefficient by its declared parameter name.",
           "properties": {
             "parameter": {
               "type": "string"
@@ -390,7 +390,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Endogenous variable at t−1.",
+          "description": "Read the named endogenous level one model period before the equation date.",
           "properties": {
             "lag": {
               "type": "string"
@@ -403,7 +403,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Endogenous variable at t.",
+          "description": "Read the named endogenous level at the equation date.",
           "properties": {
             "current": {
               "type": "string"
@@ -429,7 +429,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Innovation at t.",
+          "description": "Read the named contemporaneous innovation, zero at deterministic equilibrium.",
           "properties": {
             "shock": {
               "type": "string"
@@ -455,17 +455,17 @@
         },
         {
           "const": "add",
-          "description": "Sum.",
+          "description": "Add the two topmost scalar operands.",
           "type": "string"
         },
         {
           "const": "sub",
-          "description": "Left minus right.",
+          "description": "Subtract the top value from the one immediately below it.",
           "type": "string"
         },
         {
           "const": "mul",
-          "description": "Product.",
+          "description": "Multiply the two topmost scalar operands.",
           "type": "string"
         },
         {
@@ -475,7 +475,7 @@
         },
         {
           "const": "neg",
-          "description": "Change sign.",
+          "description": "Replace the top scalar by its additive inverse.",
           "type": "string"
         },
         {
@@ -485,7 +485,7 @@
         },
         {
           "const": "exp",
-          "description": "Natural exponential.",
+          "description": "Apply the natural exponential to the top scalar.",
           "type": "string"
         },
         {
@@ -543,7 +543,7 @@
           ]
         },
         "name": {
-          "description": "Unique parameter symbol.",
+          "description": "Parameter name in the shared symbol table, used verbatim in expressions.",
           "type": "string"
         },
         "upper": {
@@ -571,17 +571,17 @@
       "oneOf": [
         {
           "const": "identity",
-          "description": "Generic equilibrium restriction.",
+          "description": "Generic equality, the default role for an unclassified residual.",
           "type": "string"
         },
         {
           "const": "process",
-          "description": "Shock or state transition.",
+          "description": "Evolution equation linking a state to prior levels or innovations.",
           "type": "string"
         },
         {
           "const": "market_clearing",
-          "description": "Aggregate net supply minus demand.",
+          "description": "Market balance expressed as aggregate net supply minus demand.",
           "type": "string"
         },
         {
@@ -596,7 +596,7 @@
         },
         {
           "const": "optimality",
-          "description": "Marginal objective condition.",
+          "description": "First-order stationarity condition, also assigned to generated agent rows.",
           "type": "string"
         }
       ]
@@ -606,7 +606,7 @@
       "description": "Endogenous variable, including an unknown calibrated against a target.",
       "properties": {
         "initial": {
-          "description": "Starting level or supplied analytic steady state.",
+          "description": "Finite starting level strictly inside any bounds. With\n[`crate::SteadySolver::Analytic`] this is the proposed equilibrium.",
           "format": "double",
           "type": "number"
         },
@@ -624,7 +624,7 @@
         },
         "scale": {
           "default": 1.0,
-          "description": "Positive size of one normalized Newton step, default one.",
+          "description": "Positive level change per normalized step for both numerical solvers, default one.",
           "format": "double",
           "type": "number"
         },
@@ -644,7 +644,7 @@
       "type": "object"
     },
     "SteadySolver": {
-      "description": "Nonlinear root strategy.",
+      "description": "How [`crate::steady_state()`] verifies or solves the static residual equations.\n\n# References\n\nPowell (1970), [A hybrid method for nonlinear equations](https://ndlsearch.ndl.go.jp/en/books/R100000136-I1570009750475515264).\nThe trust-region variant uses the dogleg step in scaled coordinates and\nreevaluates derivatives from the declared residuals.",
       "oneOf": [
         {
           "const": "analytic",
@@ -665,7 +665,7 @@
     },
     "StructuralModelSpec": {
       "additionalProperties": false,
-      "description": "A closed system of structural equations. Variable and shock order\nfixes every derivative column. Observations and priors are separate.",
+      "description": "A closed system of structural equations. Variable and shock order\nfixes every derivative column. Observations and priors are separate.\n\nSupply one residual per endogenous unknown, counting generated agent\nconditions and laws. Variables, parameters, shocks, grids and information\nsets share a symbol table. Use unique names without surrounding whitespace.\n[`Self::build`] checks the completed declaration. Call\n[`crate::steady_state()`] to test numerical solvability or see a worked example.",
       "properties": {
         "agents": {
           "default": [],
@@ -693,7 +693,7 @@
         },
         "grids": {
           "default": [],
-          "description": "Custom quadrature declarations, default empty.",
+          "description": "Probability grids available to point and integration operators, default empty.",
           "items": {
             "$ref": "#/$defs/ModelGrid"
           },
@@ -716,7 +716,7 @@
         },
         "parameters": {
           "default": [],
-          "description": "Fixed coefficients, default empty.",
+          "description": "Fixed coefficients referenced by name in residuals and objectives, default empty.",
           "items": {
             "$ref": "#/$defs/ModelParameter"
           },
@@ -733,7 +733,7 @@
         "solver": {
           "$ref": "#/$defs/SteadySolver",
           "default": "newton",
-          "description": "Solution method, default scaled Newton."
+          "description": "Strategy for solving the constant-level equations, default scaled Newton."
         },
         "tolerance": {
           "default": 1e-10,
@@ -742,7 +742,7 @@
           "type": "number"
         },
         "variables": {
-          "description": "Endogenous axis, including calibrated unknowns.",
+          "description": "Nonempty endogenous axis in derivative column order, including calibrated unknowns.",
           "items": {
             "$ref": "#/$defs/ModelVariable"
           },
@@ -850,7 +850,7 @@
   "properties": {
     "burn": {
       "default": 0,
-      "description": "Number of simulated observations discarded at the start. Defaults to zero.",
+      "description": "Initial draw rows discarded from sample moments, default zero. Use zero without\nsimulation. Leave at least one row after burn-in and two overlapping rows for\nevery simulated covariance.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -881,7 +881,7 @@
       "type": "array"
     },
     "targets": {
-      "description": "Ordered response, autocovariance or simulation targets.",
+      "description": "Ordered response, covariance or simulation targets. Supply at least as many\ntargets as parameters with independent local sensitivity to each coefficient.",
       "items": {
         "$ref": "#/$defs/MatchTarget"
       },

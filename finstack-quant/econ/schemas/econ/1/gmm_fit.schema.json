@@ -76,7 +76,7 @@
   ],
   "properties": {
     "coefficients": {
-      "description": "Structural parameters in original units.",
+      "description": "Structural coefficients in `names` order, expressed per original regressor unit.",
       "items": {
         "format": "double",
         "type": "number"
@@ -101,7 +101,7 @@
       "type": "integer"
     },
     "hansen_j": {
-      "description": "N times the objective for an overidentified, two-step robust fit.",
+      "description": "N times the objective, absent unless the two-step robust fit is overidentified.",
       "format": "double",
       "type": [
         "number",
@@ -134,7 +134,7 @@
       "type": "number"
     },
     "p_value": {
-      "description": "Upper tail of the asymptotic chi-square law with `df` degrees of freedom.",
+      "description": "Asymptotic chi-square upper-tail probability with `df` degrees of freedom, absent without Hansen's test.",
       "format": "double",
       "type": [
         "number",

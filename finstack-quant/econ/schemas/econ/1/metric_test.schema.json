@@ -46,7 +46,7 @@
       ]
     },
     "level": {
-      "description": "Requested pointwise confidence level.",
+      "description": "Two-sided coverage fraction used to select the absolute-error quantile.",
       "format": "double",
       "type": "number"
     },
@@ -72,7 +72,7 @@
       "type": "number"
     },
     "replications": {
-      "description": "Number of bootstrap samples evaluated.",
+      "description": "Number of complete bootstrap paths contributing to inference.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

@@ -1,4 +1,8 @@
 //! Durbin–Koopman paths using centered auxiliary states (Jarociński, 2015).
+//!
+//! Preserve the observation mask when filtering the difference between
+//! the observed sample and a simulated auxiliary path. Missing dates still
+//! have a state vector in each joint draw.
 use super::draws::{DrawSummary, SamplingChain, SamplingSpec, Summary, invalid};
 use crate::{LinearStateSpec, StateInitialization, check_finite, linear_states};
 use finstack_quant_core::{
@@ -13,23 +17,31 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Simulation smoother for a Gaussian system with a proper conditional state law.
+///
+/// Supply a fixed model and a separate [`crate::SamplingSpec`]. Parameter
+/// uncertainty is outside this conditional law. A measurement mask selects
+/// observations, while every supplied date contributes a state block.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimulationSmootherSpec {
     /// Complete measurement model with finite or diffuse initialization. Every diffuse
     /// direction must be identified by the observed sample. Forecast dates are excluded.
     pub model: LinearStateSpec,
-    /// Chain schedule and draw storage.
+    /// Per-chain path count, thinning, seed and optional storage of complete paths.
     pub sampling: SamplingSpec,
 }
 
 /// Smoothed conditional states and simulation diagnostics in original state units.
+///
+/// The exact arrays come from the full-sample Gaussian smoother. Compare
+/// `summary` to those moments to assess sampling variation. Adjacent dates
+/// are dependent, so use complete retained paths for joint scenarios.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimulationSmootherFit {
     /// Sample dates including entirely missing rows.
     pub periods: usize,
-    /// State coordinates per date.
+    /// Number of state coordinates in each date block, in initial-mean order.
     pub states: usize,
     /// Exact smoothed state means in date then coordinate order.
     pub conditional_mean: Vec<f64>,
@@ -40,9 +52,9 @@ pub struct SimulationSmootherFit {
     /// Sample covariance blocks of current against preceding states, from the second date,
     /// row-major by current then previous coordinate. Absent with one pooled draw.
     pub lag_covariance: Option<Vec<f64>>,
-    /// Original sampling and storage settings.
+    /// Requested chain schedule, seed and path retention policy.
     pub sampling: SamplingSpec,
-    /// Chain identifiers and transition counts.
+    /// Chain identifiers and transition counts in zero-based chain order.
     pub chains: Vec<SamplingChain>,
     /// Optional paths ordered by chain then retained iteration, date then state within a row.
     pub paths: Option<Vec<Vec<f64>>>,
@@ -196,10 +208,59 @@ pub(crate) fn sample_states(spec: &LinearStateSpec, rng: &mut Pcg64Rng) -> Resul
 ///
 /// # Arguments
 ///
-/// * `spec` - A Gaussian system with any initialization supported by [`crate::linear_states()`]
-///   and a sampling schedule. Diffuse initial coordinates use exact flat-prior integration.
-///   Each path conditions on all observed cells. Missing dates still advance time.
-///   Core mixes twice the zero-based chain ID into the PCG64 stream selector.
+/// * `spec` - [`crate::SimulationSmootherSpec`] pairs the fixed Gaussian model
+///   used by [`crate::linear_states()`] with a [`crate::SamplingSpec`]. Supply
+///   chronological observation rows and a Boolean mask in the same flattened
+///   date-by-measurement order. A fully masked date still advances time.
+///   Every draw conditions on all observed cells. Diffuse initial coordinates
+///   use exact flat-prior integration and must be identified by this sample.
+///   Set positive chain, draw and thinning counts. Core mixes twice the
+///   zero-based chain ID into the PCG64 stream selector. Enable retention
+///   to use complete joint paths instead of summaries alone.
+///
+/// # Returns
+///
+/// [`crate::SimulationSmootherFit`] contains smoothed moments and Monte
+/// Carlo summaries over all dates, including gaps. Same-date covariance
+/// uses one k × k block per date. Lag covariance uses one block per adjacent
+/// pair and is absent for one pooled draw. Retained paths are optional.
+///
+/// # References
+///
+/// Durbin and Koopman (2002), [A simple and efficient simulation smoother for state space time series analysis](https://doi.org/10.1093/biomet/89.3.603).
+/// Jarociński (2015), [A note on implementing the Durbin and Koopman simulation smoother](https://doi.org/10.1016/j.csda.2015.05.001),
+/// clarifies the centering convention. The observed system's initial
+/// mean and offsets enter the conditional path only once.
+///
+/// # Examples
+///
+/// Estimate an unobserved middle state from both neighboring measurements.
+///
+/// ```
+/// use finstack_quant_econ::{
+///     KalmanSpec, LinearStateSpec, SamplingSpec, SimulationSmootherSpec,
+///     StateInitialization, simulation_smoother,
+/// };
+///
+/// let model = LinearStateSpec {
+///     system: KalmanSpec {
+///         initial_mean: vec![0.], initial_covariance: vec![1.],
+///         transition: vec![1.], state_offset: vec![0.], process_covariance: vec![0.1],
+///         observation: vec![1.], observation_offset: vec![0.],
+///         measurement_covariance: vec![1.], horizon: 0,
+///     },
+///     y: vec![2., 0., 3.], observed: vec![true, false, true],
+///     initialization: StateInitialization::Explicit, regularization: 0.,
+///     observation_path: None, cross: None,
+/// };
+/// let fit = simulation_smoother(&SimulationSmootherSpec {
+///     model,
+///     sampling: SamplingSpec { chains: 2, draws: 8, burn_in: 0, thin: 1, seed: 13, retain: false },
+/// })?;
+/// assert_eq!(fit.conditional_mean.len(), 3);
+/// assert!(fit.paths.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///

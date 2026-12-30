@@ -1,4 +1,9 @@
 //! Univariate conditional variance estimation, prediction and diagnostics.
+//!
+//! Use [`crate::conditional_variance()`] for user-specified starting states,
+//! fixed coefficients, higher lags or news curves. [`crate::garch()`] instead
+//! estimates common first-order models with a sample-based initial variance.
+
 mod density;
 mod dynamics;
 mod estimation;

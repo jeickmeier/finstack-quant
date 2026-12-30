@@ -60,7 +60,7 @@
       "type": "integer"
     },
     "periods": {
-      "description": "Interior dates with complete windows.",
+      "description": "Interior dates with complete symmetric windows, starting after the first `order` rows.",
       "items": {
         "format": "int32",
         "type": "integer"

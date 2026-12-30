@@ -25,17 +25,17 @@
         },
         {
           "const": "modified_wald",
-          "description": "Common variance across entities, using within residual fourth moments.",
+          "description": "Common variance across entities, using within residual fourth moments.\nEach entity needs at least three observations and dispersion in its\nsquared residuals.",
           "type": "string"
         }
       ]
     },
     "StaticPanelData": {
       "additionalProperties": false,
-      "description": "Complete observations for a static regression. Input order is arbitrary.",
+      "description": "Complete observations for a static regression. Input order is arbitrary.\n\nUse one row per observed entity–period key. Provide levels even for first\ndifferences and keep outcome and predictor units consistent across\nentities.",
       "properties": {
         "entities": {
-          "description": "Entity identifiers, one per observation.",
+          "description": "Entity identifiers aligned with outcomes, representing at least two units.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -43,7 +43,7 @@
           "type": "array"
         },
         "names": {
-          "description": "Distinct labels for the slopes. Reserve \"intercept\" for the fitted constant.",
+          "description": "At least one nonblank predictor label, unique after trimming. Reserve\n`intercept` for the fitted constant.",
           "items": {
             "type": "string"
           },

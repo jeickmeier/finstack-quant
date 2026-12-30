@@ -1,4 +1,6 @@
-//! Example inputs and results for the promoted forecasting kernels in the schema registry.
+//! Forecast, nowcast and attribution examples. The release histories keep reference periods
+//! separate from information cutoffs so a previous vintage can be compared with the current
+//! one.
 
 use std::sync::OnceLock;
 

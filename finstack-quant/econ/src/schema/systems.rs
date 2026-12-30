@@ -1,4 +1,5 @@
-//! Shared schema examples for equation systems.
+//! Seemingly unrelated regressions for demand and supply. Both equations use the same four
+//! row labels and each has its own intercept-only design.
 
 use crate::{SystemEquation, SystemMethod, SystemSpec};
 

@@ -22,7 +22,7 @@
     },
     "GarchSpec": {
       "additionalProperties": false,
-      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.\n\nUse a fixed zero mean for centered innovations or estimate a constant\nlocation with the variance dynamics. The shock distribution sets both\nthe likelihood and the absolute-shock centering term for EGARCH.",
       "properties": {
         "distribution": {
           "$ref": "#/$defs/VolatilityDistribution",
@@ -37,7 +37,7 @@
         "model": {
           "$ref": "#/$defs/GarchModel",
           "default": "garch",
-          "description": "Equation for the conditional variance."
+          "description": "First-order variance recursion, symmetric GARCH by default."
         }
       },
       "type": "object"
@@ -87,7 +87,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "One-period conditional quantile and tail mean from a fresh fit at each origin.",
+          "description": "One-period conditional quantile and tail mean from a fresh fit at each origin.\nThe supplied [`crate::GarchSpec`] chooses the mean, variance and shock law.",
           "properties": {
             "garch": {
               "$ref": "#/$defs/GarchSpec"
@@ -100,7 +100,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Already issued forecasts keyed by target period. Missing dates count as failures.",
+          "description": "Already issued forecasts keyed by target period. Include ES for every\nsubmission or for none. Missing target dates count as failures.",
           "properties": {
             "external": {
               "items": {
@@ -121,7 +121,7 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Standard Gaussian shocks.",
+          "description": "Gaussian shocks with zero mean and unit variance.",
           "type": "string"
         },
         {
@@ -173,7 +173,7 @@
   "properties": {
     "bandwidth": {
       "default": 0,
-      "description": "Maximum Bartlett lag for the joint VaR and ES test. Defaults to zero.",
+      "description": "Maximum Bartlett lag for the joint VaR and ES test. Must be below\n`periods.len() - window`. Defaults to zero. Too few successful matches\ncan still leave joint calibration unavailable.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

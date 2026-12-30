@@ -1,3 +1,5 @@
+//! Local level tests distinguish a specified initial state distribution from diffuse
+//! treatment of the unknown mean.
 //! Independent Gaussian likelihood controls documented in golden/components.md.
 
 use finstack_quant_econ::{

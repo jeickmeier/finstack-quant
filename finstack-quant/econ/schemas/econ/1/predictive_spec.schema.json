@@ -314,7 +314,7 @@
   ],
   "properties": {
     "first_forecast": {
-      "description": "Zero-based index of the first forecast origin, with at least names.len() + 2 complete training windows.",
+      "description": "Zero-based row index of the first forecast origin. For `N` returns, horizon `h` and `p`\npredictors choose from `h + p + 1` through `N − h` to leave training data and a complete\ntarget.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -326,7 +326,7 @@
       "type": "integer"
     },
     "names": {
-      "description": "Distinct predictor labels in column order. Exclude the intercept.",
+      "description": "At least one nonblank predictor label in column order. Labels must be unique after\ntrimming and cannot use the reserved name `intercept`.",
       "items": {
         "type": "string"
       },
@@ -349,7 +349,7 @@
       "type": "array"
     },
     "x": {
-      "description": "One finite predictor row frozen at each period close. Row i predicts the next return.",
+      "description": "One finite row per period, with one column per name. Freeze each observation at the\nperiod close. Row `i` is available before return `i`, and the last row completes the\npredictor history.",
       "items": {
         "items": {
           "format": "double",

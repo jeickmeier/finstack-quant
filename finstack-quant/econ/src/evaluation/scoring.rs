@@ -1,4 +1,8 @@
 //! Point, calibration, paired loss and predictive quantile scores on the matched sample.
+//!
+//! Accumulate distribution diagnostics at each available level. For paired
+//! inference, verify a shared base-to-target depth on the complete sample
+//! before measuring calendar overlap. Missing dates retain their spacing.
 
 use crate::evaluation::types::{
     ForecastAdjustment, ForecastCalibration, ForecastComparison, ForecastEvaluationSpec,

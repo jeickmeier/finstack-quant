@@ -1,4 +1,8 @@
 //! Histories, conditional means and second moments of checked policy solutions.
+//!
+//! [`crate::dynamics()`] returns levels for simulations and forecasts. Impulse and
+//! history components measure changes from the steady state. The impact date counts
+//! toward the response horizon.
 
 use crate::{
     PolicyFit, PolicySpec, check_finite, check_work, check_workspace,
@@ -10,10 +14,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Dated innovations and a policy derived from structural equations.
+///
+/// [`crate::dynamics()`] advances one period per row regardless of gaps in date
+/// labels. A stationary policy allows unconditional moments. A unique marginal policy
+/// still permits finite-horizon propagation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicsSpec {
-    /// Declared equilibrium and solution method. The policy must be unique.
+    /// Declared equilibrium and solution method. The policy must be unique and have at
+    /// least one named innovation. A unit root precludes unconditional covariance.
     pub policy: PolicySpec,
     /// Number of impulse periods counting impact and future conditional means.
     pub horizon: usize,
@@ -22,7 +31,8 @@ pub struct DynamicsSpec {
     /// Unit innovations in declaration order, one row per date. Empty for no history.
     #[serde(default)]
     pub innovations: Vec<Vec<f64>>,
-    /// Strictly increasing integer period labels. Omit for zero-based indices.
+    /// Strictly increasing integer labels, one per innovation row. Gaps affect labels
+    /// only. Omit for zero-based indices.
     pub dates: Option<Vec<i32>>,
 }
 
@@ -36,7 +46,8 @@ pub struct DynamicsFit {
     pub shocks: Vec<String>,
     /// Fixed point about which responses and contributions are measured.
     pub levels: Vec<f64>,
-    /// Chronological observation labels.
+    /// One period label per simulated row. Forecast dates follow the last observation
+    /// and are excluded here.
     pub dates: Vec<i32>,
     /// Levels after each observed innovation in date by variable rows.
     pub simulation: Vec<Vec<f64>>,
@@ -58,6 +69,9 @@ pub struct DynamicsFit {
     pub reconstruction_error: f64,
 }
 
+/// A unique graph unpacked once for matrix propagation. A marginal graph is
+/// admissible for finite paths. Callers requesting stationary moments must check
+/// the status separately.
 pub(super) struct Linear {
     pub fit: PolicyFit,
     pub a: DMatrix<f64>,
@@ -81,6 +95,19 @@ pub(super) fn policy_covariance(
 }
 
 impl Linear {
+    /// Solve and unpack a graph for shock propagation.
+    ///
+    /// # Arguments
+    ///
+    /// * `spec` - Dated model with at least one named innovation.
+    ///
+    /// # Returns
+    ///
+    /// The classified fit and its transition and impact in model order.
+    ///
+    /// # Errors
+    ///
+    /// Rejects failed policy solves, nonunique graphs and empty innovation axes.
     pub fn solve(spec: &PolicySpec) -> Result<Self> {
         let fit = solve_policy(spec)?;
         let n = fit.variables.len();
@@ -101,6 +128,15 @@ impl Linear {
         Ok(Self { fit, a, b })
     }
 
+    /// Compute unconditional moments for independent unit shocks.
+    ///
+    /// # Returns
+    ///
+    /// Row-major covariance of deviations in model variable order.
+    ///
+    /// # Errors
+    ///
+    /// Propagates covariance validation and stationary Lyapunov solve failures.
     pub fn covariance(&self) -> Result<Vec<f64>> {
         policy_covariance(&self.a, &self.b, 1.)
     }
@@ -110,14 +146,53 @@ impl Linear {
 ///
 /// # Arguments
 ///
-/// * `spec` - Policy equations, initial levels, dated innovations in model
-///   shock units and positive horizon. Orthogonal unit innovations define
-///   forecast shares and unconditional covariance. Each row is one time step.
+/// * `spec` - [`crate::DynamicsSpec`]. Use a unique policy with at least one declared
+///   innovation. Supply any initial levels in variable order immediately before the
+///   first date, defaulting to steady state. Each history row covers one period and
+///   contains one innovation in model units per declared shock. Leave the history empty
+///   to forecast from the initial condition. Optional labels must increase strictly and
+///   match the row count. The positive horizon counts impact for responses and starts
+///   one period ahead for forecasts. Variance accounting assumes orthogonal unit
+///   innovations.
+///
+/// # Returns
+///
+/// A [`crate::DynamicsFit`] with a level history and forecast, shock contributions,
+/// impact-first responses and cumulative variance shares. Zero variance leaves a share
+/// undefined. Only stationary graphs have unconditional covariance.
 ///
 /// # Errors
 ///
 /// Rejects undetermined dynamics, invalid input axes, numerical overflow,
 /// excessive work, or a decomposition that fails to recover the history.
+///
+/// # References
+///
+/// - Sims (1980), [Macroeconomics and Reality](https://doi.org/10.2307/1912017).
+///   Background on impulse responses and innovation accounting. Here the policy
+///   supplies the structural innovations and their impact directions.
+///
+/// # Examples
+///
+/// Use the published scalar autoregression with one innovation followed by two quiet
+/// periods. The same three-step horizon produces impact-first responses and three
+/// future forecasts.
+///
+/// ```
+/// use finstack_quant_core::schema::find_schema_artifact;
+/// use finstack_quant_econ::{DynamicsSpec, dynamics, schema::ARTIFACTS};
+///
+/// let document = find_schema_artifact(ARTIFACTS, "policy_spec.schema.json")?.generate()?;
+/// let fit = dynamics(&DynamicsSpec {
+///     policy: serde_json::from_value(document["examples"][0].clone())?,
+///     horizon: 3, initial: None, dates: Some(vec![2024, 2025, 2026]),
+///     innovations: vec![vec![1.0], vec![0.0], vec![0.0]],
+/// })?;
+/// assert_eq!(fit.dates, [2024, 2025, 2026]);
+/// assert_eq!(fit.forecast.len(), 3);
+/// assert!(fit.covariance.is_some());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn dynamics(spec: &DynamicsSpec) -> Result<DynamicsFit> {
     let linear = Linear::solve(&spec.policy)?;
     let (a, b) = (&linear.a, &linear.b);

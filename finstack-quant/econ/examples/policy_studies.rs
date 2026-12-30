@@ -3,6 +3,12 @@
 //! The numbers are teaching fixtures, not real program evidence. Causal
 //! interpretation depends on the exclusion, parallel-trends and continuity
 //! assumptions described beside each study.
+//!
+//! Run `cargo run -p finstack-quant-econ --example policy_studies`. Compare
+//! the [Anderson–Rubin test](https://www.jstor.org/stable/2236803) of an
+//! imposed coefficient with an IV point estimate. The second design separates
+//! [cohort-time effects](https://doi.org/10.1016/j.jeconom.2020.12.001) from
+//! their pooled effect. The final design contrasts sharp and fuzzy cutoffs.
 use finstack_quant_econ::{
     Covariance, DidSpec, FeSpec, IvSpec, PanelIndex, RdSpec, anderson_rubin, did, fixed_effects,
     iv, rd,

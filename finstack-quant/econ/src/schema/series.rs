@@ -1,4 +1,5 @@
-//! Reproducible time-series examples for the Econ schema registry.
+//! Time-series examples for estimation, comparison and diagnostics. Fit constructors call
+//! the public estimators with the same model specifications used in the request schemas.
 
 use crate::{
     AdfRegression, AdfSpec, ArdlOrder, ArdlSpec, ArimaFit, ArimaSpec, BreaksSpec, BvarSpec,

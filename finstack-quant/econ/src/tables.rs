@@ -2,16 +2,16 @@
 //!
 //! Each `to_table` lays one result out as a [`TableEnvelope`] in the order the
 //! result already holds, so hosts read it as a data frame without reshaping
-//! nested records. Absent estimates are nulls; units are those of the result.
+//! nested records. Absent estimates are nulls. Units follow the original result.
 
 use crate::{
     ArdlSimulation, ArimaFit, BalanceFit, ConditionalVarFit, CorrelogramFit, DccFit, DccLoss,
     DecompositionFit, DidFit, DynamicFactorFit, EncompassingFit, EquilibriumFit,
     EvaluateSignalsFit, EventEvaluation, EventMetrics, EventStudyFit, FamaMacBethFit,
     ForecastEvaluation, ForecastExplanation, ForecastSummary, GarchFit, JointMetricTest, KalmanFit,
-    MixedEffectsFit, ModelConfidenceSetFit, NewsFit, NowcastFit, PcaFit, PenalizedFit,
-    PredictiveFit, QuantileFit, RegimeFit, ReversionReport, ReviewMetrics, RiskReplay, RollingFit,
-    SignalDelay, SignalStudy, SpreadStudy, VarFit, VarianceRatioTest, VecmFit,
+    LogitFit, MixedEffectsFit, ModelConfidenceSetFit, NewsFit, NowcastFit, PcaFit, PenalizedFit,
+    PredictiveFit, QuantileFit, RegimeFit, ReversionReport, ReviewMetrics, RiskReplay, RobustFit,
+    RollingFit, SignalDelay, SignalStudy, SpreadStudy, VarFit, VarianceRatioTest, VecmFit,
 };
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
@@ -110,7 +110,9 @@ fn delay_columns(delays: &[&SignalDelay]) -> Result<Vec<TableColumn>> {
 impl ConditionalVarFit {
     /// Export the driver means: one row per path and fiscal quarter.
     ///
-    /// Columns: `path` (scenario name, `"base"` first), `period` (fiscal
+    /// # Returns
+    ///
+    /// Columns include `path` (scenario name, `"base"` first), `period` (fiscal
     /// quarter ordinal from each path's `first`), then one column per driver
     /// label in the path's driver order holding its mean in original units.
     /// Rows run in path order, then ascending quarter.
@@ -153,7 +155,9 @@ impl ConditionalVarFit {
 impl ArdlSimulation {
     /// Export one row per simulated forecast quarter.
     ///
-    /// Columns: `period` (fiscal quarter ordinal), `p10`, `p50` and `p90`
+    /// # Returns
+    ///
+    /// Columns include `period` (fiscal quarter ordinal), `p10`, `p50` and `p90`
     /// (simulated percentiles in target units, null when a replication failed),
     /// `negative_frequency` (share of draws strictly below zero), `replications`
     /// and `successful` (attempted and finite paths).
@@ -187,11 +191,13 @@ impl ArdlSimulation {
 impl ForecastEvaluation {
     /// Export model accuracy: one row per comparison summary and model.
     ///
-    /// Columns: `issuer`, `target`, `unit`, `slot`, `scenario`, `horizon`
+    /// # Returns
+    ///
+    /// Columns include `issuer`, `target`, `unit`, `slot`, `scenario`, `horizon`
     /// (periods ahead), `matched` (scored origins), `model`, `bias` (mean
     /// forecast minus actual), `mae`, `rmse` (target units) and `coverage`
     /// (share of intervals holding the actual, null without intervals). Rows
-    /// follow the summary order, then [`models`](Self::models) order; a
+    /// follow the summary order, then [`models`](Self::models) order. A
     /// summary without matched observations has no rows.
     ///
     /// # Errors
@@ -226,24 +232,46 @@ impl ForecastEvaluation {
         ])
     }
 
-    /// Export forecast errors: one row per scheduled comparison and model.
+    /// Export predictions, selected releases and errors by schedule ID and model.
     ///
-    /// Columns: `schedule` (scheduled comparison id), `issuer`, `target`,
-    /// `period` (target fiscal ordinal), `horizon`, `model`, `error`
-    /// (prediction minus the actual selected by the release policy, target
-    /// units; null when not scored), `reason` (why the model's attempt is
-    /// missing or failed), `actual` (id of the scored actual) and `exclusion`
-    /// (why the comparison is outside the sample; null when scored). Rows
-    /// follow [`rows`](Self::rows), then [`models`](Self::models) order.
+    /// # Returns
+    ///
+    /// One row per visible `schedule` and `model` in [`rows`](Self::rows)
+    /// then [`models`](Self::models) order. The target fiscal ordinal is
+    /// `period`. The decision, cutoff, issue, publication and evaluation
+    /// dates are whole days since 1970-01-01. A missing attempt has no
+    /// `issued` date. Missing and failed attempts have a `reason` and no
+    /// `prediction`. The selected release ID (`actual`), `actual_value`
+    /// and `actual_available` stay null until publication. The `error`
+    /// is prediction minus actual in target units whenever both exist,
+    /// even on excluded rows. Filter to null `exclusion` for scored rows.
     ///
     /// # Errors
     ///
-    /// Returns a table validation error if the export schema is invalid.
+    /// Rejects model vectors of inconsistent width or an invalid table schema.
     pub fn to_errors_table(&self) -> Result<TableEnvelope> {
+        let width = self.models.len();
+        for row in &self.rows {
+            if row.predictions.len() != width
+                || row.issued.len() != width
+                || row.reasons.len() != width
+                || row.errors.len() != width
+                || row.forecast_rows.len() != width
+            {
+                return Err(Error::Validation(format!(
+                    "Forecast attempts for schedule {} must align with all {width} models",
+                    row.schedule.id
+                )));
+            }
+        }
+        let policy = match self.policy {
+            crate::ReleasePolicy::First => "first",
+            crate::ReleasePolicy::Latest => "latest",
+        };
         let rows: Vec<_> = self
             .rows
             .iter()
-            .flat_map(|row| (0..self.models.len()).map(move |m| (row, m)))
+            .flat_map(|row| (0..width).map(move |m| (row, m)))
             .collect();
         let exclusions = rows
             .iter()
@@ -258,20 +286,37 @@ impl ForecastEvaluation {
                 "target",
                 rows.iter().map(|(r, _)| r.schedule.target.clone()),
             ),
+            text("unit", rows.iter().map(|(r, _)| r.schedule.unit.clone())),
+            text(
+                "scenario",
+                rows.iter().map(|(r, _)| r.schedule.scenario.clone()),
+            ),
+            text("slot", rows.iter().map(|(r, _)| r.schedule.slot.clone())),
+            text(
+                "cohort",
+                rows.iter().map(|(r, _)| r.schedule.cohort.clone()),
+            ),
+            boolean("post_close", rows.iter().map(|(r, _)| r.post_close)),
             TableColumn::try_int64("period", rows.iter().map(|(r, _)| r.schedule.period))?,
             TableColumn::try_int64("horizon", rows.iter().map(|(r, _)| r.horizon))?,
+            TableColumn::try_int64("decision", rows.iter().map(|(r, _)| r.schedule.decision))?,
+            TableColumn::try_int64("cutoff", rows.iter().map(|(r, _)| r.schedule.cutoff))?,
             text("model", rows.iter().map(|(_, m)| self.models[*m].clone())),
-            nullable(
-                "error",
-                rows.iter()
-                    .map(|(r, m)| r.errors.get(*m).copied().flatten()),
+            nullable_int(
+                "issued",
+                rows.iter().map(|(r, m)| r.issued[*m].map(i64::from)),
             ),
-            TableColumn::nullable_string(
-                "reason",
-                rows.iter()
-                    .map(|(r, m)| r.reasons.get(*m).cloned().flatten()),
-            ),
+            nullable("prediction", rows.iter().map(|(r, m)| r.predictions[*m])),
+            TableColumn::nullable_string("reason", rows.iter().map(|(r, m)| r.reasons[*m].clone())),
+            TableColumn::try_int64("as_of", rows.iter().map(|_| self.as_of))?,
+            text("policy", rows.iter().map(|_| policy.to_owned())),
             TableColumn::nullable_string("actual", rows.iter().map(|(r, _)| r.actual_id.clone())),
+            nullable_int(
+                "actual_available",
+                rows.iter().map(|(r, _)| r.actual_available.map(i64::from)),
+            ),
+            nullable("actual_value", rows.iter().map(|(r, _)| r.actual_value)),
+            nullable("error", rows.iter().map(|(r, m)| r.errors[*m])),
             TableColumn::nullable_string("exclusion", exclusions),
         ])
     }
@@ -280,11 +325,13 @@ impl ForecastEvaluation {
 impl EventEvaluation {
     /// Export review outcomes: one row per group and selection rule.
     ///
-    /// Columns: `dimension` (`overall`, `segment`, `vintage` or `grade`),
-    /// `group` (the segment, vintage or grade key; `all` for `overall`),
+    /// # Returns
+    ///
+    /// Columns include `dimension` (`overall`, `segment`, `vintage` or `grade`),
+    /// `group` (the segment, vintage or grade key, `all` for `overall`),
     /// `rule` (`model`, `policy` or `overridden`), `reviewed`, `hits`,
     /// `false_alerts`, `missed`, `precision`, `recall` and `mean_lead_days`
-    /// (calendar days from review to event over hits; null without hits).
+    /// (calendar days from review to event over hits, null without hits).
     /// Rows run overall first, then segments, vintages and grades in key
     /// order, each with the three rules.
     ///
@@ -336,7 +383,9 @@ impl EventEvaluation {
 impl VecmFit {
     /// Export the level forecasts: one row per step ahead.
     ///
-    /// Columns: `step` (periods after the last level, from one) and one column
+    /// # Returns
+    ///
+    /// Columns include `step` (periods after the last level, from one) and one column
     /// per series label in `relation.spec.names` order holding the forecast
     /// level in original units. No rows when the forecast is withheld or the
     /// horizon is zero.
@@ -358,7 +407,9 @@ impl VecmFit {
 impl VarianceRatioTest {
     /// Export one row per tested horizon, in requested order.
     ///
-    /// Columns: `horizon` (periods per difference), `ratio`, `statistic`,
+    /// # Returns
+    ///
+    /// Columns include `horizon` (periods per difference), `ratio`, `statistic`,
     /// `p_value` and `adjusted_p_value` (Holm-adjusted across the horizons).
     ///
     /// # Errors
@@ -379,7 +430,9 @@ impl VarianceRatioTest {
 impl ReversionReport {
     /// Export the report's headline readings as one row.
     ///
-    /// Columns: `n_obs`, `current` (last spread level, original units),
+    /// # Returns
+    ///
+    /// Columns include `n_obs`, `current` (last spread level, original units),
     /// `evidence` (joint ADF and KPSS reading, for example
     /// `level_stationary`), `phi` (AR(1) persistence), `half_life`
     /// (observation periods), `half_life_lower` and `half_life_upper` (interval
@@ -416,12 +469,14 @@ impl ReversionReport {
 impl SignalStudy {
     /// Export the decay profile: one row per entry delay, ascending.
     ///
-    /// Columns: `delay` (periods), `dates` (decision dates with a
+    /// # Returns
+    ///
+    /// Columns include `delay` (periods), `dates` (decision dates with a
     /// high-minus-low spread), `ic` and `rank_ic` (date-mean correlations),
     /// `bottom` and `top` (date-mean return of the lowest and highest signal
     /// quantile), `spread` (date-mean high-minus-low return) and
     /// `spread_p_value` (its two-sided HAC p-value). Returns are decimals per
-    /// holding period; absent estimates are null.
+    /// holding period. Absent estimates are null.
     ///
     /// # Errors
     ///
@@ -435,12 +490,14 @@ impl EvaluateSignalsFit {
     /// Export one row per holding period and entry delay, in requested
     /// horizon order and ascending delay.
     ///
-    /// Columns: `horizon` and `delay` (periods), `dates` (decision dates with
+    /// # Returns
+    ///
+    /// Columns include `horizon` and `delay` (periods), `dates` (decision dates with
     /// a high-minus-low spread), `ic` and `rank_ic` (date-mean correlations),
     /// `bottom` and `top` (date-mean excess return of the lowest and highest
     /// signal quantile), `spread` (date-mean high-minus-low return) and
     /// `spread_p_value` (its two-sided HAC p-value). Returns are decimals per
-    /// holding period; absent estimates are null.
+    /// holding period. Absent estimates are null.
     ///
     /// # Errors
     ///
@@ -465,8 +522,10 @@ impl EvaluateSignalsFit {
 impl FamaMacBethFit {
     /// Export the mean coefficients: one row per entry delay and coefficient.
     ///
-    /// Columns: `delay` (periods), `name` (`names` label, intercept first),
-    /// `mean` (date-average coefficient; a premium is decimal return per
+    /// # Returns
+    ///
+    /// Columns include `delay` (periods), `name` (`names` label, intercept first),
+    /// `mean` (date-average coefficient, expressed for a premium in decimal return per
     /// predictor unit), `std_error`, `statistic`, `p_value` (two-sided HAC),
     /// `lower` and `upper` (interval bounds) and `dates` (dates averaged).
     /// Rows run in delay order, then coefficient order.
@@ -502,7 +561,9 @@ impl FamaMacBethFit {
 impl PredictiveFit {
     /// Export the walk-forward forecasts: one row per origin, oldest first.
     ///
-    /// Columns: `origin` and `target` (periods of the last known return and
+    /// # Returns
+    ///
+    /// Columns include `origin` and `target` (periods of the last known return and
     /// of the window's last return), `training` (fully observed training
     /// outcomes), `forecast` (direct OLS), `benchmark` (expanding historical
     /// mean) and `actual` (realized sum), all in additive return units.
@@ -526,7 +587,9 @@ impl PredictiveFit {
 impl EventStudyFit {
     /// Export one row per announcement, in asset and announcement order.
     ///
-    /// Columns: `issuer`, `session` (first affected session), `overlaps`
+    /// # Returns
+    ///
+    /// Columns include `issuer`, `session` (first affected session), `overlaps`
     /// (another window of the issuer intersects this one), `alpha` and `beta`
     /// (market-model intercept and slope), `car` (cumulative abnormal return,
     /// decimal) and `unavailable` (why the event is outside the mean). Absent
@@ -552,7 +615,9 @@ impl EventStudyFit {
 impl VarFit {
     /// Export the variance decomposition: one row per horizon and response.
     ///
-    /// Columns: `horizon` (forecast steps ahead, from one), `response` (series
+    /// # Returns
+    ///
+    /// Columns include `horizon` (forecast steps ahead, from one), `response` (series
     /// whose forecast error is decomposed) and one column per shock, in
     /// `spec.names` order, holding the share of that error variance due to the
     /// orthogonalized shock (decimal, each row sums to one). Rows run by
@@ -584,7 +649,9 @@ impl VarFit {
 impl PenalizedFit {
     /// Export the penalty path: one row per penalty, strongest first.
     ///
-    /// Columns: `lambda` (regularization strength), `selected` (the path point
+    /// # Returns
+    ///
+    /// Columns include `lambda` (regularization strength), `selected` (the path point
     /// used for prediction), `validation_mse` (equal-date average validation
     /// error in squared response units, null without validation), `objective`,
     /// `intercept` (original units) and one slope column per predictor in
@@ -619,7 +686,9 @@ impl PenalizedFit {
 impl EncompassingFit {
     /// Export the encompassing tests: one row per group and ordered model pair.
     ///
-    /// Columns: `group` (zero-based forecast series in summary order),
+    /// # Returns
+    ///
+    /// Columns include `group` (zero-based forecast series in summary order),
     /// `baseline`, `challenger`, `intercept` (target units), `slope`
     /// (challenger weight), `std_error`, `p_value` (two-sided, unadjusted),
     /// `adjusted_p_value` (Holm step-down across the group's available tests)
@@ -658,7 +727,9 @@ impl EncompassingFit {
 impl ModelConfidenceSetFit {
     /// Export the elimination steps: one row per group and range test.
     ///
-    /// Columns: `group` (zero-based forecast series in summary order), `step`
+    /// # Returns
+    ///
+    /// Columns include `group` (zero-based forecast series in summary order), `step`
     /// (test order from one), `statistic` (maximum studentized loss
     /// difference), `p_value`, `adjusted_p_value` (running maximum) and
     /// `eliminated` (model removed at this step, null when the test stopped).
@@ -690,7 +761,9 @@ impl ModelConfidenceSetFit {
 impl MixedEffectsFit {
     /// Export the issuer effects: one row per training issuer, in lexical order.
     ///
-    /// Columns: `issuer`, `sector`, `count` (retained observations), `weight`
+    /// # Returns
+    ///
+    /// Columns include `issuer`, `sector`, `count` (retained observations), `weight`
     /// (shrinkage weight on the issuer's mean residual, zero for complete
     /// pooling) and `offset` (conditional intercept adjustment, outcome units).
     ///
@@ -712,7 +785,9 @@ impl MixedEffectsFit {
 impl NewsFit {
     /// Export the release contributions: one row per changed cell.
     ///
-    /// Columns: `id` (latest publication), `previous_id` (superseded
+    /// # Returns
+    ///
+    /// Columns include `id` (latest publication), `previous_id` (superseded
     /// publication, null for a new observation), `surprise` (series units),
     /// `weight` (target units per series unit) and `impact` (weight times
     /// surprise, target units). Rows are chronological, then in series order.
@@ -735,7 +810,9 @@ impl NewsFit {
 impl DynamicFactorFit {
     /// Export the release identifiers: one row per month of the grid.
     ///
-    /// Columns: `month` (monthly ordinal from `first_month`) and one column per
+    /// # Returns
+    ///
+    /// Columns include `month` (monthly ordinal from `first_month`) and one column per
     /// series, in `names` order, holding the id of the release used for that
     /// cell (null where nothing was published by the cutoff).
     ///
@@ -762,10 +839,143 @@ impl DynamicFactorFit {
     }
 }
 
+/// Preserve the fitted term axis, including any automatically added constant.
+fn coefficient_columns(
+    names: &[String],
+    intercept: bool,
+    estimates: &[f64],
+) -> Result<Vec<TableColumn>> {
+    if names.is_empty() || names.len() != estimates.len() || (intercept && names[0] != "intercept")
+    {
+        return Err(Error::Validation(
+            "Expected one estimate per named term with any intercept first".into(),
+        ));
+    }
+    crate::check_names(names, false)?;
+    crate::check_finite(estimates)?;
+    Ok(vec![
+        text("term", names.iter().cloned()),
+        TableColumn::float64("estimate", estimates.iter().copied()),
+    ])
+}
+
+/// A stored vector must span the whole axis. The table validates its length.
+fn optional_column(name: &str, values: Option<&[f64]>, rows: usize) -> TableColumn {
+    match values {
+        Some(values) => nullable(name, values.iter().copied().map(Some)),
+        None => nullable(name, std::iter::repeat_n(None, rows)),
+    }
+}
+
+/// Both Huber and quantile regression retain pointwise pairs-bootstrap summaries.
+fn bootstrap_columns(
+    summary: Option<&crate::BootstrapFit>,
+    rows: usize,
+) -> Result<[TableColumn; 3]> {
+    let errors = summary.and_then(|s| s.std_errors.as_deref());
+    let lower = summary.and_then(|s| s.lower.as_deref());
+    let upper = summary.and_then(|s| s.upper.as_deref());
+    if errors.is_some() != lower.is_some() || errors.is_some() != upper.is_some() {
+        return Err(Error::Validation(
+            "Bootstrap errors and both percentile limits must be present together".into(),
+        ));
+    }
+    Ok([
+        optional_column("std_error", errors, rows),
+        optional_column("lower", lower, rows),
+        optional_column("upper", upper, rows),
+    ])
+}
+
+impl LogitFit {
+    /// Export the coefficients of a fitted binary logistic regression.
+    ///
+    /// # Returns
+    ///
+    /// One row per `term` in [fitted order](Self::names), intercept first when
+    /// present. The intercept `estimate` is in log odds and slopes are log-odds
+    /// changes per original predictor unit. The stored Fisher `std_error` uses
+    /// the same units. It is null for every term when ridge penalizes slopes.
+    /// An intercept-only fit retains its standard error.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent fitted diagnostics, term labels, estimates or
+    /// standard errors, including errors supplied for a penalized slope model.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use finstack_quant_econ::{LogitSpec, logit};
+    ///
+    /// let spec = LogitSpec { names: vec![], intercept: true, ridge: 0. };
+    /// let fit = logit(&[], &[0., 1., 1., 1.], &spec)?;
+    /// let terms = fit.to_table()?;
+    /// assert_eq!(terms.row_count, 1);
+    /// assert!(terms.column("std_error").is_some());
+    /// # Ok::<(), finstack_quant_core::Error>(())
+    /// ```
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        crate::regression::logit::validate_fit(self)?;
+        let mut columns = coefficient_columns(&self.names, self.intercept, &self.coefficients)?;
+        columns.push(optional_column(
+            "std_error",
+            self.std_errors.as_deref(),
+            self.names.len(),
+        ));
+        table(columns)
+    }
+}
+
+impl RobustFit {
+    /// Export Huber coefficients and any stored bootstrap uncertainty.
+    ///
+    /// # Returns
+    ///
+    /// One row per `term` in [fitted order](Self::names). The optional intercept
+    /// comes first in response units, followed by slopes in response units per
+    /// original predictor unit. Each `estimate` and its bootstrap `std_error`,
+    /// `lower` and `upper` share the same units. The limits are pointwise
+    /// percentiles at the original confidence level. All three uncertainty
+    /// columns are null without resampling or when inference was suppressed.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent term labels or estimates, partial bootstrap
+    /// summaries and summaries whose lengths differ from the coefficient count.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use finstack_quant_core::table::TableColumnData;
+    /// use finstack_quant_econ::{RobustSpec, robust};
+    ///
+    /// let spec = RobustSpec {
+    ///     names: vec!["x".into()], intercept: true, tuning: 1.345,
+    ///     tolerance: 1e-8, max_iterations: 100, bootstrap: None,
+    /// };
+    /// let fit = robust(&[-2., -1., 0., 1., 2.], &[-3., -2., 2., 4., 9.], &spec)?;
+    /// let terms = fit.to_table()?;
+    /// assert_eq!(terms.row_count, 2);
+    /// assert_eq!(terms.columns[2].data, TableColumnData::NullableFloat64(vec![None, None]));
+    /// # Ok::<(), finstack_quant_core::Error>(())
+    /// ```
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let mut columns = coefficient_columns(&self.names, self.intercept, &self.coefficients)?;
+        columns.extend(bootstrap_columns(
+            self.uncertainty.as_ref(),
+            self.names.len(),
+        )?);
+        table(columns)
+    }
+}
+
 impl QuantileFit {
     /// Export the coefficients: one row per quantile and term.
     ///
-    /// Columns: `quantile` (probability), `term` (`names` label, intercept
+    /// # Returns
+    ///
+    /// Columns include `quantile` (probability), `term` (`names` label, intercept
     /// first when fitted), `estimate` (original units), and the bootstrap
     /// `std_error`, `lower` and `upper` (coefficient units, null without a
     /// bootstrap or when inference is suppressed). Rows run by increasing
@@ -773,52 +983,42 @@ impl QuantileFit {
     ///
     /// # Errors
     ///
-    /// Returns a validation error when a coefficient row or the bootstrap
-    /// summaries do not hold one value per term and quantile, or the
-    /// dimensions overflow.
+    /// Returns a validation error when bootstrap summaries are incomplete,
+    /// a coefficient row or the bootstrap summaries do not hold one value
+    /// per term and quantile, or the dimensions overflow.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         let k = self.names.len();
         let size = checked_product(self.quantiles.len(), k, "Quantile coefficients")?;
-        let bootstrap = |pick: fn(&crate::BootstrapFit) -> &Option<Vec<f64>>| {
-            self.uncertainty.as_ref().and_then(|u| pick(u).as_ref())
-        };
-        let summaries = [
-            bootstrap(|u| &u.std_errors),
-            bootstrap(|u| &u.lower),
-            bootstrap(|u| &u.upper),
-        ];
         let row_values = self.coefficients.iter().try_fold(0usize, |acc, row| {
             if row.len() != k {
                 return None;
             }
             acc.checked_add(row.len())
         });
-        if row_values != Some(size) || summaries.iter().flatten().any(|v| v.len() != size) {
+        if row_values != Some(size) {
             return Err(Error::Validation(
                 "Quantile coefficients need one value per term and quantile".into(),
             ));
         }
-        let column = |name: &str, values: Option<&Vec<f64>>| {
-            nullable(name, (0..size).map(|i| values.map(|v| v[i])))
-        };
-        table(vec![
+        let mut columns = vec![
             TableColumn::float64("quantile", (0..size).map(|i| self.quantiles[i / k.max(1)])),
             text("term", (0..size).map(|i| self.names[i % k].clone())),
             TableColumn::float64(
                 "estimate",
                 self.coefficients.iter().flat_map(|row| row.iter().copied()),
             ),
-            column("std_error", summaries[0]),
-            column("lower", summaries[1]),
-            column("upper", summaries[2]),
-        ])
+        ];
+        columns.extend(bootstrap_columns(self.uncertainty.as_ref(), size)?);
+        table(columns)
     }
 }
 
 impl PcaFit {
     /// Export the loadings: one row per original series.
     ///
-    /// Columns: `name` (series label, input order) and `pc1` through `pcK`,
+    /// # Returns
+    ///
+    /// Columns include `name` (series label, input order) and `pc1` through `pcK`,
     /// one per retained component in decreasing variance order, holding the
     /// orthonormal direction weight of that series.
     ///
@@ -849,7 +1049,9 @@ impl PcaFit {
 impl EquilibriumFit {
     /// Export the simulated levels: one row per simulated period.
     ///
-    /// Columns: `period` (zero on impact) and one column per variable, in
+    /// # Returns
+    ///
+    /// Columns include `period` (zero on impact) and one column per variable, in
     /// `variables` order, holding its simulated level in the declared units.
     /// No rows when no innovations were supplied.
     ///
@@ -879,7 +1081,9 @@ impl EquilibriumFit {
 impl BalanceFit {
     /// Export the balanced matrix: one row per supplier.
     ///
-    /// Columns: `sector` (supplier label), one column per purchaser in
+    /// # Returns
+    ///
+    /// Columns include `sector` (supplier label), one column per purchaser in
     /// `columns` order holding the balanced flow, then `row_target` (required
     /// sales total) and `row_residual` (achieved less targeted sales), all in
     /// table units.
@@ -922,10 +1126,12 @@ impl BalanceFit {
 impl ForecastExplanation {
     /// Export the update and error breakdowns as one long table.
     ///
-    /// Columns: `section` (`update` or `error`), `component` and `value`
+    /// # Returns
+    ///
+    /// Columns include `section` (`update` or `error`), `component` and `value`
     /// (target units, null when the component is absent). Update rows are
     /// `change`, `revisions`, `news`, `assumptions`, `refit`, `reweight` and
-    /// `membership`; error rows are `first_error`, `latest_error`,
+    /// `membership`. Error rows are `first_error`, `latest_error`,
     /// `driver_error`, `residual_error`, `unattributed` and `revision`. A
     /// section is omitted when the explanation has none.
     ///
@@ -966,10 +1172,12 @@ impl ForecastExplanation {
 impl DccFit {
     /// Export the holdout scores: one row per covariance model.
     ///
-    /// Columns: `model` (`model` for the fitted CCC or DCC, then `ewma`,
+    /// # Returns
+    ///
+    /// Columns include `model` (`model` for the fitted CCC or DCC, then `ewma`,
     /// `shrinkage` and `historical`), `periods` (held-out observations),
     /// `qlike` and `negative_log_score` (means of the one-step losses over the
-    /// holdout; lower is better). Means are null without a holdout.
+    /// holdout, lower is better). Means are null without a holdout.
     ///
     /// # Errors
     ///
@@ -1008,7 +1216,9 @@ impl DccFit {
 impl JointMetricTest {
     /// Export the metric tests: one row per metric, in label order.
     ///
-    /// Columns: `name`, `estimate` and `null_value` (metric units),
+    /// # Returns
+    ///
+    /// Columns include `name`, `estimate` and `null_value` (metric units),
     /// `std_error`, `statistic`, `p_value` (unadjusted), `adjusted_p_value`
     /// (the requested family correction), `lower` and `upper` (pointwise
     /// bounds) and `simultaneous_lower` and `simultaneous_upper` (family-wide
@@ -1039,11 +1249,13 @@ impl NowcastFit {
     /// Export one row per quarterly target estimate, in the order of
     /// [`means`](Self::means).
     ///
-    /// Columns: `period` (fiscal quarter ordinal), `target`, `value` (latest
+    /// # Returns
+    ///
+    /// Columns include `period` (fiscal quarter ordinal), `target`, `value` (latest
     /// outcome or estimate, series units), `observed` (whether `value` is a
     /// released outcome), `months_observed` (most visible months of the
-    /// quarter among the target's equations; null for an observed outcome),
-    /// `std_error` (square root of the joint covariance diagonal; null without
+    /// quarter among the target's equations, null for an observed outcome),
+    /// `std_error` (square root of the joint covariance diagonal, null without
     /// a covariance) and `reason` (why no estimate, null otherwise).
     ///
     /// # Errors
@@ -1086,6 +1298,12 @@ impl NowcastFit {
 impl RollingFit {
     /// Export coefficient estimates by window end period in original units.
     ///
+    /// # Returns
+    ///
+    /// One row per completed window in fit order. `end_period` is the
+    /// last period ordinal in the window. The remaining columns follow
+    /// `names`, with each coefficient on the scale of the original model.
+    ///
     /// # Errors
     ///
     /// Rejects inconsistent column lengths or invalid table dimensions.
@@ -1106,6 +1324,12 @@ impl RollingFit {
 impl CorrelogramFit {
     /// Export pair counts, covariance and correlations by calendar lag including zero.
     ///
+    /// # Returns
+    ///
+    /// One row per `lag` from zero upward. `pairs` counts usable observations
+    /// at that separation. `acf` and `pacf` are dimensionless correlations.
+    /// `autocovariance` is in squared series units.
+    ///
     /// # Errors
     ///
     /// Rejects inconsistent column lengths or invalid table dimensions.
@@ -1123,6 +1347,12 @@ impl CorrelogramFit {
 impl DidFit {
     /// Export event-time contrasts with nullable uncertainty in outcome units.
     ///
+    /// # Returns
+    ///
+    /// One row per reported `event_time` relative to adoption. The effect
+    /// `estimate` is accompanied by `std_error`, `lower` and `upper`, which
+    /// remain null when the corresponding inference is unavailable.
+    ///
     /// # Errors
     ///
     /// Rejects inconsistent column lengths or invalid table dimensions.
@@ -1139,6 +1369,11 @@ impl DidFit {
 
 impl GarchFit {
     /// Export in-sample conditional variances and standardized residuals by observation.
+    ///
+    /// # Returns
+    ///
+    /// One row per input observation. `row` starts at zero, `variance` is
+    /// in squared return units and `standardized_residual` is dimensionless.
     ///
     /// # Errors
     ///
@@ -1162,6 +1397,13 @@ impl GarchFit {
 
 impl RegimeFit {
     /// Export two-state probabilities by zero-based modeled row.
+    ///
+    /// # Returns
+    ///
+    /// The `row` index starts at `first` after conditioning lags.
+    /// `predicted_0`, `filtered_0` and `smoothed_0` give state zero's
+    /// probability before the reading, after it and with later observations.
+    /// The matching `_1` columns describe state one.
     ///
     /// # Errors
     ///
@@ -1192,6 +1434,18 @@ impl RegimeFit {
 impl KalmanFit {
     /// Export predicted, filtered and smoothed means by zero-based period and state.
     ///
+    /// # Returns
+    ///
+    /// One row per `period`, then `state`, including periods with missing
+    /// measurements. `predicted`, `filtered` and `smoothed` are in state
+    /// units. Only the smoothed estimate conditions on later observations.
+    ///
+    /// # References
+    ///
+    /// Kalman (1960), [A New Approach to Linear Filtering and Prediction
+    /// Problems](https://doi.org/10.1115/1.3662552), describes the forward
+    /// prediction and filter. The smoothed column also uses the backward pass.
+    ///
     /// # Errors
     ///
     /// Rejects inconsistent column lengths or invalid table dimensions.
@@ -1216,6 +1470,12 @@ impl KalmanFit {
 impl ArimaFit {
     /// Export forecasts and variances by one-based horizon.
     ///
+    /// # Returns
+    ///
+    /// One row per `horizon` in ascending order. `forecast` gives the level
+    /// in original series units and `variance` the forecast error variance
+    /// in squared units. A zero horizon returns an empty table.
+    ///
     /// # Errors
     ///
     /// Rejects inconsistent column lengths or invalid table dimensions.
@@ -1230,6 +1490,12 @@ impl ArimaFit {
 
 impl ForecastSummary {
     /// Export accuracy by model in target units with fractional coverage.
+    ///
+    /// # Returns
+    ///
+    /// One row per `model` in score-map order. `bias` uses forecast minus
+    /// actual, `mae` and `rmse` measure error magnitude, and `coverage` is
+    /// null when no interval coverage was computed.
     ///
     /// # Errors
     ///
@@ -1247,6 +1513,12 @@ impl ForecastSummary {
 
 impl DecompositionFit {
     /// Export output levels and contributions by sector in output units.
+    ///
+    /// # Returns
+    ///
+    /// One row per `sector` in input order. `base_output` and `current_output`
+    /// give levels, with `change` broken down into `technology`, `final_demand`
+    /// and the remaining `residual`.
     ///
     /// # Errors
     ///
@@ -1266,6 +1538,12 @@ impl DecompositionFit {
 
 impl SpreadStudy {
     /// Export all spreads by period, with standardized deviations only for the holdout.
+    ///
+    /// # Returns
+    ///
+    /// One row per `period` in input order with the fitted `spread`.
+    /// `z_score` is null on training rows. Holdout scores use the frozen
+    /// training moments.
     ///
     /// # Errors
     ///
@@ -1291,6 +1569,13 @@ impl SpreadStudy {
 
 impl RiskReplay {
     /// Export realizations and tail-risk forecasts by period including failed attempts.
+    ///
+    /// # Returns
+    ///
+    /// One row per scheduled `period`, oldest first. `actual`, `var` and
+    /// `es` share signed decimal return or P&L units. `breached` means the
+    /// actual is strictly below the quantile. A missing forecast leaves
+    /// the classification null and records the reason in `failure`.
     ///
     /// # Errors
     ///
@@ -1447,6 +1732,91 @@ mod tests {
             TableColumnData::NullableFloat64(v) => v.clone(),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn logit_table_preserves_fisher_errors_unless_slopes_are_penalized() -> Result<()> {
+        let x = [0., 0., 0., 0., 1., 1., 1., 1.];
+        let y = [0., 0., 0., 1., 0., 1., 1., 1.];
+        let mut spec = crate::LogitSpec {
+            names: vec!["signal".into()],
+            intercept: true,
+            ridge: 0.,
+        };
+        let mut fit = crate::logit(&x, &y, &spec)?;
+        let table = fit.to_table()?;
+        assert_eq!(table.row_count, 2);
+        assert_eq!(
+            table.columns[0].data,
+            TableColumnData::String(vec!["intercept".into(), "signal".into()])
+        );
+        // Saturated binomial log odds and inverse Fisher errors for two groups of four.
+        let estimates = floats(&table, "estimate");
+        let errors = nullable_floats(&table, "std_error");
+        assert!((estimates[0] - -1.0986122886681098).abs() < 1e-10);
+        assert!((estimates[1] - 2.1972245773362196).abs() < 1e-10);
+        assert!((errors[0].expect("intercept error") - 1.1547005383792515).abs() < 1e-10);
+        assert!((errors[1].expect("slope error") - 1.632993161855452).abs() < 1e-10);
+
+        fit.std_errors = None;
+        assert!(matches!(fit.to_table(), Err(Error::Validation(_))));
+        spec.ridge = 1.;
+        let penalized = crate::logit(&x, &y, &spec)?.to_table()?;
+        assert_eq!(nullable_floats(&penalized, "std_error"), [None, None]);
+        spec.names.clear();
+        let constant = crate::logit(&[], &[0., 1., 1., 1.], &spec)?.to_table()?;
+        let error = nullable_floats(&constant, "std_error")[0].expect("unpenalized intercept");
+        assert!((error - 1.1547005383792517).abs() < 1e-10);
+        Ok(())
+    }
+
+    #[test]
+    fn robust_table_preserves_term_order_and_stored_intervals() -> Result<()> {
+        // Each cluster has the same symmetric residuals of ±1 about y = 2 + 3x.
+        // All whole-cluster draws therefore have the same two coefficients.
+        let x = [0., 0., 1., 1., 0., 0., 1., 1.];
+        let y = [1., 3., 4., 6., 1., 3., 4., 6.];
+        let mut spec = crate::RobustSpec {
+            names: vec!["x".into()],
+            intercept: true,
+            tuning: 1.345,
+            tolerance: 1e-8,
+            max_iterations: 100,
+            bootstrap: None,
+        };
+        let table = crate::robust(&x, &y, &spec)?.to_table()?;
+        assert_eq!(table.row_count, 2);
+        assert_eq!(
+            table.columns[0].data,
+            TableColumnData::String(vec!["intercept".into(), "x".into()])
+        );
+        let estimates = floats(&table, "estimate");
+        assert!((estimates[0] - 2.).abs() < 1e-10);
+        assert!((estimates[1] - 3.).abs() < 1e-10);
+        for name in ["std_error", "lower", "upper"] {
+            assert_eq!(nullable_floats(&table, name), [None, None]);
+        }
+        spec.bootstrap = Some(crate::BootstrapSpec {
+            seed: 42,
+            replications: 8,
+            level: 0.95,
+            clusters: Some(vec![1, 1, 1, 1, 2, 2, 2, 2]),
+        });
+        let mut fit = crate::robust(&x, &y, &spec)?;
+        let table = fit.to_table()?;
+        for error in nullable_floats(&table, "std_error") {
+            assert!(error.expect("bootstrap error").abs() < 1e-10);
+        }
+        for name in ["lower", "upper"] {
+            let bounds = nullable_floats(&table, name);
+            assert!((bounds[0].expect("intercept bound") - 2.).abs() < 1e-10);
+            assert!((bounds[1].expect("slope bound") - 3.).abs() < 1e-10);
+        }
+        fit.uncertainty.as_mut().expect("bootstrap").lower = Some(vec![2.]);
+        assert!(matches!(fit.to_table(), Err(Error::Validation(_))));
+        fit.uncertainty.as_mut().expect("bootstrap").lower = None;
+        assert!(matches!(fit.to_table(), Err(Error::Validation(_))));
+        Ok(())
     }
 
     #[test]

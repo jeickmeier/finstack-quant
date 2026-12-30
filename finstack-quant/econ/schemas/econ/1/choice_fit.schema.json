@@ -27,7 +27,7 @@
           ]
         },
         "test": {
-          "description": "Either brant or hausman_mcfadden.",
+          "description": "Restriction tested, `brant` for proportionality or `hausman_mcfadden` for substitution.",
           "type": "string"
         },
         "unavailable": {
@@ -59,7 +59,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Evaluate at one finite row in original predictor units.",
+          "description": "Evaluate at one finite value per predictor in `names` order and original units.",
           "properties": {
             "profile": {
               "items": {
@@ -253,7 +253,7 @@
           "type": "null"
         }
       ],
-      "description": "Requested proportionality or substitution diagnostic."
+      "description": "Requested proportionality or substitution test, absent if neither was requested."
     },
     "effect_std_errors": {
       "description": "Delta-method standard errors conditional on the evaluation rows.",
@@ -288,7 +288,7 @@
       "type": "integer"
     },
     "log_likelihood": {
-      "description": "Summed conditional log likelihood.",
+      "description": "Conditional log likelihood summed over all training choices at the reported coefficients.",
       "format": "double",
       "type": "number"
     },
@@ -305,7 +305,7 @@
     },
     "model": {
       "$ref": "#/$defs/ChoiceModel",
-      "description": "Fitted link and parameter convention."
+      "description": "Fitted family determining the reference code and ordering of `terms`."
     },
     "names": {
       "description": "Predictor order for the effect columns.",
@@ -326,7 +326,7 @@
       ]
     },
     "probabilities": {
-      "description": "Training row by category probabilities.",
+      "description": "Fitted probabilities in original row order with one column per category code.",
       "items": {
         "items": {
           "format": "double",

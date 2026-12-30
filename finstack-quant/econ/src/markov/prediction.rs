@@ -1,4 +1,9 @@
 //! Conditional paths draw the full terminal lag history before any future regime.
+//!
+//! Propagate state probabilities exactly, separately from simulated outcomes.
+//! The predictor scenario and parameter estimates are fixed across paths.
+//! Retained draws preserve path order for cross-horizon comparisons.
+
 use super::{filter::Data, model::*};
 use finstack_quant_core::math::summation::scaled_dot;
 use finstack_quant_core::{

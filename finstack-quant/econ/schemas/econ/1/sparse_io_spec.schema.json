@@ -72,7 +72,7 @@
       "type": "boolean"
     },
     "block_size": {
-      "description": "Positive upper bound on simultaneously solved right-hand sides.",
+      "description": "Maximum simultaneous right-hand sides, from one through `u32::MAX`.\nSmaller blocks reduce temporary storage without changing shock order.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -85,7 +85,7 @@
       "type": "array"
     },
     "columns": {
-      "description": "Distinct zero-based columns to return in request order. Omit for all columns.",
+      "description": "Nonempty list of distinct zero-based sector indices in shock order.\nOmit to solve all columns, in the original sector order.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -97,7 +97,7 @@
       ]
     },
     "groups": {
-      "description": "Nonblank group label per output sector. Omit for the single group \"total\".",
+      "description": "One nonblank group per sector. Labels are trimmed and grouped in\nfirst-occurrence order. Omit for the single group \"total\".",
       "items": {
         "type": "string"
       },

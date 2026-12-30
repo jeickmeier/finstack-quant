@@ -1,3 +1,6 @@
+//! Persistence diagnostics for stationarity, variance ratios and half-life intervals.
+//! Checks distinguish a change in measurement units from a change in the time step.
+
 use finstack_quant_econ::{
     HalfLifeSpec, KpssBound, KpssRegression, KpssSpec, half_life_interval, kpss, ou_fit,
     variance_ratio,

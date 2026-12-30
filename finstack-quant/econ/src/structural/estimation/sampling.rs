@@ -1,4 +1,8 @@
 //! Fixed-mass Hamiltonian transitions and Hoffman-Gelman slice NUTS.
+//!
+//! Each transition targets the transformed posterior. Chain diagnostics use
+//! all transitions for movement and divergences, while predictive and evidence
+//! calculations consume the retained states even when raw draws are omitted.
 use super::{
     density::{Problem, invalid},
     evidence::Evidence,

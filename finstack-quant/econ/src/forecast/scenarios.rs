@@ -22,7 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct InitialMoments {
     /// Joint mean vector in `(quarter, driver)` order from the first pending quarter through `current`.
     pub mean: Vec<f64>,
-    /// Row-major joint covariance matrix in squared driver units, matching `mean.len()` per side.
+    /// Joint covariance flattened by row, in products of the two driver units.
+    /// Both axes follow `mean` and have length `mean.len()`.
     pub covariance: Vec<f64>,
 }
 
@@ -34,11 +35,12 @@ fn default_max_lags() -> usize {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConditionalVarSpec {
-    /// Distinct nonblank driver series labels in row order.
+    /// Distinct nonblank driver labels in the column order of every history row.
     pub names: Vec<String>,
     /// Consecutive released quarterly driver rows paired as `(period, values)`.
     pub history: Vec<(i32, Vec<f64>)>,
-    /// Optional joint bridge mean and covariance covering pending quarters through `current`.
+    /// Required joint moments from the first quarter after `history` through
+    /// `current` when releases are pending. Omit if `history` reaches `current`.
     #[serde(default)]
     pub initial: Option<InitialMoments>,
     /// Decision quarter ordinal anchoring horizon zero of scenario restrictions.
@@ -48,7 +50,8 @@ pub struct ConditionalVarSpec {
     /// Positive upper bound for common-window Schwarz BIC lag selection. Defaults to one.
     #[serde(default = "default_max_lags")]
     pub max_lags: usize,
-    /// Named scenario restriction sets conditioned jointly on the fitted baseline VAR.
+    /// Each named set conditions the same baseline independently. Restrictions
+    /// within a set apply jointly. An empty list returns only the baseline.
     #[serde(default)]
     pub scenarios: Vec<Scenario>,
 }
@@ -69,7 +72,8 @@ pub struct ConditionalVarFit {
 pub struct Scenario {
     /// Nonblank unique scenario key. The unrestricted path reserves "base".
     pub name: String,
-    /// Nonempty restrictions with independent guidance errors.
+    /// Nonempty restrictions with distinct driver and horizon pairs within
+    /// this scenario. Guidance errors are independent across coordinates.
     pub restrictions: Vec<Restriction>,
 }
 
@@ -97,9 +101,9 @@ pub struct Restriction {
 pub struct RestrictionResult {
     /// Input assumption with its unit, horizon, interpretation and uncertainty.
     pub restriction: Restriction,
-    /// Restricted fiscal quarter ordinal.
+    /// Fiscal quarter ordinal at which the restriction applies to the named driver.
     pub period: i32,
-    /// Original unrestricted driver mean.
+    /// Unrestricted driver mean in original units before applying any scenario guidance.
     pub base: f64,
     /// Absolute restricted value after resolving any additive change.
     pub target: f64,
@@ -147,15 +151,31 @@ pub struct MacroPath {
 ///
 /// # Arguments
 ///
-/// * `spec` - Driver column labels, consecutive released `(period, values)` history,
-///   optional pending-quarter bridge moments, decision quarter `current`, target
-///   `end >= current`, maximum BIC lag order and named scenario restriction sets.
+/// * `spec` - [`crate::ConditionalVarSpec`] pairs consecutive fiscal quarter ordinals
+///   with finite driver rows in `names` order. For history ending before `current`,
+///   supply joint bridge moments for every missing quarter through `current`. Omit them
+///   when that quarter is observed. Specify an inclusive `end` at or after `current`, a
+///   positive BIC lag cap (default one) and any named restrictions with horizons
+///   measured from `current`.
+///
+/// # Returns
+///
+/// The unrestricted `base` path followed by successfully conditioned paths
+/// and separate warnings for failed scenarios. Each path stacks quarters
+/// then drivers on both covariance axes. Restrictions beyond `end` can
+/// change earlier moments without extending the reported mean vector.
 ///
 /// # Errors
 ///
 /// Rejects invalid driver labels, duplicate or gapped history periods, nonfinite entries,
 /// mismatched initial bridge moments, an unstable VAR or excessive workspace usage.
 /// Individual scenario conditioning failures are collected in `warnings`.
+///
+/// # References
+///
+/// Waggoner and Zha (1998), [Conditional forecasts in dynamic multivariate models](https://fraser.stlouisfed.org/title/working-papers-federal-reserve-bank-atlanta-8586/conditional-forecasts-dynamic-multivariate-models-656664/fulltext),
+/// motivate conditioning a path on restrictions. This function freezes the VAR
+/// parameters and treats errors in noisy guidance as independent.
 pub fn conditional_var(spec: &ConditionalVarSpec) -> Result<ConditionalVarFit> {
     check_names(&spec.names, false)?;
     let k = spec.names.len();
@@ -621,8 +641,16 @@ pub struct DriverSpliceSpec {
 ///
 /// # Arguments
 ///
-/// * `spec` - Output driver labels, released `(period, values)` rows before the
-///   path, the macro path and the inclusive last quarter `end`.
+/// * `spec` - [`crate::DriverSpliceSpec`] selects and orders columns from one macro
+///   path by exact driver name. Supply released rows in increasing fiscal order,
+///   already in the requested column order and strictly before `path.first`. Set `end`
+///   to a quarter on the path, inclusive. Use consistent units across the splice.
+///
+/// # Returns
+///
+/// Chronological driver rows in `spec.names` order, ready for the frozen
+/// borrower equation. The splice copies projected means only. For joint
+/// predictive uncertainty use [`crate::simulate_ardl()`] with the original path.
 ///
 /// # Errors
 ///

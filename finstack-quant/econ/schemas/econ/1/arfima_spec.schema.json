@@ -103,7 +103,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional parameter point, requiring an explicit d."
+      "description": "Omit to estimate parameters. A fixed point requires an explicit `d`,\nexactly `p` AR slopes, `q` MA slopes and positive innovation variance."
     },
     "horizon": {
       "description": "Number of future observations to predict, at least one.",
@@ -117,10 +117,10 @@
     },
     "method": {
       "$ref": "#/$defs/ArfimaMethod",
-      "description": "Initialization and likelihood convention."
+      "description": "History convention selecting the scored rows and how the cutoff is applied."
     },
     "p": {
-      "description": "Number of autoregressive coefficients.",
+      "description": "Number of ordinary AR lags, zero to omit autoregression.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -137,7 +137,7 @@
       ]
     },
     "q": {
-      "description": "Number of moving-average coefficients.",
+      "description": "Number of MA lags using positive innovation signs, zero to omit.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -149,7 +149,7 @@
       "type": "integer"
     },
     "y": {
-      "description": "Finite observations in chronological order.",
+      "description": "Finite levels on a regular chronological grid, in consistent units.",
       "items": {
         "format": "double",
         "type": "number"

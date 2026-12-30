@@ -1,3 +1,7 @@
+//! Estimate a two-state regression on the training prefix and keep its
+//! scaling and parameters for the holdout. The shared lag design also aligns
+//! all candidate delays for threshold searches on a common outcome sample.
+
 use crate::{
     check_names, check_workspace,
     checks::map_core_numeric,
@@ -59,6 +63,10 @@ pub(crate) fn lagged(
 }
 
 /// Two-state Gaussian switching regression on one chronological series.
+///
+/// With `p` supplied predictors plus outcome lags in total, retain at least
+/// `max(8, 2p + 6)` training observations after lag conditioning and at most
+/// 100,000. The remaining rows update the same two equations.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegimeSpec {
@@ -227,18 +235,55 @@ fn estimate(y: &[f64], x: &[f64], p: usize) -> Result<(Chain, [Vec<f64>; 2], usi
 /// [MarkovRegression](https://www.statsmodels.org/stable/generated/statsmodels.tsa.regime_switching.markov_regression.MarkovRegression.html)
 /// with switching slopes and variances. State labels use increasing conditional
 /// means at training-average inputs, with variance breaking exact ties.
+/// Use [`crate::markov_switching()`] for centered autoregressive errors,
+/// more states or equations supplied by the caller.
 ///
 /// # Arguments
 ///
-/// * `spec` - Consecutive observations, dated predictors, lag count and initial
-///   training length. Use only known predictors. For decision replay take the
-///   filtered probability at or after the last training date, never the smoother
-///   (the smoothed path conditions on all supplied observations, including holdout rows).
+/// * `spec` - [`crate::RegimeSpec`] combines finite consecutive outcomes with
+///   known predictors flattened by date then name, including lag history.
+///   Use empty names and predictor values when only the intercept and
+///   outcome lags enter. Limit predictors plus lags to 13. Set `train_rows`
+///   to the initial sample length including those lags. Later observations
+///   update state probabilities at fixed parameters. For decision replay,
+///   use filtered probabilities at or after the final training date and
+///   exclude the smoother, which sees the entire holdout.
+///
+/// # Returns
+///
+/// The fitted equations in state order, transition matrix and expected
+/// durations. Each probability path starts at `first` and includes holdout
+/// dates. Predicted weights precede the current observation, filtered
+/// weights include it and smoothed weights use all observations.
 ///
 /// # Errors
 ///
 /// Rejects malformed designs, too few training observations, singular predictors,
 /// unidentified or unconverged states, excessive workspace and arithmetic overflow.
+///
+/// # Examples
+///
+/// Fit two location regimes and update their probabilities on two later outcomes.
+///
+/// ```
+/// use finstack_quant_econ::{RegimeSpec, regime};
+///
+/// let fit = regime(&RegimeSpec {
+///     y: vec![
+///         -2.0, -1.4, -1.8, -2.1, 1.4, 1.9, 2.3, 1.7, -2.3,
+///         -1.8, -1.6, -1.9, 2.3, 1.8, 1.6, 2.1, 1.7, -1.9,
+///     ],
+///     names: vec![], x: vec![], lags: 0, train_rows: 16,
+/// })?;
+/// assert_eq!(fit.filtered.len(), 18);
+/// assert_eq!(fit.train_rows, 16);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Hamilton (1989), [A New Approach to the Economic Analysis of Nonstationary Time Series and the Business Cycle](https://doi.org/10.2307/1912559).
+///   This two-state regression uses raw lagged outcomes as regressors.
 pub fn regime(spec: &RegimeSpec) -> Result<RegimeFit> {
     let p = spec.names.len().saturating_add(spec.lags);
     let n = spec.train_rows.saturating_sub(spec.lags);

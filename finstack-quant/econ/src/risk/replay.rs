@@ -1,4 +1,8 @@
 //! Rolling and expanding one-period lower-tail forecasts on a dense calendar.
+//!
+//! Schedule each target before matching submissions or estimating a model.
+//! The attempt ledger keeps every date, while inference receives successful
+//! rows tagged with the original ordinals.
 
 use super::backtest::{Observation, RiskBacktest, RiskSpec, check_forecast, score};
 use crate::{GarchSpec, check_workspace, garch};
@@ -41,12 +45,18 @@ pub enum RiskModel {
     /// Historical R-7 quantile and mean of the exact fractional tail mass.
     Historical,
     /// One-period conditional quantile and tail mean from a fresh fit at each origin.
+    /// The supplied [`crate::GarchSpec`] chooses the mean, variance and shock law.
     Garch(GarchSpec),
-    /// Already issued forecasts keyed by target period. Missing dates count as failures.
+    /// Already issued forecasts keyed by target period. Include ES for every
+    /// submission or for none. Missing target dates count as failures.
     External(Vec<RiskForecast>),
 }
 
 /// One-period forecast schedule and original information windows.
+///
+/// The first target is `periods[window]`. The window counts observations,
+/// including when it only skips a warm-up before external scoring. At least
+/// one scheduled observation must remain.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RiskReplaySpec {
@@ -54,7 +64,9 @@ pub struct RiskReplaySpec {
     pub periods: Vec<i32>,
     /// Common confidence in (0.5, 1) for all forecasts.
     pub confidence: f64,
-    /// Maximum Bartlett lag for the joint VaR and ES test. Defaults to zero.
+    /// Maximum Bartlett lag for the joint VaR and ES test. Must be below
+    /// `periods.len() - window`. Defaults to zero. Too few successful matches
+    /// can still leave joint calibration unavailable.
     #[serde(default)]
     pub bandwidth: usize,
     /// Initial training size. At least one observation for historical estimates,
@@ -72,7 +84,7 @@ pub struct RiskReplaySpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RiskAttempt {
-    /// Target period ordinal.
+    /// Target period ordinal paired with the subsequent realized outcome.
     pub period: i32,
     /// Last training date or external issue period, absent for a missing submission.
     pub issued: Option<i32>,
@@ -80,7 +92,7 @@ pub struct RiskAttempt {
     pub training_start: Option<i32>,
     /// Signed decimal return or P&L over the target period.
     pub actual: f64,
-    /// Signed forecast quantile when available.
+    /// Signed lower quantile in outcome units, absent for unsuccessful attempts.
     pub var: Option<f64>,
     /// Signed forecast tail mean if supplied or successfully estimated.
     pub es: Option<f64>,
@@ -95,7 +107,7 @@ pub struct RiskAttempt {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RiskReplay {
-    /// Chronological target records including failures.
+    /// One chronological record per scheduled target after warm-up, including failures.
     pub forecasts: Vec<RiskAttempt>,
     /// Number of missing or failed forecasts.
     pub failed: usize,
@@ -176,16 +188,54 @@ fn conditional(history: &[f64], alpha: f64, spec: &GarchSpec) -> Result<(f64, f6
 ///
 /// # Arguments
 ///
-/// * `actual` - Finite signed decimal returns or P&L in a single currency,
-///   one per consecutive nonoverlapping period in chronological order.
-/// * `spec` - Matching ordinals, tail confidence, estimator, initial window
-///   and optional expanding-window policy and calibration bandwidth.
+/// * `actual` - Finite signed decimal returns or P&L in one currency, one per
+///   consecutive nonoverlapping period in chronological order. Include
+///   any initial training or warm-up observations before the first target.
+/// * `spec` - [`crate::RiskReplaySpec`] supplies matching consecutive ordinals,
+///   a confidence in (0.5, 1) and a forecast source. Reserve at least one
+///   target after `window`. Historical and GARCH fits use the preceding
+///   window or the growing history when `expanding` is true. External
+///   forecasts use a fixed schedule and must precede their targets.
+///   Set the calibration lag below the number of scheduled targets.
+///
+/// # Returns
+///
+/// A complete schedule of attempts, the failure count and a backtest on
+/// matched dates only. If all attempts fail, the schedule remains available
+/// and `backtest` is absent. Check failures before comparing coverage.
 ///
 /// # Errors
 ///
 /// Rejects misaligned or gapped histories, invalid schedules or settings,
 /// late or incompatible external forecasts, excessive work or workspace
 /// and unresolved backtest arithmetic. Per-date fit errors are recorded.
+///
+/// # Examples
+///
+/// Check the information window for a rolling historical forecast.
+///
+/// ```
+/// use finstack_quant_econ::{RiskModel, RiskReplaySpec, risk_replay};
+///
+/// let replay = risk_replay(&[-0.01, 0.02, -0.03, 0.01, 0.005], &RiskReplaySpec {
+///     periods: vec![10, 11, 12, 13, 14],
+///     confidence: 0.95,
+///     bandwidth: 0,
+///     window: 3,
+///     expanding: false,
+///     model: RiskModel::Historical,
+/// })?;
+/// assert_eq!(replay.forecasts[0].issued, Some(12));
+/// assert_eq!(replay.forecasts[0].period, 13);
+/// assert_eq!(replay.forecasts[1].training_start, Some(11));
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Christoffersen (1998), [Evaluating Interval Forecasts](https://doi.org/10.2307/2527341).
+///   The replay preserves calendar gaps when counting transitions.
+/// * Bollerslev (1986), [Generalized autoregressive conditional heteroskedasticity](https://doi.org/10.1016/0304-4076(86)90063-1).
 pub fn risk_replay(actual: &[f64], spec: &RiskReplaySpec) -> Result<RiskReplay> {
     let n = actual.len();
     if n != spec.periods.len()

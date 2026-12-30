@@ -1,4 +1,8 @@
 //! Nonparametric regression, density estimation and cutoff designs.
+//!
+//! For a marginal distribution use [`crate::density()`]. For conditional
+//! means choose binned summaries, local regression or a spline basis. The
+//! cutoff routines compare one-sided estimates using a shared score scale.
 
 mod bins;
 mod common;

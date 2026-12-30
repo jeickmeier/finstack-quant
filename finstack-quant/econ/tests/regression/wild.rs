@@ -1,3 +1,5 @@
+//! Wild cluster inference tests compare restricted refits and cluster covariance estimates
+//! under explicit offsets.
 //! Fixed comparisons from the offline R offset regressions in golden/wild.R.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{WildClusterSpec, WildWeights, wild_cluster};

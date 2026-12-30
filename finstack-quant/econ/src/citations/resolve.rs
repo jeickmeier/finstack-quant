@@ -1,3 +1,9 @@
+//! Select references from method and fit metadata without rerunning estimation.
+//!
+//! A family identifies the base works. A fit can add references for selected
+//! options and narrow the interpretation of a calibration. Explicit keys
+//! come last and retain their first occurrence.
+
 use super::{
     CitationFit, CitationMethod as Method, CitationSource as Fit, CitationSpec, CriticalReference,
     catalog, render,
@@ -283,9 +289,46 @@ fn check_text(s: &str) -> Result<()> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Choose one family or fitted result, or supply publication keys and
-///   dataset credits alone. At most 512 caller records, each up to 2048 UTF-8
-///   bytes. Unknown keys remain in the output. Defaults to AEA text.
+/// * `spec` - Choose a [`crate::CitationMethod`] for the base publications or
+///   a [`crate::CitationSource`] for the fitted options in [`crate::CitationSpec`].
+///   These choices are mutually exclusive. Omit both when supplying only
+///   publication keys or data credits. The combined limit is 512 keys and
+///   credits before deduplication. Each must be nonblank and contain at most
+///   2048 UTF-8 bytes without control characters. Keys match exactly, including
+///   case. The default format is AEA author-year text.
+///
+/// # Returns
+///
+/// A [`crate::CitationFit`] with deduplicated publication keys and matching
+/// entries, explicit credits, recorded method choices and any applicable
+/// critical-value calibration. Unrecognized keys appear in `unknown` and
+/// are omitted from `text`. A fitted source contributes metadata only.
+/// Resolution does not refit the estimator or verify reported statistics.
+///
+/// # Examples
+///
+/// Check the unresolved list before presenting formatted references.
+///
+/// ```
+/// use finstack_quant_econ::{CitationMethod, CitationSpec, citations};
+/// # fn main() -> finstack_quant_core::Result<()> {
+/// let references = citations(&CitationSpec {
+///     method: Some(CitationMethod::Linear),
+///     keys: vec!["golub1970".into(), "local-note".into()],
+///     ..Default::default()
+/// })?;
+/// assert_eq!(references.keys, ["golub1970"]);
+/// assert_eq!(references.unknown, ["local-note"]);
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # References
+///
+/// The example resolves Golub and Reinsch (1970),
+/// [Singular Value Decomposition and Least Squares Solutions](https://doi.org/10.1007/BF02163027).
+/// Supply the fitted linear result to identify additional references for
+/// weighting and covariance choices.
 ///
 /// # Errors
 ///

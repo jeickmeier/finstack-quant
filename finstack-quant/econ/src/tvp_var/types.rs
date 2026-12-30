@@ -1,8 +1,17 @@
+//! Time-varying VAR data layout and sampling controls.
+//!
+//! Dates in a response request index the complete input. Stored states
+//! start at the first post-training date. Forecasts begin after the last
+//! smoothed row, each step containing one value per model series.
 use crate::{DrawSummary, VarSpec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Gaussian random walks centered initially on the training fit.
+///
+/// The initial spread describes uncertainty at the training boundary.
+/// The increment spread controls movement between successive dates. A
+/// missing `innovation_df` keeps that spread fixed while parameters drift.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TvpDrift {
@@ -11,12 +20,18 @@ pub struct TvpDrift {
     /// Positive standard deviation of each subsequent one-period parameter increment.
     pub innovation_sd: f64,
     /// Optional inverse-Wishart degrees of freedom, strictly greater than
-    /// block dimension plus one. Its prior mean is innovation_sd² times
+    /// block dimension plus one. Use all stacked coefficients for the slope
+    /// block and the largest row width (k − 1) for loading drift.
+    /// Its prior mean is innovation_sd² times
     /// identity. Null fixes the process covariance at that matrix.
     pub innovation_df: Option<usize>,
 }
 
 /// Stationary log structural variances and optional drifting recursive loadings.
+///
+/// Changing the recursive order changes the contemporaneous regressions.
+/// Loading drift requires two or more series. For a fixed covariance block
+/// omit the entire volatility specification.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TvpVolatility {
@@ -34,6 +49,10 @@ pub struct TvpVolatility {
 }
 
 /// Screen complete post-training parameter paths using frozen-date companion roots.
+///
+/// Selection after thinning affects all dates of the same draw together.
+/// Future simulated paths are unrestricted under every rule. A locally
+/// stable matrix alone cannot establish path stability.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TvpStability {
@@ -46,6 +65,11 @@ pub enum TvpStability {
 }
 
 /// A time-varying parameter VAR initialized from a disjoint training sample.
+///
+/// The first `training` rows must support an identifiable VAR with positive
+/// lag order. Leave at least one complete row for smoothing. If both drift
+/// and stochastic volatility are disabled, future observation shocks still
+/// generate predictive dispersion.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TvpVarSpec {
@@ -59,7 +83,8 @@ pub struct TvpVarSpec {
     pub coefficients: Option<TvpDrift>,
     /// Stochastic covariance prior. Null fixes the entire training covariance.
     pub volatility: Option<TvpVolatility>,
-    /// Strictly increasing zero-based input row indices after training for impulse responses.
+    /// Strictly increasing zero-based input rows for frozen-parameter responses.
+    /// The first eligible index is `training`. Empty skips response calculations.
     pub response_dates: Vec<usize>,
     /// Eligibility rule for retained draws. Future simulated states are unrestricted.
     pub stability: TvpStability,
@@ -76,6 +101,10 @@ pub struct TvpVarSpec {
 }
 
 /// Frozen-date recursive response paths and forecast error variance shares.
+///
+/// With horizon H and k series there are (H + 1) × k² responses but
+/// H × k² variance shares. All horizons use the parameter vector at the
+/// requested sample row.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TvpResponse {
@@ -89,6 +118,10 @@ pub struct TvpResponse {
 }
 
 /// A complete eligible posterior state path and one future predictive trajectory.
+///
+/// The state arrays cover only post-training rows. With k series there
+/// are k(k − 1)/2 contemporaneous loadings per date. Step covariance
+/// parameters apply to the entire path, including future increments.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TvpVarDraw {
@@ -122,6 +155,11 @@ pub struct TvpVarDraw {
 }
 
 /// Posterior summaries conditional on the training fit and path selection policy.
+///
+/// The fit uses one chain and averages the eligible paths. Missing R-hat
+/// entries are expected. Retrospective state means use the whole sample.
+/// Compare the frozen terminal forecast with predictive quantiles to assess
+/// future shocks and drift together.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TvpVarFit {
@@ -129,7 +167,7 @@ pub struct TvpVarFit {
     pub model: VarSpec,
     /// Number of rows used to initialize parameters before smoothing.
     pub training: usize,
-    /// Number of smoothed post-training dates.
+    /// Count of smoothed post-training dates, excluding the entire training prefix.
     pub n_obs: usize,
     /// OLS training coefficients, equation then optional intercept and lag-major series.
     pub training_coefficients: Vec<f64>,
@@ -173,9 +211,9 @@ pub struct TvpVarFit {
     pub stability: TvpStability,
     /// Seed used for the chain and future trajectories.
     pub seed: u32,
-    /// Initial discarded sweeps.
+    /// Markov transitions discarded before the thinning schedule begins.
     pub burn_in: usize,
-    /// Sweeps between candidate paths.
+    /// Sweeps between candidates, including those later rejected for instability.
     pub thin: usize,
     /// Eligible path count used for all summaries.
     pub retained: usize,

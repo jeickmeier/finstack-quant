@@ -40,7 +40,7 @@
           ]
         },
         "period": {
-          "description": "Target period ordinal.",
+          "description": "Target period ordinal paired with the subsequent realized outcome.",
           "format": "int32",
           "type": "integer"
         },
@@ -53,7 +53,7 @@
           ]
         },
         "var": {
-          "description": "Signed forecast quantile when available.",
+          "description": "Signed lower quantile in outcome units, absent for unsuccessful attempts.",
           "format": "double",
           "type": [
             "number",
@@ -69,7 +69,7 @@
     },
     "RiskBacktest": {
       "additionalProperties": false,
-      "description": "VaR breach frequency, clustering, severity and joint ES calibration.",
+      "description": "VaR breach frequency, clustering, severity and joint ES calibration.\n\nTests report availability separately. In particular, joint calibration\nrequires ES, both breach states, at least three matched dates, more dates\nthan the bandwidth and usable score covariance.",
       "properties": {
         "breaches": {
           "description": "Count of outcomes strictly below the forecast quantile.",
@@ -339,7 +339,7 @@
       "type": "integer"
     },
     "forecasts": {
-      "description": "Chronological target records including failures.",
+      "description": "One chronological record per scheduled target after warm-up, including failures.",
       "items": {
         "$ref": "#/$defs/RiskAttempt"
       },

@@ -1,3 +1,6 @@
+//! Static and dynamic one-factor examples. The dynamic loading mask admits both series and
+//! the release cutoff at month five precedes the end of the six-month grid.
+
 use crate::{
     DynamicFactorSpec, FactorAggregation, FactorBlock, FactorMethod, FactorRank, FactorRelease,
     FactorSeries, FactorSystemSpec, StaticFactorSpec,

@@ -36,7 +36,7 @@
     },
     "CusumTest": {
       "additionalProperties": false,
-      "description": "OLS residual CUSUM test of parameter stability.",
+      "description": "OLS residual CUSUM test of parameter stability.\n\nThe test summarizes a full residual path and provides no estimated break date. Use\n[`crate::chow_test()`] for a prespecified date.",
       "properties": {
         "n_obs": {
           "description": "Number of observations in the fitted regression.",
@@ -150,7 +150,7 @@
       "description": "OLS residual CUSUM for the full dated sample."
     },
     "n_obs": {
-      "description": "Observations visible by the cutoff.",
+      "description": "Number of consecutive first-release rows available on or before the cutoff, shared by\nthe retrospective fits.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

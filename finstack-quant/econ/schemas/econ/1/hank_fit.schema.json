@@ -59,7 +59,7 @@
     },
     "HankPeriod": {
       "additionalProperties": false,
-      "description": "Equilibrium levels and flows at one date. All rates are net decimal rates.",
+      "description": "Equilibrium levels and flows at one date. All rates are net decimal rates.\n\nThe current default applies to inherited principal. New deposit and loan quotes\napply between this date and the next. Compare the shadow and nominal rates to see\nthe effect of the policy floor.",
       "properties": {
         "budget_error": {
           "description": "Absolute discrepancy in the aggregate household budget.",
@@ -85,7 +85,7 @@
           "type": "number"
         },
         "date": {
-          "description": "Date index starting at zero.",
+          "description": "Zero-based position in the announced sequence of shock rows.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -136,7 +136,7 @@
           "type": "number"
         },
         "loans": {
-          "description": "End-of-period loans funding productive capital.",
+          "description": "Real loan balance per person after new financing, also the end-of-date capital\nstock.",
           "format": "double",
           "type": "number"
         },
@@ -156,7 +156,7 @@
           "type": "number"
         },
         "output": {
-          "description": "Current real output per person.",
+          "description": "Real production per person at this date, in consumption goods.",
           "format": "double",
           "type": "number"
         },
@@ -590,7 +590,7 @@
           "type": "null"
         }
       ],
-      "description": "Independent solution with the same news under the requested alternative rule."
+      "description": "Second equilibrium under identical news and the alternative rule. Absent when\nno comparison rule was supplied."
     },
     "distribution": {
       "description": "Initial household mass by income and asset node.",
@@ -612,7 +612,7 @@
       "type": "array"
     },
     "steady_deposits": {
-      "description": "Stationary household savings.",
+      "description": "Stationary household deposits per person before the first shock.",
       "format": "double",
       "type": "number"
     },
@@ -622,7 +622,7 @@
       "type": "number"
     },
     "steady_net_worth": {
-      "description": "Stationary bank equity.",
+      "description": "Equity per person available to finance the initial loan book alongside\ndeposits.",
       "format": "double",
       "type": "number"
     },

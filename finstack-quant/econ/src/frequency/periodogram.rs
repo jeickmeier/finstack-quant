@@ -1,4 +1,6 @@
 //! Historical full-grid Fourier projection and tests for Gaussian white noise.
+//! A projection retains the requested bins, including endpoints when selected.
+//! The tests instead normalize only interior positive frequencies after centering.
 
 use crate::{
     check_finite, check_work, check_workspace, ensure_finite_computation,
@@ -17,6 +19,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Inclusive pass band for historical discrete Fourier reconstruction.
+///
+/// The grid is fixed by the sample length. At least one bin must lie
+/// between the cutoffs. A zero lower cutoff includes the mean.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FourierFilterSpec {
@@ -55,10 +60,14 @@ pub struct PeriodogramTestSpec {
 }
 
 /// Fisher and Bartlett statistics from an untapered, unpadded periodogram.
+///
+/// Fisher's statistic isolates a single dominant bin. The other statistics
+/// measure the shape of cumulative power. Their reference distributions
+/// assume independent Gaussian observations with a constant mean.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PeriodogramTestFit {
-    /// Number of observations used.
+    /// Length of the original sample, including all calendar rows.
     pub n_obs: usize,
     /// Positive frequencies strictly below Nyquist, in cycles per observation.
     pub frequency: Vec<f64>,
@@ -99,13 +108,40 @@ pub(crate) fn regular_grid(y: &[f64], periods: Option<&[i32]>) -> Result<()> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Regular observations and inclusive nonnegative cutoffs
-///   in cycles per observation. A band starting at zero includes the mean.
+/// * `spec` - In [`crate::FourierFilterSpec`], supply at least three finite, equally
+///   spaced measurements in time order. Optional integer dates must increase by one.
+///   Set inclusive cutoffs in cycles per observation with `0 ≤ low ≤ high ≤ 0.5` and
+///   at least one Fourier bin in the band. Starting at zero keeps the mean.
+///
+/// # Returns
+///
+/// A [`crate::FourierFilterFit`] with retained nonnegative bins and their
+/// frequencies. Both component and remainder have one entry per input date.
+/// The mean belongs to the component only when the band includes zero.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{fourier_filter, FourierFilterSpec};
+///
+/// let fit = fourier_filter(&FourierFilterSpec {
+///     y: vec![2., 4., 1., 3.], periods: None, low: 0.25, high: 0.25,
+/// })?;
+/// assert_eq!(fit.bins, [1]);
+/// assert_eq!(fit.component.len(), 4);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid or empty bands, gaps, nonfinite observations, unresolved
 /// reconstructions and requests exceeding the common work or memory limits.
+///
+/// # References
+///
+/// - Brockwell and Davis (2016),
+///   [Introduction to Time Series and Forecasting](https://doi.org/10.1007/978-3-319-29854-2).
+///   Chapter 4 covers spectra and linear filtering.
 pub fn fourier_filter(spec: &FourierFilterSpec) -> Result<FourierFilterFit> {
     regular_grid(&spec.y, spec.periods.as_deref())?;
     let n = spec.y.len();
@@ -175,13 +211,43 @@ pub fn fourier_filter(spec: &FourierFilterSpec) -> Result<FourierFilterFit> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Regular observations in time order. A constant mean is removed.
-///   No taper, fitted trend, smoothing, or padding is applied.
+/// * `spec` - Provide [`crate::PeriodogramTestSpec`] with at least five finite
+///   measurements on a regular grid, oldest first. Optional dates must be
+///   consecutive and aligned. The test removes a constant mean and requires nonzero
+///   power strictly between zero frequency and Nyquist. Supply untapered
+///   observations without padding.
+///
+/// # Returns
+///
+/// The [`crate::PeriodogramTestFit`] lists positive interior frequencies and
+/// cumulative fractions in ascending order. The first largest bin identifies
+/// the peak. The grid distance uses every interior bin and Bartlett's
+/// uniformity distance excludes the final cumulative fraction of one.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{PeriodogramTestSpec, periodogram_test};
+///
+/// let test = periodogram_test(&PeriodogramTestSpec {
+///     y: vec![3., 5., 1., 4., 6., 2., 4., 5.], periods: None,
+/// })?;
+/// assert_eq!(test.frequency, [0.125, 0.25, 0.375]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects misaligned observations, fewer than two interior frequencies,
 /// zero resolved interior power or excessive direct-transform work.
+///
+/// # References
+///
+/// - Fisher (1929),
+///   [Tests of significance in harmonic analysis](https://doi.org/10.1098/rspa.1929.0151).
+/// - SAS Institute,
+///   [The SPECTRA Procedure, White Noise Test](https://support.sas.com/documentation/cdl/en/etsug/68148/HTML/default/etsug_spectra_details05.htm).
+///   Describes Fisher’s peak statistic and Bartlett’s cumulative periodogram test.
 pub fn periodogram_test(spec: &PeriodogramTestSpec) -> Result<PeriodogramTestFit> {
     regular_grid(&spec.y, spec.periods.as_deref())?;
     let n = spec.y.len();

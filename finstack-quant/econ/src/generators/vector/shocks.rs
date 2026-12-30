@@ -1,4 +1,6 @@
 //! Unit-variance distributions and volatility paths.
+//! Preserve the leading block of one normal per structural shock.
+//! Read any auxiliary drivers from the trailing block in margin order.
 
 use super::{VariancePath, VectorInnovation as Margin};
 use crate::generators::{Budget, Simulation, invalid};

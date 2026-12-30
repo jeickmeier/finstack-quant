@@ -1,4 +1,7 @@
 //! General linear Gaussian inference, diffuse effects and steady-state prediction.
+//! The system uses one regular date grid. Initial effects act before the
+//! first observation. Current measurement noise can be correlated with the
+//! shock entering the following transition.
 
 mod diffuse;
 mod inference;

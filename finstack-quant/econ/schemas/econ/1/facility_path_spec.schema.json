@@ -10,12 +10,12 @@
         },
         {
           "const": "maturity",
-          "description": "Scheduled payoff of a loan.",
+          "description": "Scheduled loan payoff at the contractual term, applicable only to facilities.",
           "type": "string"
         },
         {
           "const": "prepayment",
-          "description": "Early retirement without refinancing.",
+          "description": "Facility repaid before maturity without a replacement loan.",
           "type": "string"
         },
         {
@@ -35,7 +35,7 @@
           "type": "integer"
         },
         "causes": {
-          "description": "Cause order for probabilities.",
+          "description": "Column order shared by conditional hazards and cumulative incidence.",
           "items": {
             "$ref": "#/$defs/ExitCause"
           },
@@ -50,7 +50,7 @@
         },
         "population": {
           "$ref": "#/$defs/RiskPopulation",
-          "description": "Original risk population."
+          "description": "Risk population copied from the training histories."
         },
         "scenario": {
           "description": "Scenario label copied from the request.",
@@ -71,7 +71,7 @@
       "oneOf": [
         {
           "const": "borrower",
-          "description": "One record per borrower, followed across refinancings.",
+          "description": "One history per borrower, followed across refinancings. Only default ends exposure.",
           "type": "string"
         },
         {

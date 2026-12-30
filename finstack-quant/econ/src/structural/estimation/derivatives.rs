@@ -1,4 +1,8 @@
 //! Implicit policy derivatives, stationary moments and Gaussian score recursion.
+//!
+//! The score uses the realized measurement mask. Identification instead
+//! tests independent directions in the stationary means and autocovariances,
+//! with one normalized derivative column per free coefficient.
 use super::{
     density::{Problem, invalid},
     measurements::{Mat, mat},

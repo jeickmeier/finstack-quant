@@ -1,4 +1,8 @@
 //! Specification tests with explicit restrictions and estimation support.
+//!
+//! Diagnostics fit their own auxiliary equations. Preserve original indices
+//! through differencing so a gap cannot turn two nonadjacent observations into
+//! a lagged residual pair.
 
 use super::estimation::{StaticPanelData, Transformed, average, differences, random};
 use crate::{
@@ -30,10 +34,16 @@ pub enum PanelDiagnostic {
     /// No serial correlation in levels, testing a difference residual slope of −1/2.
     WooldridgeAr,
     /// Common variance across entities, using within residual fourth moments.
+    /// Each entity needs at least three observations and dispersion in its
+    /// squared residuals.
     ModifiedWald,
 }
 
 /// Sample and null hypothesis for a static panel specification test.
+///
+/// Use raw levels. The selected diagnostic constructs its own transformed
+/// sample and determines the reference distribution. No fitted model or
+/// covariance override is required.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelTestSpec {
@@ -47,11 +57,11 @@ pub struct PanelTestSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelTestFit {
-    /// Hypothesis evaluated.
+    /// Selected restriction and corresponding auxiliary regression.
     pub method: PanelDiagnostic,
-    /// Nonnegative F or chi-square statistic.
+    /// Nonnegative statistic on the scale of `law`, before tail conversion.
     pub statistic: f64,
-    /// Reference distribution under the null.
+    /// F or chi-square reference under the selected null hypothesis.
     pub law: TestLaw,
     /// Chi-square degrees of freedom or F numerator degrees of freedom.
     pub df: usize,
@@ -221,13 +231,29 @@ fn result(
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned panel observations and hypothesis. Fixed F, Hausman
-///   and modified Wald require repeated observations for every entity.
+/// * `spec` - [`crate::PanelTestSpec`] selects one null hypothesis for complete,
+///   untransformed [`crate::StaticPanelData`]. Fixed F and Hausman require
+///   repeated observations in every entity. Fixed F and modified Wald require
+///   within variation in every predictor, Hausman in at least one. Modified Wald
+///   also needs three or more observations per entity. Use consecutive triples
+///   for Wooldridge and at least one repeated entity for random LM.
+///
+/// # Returns
+///
+/// The upper-tail test with its reference law, degrees of freedom and
+/// zero-based row support. Wooldridge support lists a consecutive triple per
+/// auxiliary observation. Other tests report one input index per observation.
 ///
 /// # Errors
 ///
 /// Rejects invalid data, unsupported samples, unidentified regressors,
 /// singular covariance contrasts and unresolved variance estimates.
+///
+/// # References
+///
+/// - Hausman (1978). [Specification Tests in
+///   Econometrics](https://doi.org/10.2307/1913827). The Hausman option contrasts
+///   within and random-effects slopes.
 pub fn panel_test(spec: &PanelTestSpec) -> Result<PanelTestFit> {
     let data = &spec.data;
     let groups = data.groups()?;

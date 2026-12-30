@@ -1,4 +1,8 @@
 //! Numerical references in tests/golden/survival.R, survival 3.8.6 and nnet 7.3.20.
+//!
+//! Keep age, calendar quarter and forecast horizon distinct in the fixtures.
+//! Scoring cases also exercise dependent facilities, censoring at a tied
+//! close and the difference between missing point scores and missing errors.
 
 use super::*;
 use crate::schema::credit::{

@@ -1,5 +1,10 @@
 //! Finite-state Shannon rational inattention and conditional choice counts.
 //! Matějka & McKay (2015), American Economic Review 105(1), 272–298.
+//!
+//! Fix either the price per nat or the capacity. Removing a choice changes
+//! the endogenous marginal distribution, so the reduced menu needs a new
+//! policy even if every remaining deterministic utility stays the same.
+
 use super::estimation::{covariance, failure, invalid};
 use crate::{check_finite, check_names, check_work, check_workspace, optimize};
 use finstack_quant_core::{
@@ -21,17 +26,20 @@ const MAX_STEPS: usize = 50_000;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttentionSpec {
-    /// Ordered nonempty distinct choice labels.
+    /// Distinct nonempty labels identifying utility columns and optional menu deletion.
     pub choices: Vec<String>,
     /// Strictly positive state probabilities summing to one.
     pub prior: Vec<f64>,
     /// Utility by state (rows) and choice (columns), before information costs.
     pub values: Vec<Vec<f64>>,
-    /// Utility paid per nat of mutual information, positive and exclusive of capacity.
+    /// Positive utility cost per nat of mutual information. Supply exactly
+    /// when `capacity` is absent. A capacity constraint implies its own price.
     pub price: Option<f64>,
-    /// Interior information budget in nats, exclusive of price.
+    /// Interior information budget in nats. Supply only when `price` is absent.
     pub capacity: Option<f64>,
-    /// Optionally remove this label and solve again at the same price or capacity.
+    /// Optional existing choice label to remove for a second solve under the
+    /// same price or capacity. At least one choice must remain. Omit to solve
+    /// only the original menu.
     pub omit: Option<String>,
 }
 
@@ -65,7 +73,7 @@ pub struct AttentionPolicy {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttentionFit {
-    /// Solution on the original menu.
+    /// Policy and optimality checks retaining every original choice column.
     pub policy: AttentionPolicy,
     /// Reoptimized policy after deletion, when requested.
     pub changed: Option<AttentionPolicy>,
@@ -82,9 +90,12 @@ pub struct AttentionEnvironment {
     pub choices: Vec<String>,
     /// Strictly positive, normalized subjective probabilities in state order.
     pub prior: Vec<f64>,
-    /// State-by-choice-by-coefficient characteristics for linear utility.
+    /// Characteristics indexed by state, local choice and shared coefficient,
+    /// with the final axis in `AttentionLogitSpec.names` order.
     pub x: Vec<Vec<Vec<f64>>>,
-    /// Observed nonnegative frequencies by state and choice, conditional on realized states.
+    /// Nonnegative integer counts by state then local choice. At least one
+    /// count in each environment must be positive. These counts weight the
+    /// log likelihood independently of the subjective state prior.
     pub counts: Vec<Vec<u32>>,
 }
 
@@ -106,7 +117,7 @@ pub struct AttentionLogitSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttentionLogitFit {
-    /// Shared utility characteristic labels.
+    /// Characteristic labels indexing the shared slopes across all environments.
     pub names: Vec<String>,
     /// Estimated utility per characteristic unit, in label order.
     pub coefficients: Vec<f64>,
@@ -116,7 +127,7 @@ pub struct AttentionLogitFit {
     pub log_likelihood: f64,
     /// Policies in environment order at the fitted slopes.
     pub policies: Vec<AttentionPolicy>,
-    /// Number of outer optimization steps.
+    /// Number of outer utility optimization steps, excluding policy solver sweeps.
     pub iterations: usize,
 }
 
@@ -315,13 +326,43 @@ impl Menu<'_> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Normalized state prior, labelled utility menu and one of a cost
-///   per nat or interior information budget. Deletion reoptimizes the policy.
+/// * `spec` - Use [`crate::AttentionSpec`] to describe a single menu with a positive
+///   state prior summing to one and one finite utility per state and choice. Rows
+///   follow prior order, columns follow choice labels. Give either a positive price
+///   in utility units per nat or an attainable interior information budget in nats.
+///   To compare menus, name one choice to remove and leave at least one available.
+///
+/// # Returns
+///
+/// The original menu policy and, when `omit` is supplied, a reoptimized
+/// policy for the reduced menu. The log-odds comparison requires at least
+/// two choices active in both menus. Information is measured in nats.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{attention, AttentionSpec};
+///
+/// let fit = attention(&AttentionSpec {
+///     choices: vec!["a".into(), "b".into()], prior: vec![0.5, 0.5],
+///     values: vec![vec![1.0986122886681098, 0.], vec![0., 1.0986122886681098]],
+///     price: Some(1.), capacity: None, omit: None,
+/// })?;
+/// assert_eq!(fit.policy.active, ["a", "b"]);
+/// assert!(fit.changed.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid probabilities, dimensions, labels, costs, infeasible
 /// interior budgets and uncertified fixed points.
+///
+/// # References
+///
+/// Matějka and McKay (2015), [Rational Inattention to Discrete Choices:
+/// A New Foundation for the Multinomial Logit Model](https://doi.org/10.1257/aer.20130047)
+/// derives the state-dependent choice probabilities with endogenous marginal shares.
 pub fn attention(spec: &AttentionSpec) -> Result<AttentionFit> {
     validate(&spec.choices, &spec.prior)?;
     if spec.values.len() != spec.prior.len()
@@ -466,13 +507,31 @@ fn check_separation(spec: &AttentionLogitSpec, beta: &[f64]) -> Result<()> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Labelled characteristics, starting slopes, common price in
-///   utility per nat and environments with state-conditional choice counts.
+/// * `spec` - Supply [`crate::AttentionLogitSpec`] with one to 32 shared
+///   characteristic labels and matching finite initial slopes, a fixed positive
+///   utility cost per nat and at least one decision environment. For each state and
+///   local choice give a characteristic vector in label order and an observed count.
+///   Each environment needs positive total counts. Every observed choice must be
+///   active at the starting slopes.
+///
+/// # Returns
+///
+/// Shared utility slopes with local standard errors, summed count-weighted
+/// log likelihood and one fitted policy per environment. Each policy follows
+/// its own local menu order. The common information price fixes the scale
+/// for comparing estimated utilities across environments.
 ///
 /// # Errors
 ///
 /// Rejects malformed menus, empty observations, inactive observed choices,
 /// unresolved policies, failed optimization and singular local information.
+///
+/// # References
+///
+/// Matějka and McKay (2015), [Rational Inattention to Discrete Choices:
+/// A New Foundation for the Multinomial Logit Model](https://doi.org/10.1257/aer.20130047)
+/// derives the state-dependent choice probabilities with endogenous marginal shares.
+/// The likelihood here fits utility slopes to state-conditional counts at a fixed price.
 pub fn attention_logit(spec: &AttentionLogitSpec) -> Result<AttentionLogitFit> {
     let k = spec.names.len();
     check_names(&spec.names, false)?;

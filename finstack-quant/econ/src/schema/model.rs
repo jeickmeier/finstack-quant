@@ -1,3 +1,6 @@
+//! Structural autoregression reused by the policy and estimation examples. The law of
+//! motion is a postfix residual with persistence rho and innovation scale sigma.
+
 use crate::{ModelEquation, ModelOp, ModelParameter, ModelSpec, ModelVariable};
 
 pub(super) fn spec() -> ModelSpec {

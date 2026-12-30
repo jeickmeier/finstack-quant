@@ -1,4 +1,6 @@
-//! Koopman, Wang and Wei (2014), gross-export decomposition, equation (36).
+//! Koopman, Wang and Wei (2012), gross-export decomposition, equation (36).
+//! Use separate global and domestic requirements to distinguish foreign
+//! content, returned value and repeated border crossings.
 
 use super::input_output::{Baseline, baseline};
 use crate::{IoMetadata, IoSpec, RegionalTable, check_work, check_workspace};
@@ -8,6 +10,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// A balanced multi-region production network and one exporting economy.
+/// Include domestic and cross-border transactions in the same table.
+/// The selected producer region defines home for tracking value that
+/// returns through intermediate purchases or foreign final goods.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValueChainSpec {
@@ -23,7 +28,7 @@ pub struct ValueChainSpec {
 pub struct ValueChainSector {
     /// Industry label within the selected exporting region.
     pub industry: String,
-    /// Cross-border intermediate and final sales.
+    /// Industry sales to foreign producers and foreign final users combined.
     pub gross_exports: f64,
     /// Foreign content of these exports, including foreign double counting.
     pub vs: f64,
@@ -31,7 +36,7 @@ pub struct ValueChainSector {
     pub vs1: f64,
     /// Domestic content including returned and repeated domestic value.
     pub domestic_content: f64,
-    /// Domestic value added absorbed abroad.
+    /// Home value added ultimately absorbed abroad, excluding returned value.
     pub dva: f64,
     /// Domestic value added returned for home absorption.
     pub rdv: f64,
@@ -62,13 +67,13 @@ pub struct ValueChainFit {
     pub vs1: f64,
     /// Domestic content of exports, including returned value and term six.
     pub domestic_content: f64,
-    /// Backward specialization divided by gross exports.
+    /// Foreign content per unit of exporter gross sales abroad, absent for zero exports.
     pub vs_share: Option<f64>,
-    /// Forward specialization divided by gross exports.
+    /// Forward specialization divided by exporter gross exports, absent for zero exports.
     pub vs1_share: Option<f64>,
-    /// Domestic content divided by gross exports.
+    /// Domestic share of exporter gross exports, absent for zero exports.
     pub dc_share: Option<f64>,
-    /// Sum of forward and backward participation shares. Can exceed one.
+    /// Sum of the two specialization shares. Can exceed one and is absent for zero exports.
     pub participation: Option<f64>,
     /// Domestic value absorbed abroad, terms one through three.
     pub dva: f64,
@@ -78,7 +83,7 @@ pub struct ValueChainFit {
     pub fva: f64,
     /// Pure double counting, terms six and nine.
     pub pdc: f64,
-    /// Domestic value absorbed abroad divided by gross exports.
+    /// Domestic value absorbed abroad relative to exporter gross exports, absent at zero.
     pub vax_ratio: Option<f64>,
     /// KWW terms in equation (36) order. Domestic exports of finals, inputs
     /// absorbed by the importer and inputs absorbed by third regions, then
@@ -322,16 +327,33 @@ fn contributions(
 /// Measure vertical specialization and reconcile all nine gross-export terms.
 ///
 /// Uses exporter-specific global requirements and separate domestic solves.
-/// The decomposition follows [Koopman, Wang and Wei](https://www.nber.org/papers/w18579),
+/// The decomposition follows the Koopman, Wang and Wei working paper,
 /// equation (36). Sector rows identify the exporting industry at the first
 /// crossing for domestic value added and at the current crossing for repeated
 /// domestic content and all foreign content.
 ///
 /// # Arguments
 ///
-/// * `spec` - Balanced, nonnegative supplier-by-purchaser flows in one
-///   monetary unit, destination-labelled final uses and the exact exporter
-///   label. Inactive sectors contribute zero. Shares are absent at zero exports.
+/// * `spec` - [`crate::ValueChainSpec`] selects one exporter by its exact
+///   production-region label in balanced multi-region accounts. Supply
+///   a square matrix of nonnegative sales between producer pairs and one
+///   final-sales column per destination and use category, all in one
+///   monetary unit. Destination regions distinguish exports from home
+///   sales. Keep inactive industries on both axes with zero flows.
+///   An exporter with no foreign sales has levels but no export shares.
+///
+/// # Returns
+///
+/// A [`ValueChainFit`] with exporter totals and one row per exporting
+/// industry, including inactive industries. The nine components reconcile
+/// to gross exports. With no exports the level results remain available
+/// and all ratios using gross exports as denominator are absent.
+///
+/// # References
+///
+/// Koopman, Wang and Wei (2012), [Tracing Value-Added and Double Counting
+/// in Gross Exports](https://www.nber.org/papers/w18579). The nine terms
+/// use equation (36) in NBER working paper 18579.
 ///
 /// # Errors
 ///

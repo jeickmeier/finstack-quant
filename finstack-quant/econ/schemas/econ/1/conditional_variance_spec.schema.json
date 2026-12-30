@@ -2,14 +2,14 @@
   "$defs": {
     "VarianceEstimation": {
       "additionalProperties": false,
-      "description": "Joint likelihood estimation controls. The initial states remain fixed.",
+      "description": "Joint likelihood estimation controls. The initial states remain fixed.\n\nEstimation needs at least twelve varying returns and at least two\nmore observations than free parameters. At most 32 parameters can be\nestimated. Retain at least three FIGARCH or two FIEGARCH weights\nwhen fitting fractional dynamics.",
       "properties": {
         "estimate_mean": {
-          "description": "Estimate the common mean from its supplied starting value.",
+          "description": "Estimate the common mean from its supplied starting value. When false,\nkeep `mean` fixed and require varying squared shocks for non-log models.",
           "type": "boolean"
         },
         "estimate_shape": {
-          "description": "Estimate the Student degrees of freedom or generalized-error shape.",
+          "description": "Estimate the Student degrees of freedom or generalized-error shape.\nSet false for Normal innovations or to hold the supplied shape fixed.",
           "type": "boolean"
         }
       },
@@ -24,7 +24,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Standard normal.",
+          "description": "Gaussian innovations with mean zero and unit variance.",
           "properties": {
             "kind": {
               "const": "normal",
@@ -45,7 +45,7 @@
               "type": "string"
             },
             "nu": {
-              "description": "Degrees of freedom above two.",
+              "description": "Finite degrees of freedom strictly above two, so the variance exists.",
               "format": "double",
               "type": "number"
             }
@@ -79,11 +79,11 @@
       ]
     },
     "VarianceModel": {
-      "description": "Conditional variance equation. All arrays begin at lag one.",
+      "description": "Conditional variance equation. All arrays begin at lag one.\n\nUse squared residuals for ARCH, GARCH and GJR, standardized shocks\nfor log-variance models and powered residual magnitudes for APARCH.\nThe returned variance always uses squared observation units.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Finite-order autoregression in squared residuals.",
+          "description": "Finite-order autoregression using only lagged squared residuals.",
           "properties": {
             "alpha": {
               "description": "Nonempty nonnegative shock loadings summing to less than one.",
@@ -109,7 +109,7 @@
           "description": "Stationary GARCH with nonnegative loadings summing to less than one.",
           "properties": {
             "alpha": {
-              "description": "Nonempty squared-residual slopes.",
+              "description": "Nonempty nonnegative slopes on squared residuals, newest lag first.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -117,7 +117,7 @@
               "type": "array"
             },
             "beta": {
-              "description": "Nonempty lagged conditional variance slopes.",
+              "description": "Nonempty nonnegative slopes on past conditional variances, newest first.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -141,7 +141,7 @@
           "description": "Threshold GARCH, with negative-shock loading alpha + gamma.",
           "properties": {
             "alpha": {
-              "description": "Nonnegative positive-shock slopes.",
+              "description": "Nonnegative slopes on squared positive shocks, one per shock lag.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -149,7 +149,7 @@
               "type": "array"
             },
             "beta": {
-              "description": "Nonnegative lagged conditional variance slopes.",
+              "description": "Nonnegative slopes on past variances, contributing to persistence alongside\nthe sum of alpha plus half of gamma across shock lags.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -223,7 +223,7 @@
           "description": "Asymmetric power GARCH for volatility raised to delta.",
           "properties": {
             "alpha": {
-              "description": "Nonnegative transformed shock slopes.",
+              "description": "Nonnegative slopes on the sign-adjusted shock raised to `delta`.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -231,7 +231,7 @@
               "type": "array"
             },
             "beta": {
-              "description": "Nonnegative lagged powered volatility slopes.",
+              "description": "Nonnegative slopes on past conditional standard deviations raised to `delta`.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -290,12 +290,12 @@
           "description": "Engle–Lee component GARCH with a permanent and transitory component.",
           "properties": {
             "alpha": {
-              "description": "Nonnegative transitory shock slope.",
+              "description": "Nonnegative loading on the previous squared shock minus permanent variance.",
               "format": "double",
               "type": "number"
             },
             "beta": {
-              "description": "Nonnegative transitory variance slope.",
+              "description": "Nonnegative loading on the lagged gap between total and permanent variance.",
               "format": "double",
               "type": "number"
             },
@@ -373,7 +373,7 @@
           "description": "Fractionally integrated log variance with centered absolute and signed shocks.",
           "properties": {
             "alpha": {
-              "description": "Slope on |z| − E|z|.",
+              "description": "Loading on centered absolute standardized shocks before fractional weighting.",
               "format": "double",
               "type": "number"
             },
@@ -388,7 +388,7 @@
               "type": "number"
             },
             "gamma": {
-              "description": "Signed standardized shock slope.",
+              "description": "Loading on signed standardized shocks before fractional weighting.",
               "format": "double",
               "type": "number"
             },
@@ -455,7 +455,7 @@
   "properties": {
     "distribution": {
       "$ref": "#/$defs/VarianceLaw",
-      "description": "Symmetric standardized shock law."
+      "description": "Unit-variance shock law used for likelihood, moment corrections and simulation."
     },
     "estimation": {
       "anyOf": [
@@ -489,7 +489,7 @@
       "description": "Lag equation and fixed parameters or estimation start."
     },
     "news": {
-      "description": "Residuals in return units replacing the final residual in the news curve.",
+      "description": "Finite residuals in return units. Each independently replaces the final\nresidual to measure one-step news impact. Use an empty vector to skip it.",
       "items": {
         "format": "double",
         "type": "number"
@@ -497,13 +497,13 @@
       "type": "array"
     },
     "omega": {
-      "description": "Intercept in variance units, powered volatility for APARCH, log variance\nfor EGARCH, or the level around which FIEGARCH log variance evolves.",
+      "description": "Intercept in variance units, powered volatility for APARCH, log variance\nfor EGARCH, or the level around which FIEGARCH log variance evolves.\nMust be finite. Log models allow either sign, IGARCH permits zero and\nall other models require a strictly positive intercept.",
       "format": "double",
       "type": "number"
     },
     "paths": {
       "default": 4096,
-      "description": "Positive simulation count when needed. Defaults to 4096.",
+      "description": "Requested paths, at least one even for analytic forecasts. Defaults to 4096\nwhen deserializing. Only simulated forecasts consume the random stream.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

@@ -1,4 +1,8 @@
 //! Conditional state updates using the shared simulation smoother and SV mixture.
+//!
+//! Separate the lagged design from contemporaneous innovations. Each sweep
+//! conditions on the latest values of the other blocks and holds disabled
+//! blocks at the values obtained from the training prefix.
 use super::{
     innovations::{Transitions, Walk},
     types::TvpVarSpec,

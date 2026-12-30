@@ -1,4 +1,5 @@
-//! Reproducible examples for robust and quantile regression.
+//! Robust and quantile regression examples. An intercept-only median request includes an
+//! extreme outcome so the central quantile is distinct from the sample mean.
 
 pub(super) fn quantile_inference() -> crate::QuantileInferenceSpec {
     crate::QuantileInferenceSpec {

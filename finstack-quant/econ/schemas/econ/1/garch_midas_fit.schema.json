@@ -137,12 +137,12 @@
       "type": "array"
     },
     "forecast_long": {
-      "description": "One-step slow variance.",
+      "description": "Slow variance for the target date in squared decimal return units.",
       "format": "double",
       "type": "number"
     },
     "forecast_period": {
-      "description": "Next trading date.",
+      "description": "First future target date on the input publication calendar.",
       "format": "int32",
       "type": "integer"
     },
@@ -155,7 +155,7 @@
       "type": "array"
     },
     "forecast_short": {
-      "description": "One-step short multiplier.",
+      "description": "Dimensionless multiplier after updating with the final observed return.",
       "format": "double",
       "type": "number"
     },
@@ -196,10 +196,10 @@
     },
     "parameters": {
       "$ref": "#/$defs/GarchMidasParameters",
-      "description": "Fitted or supplied parameters."
+      "description": "Fixed or jointly estimated coefficients used throughout the retained sample."
     },
     "periods": {
-      "description": "Dates of included returns.",
+      "description": "Retained suffix of trading dates, after the driver warm-up.",
       "items": {
         "format": "int32",
         "type": "integer"

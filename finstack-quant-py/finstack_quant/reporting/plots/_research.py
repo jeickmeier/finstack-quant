@@ -88,7 +88,8 @@ class SignalStudyPlots(_ObjectPlots):
         Parameters
         ----------
         delay : int
-            Execution delay in periods, default zero for immediate entry.
+            Entry delay in periods from the study's fitted delays. The default
+            zero requests immediate entry and must be present in the study.
         ax : Axes or None
             Destination axes. Omit for a new figure.
 
@@ -96,6 +97,7 @@ class SignalStudyPlots(_ObjectPlots):
         -------
         Axes
             Both dimensionless correlation paths on the decision-period axis.
+            A missing estimate breaks that correlation's line at the affected date.
 
         Raises:
         ------
@@ -139,14 +141,16 @@ class SignalStudyPlots(_ObjectPlots):
         Parameters
         ----------
         delay : int
-            Execution delay in periods to display. Zero selects immediate entry.
+            Entry delay in periods from the study's fitted delays. The default
+            zero requests immediate entry and must be present in the study.
         ax : Axes or None
             Destination axes. Omit for a new figure.
 
         Returns:
         -------
         Axes
-            Unannualized quantile returns with HAC limits shown as percentages.
+            Unannualized holding-period returns by signal bin from low to high.
+            Decimal means and pointwise HAC limits use percentage ticks.
             Unsupported means are marked N/A and missing intervals with crosses.
 
         Raises:
@@ -272,7 +276,8 @@ class SpreadStudyPlots(_ObjectPlots):
         Returns:
         -------
         Axes
-            Separate paths around the training cutoff and the frozen mean.
+            Spread levels under one fixed hedge vector. A vertical guide follows
+            the last training period. The dashed line is the training mean.
 
         Raises:
         ------
@@ -316,7 +321,8 @@ class SpreadStudyPlots(_ObjectPlots):
         Returns:
         -------
         Axes
-            Holdout scores with descriptive zero and ±2 standard deviation guides.
+            Holdout deviations from the training mean in units of the training
+            population standard deviation. The zero and ±2 guides are descriptive.
 
         Raises:
         ------
@@ -377,8 +383,10 @@ class RiskReplayPlots(_ObjectPlots):
         Returns:
         -------
         Axes
-            Observations and frozen forecasts at their original period ordinals.
-            A failed forecast breaks both forecast lines.
+            Observations and signed forecasts by target period. Breaches mark
+            realizations strictly below VaR. A cross marks an unscored outcome
+            and breaks forecast lines. The ES line appears only when supplied
+            or estimated for at least one target.
 
         Raises:
         ------

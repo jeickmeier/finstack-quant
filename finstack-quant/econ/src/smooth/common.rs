@@ -1,3 +1,7 @@
+//! Shared validation for paired observations and optional control designs.
+//! Require the same finite rows on both axes. The control width also fixes
+//! the shape of a spline's prediction controls.
+
 use finstack_quant_core::{Error, Result};
 
 pub(super) fn invalid(message: &str) -> Error {

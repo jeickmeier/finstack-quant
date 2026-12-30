@@ -1,4 +1,9 @@
 //! Household Euler and distribution recursions inside a dated market-clearing solve.
+//!
+//! [`crate::hank()`] starts each policy experiment with the same stationary histogram.
+//! Household saving supplies deposits while bank net worth finances the remaining loan
+//! book.
+
 use super::{
     credit::{Benchmark, failed, finance, invalid},
     types::*,
@@ -330,16 +335,70 @@ impl Economy<'_> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Stationary household income risk and preferences, bank leverage
-///   and spread schedule, positive Phillips slope, monetary rule and optional
-///   comparison rule, and dated news known from the start. All rates are
-///   per-period net decimals and goods are real levels per person.
+/// * `spec` - [`crate::HankSpec`]. Start with a fixed-rate [`crate::HouseholdSpec`] that
+///   produces positive saving. Leave its market, search, derivative requests and shock
+///   path disabled. Set the bank balance-sheet and spread parameters, positive Phillips
+///   slope and baseline rule. Supply one [`crate::HankShock`] per period, all known
+///   before the first decision. Include quiet dates for recovery. An optional second
+///   rule faces identical news. Use per-period net decimal rates and real goods per
+///   person.
+///
+/// # Returns
+///
+/// A [`crate::HankFit`] with a shared stationary balance sheet and one baseline period
+/// per shock row. An alternative rule adds a second solved path. Compare paths by
+/// date, including their binding-floor dates and clearing errors.
 ///
 /// # Errors
 ///
 /// Rejects incompatible household options, nonpositive aggregate saving,
 /// invalid probabilities or prices, insolvent banks, excessive resource
 /// requests and unresolved budget or market-clearing errors.
+///
+/// # References
+///
+/// - Kaplan, Moll and Violante (2018), [Monetary Policy According to
+///   HANK](https://doi.org/10.1257/aer.20160042). Motivates direct and indirect
+///   monetary transmission. This experiment has one household asset and a single
+///   leveraged bank with its own payout and loan schedules.
+/// - Auclert, Bardóczy, Rognlie and Straub (2019), [Using the Sequence-Space
+///   Jacobian to Solve and Estimate Heterogeneous-Agent
+///   Models](https://doi.org/10.3386/w26123). Provides the sequence-space
+///   perspective on market clearing across dates.
+///
+/// # Examples
+///
+/// Apply a 50 basis point monetary shock followed by a loan write-down. Compare the
+/// inflation responses of two policy rules under the same news.
+///
+/// ```
+/// use finstack_quant_econ::{HankBank, HankRule, HankShock, HankSpec, HouseholdSpec, hank};
+///
+/// let household = HouseholdSpec {
+///     grid: vec![0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0], income: vec![0.4, 1.4],
+///     transition: vec![vec![0.82, 0.18], vec![0.02, 0.98]],
+///     beta: 0.9, risk_aversion: 2.0, rate: 0.02,
+///     initial: None, market: None, search: None, refinements: 0,
+///     horizon: 0, inputs: vec![], shocks: vec![], step: None, curvature_step: None,
+/// };
+/// let rule = HankRule { inflation: 1.5, output: 0.25, smoothing: 0.2, floor: None };
+/// let fit = hank(&HankSpec {
+///     household, slope: 0.1,
+///     bank: HankBank {
+///         leverage: 5.0, spread: 0.01, sensitivity: 2.0, duration: 2.0, payout: 0.25,
+///     },
+///     rule, counterfactual: Some(HankRule { inflation: 2.0, ..rule }),
+///     shocks: vec![
+///         HankShock { monetary: 0.005, ..Default::default() },
+///         HankShock { default: 0.001, ..Default::default() },
+///         HankShock::default(),
+///     ],
+///     tolerance: 1e-9, max_iterations: 40,
+/// })?;
+/// assert_eq!(fit.baseline.periods.len(), 3);
+/// assert!(fit.counterfactual.is_some());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn hank(spec: &HankSpec) -> Result<HankFit> {
     let cost = check(spec)?;
     let initial = household(&spec.household)?;

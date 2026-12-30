@@ -1,4 +1,10 @@
 //! Common calendar support, Helmert transformation and instrument layout.
+//!
+//! The longest required history fixes the eligible equations for all
+//! candidates. A missing date breaks the backward lag window and truncates the
+//! forward mean. Keep the raw instrument layout aligned with each entity’s
+//! transformed and optional level rows.
+
 use super::types::{PanelVarData, PanelVarModel, PanelVarSpec, PanelVarTransform};
 use crate::{
     check_names, check_work, check_workspace,

@@ -1,16 +1,31 @@
+//! Single-asset study inputs and method-specific results.
+//!
+//! Asset levels and central moments use the declared household goods units.
+//! Forecast laws use log capital internally and report positive levels alongside
+//! absolute log errors scaled by 100.
+
 use crate::HouseholdSpec;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Single-asset distribution studies and recursive forecast evaluation.
+///
+/// For `Reiter` and `KrusellSmith`, supply a stationary [`crate::HouseholdSpec`]
+/// with `refinements = 0`, `horizon = 0`, `search = None` and empty `shocks`.
+/// A supplied market must include a firm. Only `Reiter` also permits an
+/// endowment household without a market. The study carries its own horizon
+/// or regime paths. See [`crate::aggregate_law()`] for standalone alternatives.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AggregateLawSpec {
     /// Winberry exponential density matching standardized wealth moments.
     Density {
-        /// Finite lower and upper asset limits.
+        /// Finite lower and upper asset levels in increasing order, strictly bracketing the mean.
         bounds: [f64; 2],
-        /// Mean followed by centered moments of orders two through six at most.
+        /// Two to six entries in asset units raised to the corresponding power.
+        /// Supply an interior mean followed by central moments from order two
+        /// onward. Variance must lie strictly between zero and
+        /// `(upper − mean) × (mean − lower)`.
         moments: Vec<f64>,
         /// Positive count of equal panels, each integrated with eight Legendre nodes.
         segments: usize,
@@ -19,30 +34,38 @@ pub enum AggregateLawSpec {
     Reiter {
         /// Fixed-grid stationary endowment or production economy, without matching.
         household: Box<HouseholdSpec>,
-        /// Positive number of independent distribution modes to keep.
+        /// Positive number of independent distribution modes to keep, strictly
+        /// below the number of income-by-asset cells and within numerical rank.
         rank: usize,
-        /// Number of response dates including the surprise date.
+        /// Positive number of response dates including the surprise date.
         horizon: usize,
         /// One-date common transfer in goods per household.
         transfer: f64,
-        /// Optional number of stationary conditional moments to fit per income, two through six.
+        /// Fit two through six stationary moments for each positive-mass income
+        /// state. Zero-mass states invalidate the request. Omit to skip density fitting.
         moments: Option<usize>,
     },
     /// Iterate a log-capital forecast law against endogenous savings and histogram paths.
     KrusellSmith {
         /// Fixed-grid production household with firm and constant bond supply.
         household: Box<HouseholdSpec>,
-        /// Increasing positive aggregate capital nodes bracketing the stationary and simulated economies.
+        /// At least two strictly increasing positive capital nodes bracketing
+        /// the stationary and simulated economies.
         capital_grid: Vec<f64>,
-        /// Distinct log productivity deviations from the stationary firm's productivity.
+        /// At least two distinct log productivity deviations from the stationary firm’s productivity.
         productivity: Vec<f64>,
-        /// Current-by-next aggregate regime probabilities, independent of household income transitions.
+        /// Square matrix in productivity order, independent of household income
+        /// transitions. Each current regime row gives the probabilities of next
+        /// regimes and must sum to one within `1e-12`.
         transition: Vec<Vec<f64>>,
-        /// Consecutive zero-based aggregate regimes for policy fitting.
+        /// Consecutive zero-based aggregate regimes for policy fitting. Leave
+        /// at least four dates after burn-in. Both paths must follow transitions
+        /// of positive probability.
         training: Vec<usize>,
-        /// Separate zero-based regime path for the unanchored forecast test.
+        /// Nonempty held-out path of zero-based productivity indices. The audit
+        /// starts at stationary capital and does not discard a burn-in period.
         audit: Vec<usize>,
-        /// Number of initial training dates excluded from regression.
+        /// Initial training dates used for simulation but excluded from the forecast regression.
         burn_in: usize,
         /// Maximum absolute coefficient fixed-point residual, in (0, 0.001].
         tolerance: f64,
@@ -51,13 +74,14 @@ pub enum AggregateLawSpec {
     },
     /// Den Haan forecast accuracy from an externally estimated law.
     DenHaan {
-        /// Starting aggregate capital, strictly positive.
+        /// Positive aggregate capital at date zero, used only to initialize the recursion.
         initial: f64,
-        /// Positive realized levels following each productivity observation.
+        /// Nonempty positive realized levels, one per productivity value, used only for scoring.
         reference: Vec<f64>,
         /// Consecutive log productivity deviations, starting with the initial date.
         productivity: Vec<f64>,
-        /// Intercept, log capital slope and log productivity slope.
+        /// Coefficients `[a, b, c]` of `log K(t+1) = a + b log K(t) + c z(t)`,
+        /// where `z` denotes a log productivity deviation.
         coefficients: [f64; 3],
     },
 }
@@ -72,11 +96,11 @@ pub struct WealthDensity {
     pub log_normalizer: f64,
     /// Recovered mean and centered moments in original asset units.
     pub recovered: Vec<f64>,
-    /// Largest absolute standardized moment error.
+    /// Largest absolute standardized moment error across all fitted orders.
     pub residual: f64,
-    /// Accepted Newton steps.
+    /// Accepted Newton updates before the standardized residual reached tolerance.
     pub iterations: usize,
-    /// Ordered asset quadrature nodes.
+    /// Asset levels in increasing order, eight nodes per integration panel.
     pub nodes: Vec<f64>,
     /// Probability mass per node, including the quadrature weight.
     pub probabilities: Vec<f64>,
@@ -120,7 +144,7 @@ pub enum AggregateLawFit {
         gini: Option<Vec<f64>>,
         /// Maximum absolute deviation in total mass across dates.
         mass_error: f64,
-        /// Conditional smooth stationary wealth densities by income, when requested.
+        /// Smooth stationary densities in income order, empty when moments are omitted.
         densities: Vec<WealthDensity>,
         /// First-order changes in density multipliers using the stationary standardized
         /// basis. Rows are dates, columns are income then moment, absent without densities.

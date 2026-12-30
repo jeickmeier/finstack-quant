@@ -1,4 +1,9 @@
 //! Conditional density maximization, observed Hessian and cumulative score diagnostics.
+//!
+//! The optimizer works in transformed coordinates. Keep parameter names,
+//! link derivatives and both covariance axes in the same free-parameter order
+//! when reporting uncertainty in the original units.
+
 use super::{
     ConditionalVarianceSpec, VarianceEstimation, VarianceInference, VarianceLaw, VarianceModel,
     dynamics::{Engine, Parameters},

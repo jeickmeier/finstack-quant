@@ -119,7 +119,17 @@ from .plots._portfolio import (
 from .plots._pricing import EquityOptionPlots
 from .plots._private_markets import BasketPlots, PrivateMarketsFundPlots, RealEstateAssetPlots
 from .plots._rates import VolCubeExpirySlicePlots, VolCubePlots
-from .plots._regression import CorrelogramFitPlots, DidFitPlots, FeFitPlots, IvFitPlots, LinearFitPlots, RollingFitPlots
+from .plots._regression import (
+    CorrelogramFitPlots,
+    DidFitPlots,
+    FeFitPlots,
+    IvFitPlots,
+    LinearFitPlots,
+    LogitFitPlots,
+    QuantileFitPlots,
+    RobustFitPlots,
+    RollingFitPlots,
+)
 from .plots._report import ReportFitPlots
 from .plots._research import RiskReplayPlots, SignalStudyPlots, SpreadStudyPlots
 from .plots._scenarios import (
@@ -206,6 +216,7 @@ __all__ = [
     "KalmanFitPlots",
     "LboResultPlots",
     "LinearFitPlots",
+    "LogitFitPlots",
     "LookbackReturnsPlots",
     "LsmcResultPlots",
     "MarginCallSchedulePlots",
@@ -239,6 +250,7 @@ __all__ = [
     "PriceYieldPlots",
     "PrivateMarketsFundPlots",
     "PublishedCurvePlots",
+    "QuantileFitPlots",
     "RealEstateAssetPlots",
     "RecoveryWaterfallReportPlots",
     "RegimeFitPlots",
@@ -251,6 +263,7 @@ __all__ = [
     "RiskDecompositionPlots",
     "RiskLadderPlots",
     "RiskReplayPlots",
+    "RobustFitPlots",
     "RollingFitPlots",
     "RollingGreeksPlots",
     "SabrSmilePlots",

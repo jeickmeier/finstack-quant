@@ -120,7 +120,7 @@
         },
         "order": {
           "$ref": "#/$defs/ArdlOrder",
-          "description": "Outcome and driver lag counts."
+          "description": "Candidate outcome lag count and largest included driver lag."
         },
         "spectral_radius": {
           "description": "Largest inverse root modulus of the autoregressive polynomial.",
@@ -142,7 +142,7 @@
     },
     "ArdlSpec": {
       "additionalProperties": false,
-      "description": "A common set of drivers and a predeclared grid of lag orders.",
+      "description": "A common set of drivers and a predeclared grid of lag orders.\n\n[`crate::ardl()`] requires the lags of the largest candidate orders\neven when fitting a shorter equation. A missing quarter can therefore\nexclude several target dates from every score.",
       "properties": {
         "names": {
           "description": "Distinct driver names in column order at each lag. Include at least one.",
@@ -165,7 +165,7 @@
         },
         "start": {
           "default": null,
-          "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+          "description": "Earliest fiscal quarter for outcomes and their lagged inputs, inclusive.\nOmit to allow the entire supplied history.",
           "format": "int32",
           "type": [
             "integer",
@@ -201,7 +201,7 @@
               "type": "null"
             }
           ],
-          "description": "Inputs for a Rust ARDL rerun. The original level must reconcile to forecast."
+          "description": "Optional ARDL rerun in place of an external realized level. Its\noriginal projection must reconcile to the supplied forecast."
         },
         "realized": {
           "description": "Externally rerun forecast with realized economic drivers and the original fit\nand borrower history. Omit for opaque forecasts or when supplying a projection.",
@@ -247,7 +247,7 @@
           ]
         },
         "latest_day": {
-          "description": "Revision day since 1970-01-01, strictly later than first_day.",
+          "description": "Revision day since 1970-01-01, strictly later than `first_day`.\nAbsent when only the first print is supplied.",
           "format": "int32",
           "type": [
             "integer",
@@ -358,7 +358,7 @@
       "description": "Successive ARDL counterfactuals, omitting steps with no change.",
       "properties": {
         "assumptions": {
-          "description": "New assumed driver rows after the last observed quarter through the target.",
+          "description": "New assumed driver rows after the last observed quarter through the target.\nOmit to keep the driver assumptions from the previous step.",
           "items": {
             "items": {
               "format": "double",
@@ -380,7 +380,7 @@
               "type": "null"
             }
           ],
-          "description": "New releases, including newly observed quarters, at the old coefficients."
+          "description": "New releases, including newly observed quarters, at the old coefficients.\nOmit if no new observations enter after revisions."
         },
         "refit": {
           "anyOf": [
@@ -402,7 +402,7 @@
               "type": "null"
             }
           ],
-          "description": "Revised data on the old borrower calendar, still using the old coefficients."
+          "description": "Revised data on the old borrower calendar at the original coefficients.\nOmit to retain the original observations."
         }
       },
       "type": "object"
@@ -412,7 +412,7 @@
       "description": "Component levels after each ordered change. Entrants supply only a final level.",
       "properties": {
         "assumptions": {
-          "description": "External rerun after changed assumptions or guidance, before refitting.",
+          "description": "Optional forecast level in target units after changing assumptions\nor guidance, before refitting. Omit to keep the level after news.",
           "format": "double",
           "type": [
             "number",
@@ -429,7 +429,7 @@
           "type": "string"
         },
         "news": {
-          "description": "External rerun after new observations. Omission preserves the previous step.",
+          "description": "Optional forecast level in target units after new observations.\nOmit to keep the level after revisions.",
           "format": "double",
           "type": [
             "number",
@@ -445,10 +445,10 @@
               "type": "null"
             }
           ],
-          "description": "ARDL reruns in place of external levels. Requires the original projection."
+          "description": "ARDL reruns for a continuing model with an original projection. When\nsupplied, leave `revised`, `news` and `assumptions` absent."
         },
         "revised": {
-          "description": "External rerun after historical revisions. Omission preserves the original level.",
+          "description": "Optional forecast level in target units after historical revisions.\nOmit to keep the original level when supplying external reruns.",
           "format": "double",
           "type": [
             "number",

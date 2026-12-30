@@ -1,8 +1,12 @@
 //! Principal component, time-series, input-output and equilibrium model adapters.
 
 use super::input::{estimate, matrix, model_rows, opt_vector, py_to_serde, vector};
-use crate::bindings::dataframe_utils::integer;
+use crate::bindings::dataframe_utils::{
+    NumericSequence, extract_2d_f64, extract_numeric_sequence, integer, materialize_arrow_input,
+    table_axis_labels,
+};
 use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::matrix_input::{check_axis_labels, flatten_rectangular_rows};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_econ as econ;
@@ -52,12 +56,60 @@ pub(super) fn reconstruct_pca<'py>(
         .map_err(core_to_py)
 }
 
+// Materialize a one-shot Arrow stream once, before inspecting labels and values.
+// Observation dates remain positional. A named series axis must match the model.
+fn var_panel<'py>(
+    values: &Bound<'py, PyAny>,
+    field: &str,
+    names: &[String],
+) -> PyResult<Bound<'py, PyAny>> {
+    let panel = materialize_arrow_input(values)?;
+    if let Some((_, columns)) = table_axis_labels(&panel)? {
+        check_axis_labels(columns, names, field, "frame.loc[:, names] in pandas")?;
+    }
+    Ok(panel)
+}
+
+// Wire specs use flat arrays. Check each row before dropping the matrix shape,
+// including when a ragged input happens to have the right total cell count.
+pub(super) fn var_record<'py>(
+    data: &Bound<'py, PyDict>,
+    model: &Bound<'py, PyAny>,
+    fields: &[&str],
+) -> PyResult<Bound<'py, PyDict>> {
+    let model: econ::VarSpec = py_to_serde(data.py(), model, "VarSpec")?;
+    let record = data.copy()?;
+    for &field in fields {
+        let Some(values) = data.get_item(field)?.filter(|x| !x.is_none()) else {
+            continue;
+        };
+        let panel = var_panel(&values, field, &model.names)?;
+        let (flat, _, width) = match extract_2d_f64(&panel, field)? {
+            Some(matrix) => matrix,
+            None => match extract_numeric_sequence(&panel, field)? {
+                NumericSequence::Flat(flat) => {
+                    record.set_item(field, flat)?;
+                    continue;
+                }
+                NumericSequence::Rows(rows) => flatten_rectangular_rows(rows, field)?,
+            },
+        };
+        if width != model.names.len() {
+            return Err(value_error(format!(
+                "{field} needs one column per variable name"
+            )));
+        }
+        record.set_item(field, flat)?;
+    }
+    Ok(record)
+}
+
 fn var_inputs(
     x: &Bound<'_, PyAny>,
     spec: &Bound<'_, PyDict>,
 ) -> PyResult<(Vec<f64>, econ::VarSpec)> {
     let spec: econ::VarSpec = py_to_serde(spec.py(), spec, "VarSpec")?;
-    let x = model_rows(x, "x", spec.names.len())?;
+    let x = model_rows(&var_panel(x, "x", &spec.names)?, "x", spec.names.len())?;
     Ok((x, spec))
 }
 

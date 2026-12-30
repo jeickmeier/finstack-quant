@@ -17,24 +17,105 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Evaluate forecasts on a complete schedule using information and release dates.
 ///
-/// Match all models on the latest complete cutoff within a recurring slot for
+/// Match all models on the latest complete decision within a recurring slot for
 /// one realization. Score each issuer separately before cohort aggregation.
 /// Comparisons are ordered first model minus second model. Point inference
-/// uses Bartlett covariance up to fiscal lag horizon minus one for supported
-/// positive horizons. No multiple-comparison adjustment is applied.
+/// uses Bartlett covariance through verified reporting depth minus one.
+/// The reporting depth starts at the base release period and can exceed
+/// the decision-to-target horizon. No multiple-comparison adjustment is applied.
+///
+/// Only decisions through `as_of` appear in the output. Within each series
+/// and target period the latest successful all-model decision wins, with
+/// the later cutoff breaking a decision-day tie. A newer failed or missing
+/// attempt leaves an earlier complete comparison eligible. Every supplied
+/// row must pass validation, including decisions after `as_of`.
+///
+/// # References
+///
+/// * Diebold and Mariano (1995), [Comparing Predictive Accuracy](https://doi.org/10.1080/07350015.1995.10524599).
+/// * Harvey, Leybourne and Newbold (1997), [Testing the Equality of Prediction Mean Squared Errors](https://doi.org/10.1016/S0169-2070%2896%2900719-4).
+///   Only consecutive matched origins use the small-sample correction.
 ///
 /// # Arguments
 ///
-/// * `spec` - Ordered model names, nonempty decision schedule, supplied forecasts
-///   and dated releases. Days are since 1970-01-01. Fiscal periods are
-///   consecutive integer ordinals. First or latest publication is selected
-///   through the inclusive scoring day. The loss defaults to absolute error.
+/// * `spec` - A [`crate::ForecastEvaluationSpec`] with at least two distinct
+///   model names in comparison order and a nonempty decision schedule.
+///   Link each [`crate::ForecastPoint`] to one schedule ID and model, leaving
+///   missing attempts out of the forecast vector. Use consecutive fiscal
+///   ordinals for periods and days since 1970-01-01 for publication, issue,
+///   decision and cutoff dates. Supply actuals in the scheduled target units.
+///   The release policy selects the first or latest publication available
+///   through `as_of` (latest by default). Paired point losses default to
+///   absolute error. Supply bootstrap settings to test cohort contrasts.
+///
+/// # Returns
+///
+/// A [`crate::ForecastEvaluation`] with one source-linked row per visible
+/// schedule, totals per attempt, series summaries and equal-issuer cohort
+/// comparisons. Only rows with no exclusion enter scores. Matched point
+/// forecasts can be scored without verified base releases, in which case
+/// fiscal inference is withheld. Empty groups retain their schedules.
 ///
 /// # Errors
 ///
 /// Rejects ambiguous schedules, revisions or attempts, inconsistent units or
 /// dates, nonfinite inputs, proposed forecasts after publication and excessive
 /// workspace. Unsupported tests preserve descriptive scores and carry reasons.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::*;
+///
+/// let schedule = ForecastSchedule {
+///     id: "spring".into(), issuer: "A".into(), target: "sales".into(),
+///     unit: "USD".into(), scenario: "base".into(), slot: "early".into(),
+///     cohort: "shops".into(), origin: 1, origin_end: 90, period: 2,
+///     period_end: 180, decision: 85, cutoff: 84,
+/// };
+/// let point = ForecastPoint {
+///     schedule_id: "spring".into(), model: "trend".into(),
+///     issued: 84, value: Some(12.), ..Default::default()
+/// };
+/// let archive = ForecastEvaluationSpec {
+///     as_of: 185, models: vec!["trend".into(), "flat".into()],
+///     loss: ForecastLoss::Absolute, policy: ReleasePolicy::First, bootstrap: None,
+///     schedule: vec![schedule],
+///     forecasts: vec![point.clone(), ForecastPoint {
+///         model: "flat".into(), value: Some(10.), ..point
+///     }],
+///     actuals: vec![ForecastActual {
+///         id: "first".into(), issuer: "A".into(), target: "sales".into(),
+///         period: 2, available: 185, value: 11.,
+///     }],
+/// };
+/// let fit = evaluate_forecasts(&archive)?;
+/// assert_eq!(fit.matched, 1);
+/// assert_eq!(fit.counts.matched, 2);
+/// assert_eq!(fit.rows[0].actual_id.as_deref(), Some("first"));
+/// assert!(fit.summaries[0].tested_depth.is_none());
+///
+/// // The same dated sample supports descriptive accuracy before inference.
+/// let scores = forecast_accuracy(&AccuracySpec {
+///     evaluation: archive.clone(), season: 4, nested: vec![],
+/// })?;
+/// assert!(scores.groups[0].metrics[0].mase.is_none());
+/// let pairs = encompassing(&EncompassingSpec { evaluation: archive.clone() })?;
+/// assert_eq!(pairs.groups[0].tests.len(), 2);
+/// assert!(pairs.groups[0].tests[0].unavailable.is_some());
+///
+/// // A bootstrap cannot supply missing evidence of the reporting depth.
+/// let sets = model_confidence_set(&ModelConfidenceSetSpec {
+///     evaluation: ForecastEvaluationSpec {
+///         bootstrap: Some(ForecastBootstrap { seed: 7, replications: 99, block_length: 2 }),
+///         ..archive
+///     },
+///     level: 0.9,
+/// })?;
+/// assert!(sets.groups[0].retained.is_empty());
+/// assert!(sets.groups[0].unavailable.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn evaluate_forecasts(spec: &ForecastEvaluationSpec) -> Result<ForecastEvaluation> {
     let k = spec.models.len();
     let rows = comparison_rows(spec)?;
@@ -124,7 +205,7 @@ pub(crate) fn alignment_workspace(spec: &ForecastEvaluationSpec) -> usize {
     let common = spec.schedule.len().saturating_mul(spec.models.len());
     let longest_id = spec.actuals.iter().map(|a| a.id.len()).max().unwrap_or(0);
     let mut elements = common
-        .saturating_mul(80)
+        .saturating_mul(84)
         .saturating_add(spec.actuals.len().saturating_mul(12))
         .saturating_add(spec.bootstrap.as_ref().map_or(0, |b| b.replications));
     for s in &spec.schedule {
@@ -442,6 +523,7 @@ fn row_exclusion(
 }
 
 struct PointArrays {
+    predictions: Vec<Option<f64>>,
     errors: Vec<Option<f64>>,
     issued: Vec<Option<i32>>,
     reasons: Vec<Option<String>>,
@@ -451,27 +533,28 @@ fn point_arrays(
     spec: &ForecastEvaluationSpec,
     schedule_id: &str,
     forecast_rows: &[Option<usize>],
-    actual: Option<usize>,
+    actual_value: Option<f64>,
 ) -> Result<PointArrays> {
+    let mut predictions = Vec::with_capacity(forecast_rows.len());
     let mut errors = Vec::with_capacity(forecast_rows.len());
     let mut issued = Vec::with_capacity(forecast_rows.len());
     let mut reasons = Vec::with_capacity(forecast_rows.len());
     for index in forecast_rows {
         let point = index.map(|j| &spec.forecasts[j]);
-        let error = point
-            .and_then(|p| p.value)
-            .zip(actual)
-            .map(|(v, j)| v - spec.actuals[j].value);
+        let prediction = point.and_then(|p| p.value);
+        let error = prediction.zip(actual_value).map(|(v, actual)| v - actual);
         if error.is_some_and(|v| !v.is_finite()) {
             return Err(Error::Computation(format!(
                 "Forecast error overflow for {schedule_id}"
             )));
         }
+        predictions.push(prediction);
         errors.push(error);
         issued.push(point.map(|p| p.issued));
         reasons.push(point.map_or_else(|| Some("Missing forecast".into()), |p| p.reason.clone()));
     }
     Ok(PointArrays {
+        predictions,
         errors,
         issued,
         reasons,
@@ -514,7 +597,8 @@ fn build_match_rows(
                 .map(|(_, &j)| j),
         };
         let exclusion = row_exclusion(spec, s, &forecast_rows, actual);
-        let points = point_arrays(spec, &s.id, &forecast_rows, actual)?;
+        let actual_value = actual.map(|j| spec.actuals[j].value);
+        let points = point_arrays(spec, &s.id, &forecast_rows, actual_value)?;
         rows.push(ForecastMatch {
             schedule_row: i,
             schedule: s.clone(),
@@ -523,11 +607,13 @@ fn build_match_rows(
             forecast_rows,
             issued: points.issued,
             reasons: points.reasons,
+            predictions: points.predictions,
             errors: points.errors,
             first_actual_row: known_first,
             first_actual_id: known_first.map(|j| spec.actuals[j].id.clone()),
             actual_row: actual,
             actual_id: actual.map(|j| spec.actuals[j].id.clone()),
+            actual_value,
             actual_available: actual.map(|j| spec.actuals[j].available),
             exclusion,
         });

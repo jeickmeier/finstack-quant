@@ -55,22 +55,22 @@
     },
     "IoMetadata": {
       "additionalProperties": false,
-      "description": "Descriptive information about one national table.",
+      "description": "Provenance and valuation of national or multi-region accounts.\nEvery text field must contain at least one non-whitespace character.",
       "properties": {
         "final_demand_label": {
-          "description": "Name of the final-use aggregate.",
+          "description": "Source label for the total sales to final users.",
           "type": "string"
         },
         "primary_input_label": {
-          "description": "Name of the value-added aggregate.",
+          "description": "Source label for the primary costs outside the intermediate matrix.",
           "type": "string"
         },
         "region": {
-          "description": "Economy or geographical area covered.",
+          "description": "Geographical coverage, matched exactly when comparing periods.",
           "type": "string"
         },
         "source": {
-          "description": "Provider and vintage identifier.",
+          "description": "Source and release of the accounts, retained for provenance.",
           "type": "string"
         },
         "unit": {
@@ -82,7 +82,7 @@
           "type": "string"
         },
         "year": {
-          "description": "Reference calendar year.",
+          "description": "Calendar year of the reported transactions, independent of publication date.",
           "format": "int32",
           "type": "integer"
         }
@@ -100,10 +100,10 @@
     },
     "IoSpec": {
       "additionalProperties": false,
-      "description": "National table, exogenous changes and optional household and extraction scenarios.",
+      "description": "National table, exogenous changes and optional household and extraction scenarios.\nUse one monetary scale and valuation basis throughout. Omit all shocks\nfor a baseline solve. Household closure affects only the closed multipliers.",
       "properties": {
         "cost_shock": {
-          "description": "Change in primary cost per unit output, in decimals relative to unit prices.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
+          "description": "Sector changes in primary cost per unit output, in decimals relative\nto unit prices. Omission leaves primary costs unchanged.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
           "items": {
             "format": "double",
             "type": "number"
@@ -125,7 +125,7 @@
           ]
         },
         "employment": {
-          "description": "Job counts by sector. Required for jobs per unit of final demand.",
+          "description": "Job counts by sector. Omit to skip employment multipliers.",
           "items": {
             "format": "double",
             "type": "number"
@@ -166,7 +166,7 @@
           ]
         },
         "household_consumption": {
-          "description": "Household purchases out of labor income by supplier, included in final demand.\nSupply together with income to request household-closed multipliers.",
+          "description": "Nonnegative household purchases by supplier, capped at that supplier’s\nfinal sales. Positive labor income must cover total purchases, and\nsome final demand must remain outside the household sector.\nSupply with income to request closed multipliers alongside the open results.\nOmission leaves households outside the production system.",
           "items": {
             "format": "double",
             "type": "number"
@@ -177,7 +177,7 @@
           ]
         },
         "income": {
-          "description": "Labor payments by sector in table units. Required for income multipliers.",
+          "description": "Nonnegative labor payments per sector, bounded by its primary inputs.\nOmit to skip income multipliers and household closure.",
           "items": {
             "format": "double",
             "type": "number"
@@ -203,7 +203,7 @@
             "format": "double",
             "type": "number"
           },
-          "description": "Final sale changes keyed by sector, with omitted sectors unchanged.",
+          "description": "Monetary changes keyed by exact sector label. Unlisted sectors retain\ntheir final sales. Do not combine with the dense demand shock.",
           "type": [
             "object",
             "null"
@@ -228,7 +228,7 @@
           "type": "array"
         },
         "tax_shock": {
-          "description": "Additive tax wedge per unit output, in decimals. Omission means zero.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
+          "description": "One additive tax wedge per sector in decimal price units. Omission means zero.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
           "items": {
             "format": "double",
             "type": "number"
@@ -286,7 +286,7 @@
                   "type": "array"
                 },
                 "shares": {
-                  "description": "Nonnegative fractions in factor order summing to one.",
+                  "description": "Nonnegative payment shares in factor order, summing to one within `1e-12`.",
                   "items": {
                     "format": "double",
                     "type": "number"
@@ -314,14 +314,14 @@
               "additionalProperties": false,
               "properties": {
                 "names": {
-                  "description": "Unique labels in column order.",
+                  "description": "Unique factor labels in payment-column order, also used for endowment shocks.",
                   "items": {
                     "type": "string"
                   },
                   "type": "array"
                 },
                 "values": {
-                  "description": "One row per industry, one payment per factor, excluding profits.",
+                  "description": "One row per industry, one nonnegative payment per factor, excluding\nprofits. Payments plus intermediate purchases must match production\ncost within a relative tolerance of `1e-11`.",
                   "items": {
                     "items": {
                       "format": "double",
@@ -363,7 +363,7 @@
     },
     "NetworkSpec": {
       "additionalProperties": false,
-      "description": "CES calibration and simultaneous technology, supply and wedge shocks.",
+      "description": "CES calibration and simultaneous technology, supply and wedge shocks.\nBenchmark sales divided by the gross markup give each industry’s costs.\nIntermediate purchases are deducted before assigning the remaining cost\nto primary factors. Every factor needs positive aggregate payments.",
       "properties": {
         "adjust_negative": {
           "default": false,
@@ -371,7 +371,7 @@
           "type": "boolean"
         },
         "elasticity": {
-          "description": "Nonnegative substitution elasticities in sector order. Defaults to one.",
+          "description": "Nonnegative substitution elasticities in sector order. The default\nof one gives Cobb–Douglas shares.",
           "items": {
             "format": "double",
             "type": "number"
@@ -382,7 +382,7 @@
           ]
         },
         "endowments": {
-          "description": "Log changes to primary supplies in factor order. Omission means zero.",
+          "description": "Natural log changes in factor supplies, one per factor in allocation\norder. Omit for unchanged supplies.",
           "items": {
             "format": "double",
             "type": "number"
@@ -405,7 +405,7 @@
         },
         "household_elasticity": {
           "default": 1.0,
-          "description": "Consumer substitution elasticity among final goods. Default one.",
+          "description": "Finite nonnegative elasticity of substitution among final goods.\nThe default of one fixes household expenditure shares.",
           "format": "double",
           "type": "number"
         },
@@ -421,7 +421,7 @@
           ]
         },
         "markup_shocks": {
-          "description": "Log changes to gross markups. Counterfactual subsidies are permitted.",
+          "description": "Natural log changes in gross markups by sector. Omit for benchmark\nmarkups. Counterfactual price-to-cost ratios below one imply subsidies.",
           "items": {
             "format": "double",
             "type": "number"
@@ -450,7 +450,7 @@
           "type": "integer"
         },
         "productivity": {
-          "description": "Log productivity changes in sector order. Omission means zero.",
+          "description": "Natural log of shocked over benchmark productivity for each sector.\nOmission leaves all technologies at benchmark.",
           "items": {
             "format": "double",
             "type": "number"
@@ -467,7 +467,7 @@
         },
         "table": {
           "$ref": "#/$defs/IoSpec",
-          "description": "Balanced benchmark accounts in common monetary units, with no linear scenarios."
+          "description": "Balanced monetary accounts with positive sector outputs and total\nfinal expenditure. Leave demand, output-change, price, extraction\nand household-consumption scenarios unset."
         },
         "tolerance": {
           "default": 1e-10,
@@ -540,7 +540,7 @@
   ],
   "properties": {
     "full": {
-      "description": "Include derivatives for each primitive and the full log-output Hessian.",
+      "description": "Request price and wage Jacobians, output gradient and two full Hessians.\nFalse retains directional responses and their central checks.",
       "type": "boolean"
     },
     "network": {
@@ -548,7 +548,7 @@
       "description": "Network calibration and log changes in productivity, endowments and markups."
     },
     "scales": {
-      "description": "Finite scalar multiples of the shock vector, in requested order.",
+      "description": "Nonempty list of finite multipliers in reporting order. Negative\nmultipliers reverse all log changes together.",
       "items": {
         "format": "double",
         "type": "number"
@@ -556,7 +556,7 @@
       "type": "array"
     },
     "step": {
-      "description": "Positive scalar displacement for the central equilibrium check.",
+      "description": "Positive central-difference displacement with finite square at least machine epsilon.",
       "format": "double",
       "type": "number"
     }

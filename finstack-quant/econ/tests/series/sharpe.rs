@@ -1,3 +1,6 @@
+//! Paired Sharpe tests against a four-moment delta method reference. Reversed strategies
+//! and changes of units exercise the symmetry of inference.
+
 use finstack_quant_econ::{SharpeSpec, sharpe_test};
 
 const A: [f64; 12] = [

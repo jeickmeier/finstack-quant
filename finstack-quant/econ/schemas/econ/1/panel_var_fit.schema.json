@@ -2,7 +2,7 @@
   "$defs": {
     "DynamicPanelFit": {
       "additionalProperties": false,
-      "description": "Dynamic panel GMM estimates and serial-correlation and overidentification diagnostics.",
+      "description": "Dynamic panel GMM estimates and serial-correlation and overidentification diagnostics.\n\nSlope uncertainty, serial tests and Hansen inference have separate support\nchecks. Inspect their respective reasons before interpreting a missing test.",
       "properties": {
         "ar1": {
           "$ref": "#/$defs/SerialMomentTest",
@@ -32,7 +32,7 @@
           "type": "array"
         },
         "df": {
-          "description": "Instrument count minus parameter count.",
+          "description": "Hansen degrees of freedom after reduction, equal to retained instruments minus slopes.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -44,7 +44,7 @@
           "type": "integer"
         },
         "hansen_j": {
-          "description": "Efficient quadratic form of summed issuer moments for overidentified two-step fits.",
+          "description": "Efficient quadratic form of summed issuer moments. Absent for\none-step fits or when the retained instruments exactly identify the slopes.",
           "format": "double",
           "type": [
             "number",
@@ -75,7 +75,7 @@
           "type": "array"
         },
         "p_value": {
-          "description": "Upper-tail chi-square probability for Hansen's test.",
+          "description": "Upper-tail chi-square probability, present only when `hansen_j` is available.",
           "format": "double",
           "type": [
             "number",
@@ -115,7 +115,7 @@
           "type": "boolean"
         },
         "unavailable": {
-          "description": "Reason for withholding the overidentification test.",
+          "description": "Reason Hansen inference is absent for one-step or exactly identified estimates.",
           "type": [
             "string",
             "null"
@@ -148,7 +148,7 @@
     },
     "PanelVarModel": {
       "additionalProperties": false,
-      "description": "A candidate lag order and moment window.",
+      "description": "A candidate lag order and moment window.\n\nThe outcome lag count sets the common width of each series block. The\ninclusive instrument window determines the available level instruments for\nthe transformed equation. All distances count calendar periods.",
       "properties": {
         "lags": {
           "description": "Positive number of lags per endogenous series.",
@@ -157,7 +157,7 @@
           "type": "integer"
         },
         "max_lag": {
-          "description": "Deepest level instrument lag, inclusive.",
+          "description": "Last instrument lag, at least `min_lag` and supported by a consecutive run.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -197,7 +197,7 @@
           ]
         },
         "df": {
-          "description": "Total overidentifying restrictions across equations.",
+          "description": "Sum of overidentifying restrictions across equations, zero for exact identification.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -218,7 +218,7 @@
         },
         "model": {
           "$ref": "#/$defs/PanelVarModel",
-          "description": "Candidate specification in input order."
+          "description": "Lag and instrument window for this candidate score."
         },
         "objective": {
           "description": "Summed efficient criteria, null for one step. This is a selection\nobjective with correlated equations, without a joint chi-square claim.",
@@ -245,13 +245,13 @@
           "type": "string"
         },
         "df": {
-          "description": "Number of lag restrictions.",
+          "description": "Chi-square degrees of freedom, one restriction per fitted lag.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "p_value": {
-          "description": "Upper-tail chi-square probability when estimable.",
+          "description": "Upper-tail chi-square probability, absent whenever the statistic is unresolved.",
           "format": "double",
           "type": [
             "number",
@@ -259,7 +259,7 @@
           ]
         },
         "response": {
-          "description": "Label of the response equation.",
+          "description": "Series whose conditional equation contains the tested lag block.",
           "type": "string"
         },
         "statistic": {
@@ -280,10 +280,10 @@
     },
     "SerialMomentTest": {
       "additionalProperties": false,
-      "description": "Arellano–Bond serial dependence test on fitted first-difference residuals.",
+      "description": "Arellano–Bond serial dependence test on fitted first-difference residuals.\n\nThe pair count survives even when inference fails. A statistic needs\npairs from at least two issuers, residual variation and a resolved\nvariance after allowing for coefficient estimation.",
       "properties": {
         "p_value": {
-          "description": "Asymptotic two-sided normal probability.",
+          "description": "Two-sided normal probability, available exactly when `statistic` is present.",
           "format": "double",
           "type": [
             "number",
@@ -297,7 +297,7 @@
           "type": "integer"
         },
         "statistic": {
-          "description": "Signed normal statistic for zero autocorrelation.",
+          "description": "Signed normal statistic for zero autocorrelation, absent if support or variance fails.",
           "format": "double",
           "type": [
             "number",
@@ -1597,7 +1597,7 @@
       "type": "array"
     },
     "covariance": {
-      "description": "Level innovation covariance under serial independence, in squared units.",
+      "description": "Level innovation covariance in series order on both axes, estimated\nfrom differenced residuals under serial independence.",
       "items": {
         "items": {
           "format": "double",
@@ -1631,7 +1631,7 @@
       "type": "array"
     },
     "granger": {
-      "description": "Robust zero-lag-block tests for each ordered pair of distinct series.",
+      "description": "Joint tests that all lag coefficients vanish, by response then distinct predictor.",
       "items": {
         "$ref": "#/$defs/PanelVarWald"
       },

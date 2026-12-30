@@ -1,6 +1,11 @@
 //! Ordered validation and standardized Gaussian elastic-net paths.
 //! Coordinate updates follow Friedman, Hastie and Tibshirani (2010),
 //! <https://doi.org/10.18637/jss.v033.i01>. We leave y in original units.
+//!
+//! Use [`crate::folds()`] to inspect what was observable at each decision.
+//! [`crate::penalized()`] learns each candidate separately inside each training set
+//! before scoring it. [`crate::penalty_path()`] also supports assigned folds, adaptive
+//! penalties and information criteria.
 
 use crate::{
     Covariance, LinearFit, LinearSpec, SearchCriterion, check_names, check_workspace,
@@ -19,6 +24,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// A decision with predictors frozen at issuance and a subsequently measured outcome.
+///
+/// Use a common period grid for all entities. A revised value belongs to the release
+/// period of that revision. The caller supplies the vintage for each row.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FoldRow {
@@ -33,19 +41,26 @@ pub struct FoldRow {
 }
 
 /// Walk-forward schedule on one common integer period grid.
+///
+/// Only the training cutoff includes the embargo. Validation uses labels released
+/// through `as_of` even if the outcome was unavailable when the forecast was issued.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FoldsSpec {
-    /// Unsorted decision rows, one per entity and origin.
+    /// At least one decision row, in any order. Each entity and decision-period pair
+    /// must be unique. All returned indices refer to this order.
     pub rows: Vec<FoldRow>,
-    /// Distinct increasing periods. Each period is scored in its own validation fold.
+    /// Strictly increasing validation periods up to and including `as_of`. An empty list
+    /// skips validation.
     pub origins: Vec<i32>,
     /// Inclusive cutoff for scoring validation outcomes and fitting the final model.
     pub as_of: i32,
-    /// Number of calendar periods ending at each training cutoff. Omit to expand.
+    /// Positive number of grid periods ending at each training cutoff. `None` includes
+    /// the full available history.
     #[serde(default)]
     pub window: Option<u32>,
-    /// Number of embargo periods between training cutoff and validation, default zero.
+    /// Number of grid periods to embargo, default zero. Each training cutoff is `origin
+    /// - 1 - gap`. The final refit uses `as_of` without this embargo.
     #[serde(default)]
     pub gap: u32,
     /// Distinct issuers in the data reserved for external testing. Excluded from estimation and tuning.
@@ -54,6 +69,9 @@ pub struct FoldsSpec {
 }
 
 /// One fold of original zero-based row indices in source order.
+///
+/// Holdouts and rows older than the training window are omitted from these lists. Use
+/// the same indices to slice predictors and responses.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimeFold {
@@ -75,7 +93,8 @@ pub struct TimeFold {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FoldsFit {
-    /// Walk-forward partitions in chronological order.
+    /// One partition per requested origin in increasing date order. Empty for a
+    /// refit-only schedule.
     pub folds: Vec<TimeFold>,
     /// Final estimation rows inside the window ending at as_of, without a validation embargo.
     pub refit: Vec<usize>,
@@ -101,13 +120,50 @@ fn fold_space(spec: &FoldsSpec) -> usize {
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned integer periods, validation dates, training window, release
-///   cutoff and issuer holdouts. An empty origin list requests only the final partition.
+/// * `spec` - Build a [`crate::FoldsSpec`] on a common integer grid with one row per entity
+///   and decision period. Set `available` to the first usable release of the outcome vintage
+///   or use `None` while pending. Supply strictly increasing validation origins through
+///   `as_of`, or none for the final partition alone. The gap delays training eligibility.
+///   Holdout issuers never enter training or validation.
+///
+/// # Returns
+///
+/// A [`crate::FoldsFit`] with one partition per origin and separate final estimation and
+/// issuer holdout indices. Each list uses zero-based input positions, including when the
+/// rows arrived out of order. Inspect empty training and validation lists before
+/// fitting.
 ///
 /// # Errors
 ///
 /// Rejects ambiguous entity-period keys, inconsistent release dates, invalid
 /// windows or cutoffs and excessive workspace. Empty partitions remain visible.
+///
+/// # References
+///
+/// * Hyndman and Athanasopoulos (2021), [Forecasting: Principles and Practice, 3rd
+///   ed.](https://otexts.com/fpp3/). Econ adds explicit release cutoffs, an embargo and issuer
+///   holdouts to rolling-origin validation.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{folds, FoldRow, FoldsSpec};
+///
+/// let partitions = folds(&FoldsSpec {
+///     rows: vec![
+///         FoldRow { entity: "A".into(), period: 1, through: 1, available: Some(1) },
+///         FoldRow { entity: "A".into(), period: 2, through: 3, available: Some(4) },
+///         FoldRow { entity: "A".into(), period: 3, through: 4, available: Some(4) },
+///     ],
+///     origins: vec![3], as_of: 4, window: None, gap: 0, holdouts: vec![],
+/// })?;
+/// let fold = &partitions.folds[0];
+/// assert_eq!(fold.training, [0]);
+/// assert_eq!(fold.purged, [1]);
+/// assert_eq!(fold.validation, [2]);
+/// assert_eq!(partitions.refit, [0, 1, 2]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn folds(spec: &FoldsSpec) -> Result<FoldsFit> {
     let n = spec.rows.len();
     check_workspace(fold_space(spec))?;
@@ -196,6 +252,9 @@ pub fn folds(spec: &FoldsSpec) -> Result<FoldsFit> {
 }
 
 /// Gaussian penalized regression using a descending penalty path.
+///
+/// Rows in `x`, `y` and `splits.rows` must match, including holdouts and pending
+/// outcomes. Include at least one slope. The estimator supplies the constant.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PenalizedSpec {
@@ -203,15 +262,20 @@ pub struct PenalizedSpec {
     pub splits: FoldsSpec,
     /// Predictor labels in column order, excluding the fitted constant.
     pub names: Vec<String>,
-    /// Decision-time predictors, one row per split record, null for missing values.
+    /// Predictors available at each decision, one row per split record in `names` order.
+    /// Use finite original units and represent missing cells with `None`.
     pub x: Vec<Vec<Option<f64>>>,
-    /// Label for each row in response units. Pending labels can be null.
+    /// One response per split record in the original outcome units. Every row used for
+    /// training, validation or final fitting needs a finite value. Other outcomes may be
+    /// missing.
     pub y: Vec<Option<f64>>,
     /// Penalty mixture. Zero gives ridge, one gives lasso, intermediate values give elastic net.
     pub alpha: f64,
     /// Strictly decreasing positive penalties on standardized slopes, with unscaled responses.
     pub lambdas: Vec<f64>,
-    /// Fill missing predictors with each training sample's column means. Defaults to false.
+    /// Fill missing predictors from observed training-column means. Each training column
+    /// needs at least one observed value. Defaults to false, requiring complete
+    /// predictors on the rows used.
     #[serde(default)]
     pub impute: bool,
 }
@@ -246,7 +310,8 @@ pub struct PenaltyCandidate {
     pub kkt_error: f64,
     /// Coordinate sweeps to convergence, warm-started along the path.
     pub iterations: usize,
-    /// Mean squared error for each validation date or explicit fold, in squared response units.
+    /// One validation MSE per origin or sorted explicit label, in squared response
+    /// units. Empty for a path fitted without validation.
     pub fold_mse: Vec<f64>,
     /// Equal-fold average validation error. Absent without validation.
     pub validation_mse: Option<f64>,
@@ -270,7 +335,8 @@ pub struct PenalizedFit {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PredictPenalizedSpec {
-    /// Selected model produced by penalized.
+    /// Selected model from `PenalizedFit.model`, including its fitted intercept and any
+    /// training means.
     pub model: PenaltyModel,
     /// New predictor labels in exactly the training order.
     pub names: Vec<String>,
@@ -310,10 +376,22 @@ fn predict_row(
 
 /// Predict conditional means in the original units from a selected penalized fit.
 ///
+/// The example in [`crate::penalized()`] uses one fitted model to predict
+/// both a complete row and a row with a missing predictor.
+///
 /// # Arguments
 ///
-/// * `spec` - Selected model and named new rows in training column order.
-///   Only a model fitted with imputation accepts missing predictor cells.
+/// * `spec` - Use [`crate::PredictPenalizedSpec`] with the selected model from
+///   [`crate::penalized()`] or [`crate::penalty_path()`]. Supply one or more rows in
+///   original predictor units, with labels in the exact fitted order. Exclude the fitted
+///   intercept. Missing entries require the training means stored by an imputation-enabled
+///   fit.
+///
+/// # Returns
+///
+/// One conditional mean in response units per input row, in supplied order. Missing
+/// cells use the saved training means when present. Prediction leaves those means
+/// unchanged.
 ///
 /// # Errors
 ///
@@ -614,15 +692,58 @@ fn path_on_rows(
 ///
 /// # Arguments
 ///
-/// * `spec` - Frozen rows, label release schedule and descending penalties.
-///   Give validation origins for a path or omit origins for a single fixed penalty.
-///   Each training set needs at least two labels and each validation date needs
-///   at least one matured outcome. Equal-date MSE selects the penalty.
+/// * `spec` - In [`crate::PenalizedSpec`], align each predictor row and response with the
+///   corresponding decision and release record. Set `alpha` in `[0, 1]` and supply strictly
+///   decreasing positive penalties. A single fixed penalty needs no validation origins. For
+///   tuning, each training set needs at least two outcomes and every validation date needs a
+///   released outcome. Selection gives equal weight to each date’s MSE.
+///
+/// # Returns
+///
+/// A [`crate::PenalizedFit`] with validation errors and final-window estimates in
+/// decreasing penalty order. `selected` indexes the winning candidate. Pass `model` to
+/// [`crate::predict_penalized()`] for new rows.
 ///
 /// # Errors
 ///
 /// Rejects invalid dimensions, labels, missing inputs, empty partitions,
 /// nonpositive penalties, nonconvergence and nonfinite calculations.
+///
+/// # References
+///
+/// * Friedman, Hastie and Tibshirani (2010), [Regularization Paths for Generalized Linear
+///   Models via Coordinate Descent](https://doi.org/10.18637/jss.v033.i01). The Gaussian path
+///   standardizes predictors within each training sample and keeps the response in its original
+///   units.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     FoldRow, FoldsSpec, PenalizedSpec, PredictPenalizedSpec, penalized, predict_penalized,
+/// };
+///
+/// let splits = FoldsSpec {
+///     rows: vec![
+///         FoldRow { entity: "A".into(), period: 1, through: 1, available: Some(1) },
+///         FoldRow { entity: "A".into(), period: 2, through: 2, available: Some(2) },
+///         FoldRow { entity: "A".into(), period: 3, through: 3, available: Some(3) },
+///     ],
+///     origins: vec![], as_of: 3, window: None, gap: 0, holdouts: vec![],
+/// };
+/// let fit = penalized(&PenalizedSpec {
+///     splits, names: vec!["orders".into()],
+///     x: vec![vec![Some(1.)], vec![Some(2.)], vec![Some(3.)]],
+///     y: vec![Some(3.), Some(4.), Some(6.)],
+///     alpha: 0., lambdas: vec![0.1], impute: true,
+/// })?;
+/// assert_eq!(fit.path[0].validation_mse, None);
+/// let prediction = predict_penalized(&PredictPenalizedSpec {
+///     model: fit.model, names: vec!["orders".into()], x: vec![vec![Some(4.)], vec![None]],
+/// })?;
+/// assert_eq!(prediction.mean.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
     Ok(run_path(spec, None)?.fit)
 }
@@ -640,27 +761,37 @@ pub struct AdaptivePenalty {
 }
 
 /// Selection and refit options for a standardized Gaussian penalty path.
+///
+/// Use `fold_ids` only for exchangeable samples. Supplying a criterion gives it
+/// precedence over validation MSE even when fold errors are reported.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PenaltyPathSpec {
     /// Frozen decision rows, aligned responses, optional imputation, penalty mixture and decreasing grid.
     pub data: PenalizedSpec,
-    /// Exchangeable-data fold labels aligned with all rows. Only final estimation rows
-    /// participate. Mutually exclusive with ordered validation origins or an embargo.
+    /// One integer label per input row, with at least two distinct labels among refit
+    /// rows. Each label is held out in turn. Requires empty origins and zero gap. `None`
+    /// uses the dated partitions.
     #[serde(default)]
     pub fold_ids: Option<Vec<i32>>,
-    /// Select by training information score instead of equal-fold validation MSE.
+    /// Optional training information score. If absent, use equal-fold MSE or a single
+    /// fixed penalty when no validation folds exist.
     #[serde(default)]
     pub criterion: Option<SearchCriterion>,
     /// Optional adaptive weighting of the L1 component. Requires positive alpha.
     #[serde(default)]
     pub adaptive: Option<AdaptivePenalty>,
-    /// Refit a strict OLS model on selected slopes, default false.
+    /// Also refit classical OLS with the selected nonzero slopes and a constant on the
+    /// final training rows. Requires full rank and positive residual degrees of freedom.
+    /// Defaults to false.
     #[serde(default)]
     pub post_ols: bool,
 }
 
 /// Path results and optional post-selection inference.
+///
+/// Use `fit.model` for penalized prediction. A requested OLS refit is a separate model
+/// on the active predictors and can have different coefficients.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PenaltyPathFit {
@@ -689,14 +820,30 @@ pub struct PenaltyPathFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Named observation rows, decreasing lambda grid, mixture alpha,
-///   optional adaptive pilot, validation schedule and selection rule. Without
-///   validation or an information criterion, supply one fixed penalty.
+/// * `spec` - Start [`crate::PenaltyPathSpec`] with the aligned sample and descending
+///   positive grid in [`crate::PenalizedSpec`]. Use dated origins or assign at least two
+///   explicit fold labels among refit rows. Explicit folds require no embargo or origins. A
+///   requested information criterion takes priority over validation MSE. Without either
+///   selection method supply one penalty. Adaptive weighting requires positive `alpha`.
+///   Request `post_ols` for a separate refit on nonzero slopes.
+///
+/// # Returns
+///
+/// A [`crate::PenaltyPathFit`] containing the selected penalized model and its full
+/// path. Match each candidate’s `fold_mse` to `fold_labels`. Scores, pilot weights and
+/// classical post-selection inference appear only when requested.
 ///
 /// # Errors
 ///
 /// Rejects malformed grids, invalid or undersized training partitions, empty
 /// validation sets, failed convergence, undefined scores or singular OLS refits.
+///
+/// # References
+///
+/// * Zou (2006), [The Adaptive Lasso and Its Oracle
+///   Properties](https://doi.org/10.1198/016214506000000735). The adaptive option estimates a
+///   ridge pilot within each training partition and floors the absolute slopes before
+///   inversion.
 pub fn penalty_path(spec: &PenaltyPathSpec) -> Result<PenaltyPathFit> {
     run_path(&spec.data, Some(spec))
 }
@@ -757,6 +904,9 @@ fn squared_errors(
         .collect()
 }
 
+/// Keep the final path for prediction. For each validation fold, recompute the
+/// preprocessing and the full path on its training rows, then transfer only the
+/// held-out error to the matching penalty on the final path.
 fn run_path(spec: &PenalizedSpec, options: Option<&PenaltyPathSpec>) -> Result<PenaltyPathFit> {
     let criterion = options.and_then(|o| o.criterion);
     let adaptive = options.and_then(|o| o.adaptive);

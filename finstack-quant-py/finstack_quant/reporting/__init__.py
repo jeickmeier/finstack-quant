@@ -18,7 +18,7 @@ True
 True
 """
 
-from . import accessors, plots, tables
+from . import accessors, credit, plots, tables
 from ._sweeps import (
     CdsOptionSmile,
     CdsSpreadCurve,
@@ -54,6 +54,7 @@ __all__ = [
     "PriceYield",
     "TrancheLosses",
     "accessors",
+    "credit",
     "plots",
     "tables",
 ]

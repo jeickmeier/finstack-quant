@@ -1,4 +1,7 @@
 //! Prior calibration and preflight of the complete simulation budget.
+//!
+//! Budget every proposed step, including burn-in and discarded unstable
+//! candidates. Calibration runs once on training data before chain simulation.
 use super::{
     law::{Law, invalid, validate, validate_prior},
     model::*,
@@ -230,12 +233,57 @@ fn mode_fit(
 ///
 /// # Arguments
 ///
-/// * `spec` - Consecutive finite training rows by date and series, positive VAR
-///   lag order and horizon, prior and optional calibration, sampler, unsigned
-///   seed and chain schedule. Request at least two candidates per chain.
-///   Optional identification uses zero-based innovation dates and, for
-///   rotations, one admissible impact per draw with the rotation seed
-///   incremented by the zero-based candidate number modulo 2³².
+/// * `spec` - [`crate::BayesianVarSpec`] defines a consecutive training sample,
+///   the prior and the posterior simulation. Flatten finite rows of `x` by
+///   date then series, including the initial p lag rows. Leave at least one
+///   row beyond those lags and use a positive forecast horizon. Choose a
+///   proper prior for short samples or meet the full-rank requirements of
+///   [`crate::BayesianVarPrior`]. Independent Minnesota coefficients require
+///   Gibbs sampling with fixed hyperparameters. Set a positive chain count
+///   and thinning interval, with at least two candidates per chain. Optional
+///   identification uses zero-based innovation dates and, for rotations,
+///   one admissible impact per draw with the rotation seed incremented by
+///   the zero-based candidate number modulo 2³².
+///
+/// # Returns
+///
+/// [`crate::BayesianVarFit`] separates unrestricted analytic moments, when
+/// available, from empirical summaries pooled over selected draws. Chain
+/// diagnostics include candidates removed by stability selection. Predictive
+/// summaries include future shocks. With identification, structural paths
+/// use the same parameter draws, including their historical innovations.
+///
+/// # References
+///
+/// Giannone, Lenza and Primiceri (2015), [Prior Selection for Vector Autoregressions](https://doi.org/10.1162/REST_a_00483),
+/// motivate joint shrinkage calibration. Here the mode uses lognormal
+/// hyperpriors and simulation conditions on the selected hyperparameters.
+///
+/// # Examples
+///
+/// Use a diffuse prior for a full-rank design and request recursive
+/// identification on each draw. Summary-only storage keeps the responses.
+///
+/// ```
+/// use finstack_quant_econ::{
+///     BayesianVarPrior, BayesianVarSampler, BayesianVarSpec,
+///     IdentificationMethod, VarSpec, bayesian_var,
+/// };
+///
+/// let fit = bayesian_var(&BayesianVarSpec {
+///     model: VarSpec { names: vec!["growth".into()], lags: 1, intercept: false, horizon: 2 },
+///     x: vec![1., 1., 0., 0., 1.],
+///     prior: BayesianVarPrior::Diffuse, calibration: None,
+///     sampler: BayesianVarSampler::Direct,
+///     seed: 314, draws: 8, chains: 1, burn_in: 0, thin: 1,
+///     retain_draws: false, stable_only: false,
+///     identification: Some(IdentificationMethod::Cholesky),
+/// })?;
+/// assert_eq!(fit.chain_counts, [8]);
+/// assert!(fit.structural.is_some());
+/// assert!(fit.draws.is_empty());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///

@@ -61,7 +61,7 @@
           "type": "array"
         },
         "iterations": {
-          "description": "Accepted Newton steps.",
+          "description": "Accepted Newton updates before the standardized residual reached tolerance.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -72,7 +72,7 @@
           "type": "number"
         },
         "nodes": {
-          "description": "Ordered asset quadrature nodes.",
+          "description": "Asset levels in increasing order, eight nodes per integration panel.",
           "items": {
             "format": "double",
             "type": "number"
@@ -96,7 +96,7 @@
           "type": "array"
         },
         "residual": {
-          "description": "Largest absolute standardized moment error.",
+          "description": "Largest absolute standardized moment error across all fitted orders.",
           "format": "double",
           "type": "number"
         }
@@ -149,7 +149,7 @@
           "type": "array"
         },
         "iterations": {
-          "description": "Accepted Newton steps.",
+          "description": "Accepted Newton updates before the standardized residual reached tolerance.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -164,7 +164,7 @@
           "type": "string"
         },
         "nodes": {
-          "description": "Ordered asset quadrature nodes.",
+          "description": "Asset levels in increasing order, eight nodes per integration panel.",
           "items": {
             "format": "double",
             "type": "number"
@@ -188,7 +188,7 @@
           "type": "array"
         },
         "residual": {
-          "description": "Largest absolute standardized moment error.",
+          "description": "Largest absolute standardized moment error across all fitted orders.",
           "format": "double",
           "type": "number"
         }
@@ -229,7 +229,7 @@
           "type": "array"
         },
         "densities": {
-          "description": "Conditional smooth stationary wealth densities by income, when requested.",
+          "description": "Smooth stationary densities in income order, empty when moments are omitted.",
           "items": {
             "$ref": "#/$defs/WealthDensity"
           },

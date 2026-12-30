@@ -1,4 +1,6 @@
-//! Two-variable triangular system with two dated innovations.
+//! Structural shock example for a triangular system with two dated innovations. Output
+//! precedes prices in both the model names and innovation columns.
+
 pub(super) fn shocks() -> crate::ShockSpec {
     crate::ShockSpec {
         spec: crate::VarSpec {

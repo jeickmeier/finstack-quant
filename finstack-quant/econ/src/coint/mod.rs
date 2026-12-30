@@ -1,4 +1,10 @@
 //! Cointegrating regressions and residual, break and panel tests.
+//!
+//! Use [`crate::cointegrating_regression()`] for long-run estimates,
+//! [`crate::residual_cointegration()`] for diagnostic tests and
+//! [`crate::panel_cointegration()`] for balanced units. The null differs across
+//! diagnostics. Read the reported calibration and tail before interpreting a probability.
+
 mod common;
 mod estimation;
 mod panel;

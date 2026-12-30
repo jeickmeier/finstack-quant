@@ -22,7 +22,7 @@
           "type": "string"
         },
         "period": {
-          "description": "Fiscal quarter being measured.",
+          "description": "Fiscal quarter ordinal, increasing by one per quarter regardless of filing gaps.",
           "format": "int32",
           "type": "integer"
         },
@@ -91,7 +91,7 @@
       "type": "integer"
     },
     "entity": {
-      "description": "Entity to select, matched exactly.",
+      "description": "Nonblank entity key matched exactly against each release.",
       "type": "string"
     },
     "last": {

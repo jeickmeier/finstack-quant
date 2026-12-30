@@ -1,4 +1,5 @@
-//! Local level fitted from a scalar observation stream.
+//! Local level example with a scalar measurement stream. The state starts at mean zero with
+//! unit variance and the forecast extends two steps past the observations.
 
 pub(super) fn components() -> crate::ComponentsSpec {
     crate::ComponentsSpec {

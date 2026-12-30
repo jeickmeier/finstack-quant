@@ -1,7 +1,7 @@
 {
   "$defs": {
     "MomentWeighting": {
-      "description": "Weight applied to the mean discrepancy vector.",
+      "description": "Weight applied to the mean discrepancy vector.\n\nThe identity and supplied choices fix the weight independently of the sample. The\nremaining choices estimate the inverse long-run covariance and can support the\noveridentification test.",
       "oneOf": [
         {
           "const": "identity",
@@ -37,7 +37,7 @@
     },
     "ParameterBound": {
       "additionalProperties": false,
-      "description": "Open interval for one parameter, in model units.",
+      "description": "Open interval for one parameter, in model units.\n\nUse finite endpoints where specified and place the initial value strictly inside the\ninterval. Omit both endpoints to leave this parameter unconstrained.",
       "properties": {
         "lower": {
           "description": "Strict lower limit, omitted for no lower limit.",
@@ -95,7 +95,7 @@
   "properties": {
     "bandwidth": {
       "default": 0,
-      "description": "Number of positive Bartlett lags, zero by default for independent observations.",
+      "description": "Number of positive Bartlett lags, strictly below `n`. Zero uses only\ncontemporaneous products.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -116,7 +116,7 @@
       "type": "boolean"
     },
     "initial": {
-      "description": "Finite starting coefficients strictly inside any bounds.",
+      "description": "One finite starting coefficient per parameter in model units, strictly inside its\nbounds. Optimal weighting uses this vector as the consistent pilot.",
       "items": {
         "format": "double",
         "type": "number"
@@ -131,7 +131,7 @@
       "type": "array"
     },
     "observed": {
-      "description": "Finite observed contributions, one row per consecutive period, oldest first.",
+      "description": "An `n` by `q` matrix of finite contributions in `moments` order, one row per\nconsecutive period, oldest first. Limit the matrix to one million entries.",
       "items": {
         "items": {
           "format": "double",
@@ -149,7 +149,7 @@
       "type": "array"
     },
     "weight": {
-      "description": "Square symmetric positive definite matrix, required only for supplied weighting.",
+      "description": "Symmetric positive definite `q` by `q` matrix in moment order. Supply only for\n`MomentWeighting::Supplied`, which requires it.",
       "items": {
         "items": {
           "format": "double",

@@ -1,4 +1,10 @@
 //! Read a pinned input-output document from a file or an annual OECD CSV directory.
+//!
+//! Run `io_import REQUEST.json FILE_OR_DIRECTORY [--inspect]` with an
+//! `IoReadSpec` containing empty `bytes` and a SHA-256 pin for the entire file.
+//! Inspection returns signed flows and margin discrepancies. The default
+//! checks the accounts and emits both regional and national views as JSON.
+//! See `examples/README.md` for a synthetic CSV and both commands.
 
 use finstack_quant_econ::{IoFormat, IoLayout, IoReadSpec, inspect_io, read_io};
 use std::{

@@ -1,3 +1,5 @@
+//! Regression report checks preserve column order across selections and retain missing
+//! inference for exact fits.
 //! Independent R, matrix and hand controls in tests/golden/reporting.md.
 #[path = "report_presentation.rs"]
 mod report_presentation;

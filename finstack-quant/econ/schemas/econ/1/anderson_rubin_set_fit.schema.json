@@ -36,7 +36,7 @@
       "type": "object"
     },
     "Covariance": {
-      "description": "Sampling covariance of the coefficient vector.",
+      "description": "Sampling covariance of the coefficient vector.\n\nChoose the independent, serial or clustered score model before fitting. Only the\nclustered estimators accept group arrays. HAC matches observed lags using the period\nordinals supplied to [`crate::LinearSpec`].\n\n# References\n\n* White (1980), [A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct\n  Test for Heteroskedasticity](https://doi.org/10.2307/1912934). The HC0 estimator uses\n  unadjusted influence products.\n* Newey and West (1987), [A Simple, Positive Semi-Definite, Heteroskedasticity and\n  Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). Bartlett\n  HAC is one of the available kernels.\n* Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust\n  Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). For\n  cluster tests the smallest marginal cluster count determines the reference degrees of\n  freedom.",
       "oneOf": [
         {
           "const": "classical",
@@ -225,7 +225,7 @@
           "type": "integer"
         },
         "entities": {
-          "description": "Number of retained entities.",
+          "description": "Distinct entity count after recursive singleton removal.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -266,7 +266,7 @@
           "type": "array"
         },
         "time_effects": {
-          "description": "Whether date indicators were absorbed.",
+          "description": "True if date indicators contributed to the within transformation.",
           "type": "boolean"
         }
       },
@@ -385,7 +385,7 @@
       "description": "Sampling covariance used for every candidate."
     },
     "level": {
-      "description": "Nominal coverage probability.",
+      "description": "Nominal two-sided coverage as a fraction strictly between zero and one.",
       "format": "double",
       "type": "number"
     },
@@ -398,10 +398,10 @@
           "type": "null"
         }
       ],
-      "description": "Fixed-effect absorption and singleton diagnostics for panels."
+      "description": "Fixed-effect absorption and singleton diagnostics, absent for cross sections."
     },
     "rows": {
-      "description": "Retained zero-based original row indices.",
+      "description": "Zero-based original row indices retained for every tested coefficient.",
       "items": {
         "format": "uint",
         "minimum": 0,

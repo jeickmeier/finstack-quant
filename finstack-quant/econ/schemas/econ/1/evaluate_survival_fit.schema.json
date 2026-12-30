@@ -21,7 +21,7 @@
   ],
   "properties": {
     "auc": {
-      "description": "Weighted concordance of cases versus all known controls, half credit for ties.",
+      "description": "Weighted concordance, with half credit for ties. Requires supported\nfollow-up, target exits and controls. Otherwise absent.",
       "format": "double",
       "type": [
         "number",
@@ -29,7 +29,7 @@
       ]
     },
     "auc_se": {
-      "description": "Delete-issuer jackknife standard error of concordance.",
+      "description": "Delete-issuer jackknife standard error of concordance, absent if any\ndeletion loses a class or jackknife variation is zero.",
       "format": "double",
       "type": [
         "number",
@@ -37,7 +37,7 @@
       ]
     },
     "brier": {
-      "description": "Mean squared error adjusted for right censoring.",
+      "description": "Mean squared probability error adjusted for censoring, absent when `observed` is absent.",
       "format": "double",
       "type": [
         "number",
@@ -45,7 +45,7 @@
       ]
     },
     "brier_se": {
-      "description": "Delete-issuer jackknife standard error of the Brier score.",
+      "description": "Delete-issuer jackknife standard error of the Brier score. Can remain\navailable without both outcome classes, unlike `auc_se`.",
       "format": "double",
       "type": [
         "number",
@@ -65,7 +65,7 @@
       "type": "integer"
     },
     "expected": {
-      "description": "Mean forecast probability across the mature sample.",
+      "description": "Mean forecast probability across mature records, absent when `count` is zero.",
       "format": "double",
       "type": [
         "number",
@@ -79,7 +79,7 @@
       "type": "integer"
     },
     "observed": {
-      "description": "Estimated cumulative incidence of the target.",
+      "description": "Target cumulative incidence, absent without mature records or follow-up support.",
       "format": "double",
       "type": [
         "number",

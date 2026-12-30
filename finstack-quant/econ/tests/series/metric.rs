@@ -1,3 +1,6 @@
+//! Metric bootstrap checks use centered draws and synchronized blocks for paired samples.
+//! An undefined draw must fail the run without resampling.
+
 use finstack_quant_core::{
     Error,
     math::{

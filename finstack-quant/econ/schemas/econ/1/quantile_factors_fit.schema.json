@@ -11,7 +11,7 @@
           "type": "integer"
         },
         "expected_shortfall": {
-          "description": "Average quantile from zero through alpha with constant lower extrapolation.",
+          "description": "Average quantile from zero through alpha with constant lower extrapolation.\nAbsent when raw quantiles cross and rearrangement is disabled.",
           "format": "double",
           "type": [
             "number",
@@ -30,7 +30,7 @@
           "type": "array"
         },
         "forecast": {
-          "description": "Possibly rearranged out-of-sample forecast.",
+          "description": "Forecast in probability order, sorted by value if rearrangement was requested.",
           "items": {
             "format": "double",
             "type": "number"
@@ -159,7 +159,7 @@
           "type": "boolean"
         },
         "factor_errors": {
-          "description": "Score standard errors conditional on the loadings, by date then factor.",
+          "description": "Score standard errors conditional on loadings, by date then factor.\nAbsent for dates whose conditional covariance is unresolved.",
           "items": {
             "items": {
               "format": "double",
@@ -195,7 +195,7 @@
           "type": "array"
         },
         "loading_errors": {
-          "description": "Loading standard errors conditional on the scores, by series then factor.",
+          "description": "Loading standard errors conditional on scores, by series then factor.\nAbsent for a series whose conditional covariance is unresolved.",
           "items": {
             "items": {
               "format": "double",
@@ -220,7 +220,7 @@
           "type": "array"
         },
         "probability": {
-          "description": "Conditional quantile probability.",
+          "description": "Requested probability in (0, 1) for this decomposition.",
           "format": "double",
           "type": "number"
         },
@@ -428,7 +428,7 @@
       "type": "integer"
     },
     "fits": {
-      "description": "Estimated decompositions in probability order.",
+      "description": "One decomposition for each requested probability, in increasing order.",
       "items": {
         "$ref": "#/$defs/QuantileFactorSlice"
       },
@@ -443,7 +443,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional distributional prediction."
+      "description": "Direct target forecasts and tail estimates, absent without growth settings."
     },
     "losses": {
       "description": "Mean check losses, without smoothing, in quantile order.",
@@ -454,13 +454,13 @@
       "type": "array"
     },
     "n_obs": {
-      "description": "Number of training dates.",
+      "description": "Number of complete panel dates entering the factor regression.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "names": {
-      "description": "Series labels in panel order.",
+      "description": "Series labels shared by loading rows and fitted measurement columns.",
       "items": {
         "type": "string"
       },

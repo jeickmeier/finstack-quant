@@ -1,11 +1,16 @@
 //! Native HDF5 transport for the Quant study embedded in a Julia exchange.
+//!
+//! Only the contiguous byte dataset crosses the boundary. Reject external
+//! storage, chunking and filters before extracting the embedded study.
+
 use super::format::{Directory, MAX_BYTES, invalid};
 use finstack_quant_core::Result;
 use hdf5_pure::{ContiguousStorage, Datatype, File, FileBuilder, Layout};
 
 /// A Quant study at `/quant/fqs1` in a Julia JLD2 or ordinary HDF5 file.
 ///
-/// The exchange value is one unfiltered, contiguous vector of unsigned bytes.
+/// Available only on non-`wasm32` targets. The exchange value is one
+/// unfiltered, contiguous vector of unsigned bytes.
 /// A Julia host can add its own model alongside this vector. Quant neither
 /// reconstructs Julia objects nor establishes that neighboring datasets agree
 /// with the Quant records. A host exchanging both must verify their agreement.
@@ -27,8 +32,15 @@ impl StudyContainer {
     ///
     /// # Arguments
     ///
-    /// * `fqs1` - Packed Quant archive of at most 16 MiB. Internal FQS1
-    ///   compression and every input byte are retained unchanged.
+    /// * `fqs1` - Borrow the complete [`crate::StudyArchiveFit::bytes`] returned
+    ///   by packing, up to 16 MiB. The directory and stored hashes must be
+    ///   valid for this crate version. The encoder copies the archive into
+    ///   the HDF5 dataset without changing its internal compression.
+    ///
+    /// # Returns
+    ///
+    /// Owned HDF5 bytes with exactly one dataset, `/quant/fqs1`. The
+    /// embedded archive must match this crate's exact version.
     ///
     /// # Errors
     ///
@@ -46,9 +58,17 @@ impl StudyContainer {
     ///
     /// # Arguments
     ///
-    /// * `file` - Complete owned JLD2 or HDF5 image, at most 32 MiB.
-    ///   Bound the input before allocating it. The `/quant/fqs1` dataset must
-    ///   be a nonempty in-file UInt8 vector of at most 16 MiB.
+    /// * `file` - Pass ownership of a complete JLD2 or HDF5 image, at most
+    ///   32 MiB including any adjacent Julia data. Bound the input before
+    ///   allocating it. The `/quant/fqs1` dataset must be a nonempty,
+    ///   contiguous, unfiltered vector of unsigned bytes stored in this
+    ///   file and no larger than 16 MiB. Other datasets are ignored.
+    ///
+    /// # Returns
+    ///
+    /// Owned FQS1 bytes for [`crate::study_archive()`], with the directory
+    /// and stored checksums verified against this crate's version. Individual
+    /// records still require replay to validate their expanded contents.
     ///
     /// # Errors
     ///

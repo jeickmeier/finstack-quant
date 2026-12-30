@@ -2,7 +2,7 @@
   "$defs": {
     "FinalUse": {
       "additionalProperties": false,
-      "description": "A final-use column, distinct from intermediate purchases.",
+      "description": "A final-use column keyed by destination and category. Categories can recur across regions.",
       "properties": {
         "category": {
           "description": "Use within that destination, such as household consumption.",
@@ -21,22 +21,22 @@
     },
     "IoMetadata": {
       "additionalProperties": false,
-      "description": "Descriptive information about one national table.",
+      "description": "Provenance and valuation of national or multi-region accounts.\nEvery text field must contain at least one non-whitespace character.",
       "properties": {
         "final_demand_label": {
-          "description": "Name of the final-use aggregate.",
+          "description": "Source label for the total sales to final users.",
           "type": "string"
         },
         "primary_input_label": {
-          "description": "Name of the value-added aggregate.",
+          "description": "Source label for the primary costs outside the intermediate matrix.",
           "type": "string"
         },
         "region": {
-          "description": "Economy or geographical area covered.",
+          "description": "Geographical coverage, matched exactly when comparing periods.",
           "type": "string"
         },
         "source": {
-          "description": "Provider and vintage identifier.",
+          "description": "Source and release of the accounts, retained for provenance.",
           "type": "string"
         },
         "unit": {
@@ -48,7 +48,7 @@
           "type": "string"
         },
         "year": {
-          "description": "Reference calendar year.",
+          "description": "Calendar year of the reported transactions, independent of publication date.",
           "format": "int32",
           "type": "integer"
         }
@@ -73,7 +73,7 @@
           "type": "string"
         },
         "region": {
-          "description": "Producing economy or subnational area.",
+          "description": "Producing region. The pair of region and industry must be unique.",
           "type": "string"
         }
       },
@@ -85,7 +85,7 @@
     },
     "RegionalTable": {
       "additionalProperties": false,
-      "description": "Multi-region transactions and final uses in a single monetary unit and valuation basis.",
+      "description": "Multi-region transactions and final uses in a single monetary unit and valuation basis.\nWith n producer pairs and m final uses, supply n × n intermediate flows\nand n × m final sales. Labels must be nonempty and free of surrounding\nwhitespace. Every destination must also occur as a producer region.",
       "properties": {
         "demand": {
           "description": "Final sales by supplier row and final-use column.",

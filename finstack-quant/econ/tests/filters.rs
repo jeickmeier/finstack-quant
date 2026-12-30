@@ -1,4 +1,7 @@
-// Independent offline references, conditioning and tolerances in golden/filters.md.
+//! Time-series filter checks cover target dating, endpoint loss and the distinction between
+//! filtered and smoothed states.
+//! Independent offline references, conditioning and tolerances in golden/filters.md.
+
 use finstack_quant_core::Error;
 use finstack_quant_econ::{
     AdfRegression, AdfSpec, BaxterKingSpec, BeveridgeNelsonSpec, BoostedHpSpec,

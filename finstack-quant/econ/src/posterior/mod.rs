@@ -1,4 +1,9 @@
 //! Conditional latent paths and stochastic volatility.
+//!
+//! Use [`crate::simulation_smoother()`] for conditional Gaussian paths with
+//! known parameters and [`crate::stochastic_volatility()`] for latent log
+//! variance with parameter uncertainty. Both use equal-length chains
+//! and [`crate::DrawSummary`] diagnostics.
 mod draws;
 mod mixture;
 mod smoother;

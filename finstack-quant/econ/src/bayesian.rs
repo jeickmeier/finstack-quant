@@ -25,6 +25,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Consecutive training observations and a proper conjugate prior for a Bayesian VAR.
+///
+/// Use [`crate::bvar()`] for a conjugate shrinkage forecast with optional
+/// holdout scoring. Use [`crate::bayesian_var()`] to impose structural
+/// identification on each draw or specify a different parameter prior.
+/// Keep every series on the same time grid and use only information
+/// available at training close when setting prior means and scales.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BvarSpec {
@@ -34,11 +40,13 @@ pub struct BvarSpec {
     pub x: Vec<f64>,
     /// First own-lag prior coefficient per series, commonly one for levels or zero for growth. Other means are zero.
     pub own_lag: Vec<f64>,
-    /// Positive shrinkage scales. Maximize training log evidence, selecting the first maximizer.
+    /// Nonempty grid of positive prior SD multipliers. Smaller values tighten shrinkage.
+    /// The first maximizer of training log evidence wins.
     pub tightness: Vec<f64>,
-    /// Nonnegative exponent on lag number in prior standard deviation decay.
+    /// Nonnegative exponent on lag number in prior SD decay. Zero gives every lag equal weight.
     pub decay: f64,
-    /// Positive prior innovation standard deviations in series units. Omit to estimate training AR(1) residual RMS with intercept.
+    /// One positive innovation standard deviation per series in input units. Omit to estimate
+    /// each training AR(1) residual RMS with intercept. A degenerate estimate is an error.
     #[serde(default)]
     pub scales: Option<Vec<f64>>,
     /// Seed for independent parameter and future innovation streams.
@@ -54,6 +62,10 @@ pub struct BvarSpec {
 }
 
 /// One independent posterior parameter draw and a trajectory conditional on it.
+///
+/// All paths have H rows and k columns, with H and k taken from
+/// the model in [`crate::BvarFit`]. Pair forecasts and innovations from the same
+/// draw to retain their dependence on the simulated coefficients.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BvarDraw {
@@ -70,6 +82,11 @@ pub struct BvarDraw {
 }
 
 /// Posterior moments, training evidence and pointwise predictive summaries in original units.
+///
+/// The coefficient and covariance estimates are analytic posterior means.
+/// The predictive paths average simulated systems, including unstable draws.
+/// Read `forecast_unavailable` before relying on a mean at distant horizons.
+/// Quantiles remain pointwise across paths even when a mean is undefined.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BvarFit {
@@ -105,9 +122,9 @@ pub struct BvarFit {
     pub p50: Vec<f64>,
     /// Pointwise simulated predictive ninetieth percentiles, flattened by horizon then series.
     pub p90: Vec<f64>,
-    /// Joint log predictive density of the entire supplied holdout conditional on training. Higher is better.
+    /// Joint log predictive density of the entire holdout conditional on training. Higher is better. Absent without actuals.
     pub log_score: Option<f64>,
-    /// Fraction of supplied future cells inside their inclusive simulated P10 to P90 interval.
+    /// Fraction of future cells inside their inclusive simulated P10 to P90 interval. Absent without actuals.
     pub coverage: Option<f64>,
     /// Independent posterior draws in generation order, empty unless requested.
     pub draws: Vec<BvarDraw>,
@@ -126,8 +143,47 @@ pub struct BvarFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Row-major training data, lag and prior choices, simulation seed and
-///   path count. Optional subsequent observations only enter the held-out scores.
+/// * `spec` - [`crate::BvarSpec`] sets the training window, prior and forecast
+///   experiment. For k series and p positive lags, flatten more than p finite
+///   rows of `x` by date, oldest first, in `model.names` order. Set a positive
+///   horizon H, one own-lag mean per series and a nonempty grid of positive
+///   tightnesses. Omit `scales` to estimate them on training data. The first
+///   evidence maximum governs all draws. Request at least two seeded paths.
+///   For scoring, supply exactly H future rows as `actuals` in the same units
+///   and column order. Omit them for an unscored forecast.
+///
+/// # Returns
+///
+/// [`crate::BvarFit`] with one evidence value per candidate in grid order,
+/// posterior moments at the selected tightness and H × k predictive summaries
+/// in step-major order. Supplying H × k actuals also yields joint log density
+/// and empirical cell coverage. The fitted posterior uses training rows only.
+///
+/// # References
+///
+/// Litterman (1986), [Forecasting With Bayesian Vector Autoregressions—Five Years of Experience](https://doi.org/10.1080/07350015.1986.10509491),
+/// motivates the own-lag shrinkage. The conjugate covariance structure
+/// follows the [Bank of England BVAR framework](https://bank-of-england.github.io/bvar/methods/bvar_framework/).
+///
+/// # Examples
+///
+/// Select shrinkage on the training sample, then score two held-out dates.
+///
+/// ```
+/// use finstack_quant_econ::{BvarSpec, VarSpec, bvar};
+///
+/// let fit = bvar(&BvarSpec {
+///     model: VarSpec { names: vec!["growth".into()], lags: 1, intercept: false, horizon: 2 },
+///     x: vec![1., 1., 0., 0., 1.],
+///     own_lag: vec![0.], tightness: vec![0.2, 0.5], decay: 1.,
+///     scales: Some(vec![1.]), seed: 314, draws: 32, retain_draws: false,
+///     actuals: Some(vec![0.4, 0.2]),
+/// })?;
+/// assert_eq!(fit.log_evidence.len(), 2);
+/// assert!(fit.log_score.is_some());
+/// assert!(fit.draws.is_empty());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///

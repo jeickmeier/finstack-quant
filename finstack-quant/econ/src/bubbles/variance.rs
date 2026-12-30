@@ -1,4 +1,8 @@
 //! Lo–MacKinlay (1988), Chow–Denning (1993), Wright (2000) and Kim (2006).
+//!
+//! The individual and maximum tests share each set of fixed horizons. Wright tests replace
+//! increments with ranks or signs, while the optional Kim bootstrap reweights centered
+//! increments and recomputes all horizons on each path.
 
 use super::simulation::{SimulatedTail, sign, simulated_tail, validate};
 use crate::{
@@ -22,9 +26,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum VarianceWild {
-    /// Independent standard normal draws.
+    /// Multiply each centered increment by a fresh standard Gaussian draw.
     Normal,
-    /// Independent equiprobable signs.
+    /// Preserve each centered increment’s magnitude and randomize its sign with equal
+    /// probability.
     Rademacher,
 }
 
@@ -32,17 +37,20 @@ pub enum VarianceWild {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarianceTestsSpec {
-    /// Equally spaced levels in chronological order. Use log prices for log returns.
+    /// At least four finite, consecutive, equally spaced levels, oldest first. Use log prices
+    /// to analyze log returns.
     pub y: Vec<f64>,
     /// Signed date of the first level, increasing one unit per observation. Defaults to zero.
     #[serde(default)]
     pub first: i32,
-    /// Distinct holding periods in [2, number of increments), preserving input order.
+    /// Nonempty list of distinct overlapping holding periods from two through `y.len() - 2`.
+    /// The joint test spans all supplied horizons.
     pub horizons: Vec<usize>,
     /// Upper critical probability in (0, B / (B+1)], default 0.95.
     #[serde(default = "default_level")]
     pub level: f64,
-    /// Optional Kim bootstrap of the heteroskedasticity-robust statistics.
+    /// Optional multiplier distribution for the Kim bootstrap. Omit to skip the individual and
+    /// joint wild tests while retaining rank and sign tests.
     #[serde(default)]
     pub wild: Option<VarianceWild>,
     /// Number B of simulated paths for each simulated law, at least two.
@@ -69,7 +77,7 @@ pub enum WrightScore {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WrightRatio {
-    /// Score type and critical-value source.
+    /// Rank or sign transformation and the null randomization used for its simulated tail.
     pub score: WrightScore,
     /// Sum of squared overlapping score sums divided by q times the score sum of squares.
     pub ratio: f64,
@@ -79,21 +87,22 @@ pub struct WrightRatio {
     pub test: SimulatedTail,
 }
 
-/// Variance-scaling evidence for one horizon.
+/// Variance ratios and rank and sign tests at one overlapping holding horizon.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarianceHorizon {
-    /// Periods per overlapping difference.
+    /// Number of one-step increments in each overlapping change at this horizon.
     pub horizon: usize,
     /// Date of the first usable difference at this horizon.
     pub first_response: i32,
     /// Debiased sample variance ratio of q-period to one-period changes.
     pub ratio: f64,
-    /// Homoskedastic Lo–MacKinlay statistic.
+    /// Signed deviation from a ratio of one, standardized under constant increment variance.
     pub statistic: f64,
     /// Two-sided normal probability for the homoskedastic statistic.
     pub p_value: f64,
-    /// Heteroskedasticity-robust Lo–MacKinlay statistic.
+    /// Signed deviation from a ratio of one, standardized allowing time-varying increment
+    /// variance.
     pub robust_statistic: f64,
     /// Unadjusted two-sided normal probability for the robust statistic.
     pub robust_p_value: f64,
@@ -109,7 +118,7 @@ pub struct VarianceHorizon {
 pub struct VarianceTestsFit {
     /// Original level count, one greater than the number of increments.
     pub n_obs: usize,
-    /// Date of the first level.
+    /// Integer period of the initial level, before the first usable difference at any horizon.
     pub first: i32,
     /// Last level and common final response date.
     pub last: i32,
@@ -117,9 +126,9 @@ pub struct VarianceTestsFit {
     pub null: String,
     /// Two-sided tests at each horizon, maximum absolute statistics for joint tests.
     pub tail: String,
-    /// Drift convention for variance ratios.
+    /// Constant drift estimated from the one-period increments for the variance ratios.
     pub deterministic: String,
-    /// Horizon selection convention.
+    /// Fixed caller-specified horizons, shared across null draws and the observed sample.
     pub lag_selection: String,
     /// Asymptotic reference distributions for individual and joint tests.
     pub critical_source: String,
@@ -129,7 +138,8 @@ pub struct VarianceTestsFit {
     pub replications: usize,
     /// Seed for rank permutations, signs and wild multipliers on independent PCG64 streams.
     pub seed: u64,
-    /// Optional Kim multiplier distribution.
+    /// Kim multiplier law, absent when no wild tests were requested. Wright tests still use
+    /// simulation.
     pub wild: Option<VarianceWild>,
     /// Critical absolute statistic for each individual Lo–MacKinlay test.
     pub normal_critical: f64,
@@ -145,7 +155,7 @@ pub struct VarianceTestsFit {
     pub joint_critical: f64,
     /// Optional wild calibration of the maximum absolute robust statistic.
     pub joint_wild_test: Option<SimulatedTail>,
-    /// Horizon results in supplied order.
+    /// One set of ratio, rank and sign tests per supplied horizon, in input order.
     pub tests: Vec<VarianceHorizon>,
 }
 
@@ -312,20 +322,53 @@ fn kim(
 ///
 /// # Arguments
 ///
-/// * `spec` - Consecutive levels, first date, distinct holding periods and
-///   simulation settings. Overlapping Lo–MacKinlay estimates fit a constant
-///   drift with the finite-sample divisor correction. Chow–Denning uses the
-///   infinite-df studentized maximum modulus bound. The optional Kim test
-///   resamples centered increments and keeps all horizons on each draw.
-///   Wright R1, R2 and S2 condition on the observed score multiset under
-///   exchangeability. S1 assumes independent equiprobable positive and
-///   nonpositive changes around a known zero median.
+/// * `spec` - [`crate::VarianceTestsSpec`] defines a finite series of consecutive levels and
+///   fixed overlapping horizons, measured in increments. Use log prices for additive log
+///   changes. Choose a critical probability and enough seeded draws to attain it. The
+///   optional Kim bootstrap reweights centered increments jointly across horizons.
+///   Lo–MacKinlay ratios estimate constant drift with a finite-sample divisor correction.
+///   Chow–Denning uses the infinite-df studentized maximum modulus bound. Wright R1, R2 and
+///   S2 assume exchangeability of scores, while S1 assumes independent fair signs around a
+///   known zero median.
+///
+/// # Returns
+///
+/// Individual horizon results, two Chow–Denning maximum tests and their shared critical
+/// value. Selecting `wild` also supplies a simulated robust test at every horizon and for
+/// their joint maximum.
 ///
 /// # Errors
 ///
 /// Rejects inadequate samples, non-finite values, unsafe periods or seeds,
 /// invalid horizons, unresolved variances or excessive work or workspace.
 /// A degenerate bootstrap draw fails the request.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{VarianceTestsSpec, VarianceWild, variance_tests};
+///
+/// let fit = variance_tests(&VarianceTestsSpec {
+///     y: vec![8., 8.5, 8.1, 8.4, 7.6, 8.2, 8.3, 8.9, 8.7, 9., 8.6, 8.1],
+///     first: 0, horizons: vec![2, 4], level: 0.95,
+///     wild: Some(VarianceWild::Normal), replications: 99, seed: 6,
+/// })?;
+/// assert_eq!(fit.tests[1].wright.len(), 4);
+/// assert!(fit.joint_wild_test.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Lo and MacKinlay (1987). [Stock Market Prices Do Not Follow Random Walks: Evidence From a
+///   Simple Specification Test](https://www.nber.org/papers/w2168). Overlapping variance
+///   ratios.
+/// * Chow and Denning (1993). [A Simple Multiple Variance Ratio
+///   Test](https://doi.org/10.1016/0304-4076(93)90051-6). Maximum across horizons.
+/// * Wright (2000). [Alternative Variance-Ratio Tests Using Ranks and
+///   Signs](https://doi.org/10.1080/07350015.2000.10524842). Rank and sign transformations.
+/// * Kim (2006). [Wild Bootstrapping Variance Ratio
+///   Tests](https://doi.org/10.1016/j.econlet.2006.01.007). Optional wild resampling.
 pub fn variance_tests(spec: &VarianceTestsSpec) -> Result<VarianceTestsFit> {
     let b = spec.replications;
     let last = validate(&spec.y, spec.first, spec.seed, b, spec.level)?;

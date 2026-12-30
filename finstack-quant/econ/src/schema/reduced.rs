@@ -1,3 +1,6 @@
+//! Reduced-form VAR example with one lag and no intercept. Equal bounds fix the first of
+//! two forecast values at two while leaving the second unconstrained.
+
 pub(super) fn var_analysis() -> crate::VarAnalysisSpec {
     crate::VarAnalysisSpec {
         x: vec![1., 1., 0., 0., 1.],

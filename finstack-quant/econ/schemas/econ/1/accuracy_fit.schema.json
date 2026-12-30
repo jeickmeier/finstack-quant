@@ -5,7 +5,7 @@
       "description": "Additional scores for one of the ordered evaluation summaries.",
       "properties": {
         "metrics": {
-          "description": "Model-order scores, empty without matches.",
+          "description": "One score record per model in archive order, empty if no common matches.",
           "items": {
             "$ref": "#/$defs/AccuracyMetrics"
           },
@@ -73,7 +73,7 @@
           ]
         },
         "model": {
-          "description": "Matched model name.",
+          "description": "Exact identifier of the model scored on this group's common sample.",
           "type": "string"
         },
         "proportions": {
@@ -127,7 +127,7 @@
           "type": "number"
         },
         "models": {
-          "description": "Restricted model then enclosing model.",
+          "description": "Ordered model identifiers, restricted first and enclosing second.",
           "items": {
             "type": "string"
           },
@@ -136,7 +136,7 @@
           "type": "array"
         },
         "p_value": {
-          "description": "Upper-tail probability under equal predictive accuracy.",
+          "description": "Upper-tail probability under equal predictive accuracy, absent without a statistic.",
           "format": "double",
           "type": [
             "number",
@@ -144,7 +144,7 @@
           ]
         },
         "statistic": {
-          "description": "HAC statistic. Positive values favor the enclosing model.",
+          "description": "HAC statistic. Positive values favor the enclosing model. Absent\nwhen reporting depth or the adjusted loss variance precludes inference.",
           "format": "double",
           "type": [
             "number",
@@ -166,7 +166,7 @@
       "type": "object"
     },
     "ForecastAdjustment": {
-      "description": "Reference law and adjustment applied to the Diebold–Mariano statistic.",
+      "description": "Reference law and adjustment applied to the Diebold–Mariano statistic.\n\nThe spacing of matched fiscal origins selects the law. A recorded\nadjustment does not imply that the statistic was estimable.",
       "oneOf": [
         {
           "const": "hln",
@@ -182,7 +182,7 @@
     },
     "ForecastBlockComparison": {
       "additionalProperties": false,
-      "description": "Equal-issuer mean losses and a paired 95% moving-block percentile interval.",
+      "description": "Equal-issuer mean losses and an optional paired 95% moving-block percentile interval.\n\nNegative differences favor the first model. Missing bounds can mean\neither that no bootstrap was requested or that support was inadequate.\nOnly the latter sets `unavailable`.",
       "properties": {
         "count": {
           "description": "Issuer-period observations common to the models supplying this level.",
@@ -271,10 +271,10 @@
     },
     "ForecastBootstrap": {
       "additionalProperties": false,
-      "description": "Moving-block uncertainty for common-date cohort loss differences.",
+      "description": "Block resampling settings shared by forecast and projection studies.\n\nCohort inference samples whole issuer panels by date. Projection bands\nuse circular date blocks. Each caller imposes additional support rules.",
       "properties": {
         "block_length": {
-          "description": "Positive number of consecutive fiscal periods in one block.",
+          "description": "Positive number of consecutive dates per draw, measured in fiscal\nperiods for forecasts or on the observation grid for projections.\nForecast contrasts need blocks at least as long as verified depth.\nProjection bands need blocks longer than every requested horizon.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -286,7 +286,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "Seed for deterministic resampling of aligned issuer panels.",
+          "description": "Seed for drawing the same block sequence across the columns of\na joint sample. Fix this and the data order for reproducible draws.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -301,7 +301,7 @@
     },
     "ForecastCalibration": {
       "additionalProperties": false,
-      "description": "Mincer–Zarnowitz calibration on the common sample with Bartlett HAC inference.",
+      "description": "Mincer–Zarnowitz calibration on the common sample with Bartlett HAC inference.\n\nThe regression needs at least three matched points and varying forecasts.\nCoefficients can remain available when inference lacks verified depth,\nresidual variation or nonsingular covariance.",
       "properties": {
         "intercept": {
           "description": "Estimated constant in target units, absent if the regression cannot be fit.",
@@ -312,7 +312,7 @@
           ]
         },
         "p_value": {
-          "description": "Upper-tail probability under a chi-square distribution with two degrees of freedom.",
+          "description": "Upper-tail chi-square probability with two degrees of freedom, absent without the Wald test.",
           "format": "double",
           "type": [
             "number",
@@ -347,7 +347,7 @@
     },
     "ForecastCohort": {
       "additionalProperties": false,
-      "description": "Descriptive distribution checks and equal-issuer accuracy on one comparable cohort.",
+      "description": "Descriptive distribution checks and equal-issuer accuracy on one comparable cohort.\n\nPer-model interval and quantile checks pool observations. Pairwise\ncomparisons first average within issuer and then give issuers equal\nweight. Quantile support may differ from point support.",
       "properties": {
         "cohort": {
           "description": "Comparable issuer group supplied on the schedule.",
@@ -395,7 +395,7 @@
           "type": "integer"
         },
         "matched": {
-          "description": "Number of matched issuer-period observations.",
+          "description": "Number of matched issuer-period observations on common point support.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -451,7 +451,7 @@
     },
     "ForecastComparison": {
       "additionalProperties": false,
-      "description": "Paired accuracy and two-sided Diebold–Mariano test of equal expected losses.",
+      "description": "Paired accuracy and two-sided Diebold–Mariano test of equal expected losses.\n\nThe loss difference and relative improvement use opposite favorable\nsigns. A negative difference favors the first model, as does a positive\nrelative improvement. Missing inference leaves the descriptive contrast.",
       "properties": {
         "adjustment": {
           "$ref": "#/$defs/ForecastAdjustment",
@@ -515,7 +515,7 @@
       "description": "Scheduled model counts. Planned equals missing plus attempted. Attempted equals\nfailed plus pending plus matched plus excluded.",
       "properties": {
         "attempted": {
-          "description": "Supplied forecasts or explicit failures.",
+          "description": "Submitted model rows, including failed fits with a recorded reason.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -527,13 +527,13 @@
           "type": "integer"
         },
         "failed": {
-          "description": "Attempted predictions without usable values.",
+          "description": "Submitted failures, including those in otherwise incomplete comparison sets.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "matched": {
-          "description": "Predictions used in common-sample comparisons.",
+          "description": "Individual predictions used in comparisons, counting each model separately.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -570,7 +570,7 @@
     },
     "ForecastEvaluation": {
       "additionalProperties": false,
-      "description": "Dated evaluation with common support and traceable exclusions.",
+      "description": "Dated evaluation with common support and traceable exclusions.\n\n`matched` and `excluded` count scheduled comparisons. The fields of\n`counts` instead count model attempts. A matched comparison contributes\none prediction for every requested model.",
       "properties": {
         "as_of": {
           "description": "Inclusive evaluation cutoff supplied by the caller.",
@@ -586,7 +586,7 @@
               "type": "null"
             }
           ],
-          "description": "Seed, replications and fiscal block length requested for cohort intervals."
+          "description": "Requested cohort resampling settings, absent when no cohort intervals were requested."
         },
         "cohorts": {
           "description": "Comparable issuer groups with paired distribution and point comparisons.",
@@ -627,14 +627,14 @@
           "description": "Actual revision rule applied to every comparison."
         },
         "rows": {
-          "description": "All known candidate sets including superseded decisions and failed attempts.",
+          "description": "All visible schedules in summary order, then by target period,\ndecision day and cutoff, including superseded and failed comparisons.",
           "items": {
             "$ref": "#/$defs/ForecastMatch"
           },
           "type": "array"
         },
         "summaries": {
-          "description": "Comparisons in issuer, target, horizon, scenario and slot order.",
+          "description": "Series ordered by issuer, target, horizon, scenario, slot, cohort and post-close flag.",
           "items": {
             "$ref": "#/$defs/ForecastSummary"
           },
@@ -656,7 +656,7 @@
       "type": "object"
     },
     "ForecastExclusion": {
-      "description": "Diagnostic for a prediction set outside the common evaluation sample.",
+      "description": "Diagnostic for a prediction set outside the common evaluation sample.\n\nMissing submissions take priority over explicit failures. Among\ncomplete successful sets only the latest decision and cutoff can\nproceed to the target maturity and release checks.",
       "oneOf": [
         {
           "const": "incomplete",
@@ -670,7 +670,7 @@
         },
         {
           "const": "superseded",
-          "description": "A later complete training vintage covers the same target, origin and horizon.",
+          "description": "A later complete decision or cutoff covers the same target period and comparison group.",
           "type": "string"
         },
         {
@@ -687,7 +687,7 @@
     },
     "ForecastIntervalScore": {
       "additionalProperties": false,
-      "description": "Central 80% predictive interval accuracy, excluding crossed intervals.",
+      "description": "Central 80% predictive interval accuracy, excluding crossed intervals.\n\nOnly matched forecasts carrying both P10 and P90 contribute. Explicit\nbounds alone count toward general coverage but cannot supply this score.",
       "properties": {
         "count": {
           "description": "Number of noncrossing intervals from P10 to P90.",
@@ -706,7 +706,7 @@
           "type": "number"
         },
         "width": {
-          "description": "Mean width in target units.",
+          "description": "Average P90 minus P10 over eligible pairs, in target units.",
           "format": "double",
           "type": "number"
         }
@@ -720,7 +720,7 @@
       "type": "object"
     },
     "ForecastLoss": {
-      "description": "Loss used to compare pairs of predictions on their common sample.",
+      "description": "Loss used to compare point predictions on the all-model matched sample.\n\nThe choice changes paired contrasts. Descriptive MAE and RMSE are\nalways reported and quantile comparisons always use pinball loss.",
       "oneOf": [
         {
           "const": "absolute",
@@ -736,10 +736,10 @@
     },
     "ForecastMatch": {
       "additionalProperties": false,
-      "description": "Source rows for one scheduled comparison. All indices are zero-based.",
+      "description": "Source rows for one scheduled comparison. All indices are zero-based.\n\nPer-model vectors follow the input model order. Errors can be present\nfor successful attempts on an excluded row. Use `exclusion` to select\ncommon support before aggregating errors.",
       "properties": {
         "actual_available": {
-          "description": "Publication day of the selected actual, in whole days since 1970-01-01.",
+          "description": "Publication day since 1970-01-01, absent without a visible outcome.",
           "format": "int32",
           "type": [
             "integer",
@@ -747,14 +747,14 @@
           ]
         },
         "actual_id": {
-          "description": "Stable identifier of the scored version.",
+          "description": "Selected release ID, absent without a visible outcome.",
           "type": [
             "string",
             "null"
           ]
         },
         "actual_row": {
-          "description": "Input actual row selected by the release policy.",
+          "description": "Selected release's input index, absent without a visible outcome.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -762,8 +762,16 @@
             "null"
           ]
         },
+        "actual_value": {
+          "description": "Target value from `actual_id` in the scheduled units, absent before\npublication. The release policy applies even on incomplete comparisons.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "errors": {
-          "description": "Prediction minus realized outcome in target units for each available matched model.",
+          "description": "Prediction minus selected actual in target units when both exist.\nCheck `exclusion` to distinguish scored errors from other attempts.",
           "items": {
             "format": "double",
             "type": [
@@ -785,14 +793,14 @@
           "description": "Reason for exclusion. An absent reason marks a scored comparison."
         },
         "first_actual_id": {
-          "description": "Identifier of the first publication known at the scoring cutoff.",
+          "description": "ID of the first visible publication, absent before any release.",
           "type": [
             "string",
             "null"
           ]
         },
         "first_actual_row": {
-          "description": "First actual input row, absent before publication.",
+          "description": "First publication's input index, absent until a release is visible.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -833,6 +841,17 @@
           "description": "Whether the decision was made after the target period closed.",
           "type": "boolean"
         },
+        "predictions": {
+          "description": "Submitted point values in model order and target units. Missing or\nfailed attempts are null. Successful submissions remain visible\nbefore publication and on comparisons excluded from scoring.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
         "reasons": {
           "description": "Missing or failed attempt reasons by model.",
           "items": {
@@ -845,10 +864,10 @@
         },
         "schedule": {
           "$ref": "#/$defs/ForecastSchedule",
-          "description": "Original scheduled comparison item."
+          "description": "Copy of the decision and target metadata at this input index."
         },
         "schedule_row": {
-          "description": "Input schedule row before sorting.",
+          "description": "Original zero-based schedule index, independent of result ordering.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -862,13 +881,14 @@
         "forecast_rows",
         "issued",
         "reasons",
+        "predictions",
         "errors"
       ],
       "type": "object"
     },
     "ForecastQuantileScore": {
       "additionalProperties": false,
-      "description": "Marginal quantile accuracy among forecasts carrying this level.",
+      "description": "Marginal quantile accuracy among forecasts carrying this level.\n\nCounts can differ across levels. A crossing excludes the central\ninterval but retains each submitted quantile in its marginal score.",
       "properties": {
         "below": {
           "description": "Realizations strictly below the predicted quantile.",
@@ -888,7 +908,7 @@
           "type": "number"
         },
         "level": {
-          "description": "Quantile probability as a fraction.",
+          "description": "Submitted probability level, one of 0.1, 0.5 and 0.9.",
           "format": "double",
           "type": "number"
         },
@@ -916,10 +936,10 @@
     },
     "ForecastSchedule": {
       "additionalProperties": false,
-      "description": "One expected comparison across all requested models, including missing attempts.",
+      "description": "One expected comparison across all requested models, including missing attempts.\n\nUse a common information cutoff for every model. The target period must\nbe at least the origin period. A forward decision must occur no later\nthan the origin close. Decisions for a closed target keep its ordinal\nas the origin and are grouped separately from pre-close decisions.",
       "properties": {
         "cohort": {
-          "description": "Comparable group for equal-issuer aggregation.",
+          "description": "Nonblank label for comparable issuers in the equal-weight cohort.",
           "type": "string"
         },
         "cutoff": {
@@ -928,7 +948,7 @@
           "type": "integer"
         },
         "decision": {
-          "description": "Decision day since 1970-01-01. Must precede the first release for a proposed forecast.",
+          "description": "Day since 1970-01-01, after any earlier scheduled fiscal close\npreceding the origin. A successful forecast requires a decision\nstrictly before first publication of the target.",
           "format": "int32",
           "type": "integer"
         },
@@ -973,7 +993,7 @@
           "type": "string"
         },
         "unit": {
-          "description": "Unit of forecasts, actuals and signed errors for this series.",
+          "description": "Common unit of forecasts, actuals and errors for this issuer and\ntarget. Keep it fixed across schedules, scenarios and cohorts.",
           "type": "string"
         }
       },
@@ -996,7 +1016,7 @@
     },
     "ForecastScore": {
       "additionalProperties": false,
-      "description": "Point and interval accuracy on a model's matched sample.",
+      "description": "Point and interval accuracy on a model's matched sample.\n\n`coverage` uses explicit bounds first. The separate `interval` score\nalways requires a valid central decile pair. Either may be absent.",
       "properties": {
         "bias": {
           "description": "Mean forecast minus actual. Positive bias indicates overprediction.",
@@ -1044,7 +1064,7 @@
           "type": "number"
         },
         "quantiles": {
-          "description": "Marginal P10, P50 and P90 scores on supplied observations.",
+          "description": "Marginal P10, P50 and P90 scores in that order, skipping levels never supplied.",
           "items": {
             "$ref": "#/$defs/ForecastQuantileScore"
           },
@@ -1069,7 +1089,7 @@
     },
     "ForecastSummary": {
       "additionalProperties": false,
-      "description": "Accuracy and paired losses for a single series at one horizon.",
+      "description": "Accuracy and paired losses for a single series at one horizon.\n\nFiscal inference needs a positive horizon, pre-close decisions, a\ncommon verified depth across every matched attempt, and more matched\nobservations than that depth. Individual tests can need further support.",
       "properties": {
         "cohort": {
           "description": "Comparable group used for equal-issuer aggregation.",
@@ -1089,7 +1109,7 @@
           "type": "integer"
         },
         "horizon": {
-          "description": "Number of calendar periods ahead.",
+          "description": "Fiscal target ordinal minus origin ordinal, distinct from reporting depth.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -1140,7 +1160,7 @@
           "type": "object"
         },
         "slot": {
-          "description": "Recurring update label.",
+          "description": "Recurring decision slot, kept separate even for the same realization.",
           "type": "string"
         },
         "target": {
@@ -1180,7 +1200,7 @@
       "type": "object"
     },
     "ReleasePolicy": {
-      "description": "Version of each outcome to use for scoring.",
+      "description": "Version of each outcome to use for scoring.\n\nSelection is restricted to publications through the inclusive cutoff.\nUnder either policy a successful forecast must precede first publication.",
       "oneOf": [
         {
           "const": "first",
@@ -1326,6 +1346,7 @@
             "actual_available": 40,
             "actual_id": "first",
             "actual_row": 0,
+            "actual_value": 100.0,
             "errors": [
               1.0,
               10.0,
@@ -1346,6 +1367,11 @@
               19
             ],
             "post_close": false,
+            "predictions": [
+              101.0,
+              110.0,
+              96.0
+            ],
             "reasons": [
               null,
               null,

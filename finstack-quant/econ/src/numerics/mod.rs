@@ -1,4 +1,8 @@
 //! Checked matrix diagnostics and constrained linear exposures.
+//!
+//! [`matrix_diagnostics()`] exposes the effect of deliberate regularization
+//! on a single operator. [`bounded_regression()`] requires a full-rank design
+//! and imposes its restrictions directly on the fitted coefficients.
 
 mod active;
 mod bounded;

@@ -5,7 +5,7 @@
       "description": "One point of a discrete joint prior on structural parameters and VAR shrinkage.",
       "properties": {
         "mass": {
-          "description": "Positive prior mass, normalized across all points.",
+          "description": "Finite, strictly positive prior mass for this joint calibration and strength.\nMasses are normalized over all supplied points.",
           "format": "double",
           "type": "number"
         },
@@ -19,7 +19,7 @@
           "type": "object"
         },
         "strength": {
-          "description": "Positive weight λ per usable date. Omit for exact DSGE population VAR restrictions.",
+          "description": "Positive shrinkage strength λ multiplied by the sample size after initial lags\nto set prior sample weight. Omit to impose the structural population projection\nexactly.",
           "format": "double",
           "type": [
             "number",
@@ -97,7 +97,7 @@
           "type": "array"
         },
         "probability": {
-          "description": "Normalized posterior mass.",
+          "description": "Posterior probability of this point after normalizing over the entire joint\nprior.",
           "format": "double",
           "type": "number"
         },
@@ -273,7 +273,7 @@
       "type": "integer"
     },
     "points": {
-      "description": "Conditional results in prior order.",
+      "description": "One conditional posterior per input support point in the original prior order.",
       "items": {
         "$ref": "#/$defs/DsgeVarPosterior"
       },
@@ -295,7 +295,7 @@
       "type": "array"
     },
     "variables": {
-      "description": "Ordered series labels.",
+      "description": "Observed series in the order shared by equations and response rows.",
       "items": {
         "type": "string"
       },

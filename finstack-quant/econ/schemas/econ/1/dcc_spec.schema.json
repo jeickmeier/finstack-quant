@@ -2,7 +2,7 @@
   "$defs": {
     "DccEvaluationSpec": {
       "additionalProperties": false,
-      "description": "Compare fixed-parameter, updating one-step forecasts on later returns.",
+      "description": "Compare fixed-parameter, updating one-step forecasts on later returns.\n\nReserve a positive trailing sample. Its length determines the training\ncutoff independently of the forecast horizon. Each holdout observation\nupdates the states only after the corresponding forecast is scored.",
       "properties": {
         "decay": {
           "description": "Weight of the prior EWMA covariance, strictly between zero and one.",
@@ -44,7 +44,7 @@
     },
     "GarchSpec": {
       "additionalProperties": false,
-      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.\n\nUse a fixed zero mean for centered innovations or estimate a constant\nlocation with the variance dynamics. The shock distribution sets both\nthe likelihood and the absolute-shock centering term for EGARCH.",
       "properties": {
         "distribution": {
           "$ref": "#/$defs/VolatilityDistribution",
@@ -59,7 +59,7 @@
         "model": {
           "$ref": "#/$defs/GarchModel",
           "default": "garch",
-          "description": "Equation for the conditional variance."
+          "description": "First-order variance recursion, symmetric GARCH by default."
         }
       },
       "type": "object"
@@ -69,7 +69,7 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Standard Gaussian shocks.",
+          "description": "Gaussian shocks with zero mean and unit variance.",
           "type": "string"
         },
         {
@@ -96,7 +96,7 @@
     },
     "VolatilitySpec": {
       "additionalProperties": false,
-      "description": "Variance forecast settings. Horizon is always in observation periods.",
+      "description": "Settings shared by [`crate::volatility_forecast()`] and [`crate::dcc()`].\n\nHorizon is always in observation periods. Both calls validate the path\ncount before choosing the analytic or simulated forecast. A single step\nis exact in either API.",
       "properties": {
         "horizon": {
           "description": "Number of future one-period variances, at least one.",
@@ -105,14 +105,14 @@
           "type": "integer"
         },
         "seed": {
-          "description": "PCG stream seed for multi-step EGARCH simulation.",
+          "description": "PCG seed, including zero, used for multi-step EGARCH or joint DCC paths.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "simulations": {
           "default": 999,
-          "description": "Independent paths for multi-step EGARCH, at least two. Defaults to 999.",
+          "description": "Requested independent paths, at least two even for analytic forecasts.\nDefaults to 999 when deserializing. See the result's `paths` for actual usage.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -281,7 +281,7 @@
   "properties": {
     "constant": {
       "default": false,
-      "description": "Set true for constant correlation (both dynamic coefficients fixed to zero).",
+      "description": "Set true for constant correlation (both dynamic coefficients fixed to zero).\nDefaults to false. Constant correlation still permits changing marginal variances.",
       "type": "boolean"
     },
     "corrected": {
@@ -302,7 +302,7 @@
     },
     "forecast": {
       "$ref": "#/$defs/VolatilitySpec",
-      "description": "Positive horizon, path count and PCG seed. Use Gaussian margins beyond one period."
+      "description": "Positive horizon and at least two requested paths. A zero PCG seed is valid.\nOne step uses zero paths. Longer horizons require Gaussian margins."
     },
     "frequency": {
       "description": "Nonempty period label such as monthly. No annualization is applied.",

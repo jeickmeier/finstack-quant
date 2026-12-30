@@ -1,4 +1,9 @@
 //! Versioned study persistence, portable byte I/O and typed replay.
+//!
+//! The portable interface exchanges caller-owned FQS1 bytes. Native builds
+//! also offer atomic filesystem replacement and an HDF5 exchange wrapper.
+//! Neither transport authenticates the producer.
+
 mod bundle;
 mod directory;
 mod format;

@@ -200,7 +200,7 @@
           "description": "Selected order before the partial-sum expansion."
         },
         "radius": {
-          "description": "Largest autoregressive companion root modulus.",
+          "description": "Largest autoregressive companion root modulus. Values at or above one\nrule out interpreting the long-run ratio as a stable limit.",
           "format": "double",
           "type": "number"
         },
@@ -235,10 +235,10 @@
               "type": "null"
             }
           ],
-          "description": "Left-tail test on the lagged outcome for cases I, III and V."
+          "description": "Left-tail test on the lagged outcome for cases I, III and V, absent\nwhen the null restricts a deterministic term."
         },
         "warnings": {
-          "description": "Unstable dynamics and conditional-inference qualifications.",
+          "description": "Qualifications for boundary or unstable roots, order selection and\npartial-sum dependence. Empty when none of these apply.",
           "items": {
             "type": "string"
           },
@@ -272,7 +272,7 @@
       "properties": {
         "order": {
           "$ref": "#/$defs/DistributedOrder",
-          "description": "Original undoubled lag specification."
+          "description": "Candidate lag specification before splitting any asymmetric driver."
         },
         "score": {
           "description": "Penalized negative twice Gaussian log likelihood.",
@@ -291,7 +291,7 @@
       "oneOf": [
         {
           "const": "none",
-          "description": "I. No constant or trend.",
+          "description": "I. Omit both deterministic terms and test the levels alone.",
           "type": "string"
         },
         {
@@ -301,17 +301,17 @@
         },
         {
           "const": "constant",
-          "description": "III. Unrestricted constant only.",
+          "description": "III. Include a constant outside the joint null and omit the trend.",
           "type": "string"
         },
         {
           "const": "restricted_trend",
-          "description": "IV. Unrestricted constant and trend included in the joint null.",
+          "description": "IV. Test the trend jointly with levels and leave the constant unrestricted.",
           "type": "string"
         },
         {
           "const": "trend",
-          "description": "V. Unrestricted constant and trend.",
+          "description": "V. Include both constant and trend outside the joint null.",
           "type": "string"
         }
       ]
@@ -326,7 +326,7 @@
         },
         {
           "const": "do_not_reject",
-          "description": "Strictly outside the rejection region for either integration order.",
+          "description": "On the nonrejection side of both critical points, excluding ties.",
           "type": "string"
         },
         {
@@ -483,7 +483,7 @@
         },
         "order": {
           "$ref": "#/$defs/ArdlOrder",
-          "description": "Outcome and driver lag counts."
+          "description": "Candidate outcome lag count and largest included driver lag."
         },
         "spectral_radius": {
           "description": "Largest inverse root modulus of the autoregressive polynomial.",
@@ -516,7 +516,7 @@
               "type": "null"
             }
           ],
-          "description": "Contemporaneous residual dependence between fitted ARDL residuals and supplied macro innovations."
+          "description": "Contemporaneous dependence of fitted ARDL residuals and macro innovations.\nAbsent when the caller omitted the macro innovation history."
         },
         "steps": {
           "description": "Simulated summaries for each forecast quarter after the last released outcome through `end`.",
@@ -564,7 +564,7 @@
           ]
         },
         "period": {
-          "description": "Simulated fiscal quarter ordinal.",
+          "description": "Fiscal quarter ordinal shared by all paths at this step.",
           "format": "int32",
           "type": "integer"
         }
@@ -577,7 +577,7 @@
     },
     "ArdlSpec": {
       "additionalProperties": false,
-      "description": "A common set of drivers and a predeclared grid of lag orders.",
+      "description": "A common set of drivers and a predeclared grid of lag orders.\n\n[`crate::ardl()`] requires the lags of the largest candidate orders\neven when fitting a shorter equation. A missing quarter can therefore\nexclude several target dates from every score.",
       "properties": {
         "names": {
           "description": "Distinct driver names in column order at each lag. Include at least one.",
@@ -600,7 +600,7 @@
         },
         "start": {
           "default": null,
-          "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+          "description": "Earliest fiscal quarter for outcomes and their lagged inputs, inclusive.\nOmit to allow the entire supplied history.",
           "format": "int32",
           "type": [
             "integer",
@@ -627,7 +627,7 @@
           "description": "Equal long-run slopes, testing the two level coefficients at their common denominator."
         },
         "name": {
-          "description": "Original driver label.",
+          "description": "Input driver label shared by the two signed partial sums.",
           "type": "string"
         },
         "short_run": {
@@ -811,7 +811,7 @@
       "description": "Quasi-posterior integration and replay diagnostics.",
       "properties": {
         "covariance": {
-          "description": "Tapered and regularized target covariance.",
+          "description": "Square target covariance after horizon tapering and diagonal regularization.",
           "items": {
             "items": {
               "format": "double",
@@ -822,19 +822,19 @@
           "type": "array"
         },
         "models": {
-          "description": "Model probabilities, loadings and evidence.",
+          "description": "Model probabilities, loadings and evidence in candidate order.",
           "items": {
             "$ref": "#/$defs/BankWeight"
           },
           "type": "array"
         },
         "ridge": {
-          "description": "Applied diagonal regularization.",
+          "description": "Diagonal addition applied in squared response units.",
           "format": "double",
           "type": "number"
         },
         "samples": {
-          "description": "Sampled zero-based (model,parameter) pairs.",
+          "description": "Zero-based model and within-model draw indices, empty when no replay samples are requested.",
           "items": {
             "items": {
               "format": "uint",
@@ -889,7 +889,7 @@
           "type": "array"
         },
         "probability": {
-          "description": "Posterior probability across economies.",
+          "description": "Normalized probability of this economy after integrating its parameter support.",
           "format": "double",
           "type": "number"
         }
@@ -905,10 +905,10 @@
     },
     "BayesianVarDraw": {
       "additionalProperties": false,
-      "description": "Parameter and path draw conditional on the selected prior hyperparameters.",
+      "description": "Parameter and path draw conditional on the selected prior hyperparameters.\n\nCompare `forecasts` and `predictive` within a draw to isolate future\ninnovations. Each has H × k entries. A skipped candidate leaves a gap\nin the iteration identifiers.",
       "properties": {
         "chain": {
-          "description": "Zero-based chain identifier.",
+          "description": "Zero-based chain index into the fitted chain counts.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -922,7 +922,7 @@
           "type": "array"
         },
         "covariance": {
-          "description": "Row-major innovation covariance.",
+          "description": "Draw-specific k × k innovation covariance in row-major series order.",
           "items": {
             "format": "double",
             "type": "number"
@@ -990,10 +990,10 @@
     },
     "BayesianVarFit": {
       "additionalProperties": false,
-      "description": "Bayesian VAR posterior, retained sample diagnostics and predictive summaries.\nReported sample means and SDs describe finite simulated draws. Higher-order\npath moments may not exist, especially under short diffuse samples.",
+      "description": "Bayesian VAR posterior, retained sample diagnostics and predictive summaries.\nReported sample means and SDs describe finite simulated draws. Higher-order\npath moments may not exist, especially under short diffuse samples.\n\nCompare `chain_counts` with `candidates` to assess stability exclusions.\nAnalytic moments describe the unrestricted law, and the coefficient\ndiagnostics also use candidates before the stability screen.",
       "properties": {
         "accepted": {
-          "description": "Total number selected.",
+          "description": "Selected draws pooled across chains, including those summarized without storage.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1005,7 +1005,7 @@
           "type": "integer"
         },
         "candidates": {
-          "description": "Candidates per chain.",
+          "description": "Candidate count per chain before any stability exclusions.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1082,14 +1082,14 @@
         },
         "prior": {
           "$ref": "#/$defs/BayesianVarPrior",
-          "description": "Prior after any hyperparameter fitting."
+          "description": "Prior actually used for all chains, including any fitted hyperparameters."
         },
         "sampler": {
           "$ref": "#/$defs/BayesianVarSampler",
-          "description": "Method used for parameter simulation."
+          "description": "Direct sampling or Gibbs updates used for every chain."
         },
         "seed": {
-          "description": "Reproducibility seed.",
+          "description": "PCG64 seed used for both parameter and prediction streams.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -1110,7 +1110,7 @@
           "description": "Draw-wise structural results, when identification was requested."
         },
         "thin": {
-          "description": "Iteration spacing between candidates.",
+          "description": "Chain iterations between successive post-warm-up candidates.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1146,7 +1146,7 @@
     },
     "BayesianVarMoments": {
       "additionalProperties": false,
-      "description": "Exact conjugate posterior moments before stability selection.",
+      "description": "Exact conjugate posterior moments before stability selection.\n\nFor k series and m predictors, coefficients occupy k × m cells and\nthe conditional term factor occupies m × m. Forecasts use a plug-in\nrecursion and omit future shock and parameter variation.",
       "properties": {
         "coefficients": {
           "description": "Posterior coefficient mean by equation then predictor.",
@@ -1157,7 +1157,7 @@
           "type": "array"
         },
         "covariance": {
-          "description": "Row-major posterior mean innovation covariance.",
+          "description": "Row-major k × k posterior mean innovation covariance in paired series units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1165,7 +1165,7 @@
           "type": "array"
         },
         "df": {
-          "description": "Posterior inverse-Wishart degrees of freedom.",
+          "description": "Degrees of freedom used by the posterior inverse-Wishart covariance law.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1205,7 +1205,7 @@
       "type": "object"
     },
     "BayesianVarPrior": {
-      "description": "Prior for an equation system with k series and m predictors.",
+      "description": "Prior for an equation system with k series and m predictors.\n\nUse a diffuse law only with enough observations to estimate an\nunrestricted system. The two proper priors encode scale and coefficient\ninformation explicitly, or through lag decay in the Minnesota case.",
       "oneOf": [
         {
           "const": "diffuse",
@@ -1280,7 +1280,7 @@
       ]
     },
     "BayesianVarSampler": {
-      "description": "Parameter simulation method.",
+      "description": "Parameter simulation method.\n\nChoose direct simulation when the prior is conjugate. Gibbs updates\nalso support independent Minnesota coefficients and can produce\nautocorrelated draws. Inspect `diagnostics` on [`crate::BayesianVarFit`].",
       "oneOf": [
         {
           "const": "direct",
@@ -1296,7 +1296,7 @@
     },
     "BayesianVarStructural": {
       "additionalProperties": false,
-      "description": "Structural decompositions summarized across parameter draws.",
+      "description": "Structural decompositions summarized across parameter draws.\n\nThe response and variance-share arrays have different first horizons.\nIndex responses starting at impact and shares at one step. Past\ncontributions exclude the initial p lag rows.",
       "properties": {
         "contributions": {
           "$ref": "#/$defs/BayesianVarSummary",
@@ -1320,7 +1320,7 @@
     },
     "BayesianVarSummary": {
       "additionalProperties": false,
-      "description": "Empirical, coordinatewise posterior summaries in original units.",
+      "description": "Empirical, coordinatewise posterior summaries in original units.\n\nEach vector has exactly the coordinate order of the quantity being\nsummarized. The percentile endpoints give a pointwise central 80%\ninterval. Coordinates can come from different retained draws.",
       "properties": {
         "mean": {
           "description": "Monte Carlo average across selected draws.",
@@ -1339,7 +1339,7 @@
           "type": "array"
         },
         "p50": {
-          "description": "Median with linear interpolation.",
+          "description": "Coordinatewise median, interpolating between adjacent ordered draws.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1347,7 +1347,7 @@
           "type": "array"
         },
         "p90": {
-          "description": "Ninetieth percentile with linear interpolation.",
+          "description": "Coordinatewise ninetieth percentile, interpolating between adjacent ordered draws.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1374,7 +1374,7 @@
     },
     "BootstrapFit": {
       "additionalProperties": false,
-      "description": "Bootstrap inference for every coefficient, flattened in quantile then coefficient order.\n\nUncertainty is absent if fewer than two draws succeed or more than 5% fail.\nIntervals are pointwise. They do not provide simultaneous coverage across terms.",
+      "description": "Bootstrap uncertainty for one complete set of regression coefficients.\n\nHuber vectors follow the single coefficient order in `RobustFit.names`.\nQuantile vectors list every coefficient for the first probability, then\nevery coefficient for the next, in the order of `QuantileFit.quantiles`.\n\nUncertainty is absent if fewer than two draws succeed or more than 5% fail.\nIntervals are pointwise. They do not provide simultaneous coverage across terms.",
       "properties": {
         "cluster_count": {
           "description": "Distinct resampling groups, absent for independent rows.",
@@ -1392,12 +1392,12 @@
           "type": "integer"
         },
         "level": {
-          "description": "Requested central coverage probability.",
+          "description": "Central coverage fraction for each supported coefficient interval.",
           "format": "double",
           "type": "number"
         },
         "lower": {
-          "description": "Lower interpolated percentiles in coefficient units.",
+          "description": "Interpolated lower percentile for each term, absent with the standard errors.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1420,7 +1420,7 @@
           "type": "integer"
         },
         "std_errors": {
-          "description": "Sample deviations of successful estimates, in coefficient units.",
+          "description": "Sample standard deviations over successful draws in coefficient units. Absent\nwhen too few draws succeed or the failure rate exceeds 5%.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1438,7 +1438,7 @@
           "type": "array"
         },
         "upper": {
-          "description": "Upper interpolated percentiles in coefficient units.",
+          "description": "Interpolated upper percentile for each term, absent with the standard errors.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1468,7 +1468,7 @@
     },
     "BvarDraw": {
       "additionalProperties": false,
-      "description": "One independent posterior parameter draw and a trajectory conditional on it.",
+      "description": "One independent posterior parameter draw and a trajectory conditional on it.\n\nAll paths have H rows and k columns, with H and k taken from\nthe model in [`crate::BvarFit`]. Pair forecasts and innovations from the same\ndraw to retain their dependence on the simulated coefficients.",
       "properties": {
         "coefficients": {
           "description": "Coefficients by equation, then optional intercept and lag blocks in series order.",
@@ -1519,7 +1519,7 @@
     },
     "BvarFit": {
       "additionalProperties": false,
-      "description": "Posterior moments, training evidence and pointwise predictive summaries in original units.",
+      "description": "Posterior moments, training evidence and pointwise predictive summaries in original units.\n\nThe coefficient and covariance estimates are analytic posterior means.\nThe predictive paths average simulated systems, including unstable draws.\nRead `forecast_unavailable` before relying on a mean at distant horizons.\nQuantiles remain pointwise across paths even when a mean is undefined.",
       "properties": {
         "coefficients": {
           "description": "Posterior mean coefficients in the equation-major order used by VAR.",
@@ -1538,7 +1538,7 @@
           "type": "array"
         },
         "coverage": {
-          "description": "Fraction of supplied future cells inside their inclusive simulated P10 to P90 interval.",
+          "description": "Fraction of future cells inside their inclusive simulated P10 to P90 interval. Absent without actuals.",
           "format": "double",
           "type": [
             "number",
@@ -1588,7 +1588,7 @@
           "type": "array"
         },
         "log_score": {
-          "description": "Joint log predictive density of the entire supplied holdout conditional on training. Higher is better.",
+          "description": "Joint log predictive density of the entire holdout conditional on training. Higher is better. Absent without actuals.",
           "format": "double",
           "type": [
             "number",
@@ -1703,7 +1703,7 @@
           "type": "number"
         },
         "name": {
-          "description": "Regressor name.",
+          "description": "Slope label in the original predictor design, excluding the intercept.",
           "type": "string"
         },
         "observed": {
@@ -1740,7 +1740,7 @@
           "type": "array"
         },
         "covariance": {
-          "description": "Observed-information covariance in coefficient order.",
+          "description": "Observed-information covariance of location coefficients, excluding the error scale.",
           "items": {
             "items": {
               "format": "double",
@@ -1766,7 +1766,7 @@
           "type": "array"
         },
         "iterations": {
-          "description": "Accepted quasi-Newton steps.",
+          "description": "Number of accepted quasi-Newton steps before convergence.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1784,10 +1784,10 @@
         },
         "model": {
           "$ref": "#/$defs/CensoredModel",
-          "description": "Fitted observation rule."
+          "description": "Fitted error distribution and censoring or truncation convention."
         },
         "names": {
-          "description": "Intercept followed by slope names.",
+          "description": "Intercept followed by slope labels indexing coefficients and both covariance axes.",
           "items": {
             "type": "string"
           },
@@ -1825,7 +1825,7 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Gaussian Tobit.",
+          "description": "Gaussian Tobit with probability mass at each observed censoring limit.",
           "type": "string"
         },
         {
@@ -1872,7 +1872,7 @@
           ]
         },
         "test": {
-          "description": "Either brant or hausman_mcfadden.",
+          "description": "Restriction tested, `brant` for proportionality or `hausman_mcfadden` for substitution.",
           "type": "string"
         },
         "unavailable": {
@@ -1904,7 +1904,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Evaluate at one finite row in original predictor units.",
+          "description": "Evaluate at one finite value per predictor in `names` order and original units.",
           "properties": {
             "profile": {
               "items": {
@@ -1923,7 +1923,7 @@
     },
     "ChoiceFit": {
       "additionalProperties": false,
-      "description": "Pooled categorical maximum likelihood estimates and fitted probabilities.",
+      "description": "Pooled categorical maximum likelihood estimates and fitted probabilities.\n\nUse `terms` to read coefficients and covariance. Use `categories`\nand predictor `names` to read effects. The effect rows include the\nmultinomial reference alternative even though it has no free coefficients.",
       "properties": {
         "categories": {
           "description": "Probability and classification axis in original code order.",
@@ -1981,7 +1981,7 @@
               "type": "null"
             }
           ],
-          "description": "Requested proportionality or substitution diagnostic."
+          "description": "Requested proportionality or substitution test, absent if neither was requested."
         },
         "effect_std_errors": {
           "description": "Delta-method standard errors conditional on the evaluation rows.",
@@ -2016,7 +2016,7 @@
           "type": "integer"
         },
         "log_likelihood": {
-          "description": "Summed conditional log likelihood.",
+          "description": "Conditional log likelihood summed over all training choices at the reported coefficients.",
           "format": "double",
           "type": "number"
         },
@@ -2033,7 +2033,7 @@
         },
         "model": {
           "$ref": "#/$defs/ChoiceModel",
-          "description": "Fitted link and parameter convention."
+          "description": "Fitted family determining the reference code and ordering of `terms`."
         },
         "names": {
           "description": "Predictor order for the effect columns.",
@@ -2054,7 +2054,7 @@
           ]
         },
         "probabilities": {
-          "description": "Training row by category probabilities.",
+          "description": "Fitted probabilities in original row order with one column per category code.",
           "items": {
             "items": {
               "format": "double",
@@ -2157,7 +2157,7 @@
     },
     "CorrelogramFit": {
       "additionalProperties": false,
-      "description": "Lag summaries for the primary series and optional joint long-run covariance.",
+      "description": "Lag summaries for the primary series and optional joint long-run covariance.\n\nRead lag estimates alongside `pair_counts`. A zero product sum at a\nlag without observations carries no evidence of independence. The\nlong-run covariance is still reported when calendar gaps disable the test.",
       "properties": {
         "acf": {
           "description": "Primary autocovariances divided by the lag-zero value.",
@@ -2291,7 +2291,7 @@
           ]
         },
         "coefficients": {
-          "description": "Log-rate coefficients in name order.",
+          "description": "Log-rate coefficients excluding the known log exposure and fixed offset.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2299,7 +2299,7 @@
           "type": "array"
         },
         "covariance": {
-          "description": "Model-based covariance for the coefficients.",
+          "description": "Model-based covariance of the log-rate coefficients, with `names` on\nboth axes. The NB2 dispersion estimate has no row or column here.",
           "items": {
             "items": {
               "format": "double",
@@ -2349,10 +2349,10 @@
         },
         "model": {
           "$ref": "#/$defs/CountModel",
-          "description": "Fitted count distribution."
+          "description": "Fitted family defining the variance and overdispersion test."
         },
         "names": {
-          "description": "Intercept and slope labels.",
+          "description": "Intercept then slope labels indexing both covariance matrices.",
           "items": {
             "type": "string"
           },
@@ -2412,7 +2412,7 @@
       "description": "Results for one dated decision, in the declared path and policy units.",
       "properties": {
         "active_lower": {
-          "description": "Zero-based binding floor indices.",
+          "description": "Zero-based positions in `instruments` where the chosen shift meets its floor.\nEmpty if no floor binds.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -2421,7 +2421,7 @@
           "type": "array"
         },
         "active_upper": {
-          "description": "Zero-based binding cap indices.",
+          "description": "Zero-based positions in `instruments` where the chosen shift meets its cap. A\nfixed shift can appear in both active sets.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -2438,7 +2438,7 @@
               "type": "null"
             }
           ],
-          "description": "Model-selection diagnostics."
+          "description": "Candidate weights and conditional diagnostics only for a supplied model bank."
         },
         "baseline_loss": {
           "description": "Expected loss without the intervention.",
@@ -2459,7 +2459,7 @@
           "type": "integer"
         },
         "errors": {
-          "description": "Signed equation discrepancies, stacked by posterior support point.",
+          "description": "Signed equation discrepancies stacked by support point. Rule residuals\nuse equation units. In the absence of a rule the entries are weighted\ndeviations from target. Neither includes the support probability factor.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2471,7 +2471,7 @@
           "type": "boolean"
         },
         "instruments": {
-          "description": "Column order.",
+          "description": "Instrument labels in response-column and shift-vector order.",
           "items": {
             "type": "string"
           },
@@ -2483,7 +2483,7 @@
           "type": "number"
         },
         "lower": {
-          "description": "Lower endpoint of the conditional path for the signed response box.",
+          "description": "Lower endpoints in date then outcome order at the chosen shifts. Absent without\na response interval.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2502,17 +2502,17 @@
               "type": "null"
             }
           ],
-          "description": "Wold second moments and forecast information diagnostics."
+          "description": "Wold second moments and forecast information diagnostics. Absent when the\nrequest omits `wold`."
         },
         "outcomes": {
-          "description": "Outcome order per date.",
+          "description": "Outcome labels repeated in this order within each date block of the path and\nresponse rows.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "path": {
-          "description": "Probability-weighted counterfactual path.",
+          "description": "Mean outcome path across support points, stacked by caller date then outcome.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2520,7 +2520,7 @@
           "type": "array"
         },
         "plans": {
-          "description": "Subsequent policy decisions.",
+          "description": "One plan per requested revision in chronological order, empty without revisions.",
           "items": {
             "$ref": "#/$defs/PolicyPlan"
           },
@@ -2552,7 +2552,7 @@
           "type": "array"
         },
         "spanning_error": {
-          "description": "Maximum residual of the supplied direction menu against the reference span.",
+          "description": "Maximum projection residual against the reference span, absent without comparison directions.",
           "format": "double",
           "type": [
             "number",
@@ -2568,17 +2568,17 @@
               "type": "null"
             }
           ],
-          "description": "Parameter and model uncertainty, if evaluated."
+          "description": "Dispersion and regret when ordinary draws or a model bank were supplied."
         },
         "units": {
-          "description": "Shift units per column.",
+          "description": "Physical unit of each shift in the same order as the instrument names.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "upper": {
-          "description": "Corresponding upper endpoint.",
+          "description": "Upper endpoint in the same path order, absent together with the lower endpoint.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2616,7 +2616,7 @@
       "type": "object"
     },
     "Covariance": {
-      "description": "Sampling covariance of the coefficient vector.",
+      "description": "Sampling covariance of the coefficient vector.\n\nChoose the independent, serial or clustered score model before fitting. Only the\nclustered estimators accept group arrays. HAC matches observed lags using the period\nordinals supplied to [`crate::LinearSpec`].\n\n# References\n\n* White (1980), [A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct\n  Test for Heteroskedasticity](https://doi.org/10.2307/1912934). The HC0 estimator uses\n  unadjusted influence products.\n* Newey and West (1987), [A Simple, Positive Semi-Definite, Heteroskedasticity and\n  Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). Bartlett\n  HAC is one of the available kernels.\n* Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust\n  Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). For\n  cluster tests the smallest marginal cluster count determines the reference degrees of\n  freedom.",
       "oneOf": [
         {
           "const": "classical",
@@ -2762,7 +2762,7 @@
         },
         "method": {
           "$ref": "#/$defs/OutputDecomposition",
-          "description": "Difference or ratio convention."
+          "description": "Additive effects have neutral value zero and multiplicative effects one."
         },
         "mix": {
           "description": "Product mix effect when split, in table units.",
@@ -2784,14 +2784,14 @@
           "type": "array"
         },
         "sectors": {
-          "description": "Common labels in base-period order.",
+          "description": "Sector order for both years and all effects, taken from the base table.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "technology": {
-          "description": "Effect of changing total requirements.",
+          "description": "Sector contributions of changing the total requirements matrix alone.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2817,7 +2817,7 @@
       "description": "One cohort's change from its baseline minus the never-treated change.",
       "properties": {
         "cohort": {
-          "description": "Calendar period of first exposure.",
+          "description": "First calendar period in which this cohort receives treatment.",
           "format": "int32",
           "type": "integer"
         },
@@ -2894,7 +2894,7 @@
           ]
         },
         "unavailable": {
-          "description": "Reason uncertainty is withheld. The normalized reference has known zero bounds.",
+          "description": "Reason uncertainty is withheld, absent when available. The reference has known zero bounds.",
           "type": [
             "string",
             "null"
@@ -2919,7 +2919,7 @@
       "description": "Cohort-size-weighted contrast for a supported event time.",
       "properties": {
         "cohorts": {
-          "description": "Number of contributing adoption cohorts.",
+          "description": "Count of adoption cohorts observed at this signed event time.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -3048,7 +3048,7 @@
     },
     "DistributedOrder": {
       "additionalProperties": false,
-      "description": "A candidate autoregressive order and potentially distinct distributed lags.",
+      "description": "A candidate autoregressive order and potentially distinct distributed lags.\n\nEvery candidate uses the same start date, after the longest outcome or\ndriver lag requested anywhere in the grid. Order distances count\nobservation periods.",
       "properties": {
         "p": {
           "description": "Number of lagged outcomes, at least one.",
@@ -3057,7 +3057,7 @@
           "type": "integer"
         },
         "q": {
-          "description": "Last included lag of each driver, zero for current levels only.",
+          "description": "One last included lag per original driver in `names` order, zero for\nthe current level alone. Both signed branches inherit this lag.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -3074,7 +3074,7 @@
     },
     "DrawSummary": {
       "additionalProperties": false,
-      "description": "Coordinatewise summaries pooled over chains using equal draw weights.",
+      "description": "Coordinatewise summaries pooled over chains using equal draw weights.\n\nEach vector follows the coordinate order of its parent result. Missing\nentries mark unavailable diagnostics for individual coordinates. Too few\ndraws for a variance makes the entire variance vector absent.\n\n# References\n\nGelman and Rubin (1992), [Inference from Iterative Simulation Using Multiple Sequences](https://doi.org/10.1214/ss/1177011136),\nmotivate comparing between-chain and within-chain variation. This fit\nreports the classical unsplit scale reduction diagnostic.",
       "properties": {
         "batch_size": {
           "description": "Full batch length, floor square root of retained draws per chain.",
@@ -3105,7 +3105,7 @@
           "type": "array"
         },
         "mean": {
-          "description": "Arithmetic means over retained draws.",
+          "description": "Arithmetic mean of each coordinate over all pooled retained draws.",
           "items": {
             "format": "double",
             "type": "number"
@@ -3146,7 +3146,7 @@
     },
     "DynamicFactorFit": {
       "additionalProperties": false,
-      "description": "Estimated AR(1) factors and loadings from one information vintage.",
+      "description": "Estimated AR(1) factors and loadings from one information vintage.\n\nUse `source_ids` to distinguish released observations from missing cells.\nBoth state paths use parameters fitted across the selected vintage.\nOnly the smoothed path also conditions earlier states on later measurements.",
       "properties": {
         "filtered": {
           "description": "Month by factor, conditioned on measurements through that month at\nthis vintage's parameters. Refit by vintage for historical decisions.",
@@ -3279,7 +3279,7 @@
           ]
         },
         "dates": {
-          "description": "Chronological observation labels.",
+          "description": "One period label per simulated row. Forecast dates follow the last observation\nand are excluded here.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -3431,7 +3431,7 @@
       "properties": {
         "kind": {
           "$ref": "#/$defs/ExhibitInterval",
-          "description": "Statistical meaning of these limits."
+          "description": "Interpretation shared by all nonmissing endpoint pairs along this path."
         },
         "level": {
           "description": "Stored central coverage in (0,1). Absent exactly for sensitivity envelopes.",
@@ -3548,7 +3548,7 @@
                   "description": "Draw summaries by lead and variable, including future shocks."
                 },
                 "units": {
-                  "description": "Measurement units in model order.",
+                  "description": "One original measurement unit per forecast variable in model order.",
                   "items": {
                     "type": "string"
                   },
@@ -3579,7 +3579,7 @@
                   "description": "Posterior predictive summaries in lead-major order."
                 },
                 "units": {
-                  "description": "Measurement units in model order.",
+                  "description": "One original measurement unit per forecast variable in model order.",
                   "items": {
                     "type": "string"
                   },
@@ -3610,7 +3610,7 @@
                   "description": "Stored chain summaries, with gaps for unavailable estimates."
                 },
                 "names": {
-                  "description": "Unique labels in summary order.",
+                  "description": "One unique label per draw coordinate, in the stored summary order.",
                   "items": {
                     "type": "string"
                   },
@@ -3641,7 +3641,7 @@
                   "description": "Chronological or tempered filter output."
                 },
                 "unit": {
-                  "description": "Observed scalar level unit.",
+                  "description": "Level unit for the scalar estimates. Effective sample size is a count.",
                   "type": "string"
                 }
               },
@@ -3682,7 +3682,7 @@
                   "description": "Stored values in training row order."
                 },
                 "unit": {
-                  "description": "Observed outcome unit.",
+                  "description": "Unit of expected outcomes on the observed measurement scale.",
                   "type": "string"
                 }
               },
@@ -3707,7 +3707,7 @@
               "properties": {
                 "fit": {
                   "$ref": "#/$defs/RollingFit",
-                  "description": "Stored coefficients and confidence limits."
+                  "description": "Coefficients and stored limits aligned with the fitted window end periods."
                 },
                 "units": {
                   "description": "Coefficient units in term order, including any intercept.",
@@ -3754,7 +3754,7 @@
                   "description": "Structural path in solution order."
                 },
                 "units": {
-                  "description": "Level units in variable order.",
+                  "description": "One level unit per structural variable in the solution’s variable order.",
                   "items": {
                     "type": "string"
                   },
@@ -4015,7 +4015,7 @@
                   "description": "Structural result with named innovations."
                 },
                 "units": {
-                  "description": "Measurement units in variable order.",
+                  "description": "One unit per structural variable in solution order. Variance\nshares use fractions regardless of the variable units.",
                   "items": {
                     "type": "string"
                   },
@@ -4051,7 +4051,7 @@
                   "description": "Recursive VAR results."
                 },
                 "units": {
-                  "description": "Measurement units in response order.",
+                  "description": "One unit per response in fitted VAR series order. Variance\nshares use fractions regardless of the response units.",
                   "items": {
                     "type": "string"
                   },
@@ -4087,7 +4087,7 @@
                   "description": "Stored horizons and pointwise predictive percentiles."
                 },
                 "units": {
-                  "description": "Measurement units in model order.",
+                  "description": "One original measurement unit per forecast variable in model order.",
                   "items": {
                     "type": "string"
                   },
@@ -4177,15 +4177,15 @@
               "properties": {
                 "fit": {
                   "$ref": "#/$defs/IvFit",
-                  "description": "Second stage fit."
+                  "description": "Instrumental variables fit with the retained second-stage equation."
                 },
                 "unit": {
-                  "description": "Response or common coefficient unit.",
+                  "description": "Response unit for residuals or common coefficient unit for estimates.",
                   "type": "string"
                 },
                 "view": {
                   "$ref": "#/$defs/ExhibitLinearView",
-                  "description": "Selected diagnostic, subject to availability in the fit."
+                  "description": "Requested coefficient or observation view. Diagnostics missing from\nthe fit cause a validation error."
                 }
               },
               "required": [
@@ -4213,12 +4213,12 @@
                   "description": "Fitted panel with absorbed effects."
                 },
                 "unit": {
-                  "description": "Response or common coefficient unit.",
+                  "description": "Response unit for residuals or common coefficient unit for estimates.",
                   "type": "string"
                 },
                 "view": {
                   "$ref": "#/$defs/ExhibitLinearView",
-                  "description": "Selected diagnostic, subject to availability in the fit."
+                  "description": "Requested coefficient or observation view. Diagnostics missing from\nthe fit cause a validation error."
                 }
               },
               "required": [
@@ -4429,7 +4429,7 @@
                   "type": "array"
                 },
                 "units": {
-                  "description": "One measurement unit per supplied name.",
+                  "description": "One unit per name, in state order for estimates or measurement order for forecasts.",
                   "items": {
                     "type": "string"
                   },
@@ -4473,7 +4473,7 @@
                   "type": "array"
                 },
                 "units": {
-                  "description": "One measurement unit per supplied name.",
+                  "description": "One unit per name, in state order for estimates or measurement order for forecasts.",
                   "items": {
                     "type": "string"
                   },
@@ -4549,7 +4549,7 @@
                   "description": "Original-unit results by row and series."
                 },
                 "units": {
-                  "description": "Measurement units in series order.",
+                  "description": "One original unit per observed series in fitted column order,\nshared by its reconstruction and residual path.",
                   "items": {
                     "type": "string"
                   },
@@ -4686,15 +4686,15 @@
               "properties": {
                 "fit": {
                   "$ref": "#/$defs/LinearFit",
-                  "description": "Fitted linear model."
+                  "description": "Fitted equation with term labels and original observation indices."
                 },
                 "unit": {
-                  "description": "Response or common coefficient unit. Influence measures use dimensionless units.",
+                  "description": "Response unit for residuals or common coefficient unit for estimates. Influence measures use dimensionless units.",
                   "type": "string"
                 },
                 "view": {
                   "$ref": "#/$defs/ExhibitLinearView",
-                  "description": "Selected diagnostic."
+                  "description": "Coefficient series or observation-level diagnostic to extract."
                 }
               },
               "required": [
@@ -4731,7 +4731,7 @@
               "additionalProperties": false,
               "properties": {
                 "cross_unit": {
-                  "description": "Unit of cross power, required for a two-series fit.",
+                  "description": "Unit shared by the real and imaginary cross-power components.\nRequired for two series and omitted for a single series.",
                   "type": [
                     "string",
                     "null"
@@ -4742,14 +4742,14 @@
                   "description": "Fitted periodogram or averaged spectrum."
                 },
                 "gain_unit": {
-                  "description": "Response unit divided by input unit, required for a two-series fit.",
+                  "description": "Response unit divided by input unit. Required for two series\nand omitted for a single series. Phase remains in radians.",
                   "type": [
                     "string",
                     "null"
                   ]
                 },
                 "other_power_unit": {
-                  "description": "Unit for input power, required for a two-series fit.",
+                  "description": "Input power unit on the same spectral scale as `power_unit`.\nRequired for two series and omitted for a single series.",
                   "type": [
                     "string",
                     "null"
@@ -4850,7 +4850,7 @@
                   "description": "Stored dated policy scenario."
                 },
                 "units": {
-                  "description": "Measurement units in outcome order.",
+                  "description": "One original unit per policy outcome in the order of `fit.outcomes`.",
                   "items": {
                     "type": "string"
                   },
@@ -4909,17 +4909,17 @@
       "oneOf": [
         {
           "const": "response",
-          "description": "Impulse deviations, including impact.",
+          "description": "Response deviations in original variable units, starting on impact.",
           "type": "string"
         },
         {
           "const": "fevd",
-          "description": "Fractional variance shares.",
+          "description": "Forecast error variance shares by response and shock, beginning at lead one.",
           "type": "string"
         },
         {
           "const": "forecast",
-          "description": "Forecast levels, starting at one.",
+          "description": "Forecast levels in the original measurement units from lead one.",
           "type": "string"
         }
       ]
@@ -4934,12 +4934,12 @@
         },
         {
           "const": "shock",
-          "description": "One panel per named shock.",
+          "description": "One panel per shock. Every selected path needs a shock label.",
           "type": "string"
         },
         {
           "const": "group",
-          "description": "One panel per named group.",
+          "description": "One panel per group. Every selected path needs a group label.",
           "type": "string"
         },
         {
@@ -4959,12 +4959,12 @@
       "oneOf": [
         {
           "const": "confidence",
-          "description": "Pointwise frequentist confidence limits.",
+          "description": "Frequentist limits for individual estimates at the stored coverage.",
           "type": "string"
         },
         {
           "const": "credible",
-          "description": "Posterior credible interval.",
+          "description": "Posterior mass between the reported lower and upper quantiles.",
           "type": "string"
         },
         {
@@ -5004,7 +5004,7 @@
         },
         {
           "const": "cook",
-          "description": "Cook's distance, preserving undefined values.",
+          "description": "Cook's distance by retained row. A missing diagnostic rejects the view,\nwhile undefined distances within a stored diagnostic remain gaps.",
           "type": "string"
         }
       ]
@@ -5014,17 +5014,17 @@
       "oneOf": [
         {
           "const": "prices",
-          "description": "Relative prices in benchmark units.",
+          "description": "Sector output price ratios relative to the benchmark.",
           "type": "string"
         },
         {
           "const": "sales",
-          "description": "Gross sales by industry.",
+          "description": "Gross sales in table units, ordered by industry label.",
           "type": "string"
         },
         {
           "const": "profits",
-          "description": "Net profits in table units.",
+          "description": "Industry net profits in the table’s monetary unit.",
           "type": "string"
         },
         {
@@ -5039,7 +5039,7 @@
         },
         {
           "const": "markups",
-          "description": "Gross industry markup ratios.",
+          "description": "Gross markup for each industry as a dimensionless ratio.",
           "type": "string"
         },
         {
@@ -5054,7 +5054,7 @@
         },
         {
           "const": "factor_payments",
-          "description": "Factor payments aggregated across industries.",
+          "description": "Payments in table units aggregated over industries, ordered by factor.",
           "type": "string"
         },
         {
@@ -5080,14 +5080,14 @@
           "description": "Optional stored limits. Selection never changes coverage."
         },
         "group": {
-          "description": "Optional cohort, regime or scenario.",
+          "description": "Cohort, regime or scenario key, absent on ungrouped paths.",
           "type": [
             "string",
             "null"
           ]
         },
         "shock": {
-          "description": "Optional impulse or intervention label.",
+          "description": "Impulse or intervention label, absent when the path has no shock axis.",
           "type": [
             "string",
             "null"
@@ -5098,11 +5098,11 @@
           "type": "string"
         },
         "variable": {
-          "description": "Exact outcome or statistic name.",
+          "description": "Exact outcome or statistic label used for selection and grouping.",
           "type": "string"
         },
         "x": {
-          "description": "Strictly increasing horizontal coordinates in the exhibit's x unit.",
+          "description": "Nonempty, finite and strictly increasing coordinates in the common\nhorizontal unit. Keep the coordinate even when its estimate is absent.",
           "items": {
             "format": "double",
             "type": "number"
@@ -5110,7 +5110,7 @@
           "type": "array"
         },
         "x_labels": {
-          "description": "Optional category names aligned with x, for example industry labels.",
+          "description": "Optional distinct category names, one per coordinate. Paths sharing\na categorical axis must agree on both coordinates and labels.",
           "items": {
             "type": "string"
           },
@@ -5120,7 +5120,7 @@
           ]
         },
         "y": {
-          "description": "Original estimates aligned with x, preserving absent points.",
+          "description": "One finite estimate or explicit gap per coordinate. A gap requires\nboth corresponding interval endpoints to be absent.",
           "items": {
             "format": "double",
             "type": [
@@ -5154,17 +5154,17 @@
         },
         {
           "const": "generalized_response",
-          "description": "Generalized responses starting at zero.",
+          "description": "Generalized impulse responses including the impact at horizon zero.",
           "type": "string"
         },
         {
           "const": "generalized_fevd",
-          "description": "Generalized shares before row normalization.",
+          "description": "Generalized shares before normalization. A row need not sum to one.",
           "type": "string"
         },
         {
           "const": "normalized_fevd",
-          "description": "Row-normalized generalized shares.",
+          "description": "Generalized shares normalized across shocks within each response and horizon.",
           "type": "string"
         },
         {
@@ -5189,7 +5189,7 @@
         },
         {
           "const": "smoothed",
-          "description": "State means given all observations.",
+          "description": "Full-sample state means that may condition on later observations.",
           "type": "string"
         },
         {
@@ -5266,7 +5266,7 @@
     },
     "FeFit": {
       "additionalProperties": false,
-      "description": "Estimated within slopes and a record of the absorbed effects.",
+      "description": "Estimated within slopes and a record of the absorbed effects.\n\nAll row-level vectors follow `panel.rows`. Use those indices to rejoin\nthe input, or pass the intact fit to [`crate::panel_dependence()`].",
       "properties": {
         "entities": {
           "description": "Entity codes in retained residual order, excluding pruned singletons.",
@@ -5316,10 +5316,10 @@
       "properties": {
         "filter": {
           "$ref": "#/$defs/ResponseFilter",
-          "description": "Filter and supplied parameters."
+          "description": "Filter definition and parameter settings used at every frequency."
         },
         "frequency": {
-          "description": "Frequencies in cycles per observation.",
+          "description": "Evaluation grid in cycles per observation, preserving request order.",
           "items": {
             "format": "double",
             "type": "number"
@@ -5327,7 +5327,7 @@
           "type": "array"
         },
         "gain": {
-          "description": "Dimensionless amplitude response.",
+          "description": "Absolute amplitude ratio of output to input for each frequency.",
           "items": {
             "format": "double",
             "type": "number"
@@ -5354,7 +5354,7 @@
           "type": "array"
         },
         "real": {
-          "description": "Signed in-phase weights.",
+          "description": "Real part of the response at each frequency, retaining its sign.",
           "items": {
             "format": "double",
             "type": "number"
@@ -5374,10 +5374,10 @@
     },
     "ForecastBootstrap": {
       "additionalProperties": false,
-      "description": "Moving-block uncertainty for common-date cohort loss differences.",
+      "description": "Block resampling settings shared by forecast and projection studies.\n\nCohort inference samples whole issuer panels by date. Projection bands\nuse circular date blocks. Each caller imposes additional support rules.",
       "properties": {
         "block_length": {
-          "description": "Positive number of consecutive fiscal periods in one block.",
+          "description": "Positive number of consecutive dates per draw, measured in fiscal\nperiods for forecasts or on the observation grid for projections.\nForecast contrasts need blocks at least as long as verified depth.\nProjection bands need blocks longer than every requested horizon.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -5389,7 +5389,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "Seed for deterministic resampling of aligned issuer panels.",
+          "description": "Seed for drawing the same block sequence across the columns of\na joint sample. Fix this and the data order for reproducible draws.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -5547,7 +5547,7 @@
     },
     "GarchSpec": {
       "additionalProperties": false,
-      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.\n\nUse a fixed zero mean for centered innovations or estimate a constant\nlocation with the variance dynamics. The shock distribution sets both\nthe likelihood and the absolute-shock centering term for EGARCH.",
       "properties": {
         "distribution": {
           "$ref": "#/$defs/VolatilityDistribution",
@@ -5562,7 +5562,7 @@
         "model": {
           "$ref": "#/$defs/GarchModel",
           "default": "garch",
-          "description": "Equation for the conditional variance."
+          "description": "First-order variance recursion, symmetric GARCH by default."
         }
       },
       "type": "object"
@@ -5886,7 +5886,7 @@
           "type": "array"
         },
         "states": {
-          "description": "State dimension k.",
+          "description": "Number of state coordinates in each conditional mean vector.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -5929,7 +5929,7 @@
       "oneOf": [
         {
           "const": "constant",
-          "description": "Fluctuations about a constant level.",
+          "description": "Remove the fitted mean and test stationarity around a fixed level.",
           "type": "string"
         },
         {
@@ -5944,28 +5944,28 @@
       "description": "KPSS right-tailed test. Reject stationarity above the selected critical value.",
       "properties": {
         "bandwidth": {
-          "description": "Largest included Bartlett lag.",
+          "description": "Largest residual lag included in the Bartlett long-run variance, in observation periods.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "critical_10pct": {
-          "description": "Critical value at 10% significance.",
+          "description": "Right-tail 10% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_1pct": {
-          "description": "Critical value at 1% significance.",
+          "description": "Right-tail 1% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_2_5pct": {
-          "description": "Critical value at 2.5% significance.",
+          "description": "Right-tail 2.5% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_5pct": {
-          "description": "Critical value at 5% significance.",
+          "description": "Right-tail 5% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
@@ -6015,7 +6015,7 @@
       "type": "object"
     },
     "LinearDesign": {
-      "description": "Design used to estimate a vector of coefficients.",
+      "description": "Design used to estimate a vector of coefficients.\n\nOnly the ordinary with-intercept and through-origin variants support\n[`crate::predict()`]. Within and instrumented fits require their own design\ninformation to recover outcomes.",
       "oneOf": [
         {
           "const": "with_intercept",
@@ -6041,10 +6041,10 @@
     },
     "LinearFit": {
       "additionalProperties": false,
-      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.",
+      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.\n\nThe row axis follows `rows`, which can be a subset of the source sample after\nabsorption. Use [`crate::coefficient_table()`] for a labelled export and\n[`crate::predict()`] for conditional means from ordinary or weighted fits.",
       "properties": {
         "cluster_count": {
-          "description": "Number of distinct groups along the first clustering dimension.",
+          "description": "Distinct first-dimension groups on retained rows, absent without clustering.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -6061,7 +6061,7 @@
           "type": "array"
         },
         "cooks_distance": {
-          "description": "Cook's distances for linear fits, absent for a unit leverage or zero residual scale.",
+          "description": "Cook's distances in retained row order. Outer `None` means no influence\ndiagnostics for this fit. An individual row has `None` for an exact fit, zero\nresidual scale, leverage numerically indistinguishable from one, or a distance\noutside finite range.",
           "items": {
             "format": "double",
             "type": [
@@ -6095,7 +6095,7 @@
           "description": "Model design governing which out-of-sample operations are defined."
         },
         "intersection_count": {
-          "description": "Number of occupied joint cells, for two-way clustering.",
+          "description": "Occupied pairs of group codes, absent unless clustering is two-way.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -6109,7 +6109,7 @@
           "type": "number"
         },
         "leverage": {
-          "description": "Full diagonal of the whitened projection, available for ordinary linear fits.",
+          "description": "Diagonal of the whitened projection in retained row order. Absent when the fit\ndoes not provide influence diagnostics.",
           "items": {
             "format": "double",
             "type": "number"
@@ -6135,7 +6135,7 @@
           "description": "Covariance estimator and small-sample correction used."
         },
         "n_obs": {
-          "description": "Number of retained observations.",
+          "description": "Number of retained observations, equal to the length of `rows` and `residuals`.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -6152,7 +6152,7 @@
           "type": "boolean"
         },
         "other_cluster_count": {
-          "description": "Number of distinct groups along the second dimension, for two-way clustering.",
+          "description": "Distinct second-dimension groups, absent unless clustering is two-way.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -6249,7 +6249,7 @@
           "type": "array"
         },
         "weighted": {
-          "description": "Whether analytic weights were supplied.",
+          "description": "True for analytic weighting, including an explicit vector of unit weights.",
           "type": "boolean"
         }
       },
@@ -6281,7 +6281,7 @@
     },
     "LinearStateFit": {
       "additionalProperties": false,
-      "description": "Conditional state paths, Gaussian likelihood and initialization diagnostics.",
+      "description": "Conditional state paths, Gaussian likelihood and initialization diagnostics.\n\nState moments and diagnostics retain all calendar dates. Compare\n`likelihood_terms` with the observed scalar count, especially after\nintegrating flat initial effects. Only full-sample estimates use later\nmeasurements at a given date when the model parameters are fixed.",
       "properties": {
         "diffuse_rank": {
           "description": "Rank of the remaining unidentified initial effects after each update.",
@@ -6411,7 +6411,7 @@
     },
     "LogitFit": {
       "additionalProperties": false,
-      "description": "Binary logit coefficients and training diagnostics, reusable with [`predict_logit`].",
+      "description": "Binary logit coefficients and training diagnostics, reusable with [`crate::predict_logit()`].\n\nSlope estimates describe log odds per predictor unit. Use [`crate::predict_logit()`]\nto express a new row on the probability scale.",
       "properties": {
         "coefficients": {
           "description": "Changes in log odds per unit of the original predictors.",
@@ -6594,10 +6594,10 @@
     },
     "MinnesotaPrior": {
       "additionalProperties": false,
-      "description": "Minnesota shrinkage with fixed training scales and optional dummy observations.",
+      "description": "Minnesota shrinkage with fixed training scales and optional dummy observations.\n\nSet one own-lag mean and innovation scale per series. A mean of one\ncenters a level on persistence and zero centers a growth rate on\nmean reversion. Setting `cross` changes the prior family, requires\nGibbs sampling and rules out empirical calibration.",
       "properties": {
         "co_persistence": {
-          "description": "Optional positive divisor on a joint initial-level observation, including the constant.",
+          "description": "Positive divisor on the joint initial-level dummy, including any constant.\nA smaller value strengthens co-persistence shrinkage. Omit to skip this row.",
           "format": "double",
           "type": [
             "number",
@@ -6634,7 +6634,7 @@
           "type": "array"
         },
         "sum_of_coefficients": {
-          "description": "Optional positive divisor on k sum-of-coefficients observations. Smaller means tighter.",
+          "description": "Positive divisor on k sum-of-coefficients dummy rows. Smaller values impose\ntighter shrinkage on the lag sums. Omit to exclude this dummy block.",
           "format": "double",
           "type": [
             "number",
@@ -6642,7 +6642,7 @@
           ]
         },
         "tightness": {
-          "description": "Positive overall lag standard deviation multiplier.",
+          "description": "Positive multiplier on every lag coefficient prior SD. Lower values tighten shrinkage.",
           "format": "double",
           "type": "number"
         }
@@ -6672,7 +6672,7 @@
           ]
         },
         "supplier": {
-          "description": "Sector selling the input.",
+          "description": "Supplier label identifying the row of the removed negative flow.",
           "type": "string"
         }
       },
@@ -6735,7 +6735,7 @@
           "type": "array"
         },
         "household_shares": {
-          "description": "Shares of final household expenditure.",
+          "description": "Decimal shares of household spending by sector at the solved prices.",
           "items": {
             "format": "double",
             "type": "number"
@@ -6743,7 +6743,7 @@
           "type": "array"
         },
         "markups": {
-          "description": "Gross markup ratios after shocks.",
+          "description": "Sector price divided by unit cost after applying markup shocks.",
           "items": {
             "format": "double",
             "type": "number"
@@ -6751,7 +6751,7 @@
           "type": "array"
         },
         "nominal_gdp": {
-          "description": "Nominal GDP in table units.",
+          "description": "Nominal GDP fixed at benchmark final expenditure in table units.",
           "format": "double",
           "type": "number"
         },
@@ -6777,7 +6777,7 @@
           "type": "array"
         },
         "quantities": {
-          "description": "Gross production at benchmark prices.",
+          "description": "Real gross output by sector, measured at benchmark prices.",
           "items": {
             "format": "double",
             "type": "number"
@@ -6798,7 +6798,7 @@
           "type": "array"
         },
         "sales": {
-          "description": "Gross sales in table units.",
+          "description": "Sector revenues at counterfactual prices, in table monetary units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -6884,7 +6884,7 @@
       "type": "object"
     },
     "OutputDecomposition": {
-      "description": "Form of the two-period decomposition.",
+      "description": "How to combine polar paths and interpret the units of each sector contribution.",
       "oneOf": [
         {
           "const": "additive",
@@ -6893,7 +6893,7 @@
         },
         {
           "const": "multiplicative",
-          "description": "Geometric means of the two polar ratios for technology and demand.",
+          "description": "Geometric means of the two polar ratios for technology and unsplit\ndemand. Every intermediate switch must yield positive sector outputs.",
           "type": "string"
         }
       ]
@@ -6903,17 +6903,17 @@
       "oneOf": [
         {
           "const": "technology",
-          "description": "Total requirements matrix.",
+          "description": "Switch the Leontief inverse while holding current path demand fixed.",
           "type": "string"
         },
         {
           "const": "final_demand",
-          "description": "Unsplit vector of final sales.",
+          "description": "Switch the entire final-sales vector, including composition and scale.",
           "type": "string"
         },
         {
           "const": "level",
-          "description": "Aggregate volume of final sales.",
+          "description": "Switch total final expenditure while holding expenditure shares fixed.",
           "type": "string"
         },
         {
@@ -6945,7 +6945,7 @@
           "type": "integer"
         },
         "entities": {
-          "description": "Number of retained entities.",
+          "description": "Distinct entity count after recursive singleton removal.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -6986,7 +6986,7 @@
           "type": "array"
         },
         "time_effects": {
-          "description": "Whether date indicators were absorbed.",
+          "description": "True if date indicators contributed to the within transformation.",
           "type": "boolean"
         }
       },
@@ -7013,7 +7013,7 @@
           "type": "number"
         },
         "posterior": {
-          "description": "Final weighted calibration probabilities in input order before the last mutation.",
+          "description": "Final cloud weights summed by calibration in input order. The final\nstage retains its weighted population without resampling or mutation.",
           "items": {
             "format": "double",
             "type": "number"
@@ -7033,7 +7033,7 @@
           "type": "array"
         },
         "unreliable": {
-          "description": "True if a stage has fewer than two effective state or nontrivial outer draws.\nA false flag does not establish Monte Carlo accuracy.",
+          "description": "True if any stage has state ESS below two before or after exchange,\nor parameter ESS below two with multiple clouds. A low pre-exchange\nESS can trigger this flag even when every displayed ESS is at least two.\nA false flag does not establish Monte Carlo accuracy.",
           "type": "boolean"
         }
       },
@@ -7048,7 +7048,7 @@
     },
     "ParticleStage": {
       "additionalProperties": false,
-      "description": "Summary at a date or likelihood power, before outer resampling and mutation.",
+      "description": "Summary at one date or likelihood power.\n\nPrediction uses the previous parameter weights. Filtered levels and\neffective sample sizes follow any adaptive state exchange and weight\nupdate. The three resampling and proposal fields describe subsequent\nouter operations. On the final stage these operations are skipped.",
       "properties": {
         "accepted": {
           "description": "Proposals accepted after the full likelihood correction.",
@@ -7089,7 +7089,7 @@
           "type": "number"
         },
         "resampled": {
-          "description": "Whether systematic outer resampling and one Metropolis sweep took place.",
+          "description": "Whether systematic outer resampling and one Metropolis sweep followed\nthis summary. Inner state resampling is independent of this flag.",
           "type": "boolean"
         },
         "screened": {
@@ -7099,7 +7099,7 @@
           "type": "integer"
         },
         "state_ess": {
-          "description": "Smallest effective state sample size across the current parameter population.",
+          "description": "Smallest effective state sample size across clouds after any count\nincrease. The pre-exchange minimum also affects [`ParticleFit::unreliable`].",
           "format": "double",
           "type": "number"
         },
@@ -7126,7 +7126,7 @@
     },
     "PcaFit": {
       "additionalProperties": false,
-      "description": "Estimated principal axes, frozen training transforms and in-sample decomposition.",
+      "description": "Estimated principal axes, frozen training transforms and in-sample decomposition.\n\nKeep this entire fit for [`crate::project_pca()`] and\n[`crate::reconstruct_pca()`]. The two-part training center preserves\nsmall differences that may be lost when stored as a single mean.",
       "properties": {
         "center_offsets": {
           "description": "Training centering offsets relative to `center_origins` in original series units.",
@@ -7186,7 +7186,7 @@
           "type": "array"
         },
         "n_obs": {
-          "description": "Training observation count.",
+          "description": "Number of complete rows used to estimate the axes.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -7337,7 +7337,7 @@
           "description": "Posterior-mean historical and conditional deviations, if supplied."
         },
         "sufficiency_error": {
-          "description": "Maximum residual when projecting required shifts on available forecast signals.",
+          "description": "Largest projection residual across draws, absent without forecast signals.",
           "format": "double",
           "type": [
             "number",
@@ -7360,12 +7360,12 @@
           "type": "boolean"
         },
         "decision": {
-          "description": "Reoptimization period.",
+          "description": "Later decision date at which unimplemented choices are reconsidered.",
           "format": "int32",
           "type": "integer"
         },
         "path": {
-          "description": "Updated path including realized outcomes.",
+          "description": "Updated outcomes in original date-block order, including the fixed elapsed rows.",
           "items": {
             "format": "double",
             "type": "number"
@@ -7477,12 +7477,12 @@
       "description": "Two-sided interval in outcome units per unit of shock.",
       "properties": {
         "lower": {
-          "description": "Lower bound.",
+          "description": "Lower confidence limit at the requested fractional coverage.",
           "format": "double",
           "type": "number"
         },
         "upper": {
-          "description": "Upper bound.",
+          "description": "Upper confidence limit at the same coverage as the lower limit.",
           "format": "double",
           "type": "number"
         }
@@ -7495,10 +7495,10 @@
     },
     "ProjectionFit": {
       "additionalProperties": false,
-      "description": "Local or issuer fixed-effects responses in requested horizon order, false state before true.",
+      "description": "Local or issuer fixed-effects responses in requested horizon order, false state before true.\n\nEach requested state and horizon keeps its place even if a fit fails.\nThe single critical value applies to the complete requested family.",
       "properties": {
         "band_unavailable": {
-          "description": "Reason requested simultaneous bands could not be estimated on common origins.",
+          "description": "Reason requested simultaneous bands could not be estimated on common origins.\nAbsent on success and when no bootstrap was requested.",
           "type": [
             "string",
             "null"
@@ -7537,10 +7537,10 @@
     },
     "ProjectionResponse": {
       "additionalProperties": false,
-      "description": "One response conditional on a horizon and optional pre-shock state.",
+      "description": "One response conditional on a horizon and optional pre-shock state.\n\nA reported effect may lack conventional inference. Inspect\n`unavailable` before using its standard error. Weak identification may\nleave the Anderson–Rubin test available even without pointwise bands.",
       "properties": {
         "ar_p_value": {
-          "description": "Two-sided HAC Anderson–Rubin p-value for a zero response in the IV design.",
+          "description": "Two-sided HAC Anderson–Rubin p-value for a zero response, absent outside supported IV tests.",
           "format": "double",
           "type": [
             "number",
@@ -7548,13 +7548,13 @@
           ]
         },
         "bandwidth": {
-          "description": "Effective Bartlett lag in periods.",
+          "description": "Effective Bartlett lag, the larger of horizon and requested bandwidth.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "dates": {
-          "description": "Distinct retained shock dates.",
+          "description": "Number of distinct shock dates, counting a shared panel date once.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -7568,7 +7568,7 @@
           ]
         },
         "first_stage_wald": {
-          "description": "HAC Wald statistic for a zero first-stage instrument slope in the IV design.",
+          "description": "HAC Wald statistic for the zero instrument slope, absent outside IV or without support.",
           "format": "double",
           "type": [
             "number",
@@ -7590,7 +7590,7 @@
               "type": "null"
             }
           ],
-          "description": "Asymptotic normal interval for this response."
+          "description": "Pointwise normal interval, absent when the standard error is withheld."
         },
         "rows": {
           "description": "Zero-based shock-row indices retained after lag, lead and fixed-effect exclusions.",
@@ -7659,7 +7659,7 @@
           "type": "array"
         },
         "model_variance": {
-          "description": "Between-economy variance of the conditional mean outcome path.",
+          "description": "Between-economy variance of conditional means, by date then outcome in squared\noutcome units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -7667,7 +7667,7 @@
           "type": "array"
         },
         "parameter_variance": {
-          "description": "Expected within-economy variance of outcomes.",
+          "description": "Posterior average of the within-economy variance at the common shifts, by date\nthen outcome in squared outcome units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -7690,10 +7690,10 @@
     },
     "ProjectionSpec": {
       "additionalProperties": false,
-      "description": "Horizon grid, conditioning and uncertainty for a local projection.",
+      "description": "Horizon grid, conditioning and uncertainty for a local projection.\n\nSupply at least one horizon. For a response at h the estimator pairs\nthe shock at t with the outcome at t + h. Cumulative responses also\nneed every intervening date within the same series or entity.",
       "properties": {
         "bandwidth": {
-          "description": "Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.",
+          "description": "Minimum Bartlett HAC lag, below the input row count. Each horizon h\nuses at least h to cover possible overlap.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -7707,7 +7707,7 @@
               "type": "null"
             }
           ],
-          "description": "Circular blocks of calendar dates for simultaneous bands. Use more than the largest\nhorizon and at most half the date range as the block length."
+          "description": "Circular blocks of calendar dates for simultaneous bands. Use more than the largest\nhorizon and at most half the date range as the block length. Request\nat least two replications B and a level no greater than B / (B + 1).\nOmit to request pointwise inference only."
         },
         "cumulative": {
           "description": "Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.",
@@ -7723,14 +7723,14 @@
           "type": "array"
         },
         "identification": {
-          "description": "Caller-supplied justification for external identification. Omit for associations.",
+          "description": "Optional nonblank explanation of external identification. It is\nrecorded with the settings and does not change the fitted model.\nOmit when reporting conditional associations.",
           "type": [
             "string",
             "null"
           ]
         },
         "lags": {
-          "description": "Number of consecutive past periods of the outcome and shock to control for.",
+          "description": "Number of consecutive past periods of the outcome and shock to\ncontrol for. Use zero for no automatic lags. Origins without all\nrequested lags on the entity's calendar are excluded.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -7752,10 +7752,10 @@
     },
     "ProxyDiagnostics": {
       "additionalProperties": false,
-      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.",
+      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.\n\nCheck the sets even when the relevance statistic is large. One\ncoordinate can have a disconnected or unbounded confidence set.\nInstrument exclusion remains an assumption of the analysis.",
       "properties": {
         "level": {
-          "description": "Pointwise coverage used for inversion.",
+          "description": "Pointwise coverage probability used for Fieller confidence set inversion.",
           "format": "double",
           "type": "number"
         },
@@ -7806,7 +7806,7 @@
     },
     "QuantileFit": {
       "additionalProperties": false,
-      "description": "Results ordered by increasing requested probability. Fits are unconstrained across quantiles.",
+      "description": "Results ordered by increasing requested probability. Fits are unconstrained across quantiles.\n\nThe first matrix axis indexes `quantiles`. The second indexes `names` for\ncoefficients and training rows for fitted values and residuals. Check `crossings`\nbefore interpreting different fits as ordered distribution points.",
       "properties": {
         "coefficients": {
           "description": "Coefficients in original units, by quantile then term.",
@@ -7914,7 +7914,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional bootstrap summaries flattened in quantile-major, then coefficient order."
+          "description": "Absent unless resampling was requested. Summaries list all terms for the first\nprobability, then all terms for the next. Draw statuses survive failed inference."
         }
       },
       "required": [
@@ -8118,7 +8118,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Infinite-history HP trend.",
+          "description": "Infinite-history HP trend, retaining the constant component.",
           "properties": {
             "hp_trend": {
               "additionalProperties": false,
@@ -8142,7 +8142,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Infinite-history HP cycle.",
+          "description": "Infinite-history HP cycle, removing the constant component.",
           "properties": {
             "hp_cycle": {
               "additionalProperties": false,
@@ -8276,7 +8276,7 @@
       "description": "Realized restriction, including the absolute target and the remaining discrepancy.",
       "properties": {
         "base": {
-          "description": "Original unrestricted driver mean.",
+          "description": "Unrestricted driver mean in original units before applying any scenario guidance.",
           "format": "double",
           "type": "number"
         },
@@ -8286,7 +8286,7 @@
           "type": "number"
         },
         "period": {
-          "description": "Restricted fiscal quarter ordinal.",
+          "description": "Fiscal quarter ordinal at which the restriction applies to the named driver.",
           "format": "int32",
           "type": "integer"
         },
@@ -8355,7 +8355,7 @@
           ]
         },
         "period": {
-          "description": "Target period ordinal.",
+          "description": "Target period ordinal paired with the subsequent realized outcome.",
           "format": "int32",
           "type": "integer"
         },
@@ -8368,7 +8368,7 @@
           ]
         },
         "var": {
-          "description": "Signed forecast quantile when available.",
+          "description": "Signed lower quantile in outcome units, absent for unsuccessful attempts.",
           "format": "double",
           "type": [
             "number",
@@ -8384,7 +8384,7 @@
     },
     "RiskBacktest": {
       "additionalProperties": false,
-      "description": "VaR breach frequency, clustering, severity and joint ES calibration.",
+      "description": "VaR breach frequency, clustering, severity and joint ES calibration.\n\nTests report availability separately. In particular, joint calibration\nrequires ES, both breach states, at least three matched dates, more dates\nthan the bandwidth and usable score covariance.",
       "properties": {
         "breaches": {
           "description": "Count of outcomes strictly below the forecast quantile.",
@@ -8498,7 +8498,7 @@
           "type": "integer"
         },
         "forecasts": {
-          "description": "Chronological target records including failures.",
+          "description": "One chronological record per scheduled target after warm-up, including failures.",
           "items": {
             "$ref": "#/$defs/RiskAttempt"
           },
@@ -8574,7 +8574,7 @@
     },
     "RobustFit": {
       "additionalProperties": false,
-      "description": "Fitted Huber regression and final observation weights.",
+      "description": "Fitted Huber regression and final observation weights.\n\nWeights describe how the final score downweights large residuals. They refer to the\ntraining observations. Prediction uses the fitted coefficients alone.",
       "properties": {
         "coefficients": {
           "description": "Coefficients in the original predictor and response units.",
@@ -8637,7 +8637,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional bootstrap standard errors and pointwise intervals in coefficient order."
+          "description": "Absent unless resampling was requested. A requested run retains its draw\nstatuses even if too many failures suppress the coefficient-order intervals."
         },
         "weights": {
           "description": "Huber weights in (0, 1] evaluated at the reported residuals and scale.",
@@ -8663,7 +8663,7 @@
     },
     "RollingFit": {
       "additionalProperties": false,
-      "description": "Chronological rolling estimates, one row per right endpoint.",
+      "description": "Chronological rolling estimates, one row per right endpoint.\n\nAll four matrices have one column per entry of `names` and one row per `end_periods`\nvalue. Adjacent rows usually share observations.",
       "properties": {
         "coefficients": {
           "description": "Estimated intercept and slopes in original units, by window.",
@@ -8685,7 +8685,7 @@
           "type": "array"
         },
         "level": {
-          "description": "Pointwise two-sided coverage probability.",
+          "description": "Coverage fraction for each individual window and coefficient.",
           "format": "double",
           "type": "number"
         },
@@ -8778,7 +8778,7 @@
           "type": "integer"
         },
         "frequency": {
-          "description": "Selected or fixed Fourier frequency in cycles per sample.",
+          "description": "Selected or fixed cycles per sample for the fitted sine–cosine pair, absent for\nnon-Fourier methods.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -8832,7 +8832,7 @@
         },
         "method": {
           "$ref": "#/$defs/RootMethod",
-          "description": "Selected test family."
+          "description": "Test family determining the reported statistics and the reference null."
         },
         "n_obs": {
           "description": "Number of effective rows in the final estimating regression.",
@@ -8862,7 +8862,7 @@
           "type": "boolean"
         },
         "seed": {
-          "description": "PCG seed, stream zero.",
+          "description": "PCG64 seed used on stream zero to reproduce the null paths.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -8924,12 +8924,12 @@
       "oneOf": [
         {
           "const": "aic",
-          "description": "Akaike information criterion.",
+          "description": "Akaike information criterion, with a penalty of two per additional lag.",
           "type": "string"
         },
         {
           "const": "bic",
-          "description": "Schwarz information criterion.",
+          "description": "Schwarz information criterion, penalizing each additional lag by the log of the common\nsample size.",
           "type": "string"
         }
       ]
@@ -9024,7 +9024,7 @@
       "oneOf": [
         {
           "const": "level",
-          "description": "A step in the intercept.",
+          "description": "An intercept shift from the reported break period onward, keeping the trend slope\nunchanged.",
           "type": "string"
         },
         {
@@ -9074,7 +9074,7 @@
         },
         "tail": {
           "$ref": "#/$defs/RootTail",
-          "description": "Rejection direction."
+          "description": "Direction of evidence against the simulated null, used to count exceedances and choose\nthe critical value."
         }
       },
       "required": [
@@ -9093,12 +9093,12 @@
       "oneOf": [
         {
           "const": "left",
-          "description": "Smaller statistics reject.",
+          "description": "Reject for a statistic strictly below the simulated lower critical value.",
           "type": "string"
         },
         {
           "const": "right",
-          "description": "Larger statistics reject.",
+          "description": "Reject for a statistic strictly above the simulated upper critical value.",
           "type": "string"
         }
       ]
@@ -9122,10 +9122,10 @@
         },
         "order": {
           "$ref": "#/$defs/SarimaOrder",
-          "description": "Fitted or attempted lag structure."
+          "description": "Attempted order after common differencing selection."
         },
         "score": {
-          "description": "Requested criterion if successfully scored.",
+          "description": "Value minimized by the search, absent if the candidate was rejected.",
           "format": "double",
           "type": [
             "number",
@@ -9141,7 +9141,7 @@
     },
     "SarimaFit": {
       "additionalProperties": false,
-      "description": "Gaussian conditional or exact fit, including forecasts with known future regressors.",
+      "description": "Gaussian conditional or exact fit, including forecasts with known future regressors.\n\nThe `n_obs` scored observations start at input row `start`. Forecast\narrays start one period after the final input row. Bounds condition on\nthe selected order, parameters and the entire future regressor path.",
       "properties": {
         "aic": {
           "description": "Akaike information criterion counting the structural parameters and scale.",
@@ -9149,7 +9149,7 @@
           "type": "number"
         },
         "aicc": {
-          "description": "Corrected Akaike criterion when its denominator is positive.",
+          "description": "Corrected Akaike criterion, absent when the scored sample has at most\none more observation than the parameter count including variance.",
           "format": "double",
           "type": [
             "number",
@@ -9183,7 +9183,7 @@
           "type": "number"
         },
         "candidates": {
-          "description": "Visited candidates in evaluation order.",
+          "description": "Visited candidates in evaluation order, including failures. Stepwise\nsearch omits unvisited orders. Use each `index` to recover request order.",
           "items": {
             "$ref": "#/$defs/SarimaCandidate"
           },
@@ -9195,7 +9195,7 @@
           "type": "number"
         },
         "expanded_ar": {
-          "description": "Stationary AR recursion including multiplicative cross-lags.",
+          "description": "Stationary AR recursion by lag starting at one, including zero entries\nfor skipped lags and the multiplicative cross-lag coefficients.",
           "items": {
             "format": "double",
             "type": "number"
@@ -9203,7 +9203,7 @@
           "type": "array"
         },
         "expanded_ma": {
-          "description": "MA recursion including multiplicative cross-lags.",
+          "description": "Positive-sign MA coefficients for lags one through `q + period × seasonal_q`,\nincluding zero entries for skipped lags and multiplicative cross-lags.",
           "items": {
             "format": "double",
             "type": "number"
@@ -9211,7 +9211,7 @@
           "type": "array"
         },
         "fitted": {
-          "description": "One-step level predictions from start.",
+          "description": "One-step predictions in original level units. Entry `i` predicts input\nrow `start + i` and shares its position with `innovations[i]`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -9309,7 +9309,7 @@
         },
         "order": {
           "$ref": "#/$defs/SarimaOrder",
-          "description": "Winning multiplicative order."
+          "description": "Winning order with the actual differences used for estimation."
         },
         "ordinary_tests": {
           "description": "KPSS results starting after seasonal differencing, in increasing d order.\nStop at the first non-rejection or once the maximum d is reached.",
@@ -9344,7 +9344,7 @@
           "type": "array"
         },
         "regression_std_errors": {
-          "description": "Square roots of conditional slope variances.",
+          "description": "Conditional slope standard errors in regressor order, empty at fixed parameters.",
           "items": {
             "format": "double",
             "type": "number"
@@ -9352,7 +9352,7 @@
           "type": "array"
         },
         "seasonal_ar": {
-          "description": "Seasonal AR factor coefficients.",
+          "description": "AR coefficients at consecutive multiples of the seasonal period.",
           "items": {
             "format": "double",
             "type": "number"
@@ -9360,7 +9360,7 @@
           "type": "array"
         },
         "seasonal_ma": {
-          "description": "Seasonal MA factor coefficients with positive signs.",
+          "description": "Positive-sign MA coefficients at consecutive multiples of the seasonal period.",
           "items": {
             "format": "double",
             "type": "number"
@@ -9376,7 +9376,7 @@
               "type": "null"
             }
           ],
-          "description": "HEGY diagnostics before ordinary differencing. The seasonal difference\nis used when the joint f_seasonal test does not reject seasonal roots."
+          "description": "HEGY diagnostics, absent when seasonal testing was skipped. The seasonal difference\nis used when the joint f_seasonal test does not reject seasonal roots."
         },
         "start": {
           "description": "Zero-based input row of the first scored observation.",
@@ -9452,14 +9452,14 @@
         },
         {
           "const": "css_exact",
-          "description": "Start exact maximum likelihood at the conditional estimate.",
+          "description": "Initialize with CSS on the common trimmed sample, then score by exact likelihood.",
           "type": "string"
         }
       ]
     },
     "SarimaOrder": {
       "additionalProperties": false,
-      "description": "Multiplicative (p,d,q) × (P,D,Q) orders.",
+      "description": "Multiplicative (p,d,q) × (P,D,Q) orders.\n\nThe sum of the four AR and MA degrees may not exceed 32. A seasonal\ncoefficient at index zero acts at lag `period`. Multiplication generates\nadditional cross-lags without adding free parameters.",
       "properties": {
         "d": {
           "description": "Ordinary differences, zero through two.",
@@ -9468,13 +9468,13 @@
           "type": "integer"
         },
         "p": {
-          "description": "Ordinary AR factor degree.",
+          "description": "Number of consecutive ordinary AR coefficients, starting at lag one.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "q": {
-          "description": "Ordinary MA factor degree.",
+          "description": "Number of consecutive ordinary MA coefficients, starting at lag one.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -9513,14 +9513,14 @@
       "description": "Transformation comparison on the original measurement scale.",
       "properties": {
         "diagnostic": {
-          "description": "Reason for an unavailable candidate.",
+          "description": "Reason the candidate was unavailable, absent for a scored transformation.",
           "type": [
             "string",
             "null"
           ]
         },
         "log_likelihood": {
-          "description": "Maximized log likelihood including the log-transform Jacobian.",
+          "description": "Original-scale log likelihood including the log-transform Jacobian,\nabsent when the transformation failed.",
           "format": "double",
           "type": [
             "number",
@@ -9536,11 +9536,11 @@
               "type": "null"
             }
           ],
-          "description": "Best SARIMA order before any automatic interventions."
+          "description": "Best SARIMA order before automatic detection, absent if fitting failed."
         },
         "transform": {
           "$ref": "#/$defs/SeasonalTransform",
-          "description": "Candidate transformation."
+          "description": "Level or log transformation attempted before intervention detection."
         }
       },
       "required": [
@@ -9561,7 +9561,7 @@
           "type": "array"
         },
         "calendar": {
-          "description": "Trading-day, leap-year and Easter effects.",
+          "description": "Combined calendar effect per period, zero or one when neutral according to scale.",
           "items": {
             "format": "double",
             "type": "number"
@@ -9586,7 +9586,7 @@
         },
         "scale": {
           "$ref": "#/$defs/SeasonalScale",
-          "description": "Combination rule for each row."
+          "description": "Whether effects add to the trend or multiply it as dimensionless factors."
         },
         "seasonal": {
           "description": "Periodic component in observation units or positive factors.",
@@ -9618,7 +9618,7 @@
     },
     "SeasonalFit": {
       "additionalProperties": false,
-      "description": "Regression, decomposition and endpoint revision evidence.",
+      "description": "Regression, decomposition and endpoint revision evidence.\n\nCheck `components` before reading adjusted observations. A diagnostic can\nalso report a failed revision comparison while current components remain\navailable. The underlying model may extend further than the returned paths.",
       "properties": {
         "backcasts": {
           "description": "Predictions preceding the sample in chronological order, medians for log fits.",
@@ -9629,7 +9629,7 @@
           "type": "array"
         },
         "choices": {
-          "description": "Candidate transformation likelihoods and failures.",
+          "description": "Transformation trials before automatic intervention detection. `Auto`\nrecords additive then log, including failed trials. An explicit\ntransform has one entry.",
           "items": {
             "$ref": "#/$defs/SeasonalChoice"
           },
@@ -9684,13 +9684,13 @@
           "description": "Underlying model on the transformed scale, including the internal filter extension."
         },
         "n_obs": {
-          "description": "Number of original levels.",
+          "description": "Number of original observations, including dates lost to differencing.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "period": {
-          "description": "Observations per year.",
+          "description": "Calendar frequency in months (12) or quarters (4) per year.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -9704,7 +9704,7 @@
           "type": "array"
         },
         "regressors": {
-          "description": "Regression labels in coefficient order.",
+          "description": "Labels aligned with `model.regression`, with calendar columns before\nintervention effects. Empty when there are no regressors.",
           "items": {
             "type": "string"
           },
@@ -9749,7 +9749,7 @@
               "type": "null"
             }
           ],
-          "description": "Actual X-11 filter spans, endpoint choice and irregular weights."
+          "description": "Actual X-11 spans, endpoint choice and weights, absent for SEATS or failed extraction."
         }
       },
       "required": [
@@ -9774,7 +9774,7 @@
       "description": "Dated deterministic effect in the level regression.",
       "properties": {
         "decay": {
-          "description": "Per-period retention in (0,1), required only for temporary changes.",
+          "description": "Per-period retention strictly between zero and one for temporary changes.\nOmit for a pulse or permanent shift.",
           "format": "double",
           "type": [
             "number",
@@ -9783,7 +9783,7 @@
         },
         "kind": {
           "$ref": "#/$defs/SeasonalKind",
-          "description": "Shape of the intervention."
+          "description": "Effect pattern beginning in the specified month or quarter."
         },
         "period": {
           "description": "One-based month or quarter within that year.",
@@ -9888,7 +9888,7 @@
       "oneOf": [
         {
           "const": "additive",
-          "description": "Add effects in observation units.",
+          "description": "Add trend, seasonal, irregular and calendar effects in observation units.",
           "type": "string"
         },
         {
@@ -9903,7 +9903,7 @@
       "oneOf": [
         {
           "const": "additive",
-          "description": "Work in observed units.",
+          "description": "Estimate and extract effects directly in the supplied flow units.",
           "type": "string"
         },
         {
@@ -9920,7 +9920,7 @@
     },
     "ShockAccounting": {
       "additionalProperties": false,
-      "description": "Historical paths after conditioning on the initial lag window.",
+      "description": "Historical paths after conditioning on the initial lag window.\n\nThe reconstructed levels combine initial conditions, deterministic\nterms and cumulative effects of successive innovation dates. Event\npaths isolate parts of those effects and must not be added a second time.",
       "properties": {
         "contributions": {
           "description": "Contributions of all past and current shocks, date by response by shock.",
@@ -9962,7 +9962,7 @@
           "type": "array"
         },
         "periods": {
-          "description": "Response dates in chronological order.",
+          "description": "Consecutive innovation period ordinals after the initial lag window.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -10000,7 +10000,7 @@
     },
     "ShockEvent": {
       "additionalProperties": false,
-      "description": "Contributions at all response dates from one date's structural innovations.",
+      "description": "Contributions at all response dates from one date's structural innovations.\n\nA single event isolates the propagation of one innovation row. Its\ncontributions span the full history even if the impulse report uses\na shorter horizon.",
       "properties": {
         "contributions": {
           "description": "Date by response by shock, zero before the event.",
@@ -10024,7 +10024,7 @@
     },
     "ShockFit": {
       "additionalProperties": false,
-      "description": "Structural impulse paths, generalized shares, frequency and historical decompositions.",
+      "description": "Structural impulse paths, generalized shares, frequency and historical decompositions.\n\nThe fastest index in each impulse or variance array is the shock or\ninnovation column. Generalized responses allow correlated innovations.\nTheir raw shares need not sum to one, so use `normalized` for row shares.",
       "properties": {
         "cumulative": {
           "description": "Whether reported impulse responses are running sums.",
@@ -10070,7 +10070,7 @@
               "type": "null"
             }
           ],
-          "description": "Historical accounting in original units for the selected identification."
+          "description": "Historical accounting in original units, absent for a fixed model without history."
         },
         "impact": {
           "description": "Standard-deviation impact matrix, response by shock before normalization.",
@@ -10089,7 +10089,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional structural confidence bands."
+          "description": "Structural confidence bands in reported units, absent unless inference was requested."
         },
         "multipliers": {
           "description": "Applied structural shock sizes in standard-deviation units.",
@@ -10147,7 +10147,7 @@
     },
     "ShockFrequency": {
       "additionalProperties": false,
-      "description": "Structural and generalized finite-horizon variance shares for one frequency range.",
+      "description": "Structural and generalized finite-horizon variance shares for one frequency range.\n\nAll share vectors contain one square response-by-shock block. Compare\nfull-spectrum contributions across bands or within-band weights across\nshocks. Overlapping requested bands count their overlap repeatedly.",
       "properties": {
         "band": {
           "description": "Lower and upper angular frequencies in radians per period.",
@@ -10212,7 +10212,7 @@
     },
     "ShockIntervals": {
       "additionalProperties": false,
-      "description": "Pointwise structural IRF and variance share confidence bounds.",
+      "description": "Pointwise structural IRF and variance share confidence bounds.\n\nResponse bounds include impact. Forecast variance bounds start at\none step. Bootstrap refit counts and path counts can differ when\nseveral admissible rotations are retained per refit.",
       "properties": {
         "attempts": {
           "description": "Number of synthetic samples attempted, including rejected fits.",
@@ -10326,7 +10326,7 @@
     },
     "SpectrumFit": {
       "additionalProperties": false,
-      "description": "Equal-weight averages of segment powers at nonnegative Fourier frequencies.",
+      "description": "Equal-weight averages of segment powers at nonnegative Fourier frequencies.\n\nEvery spectrum shares the frequency grid. A missing outer cross-series\narray indicates a single input. A missing bin within a ratio or angle\narray signals that the relevant power or cross magnitude was zero.",
       "properties": {
         "coherence": {
           "description": "Magnitude squared coherence in [0, 1], unavailable if either power vanishes. Absent without X.",
@@ -10480,7 +10480,7 @@
       "type": "object"
     },
     "StateInitialization": {
-      "description": "Prior at the first date, before conditioning on any measurements.",
+      "description": "Prior at the first date, before conditioning on any measurements.\n\nExplicit, stationary and large-variance starts are proper distributions\nand count the first observed density. Diffuse initialization integrates\nunrestricted effects and changes the likelihood normalization.",
       "oneOf": [
         {
           "const": "explicit",
@@ -10524,7 +10524,7 @@
               "additionalProperties": false,
               "properties": {
                 "states": {
-                  "description": "Unique zero-based indices of initial coordinates with improper priors.",
+                  "description": "Nonempty list of unique zero-based initial coordinates with improper priors.\nTheir prior covariance rows and columns are replaced. All must be identified\nby the observed sample.",
                   "items": {
                     "format": "uint",
                     "minimum": 0,
@@ -10560,7 +10560,7 @@
           "type": "array"
         },
         "common": {
-          "description": "Reconstructed observations including training means.",
+          "description": "Reconstructed observations by date then series, including training means.",
           "items": {
             "items": {
               "format": "double",
@@ -10582,7 +10582,7 @@
           "type": "array"
         },
         "means": {
-          "description": "Original-unit column means.",
+          "description": "One training mean per series in its original units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -10605,7 +10605,7 @@
               "type": "null"
             }
           ],
-          "description": "Joint forecasts when requested."
+          "description": "Joint score dynamics and panel predictions, absent when `forecast` was omitted."
         },
         "rank": {
           "description": "Sum of the retained block dimensions.",
@@ -10614,7 +10614,7 @@
           "type": "integer"
         },
         "residuals": {
-          "description": "Observations less reconstructed values.",
+          "description": "Original observations less reconstructed levels by date then series.",
           "items": {
             "items": {
               "format": "double",
@@ -10733,7 +10733,7 @@
               "type": "null"
             }
           ],
-          "description": "Predictive summaries conditional on fitted or fixed equations."
+          "description": "Predictive summaries conditional on the final observed history, absent without a forecast request."
         },
         "histories": {
           "description": "Number of possible current and lagged state sequences at a modeled date.",
@@ -10846,7 +10846,7 @@
     },
     "SwitchingParameters": {
       "additionalProperties": false,
-      "description": "Gaussian regression equations and transition law in supplied state order.",
+      "description": "Gaussian regression equations and transition law in supplied state order.\n\nThe switching flags determine the row counts for AR terms and variances.\nEach transition row is a distribution over the same `K` next states.",
       "properties": {
         "ar": {
           "description": "Empty without lags. Otherwise one shared row or K current-state rows,\neach of length p and ordered from lag one to lag p.",
@@ -10871,7 +10871,7 @@
           "type": "array"
         },
         "transition": {
-          "description": "K by K transition probabilities, previous state by next state.",
+          "description": "K by K transition probabilities, previous state by next state.\nEach row must be nonnegative and sum to one.",
           "items": {
             "items": {
               "format": "double",
@@ -10903,7 +10903,7 @@
       "description": "Fixed-parameter simulated outcome distribution by forecast horizon.",
       "properties": {
         "draws": {
-          "description": "Optional unsorted outcome paths by replication then horizon.",
+          "description": "Unsorted outcome paths by replication then horizon, absent unless `retain_draws` is true.",
           "items": {
             "items": {
               "format": "double",
@@ -10922,7 +10922,7 @@
           "type": "number"
         },
         "lower": {
-          "description": "Lower equal-tail empirical quantiles.",
+          "description": "Lower equal-tail quantile of simulated outcomes at each horizon in outcome units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -10938,7 +10938,7 @@
           "type": "array"
         },
         "median": {
-          "description": "Empirical median by horizon.",
+          "description": "Pointwise median of the simulated outcomes in horizon order.",
           "items": {
             "format": "double",
             "type": "number"
@@ -10977,7 +10977,7 @@
           "type": "array"
         },
         "upper": {
-          "description": "Upper equal-tail empirical quantiles.",
+          "description": "Upper equal-tail quantile of simulated outcomes at each horizon in outcome units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -11015,7 +11015,7 @@
     },
     "TransferFit": {
       "additionalProperties": false,
-      "description": "Complex frequency response and implied power density, in frequency order.",
+      "description": "Complex frequency response and implied power density, in frequency order.\n\nThe arrays share a common nonnegative frequency axis. The two-sided\ndensity is continuous in frequency. For one-sided empirical powers per\nbin see [`crate::spectrum()`].",
       "properties": {
         "density": {
           "description": "Two-sided density in squared output units per cycle per observation, evaluated on the nonnegative grid.",
@@ -11026,7 +11026,7 @@
           "type": "array"
         },
         "frequency": {
-          "description": "Supplied cycles per observation.",
+          "description": "Strictly increasing evaluation grid in cycles per observation.",
           "items": {
             "format": "double",
             "type": "number"
@@ -11094,7 +11094,7 @@
           "type": "string"
         },
         "lower": {
-          "description": "Inclusive floor in levels. Omit for no floor.",
+          "description": "Inclusive floor in variable levels. Omit for a ceiling alone. Supply at least\none finite endpoint per pair.",
           "format": "double",
           "type": [
             "number",
@@ -11122,7 +11122,7 @@
     },
     "TransitionFit": {
       "additionalProperties": false,
-      "description": "Realized path and decision-time expectations under successive information sets.",
+      "description": "Realized path and decision-time expectations under successive information sets.\n\nCompare `vintages` before joining adjacent rows. The lead in an earlier plan can\ndiffer from the realized next row. A binding inequality can have a nonzero raw\nresidual even when the multiplier-adjusted equation clears.",
       "properties": {
         "active_dates": {
           "description": "Binding dates including weak equalities, one list per bound.",
@@ -11160,7 +11160,7 @@
           "type": "number"
         },
         "dates": {
-          "description": "Dates numbered from zero.",
+          "description": "Consecutive solved dates from zero, excluding the initial lag and terminal\nlead.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -11169,7 +11169,7 @@
           "type": "array"
         },
         "equations": {
-          "description": "Equation columns in residual order.",
+          "description": "Equation labels indexing the raw and multiplier-adjusted residual columns.",
           "items": {
             "type": "string"
           },
@@ -11221,7 +11221,7 @@
         },
         "method": {
           "$ref": "#/$defs/TransitionMethod",
-          "description": "Solver and interpretation of residuals."
+          "description": "Chosen method. OccBin reports linearized residuals, other methods use the\noriginal equations."
         },
         "path": {
           "description": "Realized levels by date and variable.",
@@ -11246,7 +11246,7 @@
           "type": "array"
         },
         "shocks": {
-          "description": "Innovation columns in declaration order.",
+          "description": "Model innovation names indexing the columns of the realized shock history.",
           "items": {
             "type": "string"
           },
@@ -11289,7 +11289,7 @@
           "type": "array"
         },
         "vintages": {
-          "description": "Forecast origin used for each realized date.",
+          "description": "Zero-based information date of the plan governing each realized row.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -11328,24 +11328,24 @@
       "oneOf": [
         {
           "const": "perfect_foresight",
-          "description": "Solve the original equations with all announced innovations known.",
+          "description": "Solve the original nonlinear equations without bounds. At each decision use\nonly shocks announced by then.",
           "type": "string"
         },
         {
           "const": "occ_bin",
-          "description": "Iterate slack and binding equations in a first-order expansion at the steady state.",
+          "description": "Iterate slack and binding equations around a first-order expansion. Each\nsteady-state bound must be slack by more than the residual tolerance.",
           "type": "string"
         },
         {
           "const": "complementarity",
-          "description": "Solve the nonlinear projected mixed complementarity equations.",
+          "description": "Solve nonlinear projected equations with at least one variable–equation pair in\n`bounds`.",
           "type": "string"
         }
       ]
     },
     "TvpResponse": {
       "additionalProperties": false,
-      "description": "Frozen-date recursive response paths and forecast error variance shares.",
+      "description": "Frozen-date recursive response paths and forecast error variance shares.\n\nWith horizon H and k series there are (H + 1) × k² responses but\nH × k² variance shares. All horizons use the parameter vector at the\nrequested sample row.",
       "properties": {
         "date": {
           "description": "Zero-based input row at which dynamics and contemporaneous impact are frozen.",
@@ -11378,7 +11378,7 @@
       "type": "object"
     },
     "TvpStability": {
-      "description": "Screen complete post-training parameter paths using frozen-date companion roots.",
+      "description": "Screen complete post-training parameter paths using frozen-date companion roots.\n\nSelection after thinning affects all dates of the same draw together.\nFuture simulated paths are unrestricted under every rule. A locally\nstable matrix alone cannot establish path stability.",
       "oneOf": [
         {
           "const": "all",
@@ -11399,7 +11399,7 @@
     },
     "TvpVarDraw": {
       "additionalProperties": false,
-      "description": "A complete eligible posterior state path and one future predictive trajectory.",
+      "description": "A complete eligible posterior state path and one future predictive trajectory.\n\nThe state arrays cover only post-training rows. With k series there\nare k(k − 1)/2 contemporaneous loadings per date. Step covariance\nparameters apply to the entire path, including future increments.",
       "properties": {
         "coefficient_steps": {
           "description": "Coefficient random-walk covariance in row-major equation/term order,\nempty for fixed coefficients. The fit reports the posterior mean.",
@@ -11516,10 +11516,10 @@
     },
     "TvpVarFit": {
       "additionalProperties": false,
-      "description": "Posterior summaries conditional on the training fit and path selection policy.",
+      "description": "Posterior summaries conditional on the training fit and path selection policy.\n\nThe fit uses one chain and averages the eligible paths. Missing R-hat\nentries are expected. Retrospective state means use the whole sample.\nCompare the frozen terminal forecast with predictive quantiles to assess\nfuture shocks and drift together.",
       "properties": {
         "burn_in": {
-          "description": "Initial discarded sweeps.",
+          "description": "Markov transitions discarded before the thinning schedule begins.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -11595,7 +11595,7 @@
           "description": "Series, lag order, intercept and horizon used throughout."
         },
         "n_obs": {
-          "description": "Number of smoothed post-training dates.",
+          "description": "Count of smoothed post-training dates, excluding the entire training prefix.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -11670,7 +11670,7 @@
           "description": "Selected terminal coefficients in equation and term order, with sampling diagnostics."
         },
         "thin": {
-          "description": "Sweeps between candidate paths.",
+          "description": "Sweeps between candidates, including those later rejected for instability.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -11887,7 +11887,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -11900,7 +11900,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -11926,7 +11926,7 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Standard Gaussian shocks.",
+          "description": "Gaussian shocks with zero mean and unit variance.",
           "type": "string"
         },
         {
@@ -11992,7 +11992,7 @@
     },
     "VolatilitySpec": {
       "additionalProperties": false,
-      "description": "Variance forecast settings. Horizon is always in observation periods.",
+      "description": "Settings shared by [`crate::volatility_forecast()`] and [`crate::dcc()`].\n\nHorizon is always in observation periods. Both calls validate the path\ncount before choosing the analytic or simulated forecast. A single step\nis exact in either API.",
       "properties": {
         "horizon": {
           "description": "Number of future one-period variances, at least one.",
@@ -12001,14 +12001,14 @@
           "type": "integer"
         },
         "seed": {
-          "description": "PCG stream seed for multi-step EGARCH simulation.",
+          "description": "PCG seed, including zero, used for multi-step EGARCH or joint DCC paths.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "simulations": {
           "default": 999,
-          "description": "Independent paths for multi-step EGARCH, at least two. Defaults to 999.",
+          "description": "Requested independent paths, at least two even for analytic forecasts.\nDefaults to 999 when deserializing. See the result's `paths` for actual usage.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -12022,7 +12022,7 @@
     },
     "WaldTest": {
       "additionalProperties": false,
-      "description": "Joint test of linear coefficient restrictions.",
+      "description": "Joint test of linear coefficient restrictions.\n\nRead `statistic` with `law` and both degrees-of-freedom fields. Only the classical F\nstatistic divides the quadratic form by the restriction count.",
       "properties": {
         "denominator_df": {
           "description": "Residual degrees of freedom for an F test, otherwise absent.",
@@ -12233,7 +12233,7 @@
   "properties": {
     "annotations": {
       "default": [],
-      "description": "Optional text anchors. Variable-specific annotations follow their selected series.",
+      "description": "Text anchors in display order, empty by default. A variable-specific\nannotation follows that variable into each selected panel. An\nunscoped annotation must fall inside every displayed horizontal range.",
       "items": {
         "$ref": "#/$defs/ExhibitAnnotation"
       },
@@ -12244,7 +12244,7 @@
       "description": "Full-precision result coordinates or typed fit."
     },
     "groups": {
-      "description": "Distinct group labels in requested display order, omitted for all groups.",
+      "description": "Group labels in requested order. An explicit list excludes paths\nwith no group. Omit to include grouped and ungrouped paths.",
       "items": {
         "type": "string"
       },
@@ -12254,7 +12254,7 @@
       ]
     },
     "level": {
-      "description": "Optional requested coverage. Every selected series must already have this level.",
+      "description": "Optional coverage probability strictly between zero and one. Every selected\nband must already have exactly this level. Omit to preserve mixed coverage.",
       "format": "double",
       "type": [
         "number",
@@ -12264,20 +12264,20 @@
     "panels": {
       "$ref": "#/$defs/ExhibitGrouping",
       "default": "variable",
-      "description": "Panel partition, default variable."
+      "description": "Partition after selection. Omission groups paths by variable."
     },
     "shared_x": {
       "default": false,
-      "description": "Share the union of x domains, default false.",
+      "description": "Share the union of horizontal ranges across compatible category axes, default false.",
       "type": "boolean"
     },
     "shared_y": {
       "default": false,
-      "description": "Share the union of y domains across like units, default false.",
+      "description": "Share one vertical range across all panels, default false. Requires identical units.",
       "type": "boolean"
     },
     "shocks": {
-      "description": "Distinct shock labels in requested display order, omitted for all shocks.",
+      "description": "Shock labels in requested order. An explicit list excludes paths\nwith no shock. Omit to include named and unlabelled paths.",
       "items": {
         "type": "string"
       },
@@ -12295,7 +12295,7 @@
       "type": "string"
     },
     "variables": {
-      "description": "Distinct variable labels in requested display order, omitted for source order.",
+      "description": "Distinct variable labels in requested display order, omitted for source order.\nAn explicit selector must be nonempty. Every requested label must\noccur in the intersection of the variable, shock and group selections.",
       "items": {
         "type": "string"
       },

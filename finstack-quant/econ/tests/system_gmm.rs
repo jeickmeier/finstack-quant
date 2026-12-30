@@ -1,3 +1,5 @@
+//! Dynamic panel tests distinguish zero instruments from unavailable lags and check joint
+//! weighting by issuer.
 //! Fixed reference estimates and conventions in golden/system_gmm.R and golden/system_gmm.md.
 
 use finstack_quant_core::Result;

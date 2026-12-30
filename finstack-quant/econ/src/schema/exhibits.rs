@@ -1,4 +1,6 @@
-//! Labelled publication panels with a missing response.
+//! Publication panel schemas with horizons in quarters and responses in percent. A gap in
+//! output also leaves both endpoints of its 90% confidence band missing.
+
 use super::registry::econ_schema;
 use crate::{
     ExhibitAnnotation, ExhibitBand, ExhibitData, ExhibitFit, ExhibitGrouping, ExhibitInterval,

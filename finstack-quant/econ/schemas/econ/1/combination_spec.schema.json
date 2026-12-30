@@ -2,7 +2,7 @@
   "$defs": {
     "Combination": {
       "additionalProperties": false,
-      "description": "Models combined on the same target, horizon, update slot and outcome convention.",
+      "description": "Models combined on the same target, horizon, update slot and outcome convention.\n\nThe caller aligns the decisions and limits outcomes to releases visible\nwhen choosing weights. [`crate::combine_forecasts()`] selects the most\nrecent complete rows and reports the excluded decision days.",
       "properties": {
         "method": {
           "$ref": "#/$defs/CombinationMethod",
@@ -145,7 +145,7 @@
     },
     "current": {
       "default": null,
-      "description": "Optional current point forecasts in `combination.models` order, in target units.",
+      "description": "Optional current forecasts in target units, in `combination.models`\norder. A point combination requires a finite value from every model.",
       "items": {
         "format": "double",
         "type": [
@@ -160,7 +160,7 @@
     },
     "draws": {
       "default": null,
-      "description": "Optional predictive sample draws per component in `combination.models` order.",
+      "description": "Optional nonempty finite samples in target units, one per model in\n`combination.models` order. Each model divides its weight equally among\nits own draws, so sample lengths may differ.",
       "items": {
         "items": {
           "format": "double",
@@ -183,7 +183,7 @@
     },
     "probabilities": {
       "default": null,
-      "description": "Optional strictly increasing probabilities in `(0, 1)`. Defaults to `[0.1, 0.5, 0.9]` when `draws` is given.",
+      "description": "Nonempty increasing probabilities strictly inside `(0, 1)` with no ties.\nOmit without `draws`. With draws the default is `[0.1, 0.5, 0.9]`.",
       "items": {
         "format": "double",
         "type": "number"

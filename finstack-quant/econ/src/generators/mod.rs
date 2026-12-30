@@ -1,4 +1,7 @@
 //! Reproducible economic data-generating processes.
+//! Choose a seeded batch for consecutive replicate indices or replay a
+//! previous sample by supplying its primitive coordinates as fixed draws.
+
 mod cross;
 mod engine;
 mod factor;

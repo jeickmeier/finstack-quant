@@ -1,6 +1,6 @@
-//! Vintage-matched quarterly bridge regressions. A partial monthly subtotal
-//! is a separate predictor fitted on the same subset of historical months.
-//! Replay errors reuse the current eligible equations, target lags and month positions.
+//! Quarterly nowcasts share a release archive and fiscal calendar. The bridge
+//! and factor paths select inputs at each historical cutoff separately, then
+//! contribute complete first-release errors to the same covariance calculation.
 
 mod bridge;
 mod factor;

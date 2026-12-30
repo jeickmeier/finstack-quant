@@ -1,4 +1,9 @@
 //! Matrix validation, shared filtering and information experiments.
+//!
+//! [`crate::information()`] dispatches on the specification. Likelihood comparisons
+//! share observations across candidates, and revision regressions require forecasts of
+//! the same target.
+
 use super::{InformationFit, InformationSpec, Rows, allocation, averages};
 use crate::{
     Covariance, HacKernel, KalmanSpec, LinearSpec, check_finite, check_work, check_workspace,
@@ -177,15 +182,48 @@ fn revisions(
 ///
 /// # Arguments
 ///
-/// * `spec` - Tagged decision problem. Gaussian budgets are bits per date or
-///   loss per nat. Moving-average inputs use contemporaneous innovations and
-///   chronological observations. Revisions must refer to identical targets.
+/// * `spec` - [`crate::InformationSpec`]. Choose the experiment before setting axes.
+///   Gaussian and strategic problems use state-ordered covariance and loss inputs, with
+///   capacity in bits per period or loss per nat. Dynamic regimes are chronological and
+///   the last persists. Sticky and dispersed experiments take a positive horizon
+///   including impact and optional complete observation rows. Likelihood comparisons use
+///   a common sample with explicit missing cells. Revision regressions require at least
+///   three matching target dates across all three series.
+///
+/// # Returns
+///
+/// An [`crate::InformationFit`] variant matching the experiment. Gaussian allocations
+/// report posterior uncertainty and information use. For sticky or dispersed beliefs,
+/// inspect the tail diagnostic alongside the finite responses.
 ///
 /// # Errors
 ///
 /// Rejects indefinite covariances, infeasible budgets, malformed axes, excessive
 /// work, singular systems and unresolved fixed points. Inspect `truncated` before
 /// treating a finite moving average as an infinite history.
+///
+/// # References
+///
+/// - Maćkowiak, Matějka and Wiederholt (2023), [Rational Inattention: A
+///   Review](https://doi.org/10.1257/jel.20211524). Background for the endogenous
+///   signal experiments. Sticky-information cohorts instead supply exogenous update
+///   probabilities.
+///
+/// # Examples
+///
+/// Allocate one bit to a scalar state with prior variance four. Omitting a transition
+/// requests a single tracking decision.
+///
+/// ```
+/// use finstack_quant_econ::{InformationBudget, InformationFit, InformationSpec, information};
+///
+/// let fit = information(&InformationSpec::Gaussian {
+///     prior: vec![vec![4.0]], loss: vec![vec![1.0]],
+///     budget: InformationBudget::Bits(1.0), transition: None, discount: None, target: None,
+/// })?;
+/// assert!(matches!(fit, InformationFit::Gaussian(allocation) if allocation.rank == 1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn information(spec: &InformationSpec) -> Result<InformationFit> {
     match spec {
         InformationSpec::Gaussian {

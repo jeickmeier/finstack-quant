@@ -1,4 +1,8 @@
 //! ARDL order search, error correction and linear or partial-sum responses.
+//!
+//! Compare candidate lag orders after discarding the longest requested history
+//! once. The selected unrestricted change equation also determines the
+//! equivalent levels coefficients and conditional step paths.
 
 use super::{ArdlBoundTest, ArdlReference, inference, lags::ecm_row};
 use crate::{
@@ -17,12 +21,17 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A candidate autoregressive order and potentially distinct distributed lags.
+///
+/// Every candidate uses the same start date, after the longest outcome or
+/// driver lag requested anywhere in the grid. Order distances count
+/// observation periods.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DistributedOrder {
     /// Number of lagged outcomes, at least one.
     pub p: usize,
-    /// Last included lag of each driver, zero for current levels only.
+    /// One last included lag per original driver in `names` order, zero for
+    /// the current level alone. Both signed branches inherit this lag.
     pub q: Vec<usize>,
 }
 
@@ -30,15 +39,15 @@ pub struct DistributedOrder {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ArdlCase {
-    /// I. No constant or trend.
+    /// I. Omit both deterministic terms and test the levels alone.
     None,
     /// II. Constant included in the joint null.
     RestrictedConstant,
-    /// III. Unrestricted constant only.
+    /// III. Include a constant outside the joint null and omit the trend.
     Constant,
-    /// IV. Unrestricted constant and trend included in the joint null.
+    /// IV. Test the trend jointly with levels and leave the constant unrestricted.
     RestrictedTrend,
-    /// V. Unrestricted constant and trend.
+    /// V. Include both constant and trend outside the joint null.
     Trend,
 }
 
@@ -58,21 +67,28 @@ impl ArdlCase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ArdlCriterion {
-    /// Akaike information criterion.
+    /// Akaike penalty of two per fitted parameter.
     Aic,
-    /// Schwarz Bayesian information criterion.
+    /// Schwarz penalty of the log sample size per fitted parameter.
     Bic,
-    /// Hannan–Quinn information criterion.
+    /// Hannan–Quinn penalty of twice the log log sample size per parameter.
     Hq,
 }
 
 /// Conditional ARDL in levels with optional asymmetric driver changes.
+///
+/// Supply a distinct lag vector per candidate in original driver order.
+/// Splitting a driver creates two columns for inference. Match the
+/// reference bounds to that expanded dimension and the deterministic case.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArdlBoundsSpec {
-    /// Distinct driver labels in column order before splitting.
+    /// One nonblank label per driver before splitting. The original and
+    /// expanded names must each be unique after trimming and exclude
+    /// `intercept`.
     pub names: Vec<String>,
-    /// Consecutive, equally spaced outcome levels in chronological order.
+    /// Finite outcome levels at consecutive, equally spaced dates in
+    /// chronological order. Use one consistent response unit throughout.
     pub y: Vec<f64>,
     /// Finite driver levels in the same row order, one column per name.
     pub x: Vec<Vec<f64>>,
@@ -100,7 +116,7 @@ pub struct ArdlBoundsSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArdlCandidate {
-    /// Original undoubled lag specification.
+    /// Candidate lag specification before splitting any asymmetric driver.
     pub order: DistributedOrder,
     /// Penalized negative twice Gaussian log likelihood.
     pub score: f64,
@@ -110,7 +126,7 @@ pub struct ArdlCandidate {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArdlSymmetry {
-    /// Original driver label.
+    /// Input driver label shared by the two signed partial sums.
     pub name: String,
     /// Equal long-run slopes, testing the two level coefficients at their common denominator.
     pub long_run: WaldTest,
@@ -151,15 +167,18 @@ pub struct ArdlBoundsFit {
     /// Permanent-step responses by expanded driver from impact through horizon.
     /// Minus branches use a negative unit change and include its sign.
     pub multipliers: Vec<Vec<f64>>,
-    /// Largest autoregressive companion root modulus.
+    /// Largest autoregressive companion root modulus. Values at or above one
+    /// rule out interpreting the long-run ratio as a stable limit.
     pub radius: f64,
     /// Symmetry restrictions per asymmetric original driver.
     pub symmetry: Vec<ArdlSymmetry>,
     /// Joint PSS levels test including any restricted deterministic term.
     pub f_test: ArdlBoundTest,
-    /// Left-tail test on the lagged outcome for cases I, III and V.
+    /// Left-tail test on the lagged outcome for cases I, III and V, absent
+    /// when the null restricts a deterministic term.
     pub t_test: Option<ArdlBoundTest>,
-    /// Unstable dynamics and conditional-inference qualifications.
+    /// Qualifications for boundary or unstable roots, order selection and
+    /// partial-sum dependence. Empty when none of these apply.
     pub warnings: Vec<String>,
 }
 
@@ -590,17 +609,62 @@ fn fit(s: &ArdlBoundsSpec) -> Result<ArdlBoundsFit> {
     })
 }
 
-/// Select a conditional ARDL or NARDL and evaluate PSS bounds on its unrestricted change equation.
+/// Select a conditional ARDL or NARDL and test for a levels relationship.
+///
+/// Fit all candidates on a common sample, retaining the first minimum.
+/// The Pesaran–Shin–Smith bounds allow I(0) and I(1) regressors. The caller
+/// must rule out higher integration orders. A statistic between or on the
+/// two critical points leaves the decision inconclusive.
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete consecutive levels, driver labels, asymmetric subset, lag grid,
-///   deterministic case, selection rule, step horizon and critical-value assumptions.
+/// * `spec` - [`crate::ArdlBoundsSpec`] pairs each finite outcome level with one
+///   row of driver levels on a consecutive calendar. Supply distinct candidate
+///   orders with one last lag per original driver and identify any asymmetric
+///   drivers by name. Match the critical-value reference to the deterministic
+///   case, expanded driver count and tail probability. Choose a criterion and
+///   the final step horizon in observation periods.
+///
+/// # Returns
+///
+/// Common-sample scores, the selected error-correction equation and level
+/// predictions, and permanent-step paths in expanded driver order. The F test
+/// is always present. Cases II and IV omit the t test. Inspect warnings before
+/// treating a long-run ratio as a limiting response.
 ///
 /// # Errors
 ///
 /// Rejects invalid levels, lags, known I(2) series, singular designs, unresolved
 /// adjustment, insufficient simulation support and excessive work.
+///
+/// # References
+///
+/// - Pesaran, Shin and Smith (2001). [Bounds testing approaches to the analysis
+///   of level relationships](https://doi.org/10.1002/jae.616). The five
+///   deterministic cases determine the restrictions. The built-in critical points
+///   are independently simulated approximations.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     ArdlBoundsSpec, ArdlCase, ArdlCriterion, ArdlReference, DistributedOrder, ardl_bounds,
+/// };
+///
+/// let fit = ardl_bounds(&ArdlBoundsSpec {
+///     names: vec!["sales".into()],
+///     y: vec![2., 4., 1., 3., 2., 5., 6., 3., 7., 2.],
+///     x: vec![vec![4.], vec![3.], vec![2.], vec![5.], vec![1.],
+///             vec![3.], vec![5.], vec![2.], vec![3.], vec![4.]],
+///     orders: vec![DistributedOrder { p: 1, q: vec![1] }],
+///     case: ArdlCase::RestrictedConstant, criterion: ArdlCriterion::Bic,
+///     horizon: 2, asymmetric: vec![], known_i2: false,
+///     alpha: 0.05, reference: ArdlReference::Asymptotic,
+/// })?;
+/// assert!(fit.t_test.is_none());
+/// assert_eq!(fit.multipliers[0].len(), 3);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn ardl_bounds(spec: &ArdlBoundsSpec) -> Result<ArdlBoundsFit> {
     fit(spec).map_err(|error| map_core_numeric("ARDL bounds", error))
 }

@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Mean and standard deviation.",
+          "description": "Location mean and strictly positive standard deviation in sample units.",
           "type": "string"
         },
         {
@@ -15,7 +15,7 @@
         },
         {
           "const": "logistic",
-          "description": "Location and positive logistic scale.",
+          "description": "Location followed by a strictly positive logistic scale in sample units.",
           "type": "string"
         },
         {
@@ -60,12 +60,12 @@
         },
         {
           "const": "cramer_von_mises",
-          "description": "Integrated squared discrepancy.",
+          "description": "Integrated squared difference between the empirical and reference CDFs.",
           "type": "string"
         },
         {
           "const": "watson",
-          "description": "Integrated squared discrepancy after centering.",
+          "description": "Integrated squared CDF discrepancy after removing its mean deviation.",
           "type": "string"
         }
       ]
@@ -94,7 +94,7 @@
   "properties": {
     "distribution": {
       "$ref": "#/$defs/GoodnessDistribution",
-      "description": "Continuous null family."
+      "description": "Reference distribution determining the order of `parameters`."
     },
     "exceedances": {
       "description": "Count of simulated statistics at least as large as observed.",
@@ -132,19 +132,19 @@
       "type": "integer"
     },
     "simulations": {
-      "description": "Number of completed replicates.",
+      "description": "Number of completed null samples in the calibration.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "statistic": {
-      "description": "Dimensionless observed statistic.",
+      "description": "Dimensionless observed discrepancy, with larger values indicating worse fit.",
       "format": "double",
       "type": "number"
     },
     "test": {
       "$ref": "#/$defs/GoodnessTest",
-      "description": "Selected discrepancy."
+      "description": "Discrepancy used for both observed and simulated samples."
     }
   },
   "required": [

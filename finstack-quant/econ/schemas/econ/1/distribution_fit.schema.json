@@ -17,7 +17,7 @@
     },
     "DistributionSpec": {
       "additionalProperties": false,
-      "description": "Distribution to fit and reproducibility settings for goodness-of-fit tests.",
+      "description": "Distribution to fit and reproducibility settings for goodness-of-fit tests.\n\nThe sample length times `replications` may not exceed 100,000,000 for\nNormal or 5,000,000 for Student t. Each replication refits the chosen\nfamily before evaluating both goodness-of-fit statistics.",
       "properties": {
         "family": {
           "$ref": "#/$defs/DistributionFamily",

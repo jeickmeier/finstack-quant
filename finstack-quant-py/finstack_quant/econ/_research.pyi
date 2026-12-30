@@ -1,4 +1,14 @@
-"""Python declarations for the research.rs portfolio inference and signal studies."""
+"""Compare trading strategies, test regression stability and study dated signals.
+
+Use one common loss scale across candidates. A positive benchmark-minus-candidate
+difference favours the candidate. Include all strategies in the search.
+
+>>> from finstack_quant import econ
+>>> losses = [[-0.02], [0.01], [-0.04], [0.03], [-0.05], [-0.01]]
+>>> spec = {"names": ["fund"], "seed": 42, "block_length": 2}
+>>> econ.reality_check([0.0] * 6, losses, spec)["n_obs"]
+6
+"""
 
 from __future__ import annotations
 
@@ -40,13 +50,14 @@ def joint_metric_test(
         Finite rows on consecutive dates, oldest first. Columns can include returns, a benchmark
         and factors. Align them by position before calling.
     metric : callable
-        Deterministic synchronous function receiving a fresh list of rows per draw. Return one
-        finite real value or a dictionary of finite reals with fixed nonblank string keys. Use
-        consistent units on every draw. Callback exceptions propagate unchanged.
+        Deterministic synchronous function receiving a fresh list of rows for the original
+        sample and each draw. Return one finite real scalar or a nonempty dictionary
+        of finite scalars with fixed nonblank string keys. Use consistent units on every
+        draw. Callback exceptions propagate unchanged.
     spec : JointMetricSpec
         Supply unique column names in order, an unsigned 32-bit seed and block_length from one
-        through half the row count. Defaults are 999 replications, level 0.95, alternative
-        'two_sided' and adjustment 'romano_wolf'. Alternatives also include 'less' and 'greater'.
+        through half the row count. Defaults are 999 replications (minimum two), level 0.95,
+        alternative 'two_sided' and adjustment 'romano_wolf'. Alternatives also include 'less' and 'greater'.
         Other corrections follow adjust_p_values. Omit null_values for zero targets or specify each
         output by name, using 'value' for a scalar. For B draws the level must lie in (0, B/(B+1)].
 
@@ -62,15 +73,21 @@ def joint_metric_test(
     ------
     TypeError
         The matrix or specification has the wrong type, metric is not callable or it returns a
-        deferred object, invalid label or nonnumeric value.
+        deferred object, non-string label or nonnumeric value.
     ValueError
-        The sample is masked, nonfinite or misaligned, labels change across draws, a statistic has
-        no bootstrap variation or the resampling settings are invalid.
+        The sample is masked, nonfinite or misaligned, labels are blank or change across
+        draws, a statistic is nonfinite or lacks resolvable bootstrap variation, or
+        targets or resampling settings are invalid.
     RuntimeError
         The bootstrap covariance or interval calculation exceeds finite precision.
 
     Sources
     -------
+    - Politis and Romano (1992). A Circular Block-Resampling Procedure for Stationary Data.
+      https://statistics.stanford.edu/technical-reports/circular-block-resampling-procedure-stationary-data
+    - Romano and Wolf (2005). Stepwise Multiple Testing as Formalized Data Snooping.
+      https://doi.org/10.1111/j.1468-0262.2005.00615.x
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -115,6 +132,14 @@ def adjust_p_values(
 
     Sources
     -------
+    - Holm (1979). A Simple Sequentially Rejective Multiple Test Procedure.
+      https://www.jstor.org/stable/4615733
+    - Benjamini and Hochberg (1995). Controlling the False Discovery Rate.
+      https://doi.org/10.1111/j.2517-6161.1995.tb02031.x
+    - Benjamini and Yekutieli (2001). The Control of the False Discovery Rate in Multiple Testing
+      under Dependency.
+      https://doi.org/10.1214/aos/1013699998
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -131,31 +156,39 @@ def deflated_sharpe(returns: SeriesInput, spec: DeflatedSharpeSpec) -> DeflatedS
     Parameters
     ----------
     returns : SeriesInput
-        At least four finite, nonconstant per-period decimal excess returns, after matching cash
-        returns are subtracted.
+        At least four consecutive finite, nonconstant decimal returns in chronological
+        order. Subtract cash returns period by period at the trial frequency.
     spec : DeflatedSharpeSpec
-        Set effective_trials to the positive number of independent trials and trial_std_dev to
-        their nonnegative standard deviation in per-period Sharpe units. Include unsuccessful
-        trials. The Sharpe uncertainty calculation assumes independent observations with finite
-        fourth moments.
+        Set effective_trials to a positive integer count of independent trials.
+        A single trial sets the hurdle to zero. Supply trial_std_dev as the nonnegative
+        dispersion of per-period Sharpe ratios across all trials, including
+        unsuccessful strategies. Estimate dispersion with :func:`trial_std_dev`.
+        The Sharpe uncertainty calculation assumes independent observations with
+        finite fourth moments.
 
     Returns
     -------
     DeflatedSharpe
-        Selection-adjusted probability and upper-tail p-value accounting for the trial opportunity
-        set, sample skewness and kurtosis.
+        Selected and threshold Sharpe ratios on the per-period scale, a normal-CDF
+        probability and its upper-tail p-value. Uncertainty accounts for skewness
+        and non-excess kurtosis (Gaussian reference three).
 
     Raises
     ------
     TypeError
         The input data have an incompatible type or the specification is not a dictionary.
     ValueError
-        The sample is short, masked, constant or nonfinite, or trial assumptions are invalid.
+        The sample is short, masked, constant or nonfinite, the trial settings are
+        invalid or the sampling variance cannot be resolved.
     RuntimeError
         The Sharpe hurdle or moment calculation cannot be represented.
 
     Sources
     -------
+    - Bailey and López de Prado (2014). The Deflated Sharpe Ratio: Correcting for Selection Bias,
+      Backtest Overfitting and Non-Normality.
+      https://doi.org/10.3905/jpm.2014.40.5.094
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -188,8 +221,10 @@ def reality_check(benchmark: SeriesInput, losses: MatrixInput, spec: SelectionSp
     Returns
     -------
     SelectionTest
-        Global p-value for the null that no strategy improves on expected benchmark loss, with each
-        mean benchmark-minus-strategy loss difference.
+        Global p-value for the null that no candidate improves on expected benchmark
+        loss. The mean benchmark-minus-strategy differences follow column order.
+        All candidates are recentered and std_errors is None. The global test
+        gives no individual strategy p-values.
 
     Raises
     ------
@@ -203,6 +238,11 @@ def reality_check(benchmark: SeriesInput, losses: MatrixInput, spec: SelectionSp
 
     Sources
     -------
+    - White (2000). A Reality Check for Data Snooping.
+      https://doi.org/10.1111/1468-0262.00152
+    - Politis and Romano (1994). The Stationary Bootstrap.
+      https://doi.org/10.1080/01621459.1994.10476870
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -235,8 +275,9 @@ def spa_test(benchmark: SeriesInput, losses: MatrixInput, spec: SelectionSpec) -
     Returns
     -------
     SelectionTest
-        Studentized global comparison with the benchmark, its bootstrap p-value and expected loss
-        differences estimated in column order.
+        Global bootstrap p-value and the nonnegative maximum studentized difference.
+        Mean benchmark-minus-strategy losses, their standard errors and flags for
+        recentering at zero follow column order. Positive differences favour a strategy.
 
     Raises
     ------
@@ -250,6 +291,9 @@ def spa_test(benchmark: SeriesInput, losses: MatrixInput, spec: SelectionSpec) -
 
     Sources
     -------
+    - Hansen (2005). A Test for Superior Predictive Ability.
+      https://doi.org/10.1198/073500105000000063
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -273,8 +317,9 @@ def wald_test(fit: LinearFit, spec: WaldSpec) -> WaldTest:
         Complete regression fit with names labelling both covariance axes, including any intercept
         in the first position.
     spec : WaldSpec
-        Supply independent rows of restrictions in coefficient order and one target in matching
-        units per row. Each row specifies a linear combination of coefficients.
+        Supply one to K independent finite rows of restrictions, each with K weights
+        in fitted coefficient order. Supply one finite target, in the units of
+        the weighted sum, per row. Use zero weights on terms without valid tests.
 
     Returns
     -------
@@ -293,6 +338,10 @@ def wald_test(fit: LinearFit, spec: WaldSpec) -> WaldTest:
 
     Sources
     -------
+    - Wald (1943). Tests of Statistical Hypotheses Concerning Several Parameters When the Number
+      of Observations Is Large.
+      https://doi.org/10.1090/S0002-9947-1943-0012401-3
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -312,42 +361,51 @@ def wald_test(fit: LinearFit, spec: WaldSpec) -> WaldTest:
 def rolling_linear(x: MatrixInput, y: SeriesInput, spec: RollingSpec) -> RollingFit:
     """Track regression exposures with pointwise HAC uncertainty over moving windows.
 
-    This fits one series without gaps. For a panel of series, or missing data,
-    use :func:`finstack_quant.features.rolling_regression`, which has no
+    This fits one series of complete rows. Calendar gaps are allowed.
+    For a panel of series or missing data, use
+    :func:`finstack_quant.features.rolling_regression`, which has no
     standard errors.
 
     Parameters
     ----------
     x : MatrixInput
         Finite observation-by-predictor matrix, sorted by date, in slope name order without a
-        constant.
+        constant. Pass [] for an intercept-only fit. Every window must have full rank.
     y : SeriesInput
         Finite outcomes in the same date order and outcome units for all windows.
     spec : RollingSpec
-        Set names, intercept, window size in observations, maximum HAC lag bandwidth, kernel
+        Set names, intercept and a window length in observations greater than the
+        coefficient count and no larger than the sample. Choose a nonnegative HAC
+        bandwidth in periods below the window length (zero gives HC0), kernel
         'bartlett', 'parzen', 'tukey_hanning' or 'quadratic_spectral' and confidence
         level in (0, 1). Positive bandwidth b sets scale b + 1. Quadratic spectral
-        uses all pairs at positive bandwidth. Optional strictly increasing integer
-        periods preserve gaps for lag products. Omit for consecutive rows.
+        uses all pairs at positive bandwidth. Optional strictly increasing signed
+        32-bit periods preserve gaps for lag products. Omit for consecutive rows
+        numbered from zero.
 
     Returns
     -------
     RollingFit
-        Coefficients and uncertainty by window with each window labelled by its final observation
-        period.
+        Coefficients, standard errors and pointwise bounds by window, with one row
+        per ending period and columns in name order, intercept first if fitted.
+        Limits are None where variance is unresolved.
 
     Raises
     ------
     TypeError
         The input data have an incompatible type or the specification is not a dictionary.
     ValueError
-        A mask, nonfinite observation, shape mismatch, invalid lag, window length or dates prevent
-        fitting.
+        A mask, nonfinite observation, shape mismatch, invalid lag, window length or
+        dates prevent fitting, or any window loses rank.
     RuntimeError
         A window regression or covariance calculation fails numerically.
 
     Sources
     -------
+    - Newey and West (1987). A Simple, Positive Semi-Definite, Heteroskedasticity and
+      Autocorrelation Consistent Covariance Matrix.
+      https://doi.org/10.2307/1913610
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -377,6 +435,7 @@ def chow_test(x: MatrixInput, y: SeriesInput, split: int, spec: LinearSpec) -> C
     spec : LinearSpec
         Specify names, intercept flag, 'classical' covariance and level in (0, 1). Use unweighted
         least squares with positive residual degrees of freedom in each segment.
+        Omit weights, periods and cluster codes.
 
     Returns
     -------
@@ -388,8 +447,8 @@ def chow_test(x: MatrixInput, y: SeriesInput, split: int, spec: LinearSpec) -> C
     TypeError
         A design input has an incompatible type or split is Boolean or nonintegral.
     ValueError
-        Inputs are masked, nonfinite or misaligned, the design loses rank or the split or
-        covariance is unsupported.
+        Inputs are masked, nonfinite or misaligned, the split or covariance is unsupported,
+        a design loses rank or the separate fits leave no residual variation.
     OverflowError
         The split index is negative or exceeds the platform’s unsigned index range.
     RuntimeError
@@ -397,6 +456,9 @@ def chow_test(x: MatrixInput, y: SeriesInput, split: int, spec: LinearSpec) -> C
 
     Sources
     -------
+    - Chow (1960). Tests of Equality Between Sets of Coefficients in Two Linear Regressions.
+      https://doi.org/10.2307/1910133
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -417,8 +479,9 @@ def cusum_test(fit: LinearFit) -> CusumTest:
     Parameters
     ----------
     fit : LinearFit
-        Unweighted linear fit with an intercept, retaining nonconstant residuals in chronological
-        order.
+        Unweighted ordinary least-squares result of linear with an intercept. Keep at
+        least three observations in chronological order with nonconstant residuals.
+        The scale uses residual degrees of freedom regardless of covariance choice.
 
     Returns
     -------
@@ -438,6 +501,9 @@ def cusum_test(fit: LinearFit) -> CusumTest:
 
     Sources
     -------
+    - Ploberger and Krämer (1992). The CUSUM Test with OLS Residuals.
+      https://doi.org/10.2307/2951597
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -460,29 +526,38 @@ def forward_returns(spec: ForwardSpec) -> ForwardReturns:
     Parameters
     ----------
     spec : ForwardSpec
-        Supply named characteristics, dated signals and decimal simple returns by entity, a
-        positive holding horizon, nonnegative execution delays and an inclusive as_of scoring
-        cutoff. Dates and availability use common integer periods. Each return window begins one
-        period after the delayed decision. Signal member defaults to True. Later releases cannot
-        change previously frozen characteristics or membership. Use None for missing cells.
+        Supply at least one named characteristic and signal snapshot. Each signal
+        holds values in name order, with member defaulting to True. Use signed
+        32-bit period ordinals for decision, availability and inclusive as_of cutoff.
+        The latest snapshot available at each decision fixes membership and predictors.
+        Supply decimal simple returns of at least −1 published at or after period end.
+        The latest release available by as_of wins, even when missing (None).
+        Choose a positive holding horizon and distinct nonnegative delays in periods.
+        Delay d uses returns ending from decision + d + 1 through decision + d + horizon.
 
     Returns
     -------
     ForwardReturns
         Panel by decision and delay with frozen characteristic values, compounded decimal outcomes
-        for complete matured windows and exclusions for unavailable data. Gaps remain missing.
+        for matured windows and exclusions for unavailable signals. Immature windows
+        and missing returns yield None with a reason. Once a matured path reaches
+        −1, later gaps cannot change the total loss.
 
     Raises
     ------
     TypeError
         The dated study specification is not a dictionary.
     ValueError
-        Identifiers, periods, delays, return values, signal dimensions or horizon are invalid.
+        A release repeats an entity, period and availability key, a window exceeds
+        the period grid or labels, delays, returns, dimensions or horizon are invalid.
     RuntimeError
-        An offset or compounded return exceeds the supported numeric range.
+        Compounding exceeds the supported numeric range.
 
     Sources
     -------
+    - Fama and French (1992). The Cross-Section of Expected Stock Returns.
+      https://doi.org/10.1111/j.1540-6261.1992.tb04398.x
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -510,11 +585,14 @@ def signal_study(panel: ForwardReturns, spec: SignalSpec) -> SignalStudy:
     ----------
     panel : ForwardReturns
         Result of forward_returns or a prepared panel of dated characteristics, holding horizon and
-        decimal forward returns. Missing outcomes preserve the original ranking universe.
+        decimal forward returns of at least −1. Supply one row per entity, period and
+        delay. Only observed scores enter the sort. Missing outcomes preserve the
+        original ranking universe.
     spec : SignalSpec
         Set signal to a column name, quantiles to at least two groups, bandwidth to a Bartlett lag
         count at least horizon minus one and level to an interval probability in (0, 1), default
-        0.95.
+        0.95. Larger scores enter higher portfolios. Ties stay together and can
+        leave some portfolios empty.
 
     Returns
     -------
@@ -522,7 +600,8 @@ def signal_study(panel: ForwardReturns, spec: SignalSpec) -> SignalStudy:
         Pearson and average-tie Spearman information coefficients, equal-weight bucket returns and
         top-minus-bottom spreads by date and delay, with HAC summaries and exclusions. Normal
         inference needs 16 disjoint holding windows and more usable dates than the bandwidth.
-        Unsupported cells are None.
+        Correlations use matched pairs. Empty portfolios or portfolios with missing
+        outcomes return None for that date.
 
     Raises
     ------
@@ -536,6 +615,12 @@ def signal_study(panel: ForwardReturns, spec: SignalSpec) -> SignalStudy:
 
     Sources
     -------
+    - Spearman (1904). The Proof and Measurement of Association Between Two Things.
+      https://doi.org/10.2307/1412159
+    - Newey and West (1987). A Simple, Positive Semi-Definite, Heteroskedasticity and
+      Autocorrelation Consistent Covariance Matrix.
+      https://doi.org/10.2307/1913610
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -559,7 +644,9 @@ def fama_macbeth(panel: ForwardReturns, spec: FamaMacBethSpec) -> FamaMacBethFit
     ----------
     panel : ForwardReturns
         Output of forward_returns or an equivalent prepared panel, with characteristics in name
-        order and decimal holding-period returns by date and delay.
+        order and decimal holding-period returns of at least −1. Use one row per
+        entity, decision period and delay. Each regression uses only rows with
+        all characteristics and the outcome observed.
     spec : FamaMacBethSpec
         Choose a Bartlett bandwidth in periods at least horizon minus one and confidence level in
         (0, 1), default 0.95.
@@ -570,6 +657,8 @@ def fama_macbeth(panel: ForwardReturns, spec: FamaMacBethSpec) -> FamaMacBethFit
         Individual dated regressions and equally date-weighted mean coefficients by delay, with an
         intercept first, joint HAC covariance and pointwise normal inference. Inference needs
         16 disjoint holding windows and more usable dates than the bandwidth.
+        Unsupported dates retain a reason and None for coefficients. Gaps retain
+        their calendar spacing in the covariance calculation.
 
     Raises
     ------
@@ -582,6 +671,12 @@ def fama_macbeth(panel: ForwardReturns, spec: FamaMacBethSpec) -> FamaMacBethFit
 
     Sources
     -------
+    - Fama and MacBeth (1973). Risk, Return, and Equilibrium: Empirical Tests.
+      https://doi.org/10.1086/260061
+    - Newey and West (1987). A Simple, Positive Semi-Definite, Heteroskedasticity and
+      Autocorrelation Consistent Covariance Matrix.
+      https://doi.org/10.2307/1913610
+
     docs/REFERENCES.md#econ-finance
 
     Examples
@@ -604,7 +699,8 @@ def fama_macbeth_table(fit: FamaMacBethFit) -> ArrowTable:
     Parameters
     ----------
     fit : FamaMacBethFit
-        Result of :func:`fama_macbeth`.
+        Complete :func:`fama_macbeth` result with the intercept and slope names
+        aligned to each delay's coefficient summaries.
 
     Returns
     -------
@@ -642,7 +738,8 @@ def joint_metric_table(fit: JointMetricTest) -> ArrowTable:
     Parameters
     ----------
     fit : JointMetricTest
-        Result of :func:`joint_metric_test`.
+        Complete :func:`joint_metric_test` result containing one summary per
+        callback output and bounds in each metric's original units.
 
     Returns
     -------
@@ -685,9 +782,9 @@ def trial_std_dev(returns: MatrixInput) -> float:
     ----------
     returns : MatrixInput
         Decimal excess returns with one row per period (oldest first) and one
-        column per trial, for example a DataFrame of strategies. Every trial
-        needs at least four finite, nonconstant returns. Include unsuccessful
-        trials.
+        column per trial. Include at least two trials at a common frequency,
+        including unsuccessful strategies. Every column needs at least four
+        finite observations with nonzero volatility.
 
     Returns
     -------
@@ -696,9 +793,21 @@ def trial_std_dev(returns: MatrixInput) -> float:
 
     Raises
     ------
+    TypeError
+        The data cannot be read as rows of real numbers.
     ValueError
-        If there are fewer than two trials or four periods, or a trial's
-        returns are nonfinite or constant.
+        The matrix is ragged, masked or smaller than four periods by two trials,
+        or a trial contains nonfinite returns or has zero volatility.
+    RuntimeError
+        A Sharpe ratio or its cross-trial dispersion exceeds finite range.
+
+    Sources
+    -------
+    - Bailey and López de Prado (2014). The Deflated Sharpe Ratio: Correcting for Selection Bias,
+      Backtest Overfitting and Non-Normality.
+      https://doi.org/10.3905/jpm.2014.40.5.094
+
+    docs/REFERENCES.md#econometrics
 
     Examples
     --------

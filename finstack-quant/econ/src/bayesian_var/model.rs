@@ -1,9 +1,18 @@
 //! Public contract for Bayesian VAR inference.
+//!
+//! A k-series model with p lags has m = kp predictor columns plus
+//! one when fitting an intercept. All coefficient vectors group these
+//! m terms within equations. The horizon counts future observations.
 use crate::{IdentificationMethod, ShockFit, VarSpec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Minnesota shrinkage with fixed training scales and optional dummy observations.
+///
+/// Set one own-lag mean and innovation scale per series. A mean of one
+/// centers a level on persistence and zero centers a growth rate on
+/// mean reversion. Setting `cross` changes the prior family, requires
+/// Gibbs sampling and rules out empirical calibration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MinnesotaPrior {
@@ -11,13 +20,15 @@ pub struct MinnesotaPrior {
     pub own_lag: Vec<f64>,
     /// Positive innovation standard deviations by series in original units.
     pub scales: Vec<f64>,
-    /// Positive overall lag standard deviation multiplier.
+    /// Positive multiplier on every lag coefficient prior SD. Lower values tighten shrinkage.
     pub tightness: f64,
     /// Nonnegative exponent on lag number in the prior standard deviation denominator.
     pub decay: f64,
-    /// Optional positive divisor on k sum-of-coefficients observations. Smaller means tighter.
+    /// Positive divisor on k sum-of-coefficients dummy rows. Smaller values impose
+    /// tighter shrinkage on the lag sums. Omit to exclude this dummy block.
     pub sum_of_coefficients: Option<f64>,
-    /// Optional positive divisor on a joint initial-level observation, including the constant.
+    /// Positive divisor on the joint initial-level dummy, including any constant.
+    /// A smaller value strengthens co-persistence shrinkage. Omit to skip this row.
     pub co_persistence: Option<f64>,
     /// Omit for a conjugate prior. Supply a positive off-equation SD multiplier
     /// for independent Gaussian coefficients with separate inverse-Wishart covariance.
@@ -25,6 +36,10 @@ pub struct MinnesotaPrior {
 }
 
 /// Prior for an equation system with k series and m predictors.
+///
+/// Use a diffuse law only with enough observations to estimate an
+/// unrestricted system. The two proper priors encode scale and coefficient
+/// information explicitly, or through lag decay in the Minnesota case.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum BayesianVarPrior {
@@ -48,10 +63,15 @@ pub enum BayesianVarPrior {
 }
 
 /// Empirical calibration for a conjugate Minnesota prior.
+///
+/// Both choices use the training window and supplied scales. Subsequent
+/// draws condition on the fitted hyperparameters. They exclude uncertainty
+/// about the chosen grid point or mode.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum BayesianVarCalibration {
-    /// Select the first maximum of conditional evidence over positive tightnesses.
+    /// Supply a nonempty ordered grid of positive tightnesses. The first maximum
+    /// of conditional training evidence determines the fitted tightness.
     Grid(Vec<f64>),
     /// Maximize the joint hyperparameter density in natural units over tightness
     /// and all enabled dummy divisors, holding decay and innovation scales fixed.
@@ -63,6 +83,10 @@ pub enum BayesianVarCalibration {
 }
 
 /// Parameter simulation method.
+///
+/// Choose direct simulation when the prior is conjugate. Gibbs updates
+/// also support independent Minnesota coefficients and can produce
+/// autocorrelated draws. Inspect `diagnostics` on [`crate::BayesianVarFit`].
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum BayesianVarSampler {
@@ -77,6 +101,11 @@ fn one() -> usize {
 }
 
 /// Complete VAR training rows, parameter prior and chain configuration.
+///
+/// The first p rows supply lag history. With k variables, provide one
+/// value per variable on every date. Set `stable_only` to condition the
+/// empirical distribution on stable systems. This screen leaves the
+/// analytic posterior and the Markov transitions unchanged.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BayesianVarSpec {
@@ -84,21 +113,23 @@ pub struct BayesianVarSpec {
     pub model: VarSpec,
     /// Finite, evenly spaced chronological training rows in model series order.
     pub x: Vec<f64>,
-    /// Coefficient and innovation covariance prior.
+    /// Joint prior in model series order. A diffuse prior requires identifiable slopes.
     pub prior: BayesianVarPrior,
-    /// Optional conjugate Minnesota calibration on the training sample.
+    /// Estimate conjugate Minnesota shrinkage from training rows. Omit to keep
+    /// hyperparameters fixed. Other prior families require omission.
     pub calibration: Option<BayesianVarCalibration>,
     /// Draw method. Independent Minnesota coefficients require Gibbs.
     pub sampler: BayesianVarSampler,
     /// Unsigned PCG64 seed shared across independent parameter and future-shock streams.
     pub seed: u32,
-    /// Independent chains, default one.
+    /// Positive count of independent parameter chains, default one.
     #[serde(default = "one")]
     pub chains: usize,
     /// Discard this many initial iterations per chain, default zero.
     #[serde(default)]
     pub burn_in: usize,
-    /// Keep every thin-th iteration after burn-in, default one.
+    /// Positive interval between candidates after burn-in, default one.
+    /// The first candidate follows `burn_in + thin` chain transitions.
     #[serde(default = "one")]
     pub thin: usize,
     /// Candidate draws per chain after burn-in and thinning, at least two.
@@ -109,12 +140,17 @@ pub struct BayesianVarSpec {
     /// Return individual parameters and paths in chain then iteration order, default false.
     #[serde(default)]
     pub retain_draws: bool,
-    /// Optional structural restrictions evaluated at each selected draw.
+    /// Identify each selected draw. Omit for reduced-form outputs only.
+    /// For rotation restrictions, request exactly one admissible impact.
     /// Historical dates start at zero for the first fitted observation.
     pub identification: Option<IdentificationMethod>,
 }
 
 /// Exact conjugate posterior moments before stability selection.
+///
+/// For k series and m predictors, coefficients occupy k × m cells and
+/// the conditional term factor occupies m × m. Forecasts use a plug-in
+/// recursion and omit future shock and parameter variation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BayesianVarMoments {
@@ -122,9 +158,9 @@ pub struct BayesianVarMoments {
     pub coefficients: Vec<f64>,
     /// Row-major term factor V for the conditional covariance Sigma ⊗ V.
     pub term_covariance: Vec<f64>,
-    /// Row-major posterior mean innovation covariance.
+    /// Row-major k × k posterior mean innovation covariance in paired series units.
     pub covariance: Vec<f64>,
-    /// Posterior inverse-Wishart degrees of freedom.
+    /// Degrees of freedom used by the posterior inverse-Wishart covariance law.
     pub df: usize,
     /// Log training evidence conditional on any dummy observations. Absent for the diffuse prior.
     pub log_evidence: Option<f64>,
@@ -133,6 +169,10 @@ pub struct BayesianVarMoments {
 }
 
 /// Empirical, coordinatewise posterior summaries in original units.
+///
+/// Each vector has exactly the coordinate order of the quantity being
+/// summarized. The percentile endpoints give a pointwise central 80%
+/// interval. Coordinates can come from different retained draws.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BayesianVarSummary {
@@ -142,23 +182,27 @@ pub struct BayesianVarSummary {
     pub sd: Vec<f64>,
     /// Tenth percentile with linear order-statistic interpolation.
     pub p10: Vec<f64>,
-    /// Median with linear interpolation.
+    /// Coordinatewise median, interpolating between adjacent ordered draws.
     pub p50: Vec<f64>,
-    /// Ninetieth percentile with linear interpolation.
+    /// Coordinatewise ninetieth percentile, interpolating between adjacent ordered draws.
     pub p90: Vec<f64>,
 }
 
 /// Parameter and path draw conditional on the selected prior hyperparameters.
+///
+/// Compare `forecasts` and `predictive` within a draw to isolate future
+/// innovations. Each has H × k entries. A skipped candidate leaves a gap
+/// in the iteration identifiers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BayesianVarDraw {
-    /// Zero-based chain identifier.
+    /// Zero-based chain index into the fitted chain counts.
     pub chain: usize,
     /// One-based iteration including burn-in and skipped iterations.
     pub iteration: usize,
     /// Coefficients by equation then optional intercept and lag blocks.
     pub coefficients: Vec<f64>,
-    /// Row-major innovation covariance.
+    /// Draw-specific k × k innovation covariance in row-major series order.
     pub covariance: Vec<f64>,
     /// Maximum absolute eigenvalue of the companion matrix.
     pub spectral_radius: f64,
@@ -173,6 +217,10 @@ pub struct BayesianVarDraw {
 }
 
 /// Structural decompositions summarized across parameter draws.
+///
+/// The response and variance-share arrays have different first horizons.
+/// Index responses starting at impact and shares at one step. Past
+/// contributions exclude the initial p lag rows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BayesianVarStructural {
@@ -187,6 +235,10 @@ pub struct BayesianVarStructural {
 /// Bayesian VAR posterior, retained sample diagnostics and predictive summaries.
 /// Reported sample means and SDs describe finite simulated draws. Higher-order
 /// path moments may not exist, especially under short diffuse samples.
+///
+/// Compare `chain_counts` with `candidates` to assess stability exclusions.
+/// Analytic moments describe the unrestricted law, and the coefficient
+/// diagnostics also use candidates before the stability screen.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BayesianVarFit {
@@ -194,7 +246,7 @@ pub struct BayesianVarFit {
     pub model: VarSpec,
     /// Number of actual fitted dates excluding initial lags and dummy observations.
     pub nobs: usize,
-    /// Prior after any hyperparameter fitting.
+    /// Prior actually used for all chains, including any fitted hyperparameters.
     pub prior: BayesianVarPrior,
     /// Log training evidence by grid candidate, empty without a grid.
     pub grid_evidence: Vec<f64>,
@@ -202,15 +254,15 @@ pub struct BayesianVarFit {
     pub mode_iterations: Option<usize>,
     /// Unrestricted analytic moments. Absent with independent Minnesota coefficients.
     pub posterior: Option<BayesianVarMoments>,
-    /// Method used for parameter simulation.
+    /// Direct sampling or Gibbs updates used for every chain.
     pub sampler: BayesianVarSampler,
-    /// Reproducibility seed.
+    /// PCG64 seed used for both parameter and prediction streams.
     pub seed: u32,
     /// Number of warm-up iterations per chain.
     pub burn_in: usize,
-    /// Iteration spacing between candidates.
+    /// Chain iterations between successive post-warm-up candidates.
     pub thin: usize,
-    /// Candidates per chain.
+    /// Candidate count per chain before any stability exclusions.
     pub candidates: usize,
     /// Number of candidates at or outside the stability boundary.
     pub unstable: usize,
@@ -218,7 +270,7 @@ pub struct BayesianVarFit {
     pub stable_only: bool,
     /// Number selected in each zero-based chain.
     pub chain_counts: Vec<usize>,
-    /// Total number selected.
+    /// Selected draws pooled across chains, including those summarized without storage.
     pub accepted: usize,
     /// Parameters in equation-major order, intercept first when present.
     pub coefficients: BayesianVarSummary,

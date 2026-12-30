@@ -90,7 +90,7 @@
     },
     "LinearStateSpec": {
       "additionalProperties": false,
-      "description": "Linear state system with separate availability and correlated noises.",
+      "description": "Linear state system with separate availability and correlated noises.\n\nSupply one mask entry per measurement, including fully missing dates.\nOn date t the measurement innovation can inform the transition to t + 1\nvia `cross`. The combined shock covariance must be positive semidefinite\nbefore regularization.",
       "properties": {
         "cross": {
           "description": "Row-major k × m covariance of w and v on the same date. Omit for zero.",
@@ -108,7 +108,7 @@
           "description": "Initial moments or flat initial effects before the first measurement update."
         },
         "observation_path": {
-          "description": "Optional date-major m × k row-major loadings replacing the fixed observation\nmatrix on all in-sample and forecast dates. Offsets remain fixed.",
+          "description": "Optional date-major m × k row-major loadings replacing the fixed observation\nmatrix on all in-sample and forecast dates. Supply exactly\n`(periods + horizon) * m * k` values or omit for fixed loadings.\nOffsets remain fixed.",
           "items": {
             "format": "double",
             "type": "number"
@@ -119,7 +119,7 @@
           ]
         },
         "observed": {
-          "description": "True to observe a cell, false to ignore it. Same order and length as y.",
+          "description": "One flag per cell in the same order as `y`. True includes the measurement\nin the update. An all-false date still advances the state by one period.",
           "items": {
             "type": "boolean"
           },
@@ -154,28 +154,28 @@
     },
     "SamplingSpec": {
       "additionalProperties": false,
-      "description": "Independent chains with a common retention schedule.",
+      "description": "Independent chains with a common retention schedule.\n\nEach chain runs `burn_in + thin * draws` transitions. The first saved\niteration is `burn_in + thin`. Retaining paths does not change which\niterations enter the summaries.",
       "properties": {
         "burn_in": {
-          "description": "Initial transitions discarded per chain.",
+          "description": "Initial transitions discarded per chain, zero to start thinning immediately.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "chains": {
-          "description": "Positive number of independent chains.",
+          "description": "Positive count of independent chains using distinct simulation streams.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "draws": {
-          "description": "Positive retained count per chain.",
+          "description": "Positive retained count per chain after warm-up and thinning.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "retain": {
-          "description": "Also return individual draws in chain-major order.",
+          "description": "Keep individual draws in chain-major order. False computes the same summaries\nwithout storing the returned paths.",
           "type": "boolean"
         },
         "seed": {
@@ -202,7 +202,7 @@
       "type": "object"
     },
     "StateInitialization": {
-      "description": "Prior at the first date, before conditioning on any measurements.",
+      "description": "Prior at the first date, before conditioning on any measurements.\n\nExplicit, stationary and large-variance starts are proper distributions\nand count the first observed density. Diffuse initialization integrates\nunrestricted effects and changes the likelihood normalization.",
       "oneOf": [
         {
           "const": "explicit",
@@ -246,7 +246,7 @@
               "additionalProperties": false,
               "properties": {
                 "states": {
-                  "description": "Unique zero-based indices of initial coordinates with improper priors.",
+                  "description": "Nonempty list of unique zero-based initial coordinates with improper priors.\nTheir prior covariance rows and columns are replaced. All must be identified\nby the observed sample.",
                   "items": {
                     "format": "uint",
                     "minimum": 0,
@@ -331,7 +331,7 @@
     },
     "sampling": {
       "$ref": "#/$defs/SamplingSpec",
-      "description": "Chain schedule and draw storage."
+      "description": "Per-chain path count, thinning, seed and optional storage of complete paths."
     }
   },
   "required": [

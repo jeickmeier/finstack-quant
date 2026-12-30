@@ -1,4 +1,9 @@
 //! Preparation inputs, aligned results and audit records.
+//!
+//! Input vectors use release order. After selection, `source_rows` maps
+//! calendar positions back to input indices. Dense estimation rows add a
+//! second mapping through `retained`. Dates use days since 1970-01-01.
+
 use crate::CalendarFit;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -10,7 +15,7 @@ use std::collections::BTreeMap;
 pub struct PreparationRow {
     /// Stable nonblank identifier, unique across all releases.
     pub id: String,
-    /// Exact, nonblank group key.
+    /// Nonblank peer identifier shared by all releases of this entity.
     pub entity: String,
     /// Common period ordinal. Consecutive periods differ by one.
     pub period: i32,
@@ -18,10 +23,12 @@ pub struct PreparationRow {
     pub period_end: i32,
     /// First public release day since 1970-01-01.
     pub available: i32,
-    /// Revision within an entity and period, increasing by release day. Defaults to zero.
+    /// Revision within an entity and period, default zero. All revisions
+    /// share one period end and have distinct publication days. Revision
+    /// numbers must strictly increase with those days.
     #[serde(default)]
     pub revision: u32,
-    /// Optional nonblank human-readable observation label.
+    /// Optional nonblank display label carried into the chosen vintage.
     pub label: Option<String>,
 }
 
@@ -29,7 +36,7 @@ pub struct PreparationRow {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PreparationValues {
-    /// Finite real values.
+    /// Finite measurements in the declared units, with explicit nulls.
     Float(Vec<Option<f64>>),
     /// Whole numbers in the cross-host safe integer range, magnitude at most 2^53−1.
     Integer(Vec<Option<i64>>),
@@ -50,18 +57,25 @@ fn one_period() -> u32 {
 pub struct PreparationColumn {
     /// Numeric or indicator cells with explicit nulls.
     pub values: PreparationValues,
-    /// Optional row mask. False also marks a supplied placeholder missing.
+    /// Optional flag per input row. False masks a placeholder. Without a mask,
+    /// only explicit nulls are missing. A true flag on a null is invalid.
     pub present: Option<Vec<bool>>,
     /// Original nonblank measurement unit.
     pub unit: String,
     /// Optional nonblank variable definition.
     pub description: Option<String>,
-    /// Optional output column name applied after selection.
+    /// Output name after selection, defaulting to the source name. It must
+    /// be distinct and avoid row keys listed by [`crate::prepared_table()`].
     pub rename: Option<String>,
-    /// FRED code 1 through 7. Defaults to unchanged levels.
+    /// FRED code for [`crate::transform()`]. Default 1 keeps levels. Codes 2–3
+    /// difference levels once or twice, 4 takes logs, 5–6 difference logs
+    /// once or twice, and 7 differences decimal growth. Codes 4–7 require
+    /// strictly positive levels and gaps restart the transformation.
     #[serde(default = "levels")]
     pub code: u8,
-    /// Optional nonnegative HP penalty for two-sided decomposition of each regular level spell.
+    /// Optional finite, nonnegative HP penalty. A two-sided decomposition
+    /// runs on each uninterrupted level spell of at least three observations.
+    /// It produces separate components and leaves the transformed matrix intact.
     pub hp_lambda: Option<f64>,
 }
 
@@ -78,28 +92,41 @@ pub enum PreparationMissing {
     GroupMean,
     /// Iterative centered principal components within each entity, retaining observed values.
     Factors {
-        /// Positive number of common factors, below the number of selected variables.
+        /// Positive common factor count below the selected column count.
+        /// Within each entity needing a repair, each variable must have
+        /// more observed values than `rank` and each date at least `rank`
+        /// observed variables.
         rank: usize,
     },
 }
 
 /// One frequency, one fixed cohort and an explicit point-in-time release window.
+///
+/// Construct a separate request for each decision date. Revisions replace
+/// every cell, including nulls. [`crate::prepare_sample()`] shows how the
+/// release window affects interpolation and the dense estimation view.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PreparationSpec {
-    /// Keys in original order. For a cross section use one common period and distinct entities.
+    /// Nonempty release list in source order, which may be unsorted. For a
+    /// cross section use one common period and distinct entities.
     pub rows: Vec<PreparationRow>,
-    /// Source names mapped to equally long typed columns. A series uses a single entity.
+    /// At least one source column, with one cell per release in `rows` order.
+    /// Names must be nonblank and unique after trimming. Every column is
+    /// validated, including columns omitted by `select`.
     pub columns: BTreeMap<String, PreparationColumn>,
-    /// Frozen nonempty cohort, including peers with no eligible releases.
+    /// Nonempty list of distinct entity names in group-summary order.
+    /// Releases outside the cohort are excluded. Peers with no eligible
+    /// releases remain in the summaries with a zero count.
     pub peers: Vec<String>,
-    /// Last admissible period ordinal.
+    /// Last admissible period ordinal on the common grid, independent of release day.
     pub origin: i32,
     /// Inclusive period-end day cutoff since 1970-01-01.
     pub data_cutoff: i32,
     /// Inclusive release day cutoff since 1970-01-01.
     pub as_of: i32,
-    /// Observations per year on a regular ordinal grid.
+    /// Positive periods per year on the supplied grid, such as 12 for monthly.
+    /// The calendar preserves gaps and does not resample releases.
     pub frequency: u32,
     /// Positive lag and difference distance in periods, default one.
     #[serde(default = "one_period")]
@@ -122,19 +149,19 @@ pub struct PreparationSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PreparationSummary {
-    /// Observed cells.
+    /// Count of non-null cells used for these statistics.
     pub count: usize,
     /// Absent cells, excluding absent calendar periods.
     pub missing: usize,
     /// Arithmetic mean or null for no observations.
     pub mean: Option<f64>,
-    /// Median of available observations.
+    /// Median in series units, absent when all cells are missing.
     pub median: Option<f64>,
     /// Sample standard deviation or null below two observations.
     pub std_dev: Option<f64>,
-    /// Smallest observation.
+    /// Smallest observed value, absent for an empty sample.
     pub min: Option<f64>,
-    /// Largest observation.
+    /// Largest observed value, absent for an empty sample.
     pub max: Option<f64>,
 }
 
@@ -144,11 +171,11 @@ pub struct PreparationSummary {
 pub struct PreparationGroup {
     /// Membership key in the supplied cohort.
     pub entity: String,
-    /// First observed period in the selected vintage.
+    /// First period ordinal, absent for a peer with no eligible release.
     pub first: Option<i32>,
-    /// Last observed period in the selected vintage.
+    /// Last period ordinal, absent for a peer with no eligible release.
     pub last: Option<i32>,
-    /// Number of released rows.
+    /// Number of selected rows, including rows with null values.
     pub count: usize,
     /// Number of absent periods inside this peer's observed range.
     pub gaps: u32,
@@ -162,11 +189,11 @@ pub struct PreparationGroup {
 pub struct PreparationRepair {
     /// Zero-based index of the original release.
     pub source_row: usize,
-    /// Zero-based selected column index.
+    /// Zero-based column in the output variable order after selection.
     pub column: usize,
     /// Repair rule, including factor rank if used.
     pub method: PreparationMissing,
-    /// Replacement in original units.
+    /// Repaired level in the original unit before transformation.
     pub value: f64,
     /// First usable day, accounting for the row and all donor releases.
     pub usable: i32,
@@ -194,25 +221,26 @@ pub struct PreparedComponents {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PreparedVariable {
-    /// Original name.
+    /// Exact key selected from the input column map.
     pub source: String,
-    /// Output name.
+    /// Name after renaming, used for table and column lookup.
     pub name: String,
-    /// Original level unit.
+    /// Measurement unit of the source levels before transformation.
     pub unit: String,
-    /// Unit of transformed entries.
+    /// Unit for matrix cells, such as log points for log differences.
     pub transformed_unit: String,
-    /// Variable definition.
+    /// Description copied from the input, absent if none was supplied.
     pub description: Option<String>,
-    /// FRED transformation number.
+    /// FRED code 1–7 used to generate this matrix column.
     pub code: u8,
-    /// Input positions whose selected levels are missing before repair.
+    /// Zero-based source row indices whose selected levels are missing before repair.
     pub missing: Vec<usize>,
-    /// Input positions unavailable after transformation, including anchor rows.
+    /// Zero-based source indices unavailable after transformation, including anchor rows.
     pub dropped: Vec<usize>,
-    /// Distribution of observable transformed entries.
+    /// Summary of non-null transformed values before common-sample deletion.
     pub summary: PreparationSummary,
-    /// Optional historical decomposition of levels.
+    /// Two-sided decomposition when an HP penalty was requested. Its own
+    /// usable dates account for the entire spell.
     pub components: Option<PreparedComponents>,
 }
 
@@ -220,19 +248,23 @@ pub struct PreparedVariable {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RestorationPath {
-    /// Output variable name.
+    /// Output column label identifying the variable across spells.
     pub name: String,
-    /// Original level unit.
+    /// Measurement unit of the source levels before transformation.
     pub unit: String,
-    /// Entity for this path.
+    /// Peer identifier shared by every observation on this path.
     pub entity: String,
     /// Stationarity transformation from 1 through 7.
     pub code: u8,
-    /// Original levels immediately before the first transformed period, oldest first.
+    /// Original levels immediately before the first transformed period,
+    /// oldest first. Supply no anchors for codes 1 and 4, one for 2 and 5,
+    /// or two for 3, 6 and 7. Codes 5–7 require positive anchors.
     pub anchors: Vec<f64>,
-    /// First period represented by values.
+    /// Period ordinal of the first value, immediately after any anchors.
     pub first: i32,
-    /// Transformed observations, optionally extended with consecutive forecasts.
+    /// Nonempty finite sequence starting at `first`, one transformed value
+    /// per consecutive period. Append forecasts in the same units. Code 7
+    /// uses changes in decimal growth, with no percentage scaling.
     pub values: Vec<f64>,
 }
 
@@ -250,15 +282,18 @@ pub struct PreparationFit {
     pub groups: Vec<PreparationGroup>,
     /// True when every peer has the same nonempty consecutive period grid.
     pub balanced: bool,
-    /// Cell changes in original units.
+    /// Filled cells with their donor timing, empty when no repair was made.
     pub repairs: Vec<PreparationRepair>,
-    /// Whether any repair or historical decomposition can require future periods.
+    /// True if a repair used a later period or any HP decomposition was
+    /// requested. All inputs are still subject to the vintage cutoff.
     pub uses_future: bool,
     /// Transformed cells in selected row by variable order, including nulls.
     pub matrix: Vec<Vec<Option<f64>>>,
-    /// Earliest release day for each transformed cell, null for absent values.
+    /// Earliest usable day since 1970-01-01 for each cell of `matrix`,
+    /// including required anchors and repair donors. Null for missing values.
     pub usable: Vec<Vec<Option<i32>>>,
-    /// Selected row indices kept in the requested matrix view.
+    /// Zero-based calendar indices in dense row order. Includes all rows
+    /// unless common-sample deletion was requested.
     pub retained: Vec<usize>,
     /// Row-major matrix for finite-data estimators, absent when retained rows have nulls.
     pub dense: Option<Vec<Vec<f64>>>,
@@ -266,7 +301,10 @@ pub struct PreparationFit {
     pub paths: Vec<RestorationPath>,
 }
 
-/// Transformed histories or forecasts with explicit anchors and starting dates.
+/// Transformed histories or forecasts for [`crate::restore_sample()`].
+///
+/// Each spell carries its own anchors so that inversion never uses a
+/// previous entity's history or fills a gap between paths.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RestorationSpec {
@@ -278,15 +316,15 @@ pub struct RestorationSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RestoredPath {
-    /// Output variable name.
+    /// Output column label identifying the variable across spells.
     pub name: String,
-    /// Original level unit.
+    /// Measurement unit of the source levels before transformation.
     pub unit: String,
-    /// Entity for this path.
+    /// Peer identifier shared by every observation on this path.
     pub entity: String,
-    /// Consecutive periods in input order.
+    /// Consecutive period ordinals starting at the path's first transformed date.
     pub periods: Vec<i32>,
-    /// Inverted levels excluding input anchors.
+    /// One level per period in original units, excluding input anchors.
     pub levels: Vec<f64>,
 }
 
@@ -294,6 +332,6 @@ pub struct RestoredPath {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RestorationFit {
-    /// Reconstructed paths in request order.
+    /// One reconstructed path per requested spell, preserving request order.
     pub paths: Vec<RestoredPath>,
 }

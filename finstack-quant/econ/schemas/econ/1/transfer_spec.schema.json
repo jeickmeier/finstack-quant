@@ -28,7 +28,7 @@
       "type": "array"
     },
     "frequency": {
-      "description": "Strictly increasing Fourier frequencies in cycles per observation from zero through 0.5.",
+      "description": "Nonempty, strictly increasing frequencies in cycles per observation from zero through 0.5.",
       "items": {
         "format": "double",
         "type": "number"

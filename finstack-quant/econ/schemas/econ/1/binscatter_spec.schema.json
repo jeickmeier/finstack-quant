@@ -55,7 +55,7 @@
       ]
     },
     "x": {
-      "description": "Finite horizontal coordinates.",
+      "description": "One finite horizontal coordinate per response, in a common scale.",
       "items": {
         "format": "double",
         "type": "number"

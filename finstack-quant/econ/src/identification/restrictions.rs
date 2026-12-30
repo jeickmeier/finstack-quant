@@ -1,4 +1,8 @@
 //! Sequential nullspace draws following Arias, Rubio-Ramírez and Waggoner.
+//!
+//! Linear exclusions define each column's admissible subspace before
+//! sampling. Previously drawn columns add orthogonality constraints.
+//! Inequalities and realized-history checks then act on the complete factor.
 use super::{
     IdentificationFit, ShockRestriction,
     estimate::{Model, invalid},

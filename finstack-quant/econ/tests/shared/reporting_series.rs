@@ -1,3 +1,5 @@
+//! Time-series report checks track gaps, original rows and the accumulation of uncertainty
+//! across forecast steps.
 //! Independent controls in tests/golden/reporting_series.md.
 use super::close;
 use finstack_quant_econ::{

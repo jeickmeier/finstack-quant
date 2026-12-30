@@ -1,4 +1,6 @@
 //! Frequency response of named cycle filters.
+//! These are responses to a unit input over a frequency grid. No historical
+//! series is filtered and finite-sample endpoints do not enter the HP limit.
 use super::response::validate_grid;
 use crate::{check_work, check_workspace, filters::baxter_king_weights};
 use finstack_quant_core::{
@@ -13,12 +15,12 @@ use std::f64::consts::{PI, TAU};
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ResponseFilter {
-    /// Infinite-history HP trend.
+    /// Infinite-history HP trend, retaining the constant component.
     HpTrend {
         /// Finite nonnegative second-difference penalty.
         lambda: f64,
     },
-    /// Infinite-history HP cycle.
+    /// Infinite-history HP cycle, removing the constant component.
     HpCycle {
         /// Finite nonnegative second-difference penalty.
         lambda: f64,
@@ -43,9 +45,9 @@ pub enum ResponseFilter {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FilterResponseSpec {
-    /// Selected filter and its parameters.
+    /// Theoretical filter and parameters in observation-period units.
     pub filter: ResponseFilter,
-    /// Increasing frequencies in cycles per observation from zero to 0.5.
+    /// Nonempty, strictly increasing grid in cycles per observation between zero and 0.5 inclusive.
     pub frequency: Vec<f64>,
 }
 
@@ -53,15 +55,15 @@ pub struct FilterResponseSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FilterResponseFit {
-    /// Filter and supplied parameters.
+    /// Filter definition and parameter settings used at every frequency.
     pub filter: ResponseFilter,
-    /// Frequencies in cycles per observation.
+    /// Evaluation grid in cycles per observation, preserving request order.
     pub frequency: Vec<f64>,
-    /// Signed in-phase weights.
+    /// Real part of the response at each frequency, retaining its sign.
     pub real: Vec<f64>,
     /// Quadrature weights using negative exponent convention.
     pub imaginary: Vec<f64>,
-    /// Dimensionless amplitude response.
+    /// Absolute amplitude ratio of output to input for each frequency.
     pub gain: Vec<f64>,
     /// Signed angle in radians, absent at gain zero.
     pub phase: Vec<Option<f64>>,
@@ -69,14 +71,49 @@ pub struct FilterResponseFit {
 
 /// Evaluate analytical HP responses, a finite symmetric band pass or a horizon difference.
 ///
+/// Choose [`crate::ResponseFilter::HamiltonDifference`] for a simple horizon
+/// difference. It does not use the fitted slopes from [`crate::hamilton()`].
+///
 /// # Arguments
 ///
-/// * `spec` - Filter parameters and increasing nonnegative frequencies in cycles
-///   per observation. HP describes the interior limit without boundary corrections.
+/// * `spec` - Choose a [`crate::ResponseFilter`] in [`crate::FilterResponseSpec`]
+///   and give a nonempty, strictly increasing frequency grid from zero through 0.5
+///   cycles per observation. Baxter–King bounds instead measure cycle lengths in
+///   observations. HP weights describe the infinite-history response without
+///   endpoint adjustments.
+///
+/// # Returns
+///
+/// One complex response, nonnegative gain and optional phase per requested
+/// frequency, in grid order. Phase is in radians and absent at zero gain.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{ResponseFilter, FilterResponseSpec, filter_response};
+///
+/// let response = filter_response(&FilterResponseSpec {
+///     filter: ResponseFilter::HpCycle { lambda: 1600. },
+///     frequency: vec![0., 0.125, 0.5],
+/// })?;
+/// assert!(response.phase[0].is_none());
+/// assert_eq!(response.gain.len(), 3);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects unsupported grids, penalties, windows or horizons and excessive work.
+///
+/// # References
+///
+/// - Brockwell and Davis (2016),
+///   [Introduction to Time Series and Forecasting](https://doi.org/10.1007/978-3-319-29854-2).
+///   Chapter 4 covers spectra and linear filtering.
+/// - Hodrick and Prescott (1997),
+///   [Postwar U.S. Business Cycles: An Empirical Investigation](https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation).
+/// - Baxter and King (1999),
+///   [Measuring Business Cycles: Approximate Band-Pass Filters for Economic Time Series](https://doi.org/10.1162/003465399558454).
 pub fn filter_response(spec: &FilterResponseSpec) -> Result<FilterResponseFit> {
     validate_grid(&spec.frequency)?;
     let n = spec.frequency.len();

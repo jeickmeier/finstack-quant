@@ -1,5 +1,9 @@
 //! Conditional Gaussian profile likelihood for a common long-run vector.
 //! Pesaran, Shin and Smith (1999), DOI 10.1080/01621459.1999.10474156.
+//!
+//! For each candidate long-run vector, refit the conditional equations by
+//! unit. An accepted step cannot reduce the profile likelihood. Only a
+//! converged step supplies inverse-information covariance.
 
 use super::estimation::{
     Equation, Estimate, PanelArdlSpec, Sample, Slopes, likelihood, matrix, variance,

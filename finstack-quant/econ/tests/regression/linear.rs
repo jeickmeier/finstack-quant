@@ -1,3 +1,7 @@
+//! Regression inference, prediction and export checks. Cases distinguish an unidentified
+//! design from a fitted model with unavailable term inference and preserve nulls in
+//! coefficient tables.
+
 use finstack_quant_core::table::TableColumnData;
 use finstack_quant_econ::{
     Covariance, LinearDesign, LinearSpec, WaldSpec, coefficient_table, linear, predict, wald_test,

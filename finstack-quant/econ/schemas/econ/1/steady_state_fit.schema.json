@@ -5,17 +5,17 @@
       "oneOf": [
         {
           "const": "identity",
-          "description": "Generic equilibrium restriction.",
+          "description": "Generic equality, the default role for an unclassified residual.",
           "type": "string"
         },
         {
           "const": "process",
-          "description": "Shock or state transition.",
+          "description": "Evolution equation linking a state to prior levels or innovations.",
           "type": "string"
         },
         {
           "const": "market_clearing",
-          "description": "Aggregate net supply minus demand.",
+          "description": "Market balance expressed as aggregate net supply minus demand.",
           "type": "string"
         },
         {
@@ -30,7 +30,7 @@
         },
         {
           "const": "optimality",
-          "description": "Marginal objective condition.",
+          "description": "First-order stationarity condition, also assigned to generated agent rows.",
           "type": "string"
         }
       ]
@@ -56,7 +56,7 @@
         },
         "role": {
           "$ref": "#/$defs/ModelRole",
-          "description": "Economic purpose of the equation."
+          "description": "Role declared by the caller or assigned while compiling agent conditions."
         },
         "source": {
           "description": "Original source reference or deterministic declaration path.",
@@ -72,7 +72,7 @@
       "type": "object"
     },
     "SteadySolver": {
-      "description": "Nonlinear root strategy.",
+      "description": "How [`crate::steady_state()`] verifies or solves the static residual equations.\n\n# References\n\nPowell (1970), [A hybrid method for nonlinear equations](https://ndlsearch.ndl.go.jp/en/books/R100000136-I1570009750475515264).\nThe trust-region variant uses the dogleg step in scaled coordinates and\nreevaluates derivatives from the declared residuals.",
       "oneOf": [
         {
           "const": "analytic",
@@ -156,7 +156,7 @@
       "type": "array"
     },
     "equations": {
-      "description": "Equation labels in execution order.",
+      "description": "Row labels for residuals and derivative matrices, including generated optimality conditions.",
       "items": {
         "type": "string"
       },
@@ -177,7 +177,7 @@
       "type": "integer"
     },
     "jacobian": {
-      "description": "Derivative of the static system with all dates at the same level.",
+      "description": "Equation-by-variable matrix in row-major order, summing the three\ndated derivatives because a static displacement moves all dates together.",
       "items": {
         "format": "double",
         "type": "number"
@@ -201,7 +201,7 @@
       "type": "array"
     },
     "levels": {
-      "description": "Solved levels in variable order.",
+      "description": "One equilibrium level per unknown, including calibrated variables in declaration order.",
       "items": {
         "format": "double",
         "type": "number"
@@ -214,7 +214,7 @@
       "type": "number"
     },
     "residuals": {
-      "description": "Raw equation residuals.",
+      "description": "Raw residuals at the solution, one per compiled equation before scaling.",
       "items": {
         "format": "double",
         "type": "number"
@@ -229,7 +229,7 @@
       "type": "array"
     },
     "shocks": {
-      "description": "Shock axis in declaration order.",
+      "description": "Innovation derivative column labels in declaration order, empty without shocks.",
       "items": {
         "type": "string"
       },
@@ -240,7 +240,7 @@
       "description": "Method used to verify this solution."
     },
     "variables": {
-      "description": "Variable axis in declaration order.",
+      "description": "Variable labels shared by levels and all three dated derivative blocks.",
       "items": {
         "type": "string"
       },

@@ -28,7 +28,7 @@
           "type": "number"
         },
         "consumption": {
-          "description": "Consumption at each age.",
+          "description": "Consumption in real goods from entry through the final age.",
           "items": {
             "format": "double",
             "type": "number"
@@ -54,7 +54,7 @@
           "type": "array"
         },
         "pension": {
-          "description": "Pension per retiree.",
+          "description": "Benefit in goods per retired household at this date.",
           "format": "double",
           "type": "number"
         },
@@ -72,7 +72,7 @@
           "type": "array"
         },
         "saving": {
-          "description": "End-of-period assets before mortality redistribution.",
+          "description": "End-of-period assets by age from entry through the final age, before mortality\nredistribution.",
           "items": {
             "format": "double",
             "type": "number"
@@ -80,12 +80,12 @@
           "type": "array"
         },
         "tax": {
-          "description": "Payroll tax fraction.",
+          "description": "Fraction of labor earnings paid into the pension system this date.",
           "format": "double",
           "type": "number"
         },
         "wage": {
-          "description": "Wage per efficiency unit.",
+          "description": "Gross real wage per efficiency unit before payroll deductions.",
           "format": "double",
           "type": "number"
         }
@@ -118,7 +118,7 @@
           "type": "number"
         },
         "capital": {
-          "description": "Physical capital per capita.",
+          "description": "Capital stock per person along the selected local solution.",
           "format": "double",
           "type": "number"
         },
@@ -128,7 +128,7 @@
           "type": "number"
         },
         "consumption": {
-          "description": "Consumption rate per capita.",
+          "description": "Consumption in real goods per person per unit of elapsed time.",
           "format": "double",
           "type": "number"
         },
@@ -376,7 +376,7 @@
           "type": "array"
         },
         "selected": {
-          "description": "Zero-based chosen root.",
+          "description": "Zero-based index into `roots` identifying the steady state used for the\npath.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -388,7 +388,7 @@
         },
         "steady": {
           "$ref": "#/$defs/YouthDate",
-          "description": "Stationary allocation and policy rates."
+          "description": "Allocation and instantaneous policy rates at the selected capital root."
         }
       },
       "required": [

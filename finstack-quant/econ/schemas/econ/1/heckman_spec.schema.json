@@ -88,10 +88,10 @@
   "properties": {
     "method": {
       "$ref": "#/$defs/HeckmanMethod",
-      "description": "Correction or likelihood estimator."
+      "description": "Choose two-step covariance correction or joint likelihood estimation."
     },
     "names": {
-      "description": "Outcome slope labels.",
+      "description": "Labels indexing the outcome design columns, excluding the implicit intercept.",
       "items": {
         "type": "string"
       },
@@ -109,7 +109,7 @@
       "type": "array"
     },
     "selection_names": {
-      "description": "Selection slope labels.",
+      "description": "Labels indexing the probit design columns, excluding the implicit intercept.",
       "items": {
         "type": "string"
       },

@@ -58,7 +58,7 @@
       "type": "array"
     },
     "iterations": {
-      "description": "Number of Riccati map evaluations.",
+      "description": "Number of Riccati evaluations including the successful residual check.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

@@ -5,7 +5,7 @@
       "description": "One issuer's daily security returns and announcement sessions.",
       "properties": {
         "announcements": {
-          "description": "Distinct session IDs, one per announcement. Map after-close news to the next session.",
+          "description": "Distinct IDs from the common trading calendar, one per announcement in the desired\noutput order. Map after-close news to the next trading session.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -17,7 +17,7 @@
           "type": "string"
         },
         "returns": {
-          "description": "Simple decimal total returns on the market calendar. Null means unobserved.",
+          "description": "One simple decimal total return per market session. Use finite values of at least −1 or\n`None` for an unobserved return. Missing values invalidate affected estimation or event\nwindows.",
           "items": {
             "format": "double",
             "type": [
@@ -119,7 +119,7 @@
       "type": "integer"
     },
     "assets": {
-      "description": "Issuer panels using the same trading calendar, currency and distribution treatment.",
+      "description": "Issuer panels sharing the market calendar, currency and distribution treatment. Use\ndistinct issuer labels and at least one announcement across the panels.",
       "items": {
         "$ref": "#/$defs/EventAsset"
       },

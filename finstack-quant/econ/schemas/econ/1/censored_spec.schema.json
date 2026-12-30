@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Gaussian Tobit.",
+          "description": "Gaussian Tobit with probability mass at each observed censoring limit.",
           "type": "string"
         },
         {
@@ -63,7 +63,7 @@
     },
     "model": {
       "$ref": "#/$defs/CensoredModel",
-      "description": "Distribution and observation rule."
+      "description": "Error distribution and rule for interpreting outcomes at the supplied limits."
     },
     "names": {
       "description": "Unique slope labels in column order.",

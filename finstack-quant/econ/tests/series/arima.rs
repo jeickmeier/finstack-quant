@@ -1,3 +1,6 @@
+//! Conditional ARIMA checks cover common scoring rows, moving average signs and the
+//! accumulation of shocks when forecasts return to levels.
+
 use finstack_quant_econ::{ArimaFit, ArimaSpec, arima};
 use finstack_quant_test_utils::golden::load_suite_from_str;
 use serde::Deserialize;

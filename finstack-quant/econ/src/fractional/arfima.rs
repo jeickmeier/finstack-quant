@@ -1,4 +1,7 @@
 //! Gaussian fitting of stationary fractional ARMA processes.
+//! The supplied history convention determines both the likelihood rows and
+//! the forecast variance. A fixed zero fractional order takes the ordinary
+//! ARMA path after validating the same dimensions and truncation bounds.
 
 use super::prediction::{Dynamics, Prediction};
 use crate::{
@@ -48,22 +51,27 @@ pub struct ArfimaFixed {
 }
 
 /// A stationary ARFIMA(p,d,q) on equally spaced observations.
+///
+/// The AR and MA orders plus the mean if included and the fractional
+/// order if estimated must total at most 32. For estimation, more scored
+/// observations than those parameters are required. Conditional fits lose
+/// the first `p` rows, while stationary likelihood uses all rows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArfimaSpec {
-    /// Finite observations in chronological order.
+    /// Finite levels on a regular chronological grid, in consistent units.
     pub y: Vec<f64>,
     /// Optional consecutive integer dates in observation order.
     pub periods: Option<Vec<i32>>,
-    /// Number of autoregressive coefficients.
+    /// Number of ordinary AR lags, zero to omit autoregression.
     pub p: usize,
-    /// Number of moving-average coefficients.
+    /// Number of MA lags using positive innovation signs, zero to omit.
     pub q: usize,
     /// Fractional order strictly between -0.5 and 0.5. Omit to estimate.
     pub d: Option<f64>,
     /// Include an unconditional level mean. Otherwise assume zero.
     pub mean: bool,
-    /// Initialization and likelihood convention.
+    /// History convention selecting the scored rows and how the cutoff is applied.
     pub method: ArfimaMethod,
     /// Positive maximum difference lag for conditional estimation, or maximum
     /// short-memory impulse lag for stationary prediction. Must cover q and,
@@ -71,7 +79,8 @@ pub struct ArfimaSpec {
     pub truncation: usize,
     /// Number of future observations to predict, at least one.
     pub horizon: usize,
-    /// Optional parameter point, requiring an explicit d.
+    /// Omit to estimate parameters. A fixed point requires an explicit `d`,
+    /// exactly `p` AR slopes, `q` MA slopes and positive innovation variance.
     pub fixed: Option<ArfimaFixed>,
 }
 
@@ -81,23 +90,23 @@ pub struct ArfimaSpec {
 pub struct ArfimaFit {
     /// History convention used for the likelihood.
     pub method: ArfimaMethod,
-    /// Requested lag cutoff. Ignored for a supplied zero order.
+    /// Validated lag cutoff. A supplied `d` of zero bypasses the truncation approximation.
     pub truncation: usize,
     /// True when the fractional order was optimized.
     pub estimated_d: bool,
-    /// Fractional integration order.
+    /// Fitted or supplied fractional order in the open stationary range (−0.5, 0.5).
     pub d: f64,
     /// AR slopes in increasing lag order.
     pub ar: Vec<f64>,
     /// Positive-sign MA slopes in increasing lag order.
     pub ma: Vec<f64>,
-    /// Level mean before fractional differencing.
+    /// Unconditional level mean before differencing, zero when excluded.
     pub mean: f64,
     /// Innovation variance in squared input units.
     pub variance: f64,
     /// Zero-based position of the first scored observation.
     pub start: usize,
-    /// Number of scored observations.
+    /// Length of the aligned innovation, variance and fitted level paths.
     pub n_obs: usize,
     /// One-step errors from the first scored observation onward.
     pub innovations: Vec<f64>,
@@ -470,14 +479,44 @@ fn fit(spec: &ArfimaSpec) -> Result<ArfimaFit> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Regular levels, AR and MA orders, optional fractional order,
-///   mean convention, likelihood, lag cutoff and forecast horizon. Omit
-///   fixed parameters to maximize the Gaussian likelihood with profiled variance.
+/// * `spec` - Use [`crate::ArfimaSpec`] for finite levels at regular intervals. Set
+///   the AR and MA orders and a positive forecast horizon. Omit `d` to estimate the
+///   fractional order or supply a value strictly between −0.5 and 0.5. Choose a
+///   positive truncation covering the MA order and, for stationary prediction, the
+///   AR order too. Fixed coefficients require explicit `d`.
+///
+/// # Returns
+///
+/// A [`crate::ArfimaFit`] with fitted levels and innovations beginning at
+/// the zero-based row `start`. Forecasts begin one period after the final
+/// observation. Error variances include future shocks and exclude parameter
+/// uncertainty. Compare information criteria only on matching samples.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{arfima, ArfimaFixed, ArfimaMethod, ArfimaSpec};
+///
+/// let fit = arfima(&ArfimaSpec {
+///     y: vec![1., 0., 0., 0., 0., 0.], periods: None,
+///     p: 0, q: 0, d: Some(0.25), mean: false, method: ArfimaMethod::Conditional,
+///     truncation: 5, horizon: 2,
+///     fixed: Some(ArfimaFixed { ar: vec![], ma: vec![], mean: 0., variance: 1. }),
+/// })?;
+/// assert_eq!(fit.start, 0);
+/// assert_eq!(fit.forecasts.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects gaps, nonfinite input, unsupported dimensions or orders, root
 /// violations, unresolved innovations, optimizer failures and resource overruns.
+///
+/// # References
+///
+/// - Hosking (1981),
+///   [Fractional differencing](https://doi.org/10.1093/biomet/68.1.165).
 pub fn arfima(spec: &ArfimaSpec) -> Result<ArfimaFit> {
     validate(spec)?;
     if spec.d == Some(0.) {

@@ -1,4 +1,7 @@
 //! Matched shocks for power and size experiments.
+//! Apply each row of shocks to both hypotheses. Split indices refer to
+//! the simulated history, so a break can fall inside the discarded prefix.
+
 use super::{
     Budget, Layout, Simulation, TimePair,
     validate::{memory, named, require},

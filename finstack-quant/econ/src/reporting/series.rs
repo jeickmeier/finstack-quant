@@ -1,4 +1,9 @@
 //! Reports from selected distributed lags and seasonal ARIMA filters.
+//!
+//! Keep original row indices across lag selection and differencing. Recursive
+//! driver-conditioned means and innovation-based seasonal forecast intervals
+//! have different uncertainty interpretations.
+
 use super::{estimates::*, regressions, types::*};
 use crate::{ArdlPredictionSpec, ArdlSpec, SarimaSpec, SarimaTerm, forecast::ardl::select_rows};
 use finstack_quant_core::Result;

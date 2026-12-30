@@ -2,7 +2,7 @@
   "$defs": {
     "InformationTest": {
       "additionalProperties": false,
-      "description": "Joint lagged-factor test for a single shock.",
+      "description": "Joint lagged-factor test for a single shock.\n\nThe joint null sets all external factor lag coefficients to zero.\nThe unrestricted regression includes a constant and uses only dates\nwith a complete factor lag history.",
       "properties": {
         "denominator_df": {
           "description": "Residual degrees of freedom of the unrestricted fit.",
@@ -58,7 +58,7 @@
       "type": "number"
     },
     "distance": {
-      "description": "Integrated squared generalized spectral distance.",
+      "description": "Integrated squared generalized spectral distance using the requested Bartlett bandwidth.",
       "format": "double",
       "type": "number"
     },
@@ -76,12 +76,12 @@
       "type": "integer"
     },
     "p_value": {
-      "description": "Upper-tail asymptotic standard normal probability.",
+      "description": "Asymptotic standard normal upper-tail probability for the joint spectral test.",
       "format": "double",
       "type": "number"
     },
     "statistic": {
-      "description": "Centered and standardized spectral statistic.",
+      "description": "Spectral distance standardized using its estimated null mean and variance.",
       "format": "double",
       "type": "number"
     },

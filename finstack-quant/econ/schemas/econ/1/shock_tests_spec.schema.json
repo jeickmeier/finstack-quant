@@ -52,7 +52,7 @@
       "type": "integer"
     },
     "seed": {
-      "description": "PCG64 stream-zero seed.",
+      "description": "PCG64 stream-zero seed for replicating the column permutations.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"

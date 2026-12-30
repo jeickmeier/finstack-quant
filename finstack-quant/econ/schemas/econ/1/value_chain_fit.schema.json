@@ -2,22 +2,22 @@
   "$defs": {
     "IoMetadata": {
       "additionalProperties": false,
-      "description": "Descriptive information about one national table.",
+      "description": "Provenance and valuation of national or multi-region accounts.\nEvery text field must contain at least one non-whitespace character.",
       "properties": {
         "final_demand_label": {
-          "description": "Name of the final-use aggregate.",
+          "description": "Source label for the total sales to final users.",
           "type": "string"
         },
         "primary_input_label": {
-          "description": "Name of the value-added aggregate.",
+          "description": "Source label for the primary costs outside the intermediate matrix.",
           "type": "string"
         },
         "region": {
-          "description": "Economy or geographical area covered.",
+          "description": "Geographical coverage, matched exactly when comparing periods.",
           "type": "string"
         },
         "source": {
-          "description": "Provider and vintage identifier.",
+          "description": "Source and release of the accounts, retained for provenance.",
           "type": "string"
         },
         "unit": {
@@ -29,7 +29,7 @@
           "type": "string"
         },
         "year": {
-          "description": "Reference calendar year.",
+          "description": "Calendar year of the reported transactions, independent of publication date.",
           "format": "int32",
           "type": "integer"
         }
@@ -55,7 +55,7 @@
           "type": "number"
         },
         "dva": {
-          "description": "Domestic value added absorbed abroad.",
+          "description": "Home value added ultimately absorbed abroad, excluding returned value.",
           "format": "double",
           "type": "number"
         },
@@ -65,7 +65,7 @@
           "type": "number"
         },
         "gross_exports": {
-          "description": "Cross-border intermediate and final sales.",
+          "description": "Industry sales to foreign producers and foreign final users combined.",
           "format": "double",
           "type": "number"
         },
@@ -195,7 +195,7 @@
       "type": "array"
     },
     "dc_share": {
-      "description": "Domestic content divided by gross exports.",
+      "description": "Domestic share of exporter gross exports, absent for zero exports.",
       "format": "double",
       "type": [
         "number",
@@ -231,7 +231,7 @@
       "description": "Table units, valuation basis, source and reporting year."
     },
     "participation": {
-      "description": "Sum of forward and backward participation shares. Can exceed one.",
+      "description": "Sum of the two specialization shares. Can exceed one and is absent for zero exports.",
       "format": "double",
       "type": [
         "number",
@@ -259,7 +259,7 @@
       "type": "array"
     },
     "vax_ratio": {
-      "description": "Domestic value absorbed abroad divided by gross exports.",
+      "description": "Domestic value absorbed abroad relative to exporter gross exports, absent at zero.",
       "format": "double",
       "type": [
         "number",
@@ -277,7 +277,7 @@
       "type": "number"
     },
     "vs1_share": {
-      "description": "Forward specialization divided by gross exports.",
+      "description": "Forward specialization divided by exporter gross exports, absent for zero exports.",
       "format": "double",
       "type": [
         "number",
@@ -285,7 +285,7 @@
       ]
     },
     "vs_share": {
-      "description": "Backward specialization divided by gross exports.",
+      "description": "Foreign content per unit of exporter gross sales abroad, absent for zero exports.",
       "format": "double",
       "type": [
         "number",

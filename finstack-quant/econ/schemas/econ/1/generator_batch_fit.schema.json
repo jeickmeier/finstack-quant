@@ -2,7 +2,7 @@
   "$defs": {
     "GeneratorFit": {
       "additionalProperties": false,
-      "description": "Observable sample and the primitive coordinates and economic targets behind it.",
+      "description": "Observable sample and the primitive coordinates and economic targets behind it.\nRow zero of `values` corresponds to row `burn_in` of `innovations`.\nThe same offset applies to time paths in `truth`, but population parameters\nand response horizons have their own axes.",
       "properties": {
         "burn_in": {
           "description": "Number of initial rows excluded from values.",
@@ -81,10 +81,10 @@
     },
     "GeneratorOutcome": {
       "additionalProperties": false,
-      "description": "One attempted simulation. Exactly one of sample and error is present.",
+      "description": "One attempted simulation. Exactly one of `sample` and `error` is present.\nReuse `replicate` with the master seed to examine the same path individually.",
       "properties": {
         "error": {
-          "description": "Numerical failure for this path, without replacement or reseeding.",
+          "description": "Message from a path-specific computation failure, absent on success.\nThe failed stream is neither replaced nor reseeded.",
           "type": [
             "string",
             "null"

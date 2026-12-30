@@ -1,5 +1,10 @@
 //! Contrasts on origin-specific clean risk sets. Saturating the local regression
 //! in calendar time permits date-specific slopes and explicit ATT weights.
+//!
+//! An origin denotes a common calendar period across units. Preserve switchers before controls when joining
+//! scores and propensity weights. A small cell can support the contrast
+//! while ruling out inference for the aggregated horizon.
+
 use super::adjustment::{Entry, adjusted};
 use super::estimation::*;
 

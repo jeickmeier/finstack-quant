@@ -1,3 +1,7 @@
+//! Cointegration examples with a constant. Dynamic OLS and the residual test share one
+//! level regression. The panel example adds a second unit with distinct outcomes for
+//! mean-group estimation.
+
 use crate::{
     AdfRegression, CointData, CointDiagnostic, CointEstimator, CointegratingSpec, HacKernel,
     PanelCointMethod, PanelCointSpec, ResidualCointSpec,

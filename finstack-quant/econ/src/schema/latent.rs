@@ -1,4 +1,7 @@
-//! Contracts for latent states, volatility and nowcasting.
+//! State, volatility and nowcast schemas. Model-specific requests keep observation masks
+//! and release dates alongside their values so example outputs reflect the available
+//! information.
+
 use super::registry::econ_schema;
 use crate::{
     ArfimaFit, ArfimaSpec, BayesianVarFit, BayesianVarSpec, BekkFit, BekkSpec, ComponentsFit,

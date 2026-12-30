@@ -1,3 +1,6 @@
+//! Conditional logit and attention examples. The panel aligns each binary response with a
+//! predictor row, entity and period, including a pair with no outcome change.
+
 use crate::{
     AttentionEnvironment, AttentionLogitSpec, AttentionSpec, PanelChoiceModel, PanelChoiceSpec,
     PanelLink,

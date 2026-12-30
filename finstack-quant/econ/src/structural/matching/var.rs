@@ -32,18 +32,56 @@ use finstack_quant_core::{
 ///
 /// # Arguments
 ///
-/// * `spec` - A stationary economy, observed model variables and complete
-///   chronological deviations in matching units. Use one independent unit
-///   shock per selected variable. Supply a positive lag count, optional
-///   intercept, last inclusive response horizon and joint support. At finite
-///   strength λ and sample size T after lags, λT minus regressor count must
-///   exceed series count minus one. Posterior degrees of freedom must exceed
-///   series count plus one for the covariance mean.
+/// * `spec` - [`crate::DsgeVarSpec`]. Select one observed variable per independent unit
+///   shock of a stationary model. Enter complete, equally spaced rows of steady-state
+///   deviations in the selected order. Reserve a positive number of initial lags and set
+///   the last response horizon, counting impact as zero. Give each joint prior point
+///   positive mass. With finite strength λ and T rows after lags, λT minus the regressor
+///   count including any intercept must exceed the series count minus one. Posterior
+///   degrees of freedom must exceed the series count plus one for the covariance mean.
+///
+/// # Returns
+///
+/// A [`crate::DsgeVarFit`] containing posterior results in prior order and the
+/// integrated log evidence. The response array averages conditional plug-in responses
+/// over support points, starting at impact.
 ///
 /// # Errors
 ///
 /// Rejects missing observations, singular impacts or projections, invalid
 /// priors, unreliable likelihoods, excessive work and nonstationary models.
+///
+/// # References
+///
+/// - Del Negro and Schorfheide (2004), [Priors from General Equilibrium Models for
+///   VARs](https://doi.org/10.1111/j.1468-2354.2004.00139.x). Structural population
+///   moments inform the VAR prior. This implementation integrates over discrete
+///   calibration and shrinkage points.
+///
+/// # Examples
+///
+/// Compare finite shrinkage with exact restrictions in the scalar model example. One
+/// initial lag leaves four observations in the likelihood.
+///
+/// ```
+/// use finstack_quant_core::schema::find_schema_artifact;
+/// use finstack_quant_econ::{DsgeVarPoint, DsgeVarSpec, dsge_var, schema::ARTIFACTS};
+///
+/// let document = find_schema_artifact(ARTIFACTS, "model_spec.schema.json")?.generate()?;
+/// let fit = dsge_var(&DsgeVarSpec {
+///     model: serde_json::from_value(document["examples"][0].clone())?,
+///     variables: vec!["x".into()], lags: 1, intercept: false, horizons: 2,
+///     data: vec![vec![0.0], vec![0.3], vec![0.24], vec![0.192], vec![0.1536]],
+///     prior: vec![
+///         DsgeVarPoint { strength: Some(1.0), parameters: Default::default(), mass: 1.0 },
+///         DsgeVarPoint { strength: None, parameters: Default::default(), mass: 1.0 },
+///     ],
+/// })?;
+/// assert_eq!(fit.n_obs, 4);
+/// assert!(fit.points[0].df.is_some());
+/// assert!(fit.points[1].df.is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn dsge_var(spec: &DsgeVarSpec) -> Result<DsgeVarFit> {
     let k = spec.variables.len();
     let n = spec.data.len().saturating_sub(spec.lags);

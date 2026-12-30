@@ -2,10 +2,10 @@
   "$defs": {
     "SelectionSpec": {
       "additionalProperties": false,
-      "description": "Aligned strategy names and stationary-bootstrap settings for comparing losses.",
+      "description": "Aligned strategy names and stationary-bootstrap settings for comparing losses.\n\nBoth loss tests resample complete rows so concurrent shocks across strategies stay\ntogether. Choose the mean block length in units of the input observation interval.",
       "properties": {
         "block_length": {
-          "description": "Mean geometric block length in periods, from one to the number of observations.",
+          "description": "Expected length of a contiguous block in periods, from one to the sample size. A\nlength of one restarts the block at every draw.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -88,7 +88,7 @@
       "type": "number"
     },
     "recentered": {
-      "description": "True for candidates centred at zero under the bootstrap null, in input order.",
+      "description": "One flag per candidate in input order. True means the bootstrap null mean is\nzero. White centers every candidate. SPA can retain strongly negative means.",
       "items": {
         "type": "boolean"
       },
@@ -104,7 +104,7 @@
       "type": "number"
     },
     "std_errors": {
-      "description": "Stationary-bootstrap standard errors of the mean differences for SPA, absent for White.",
+      "description": "One sampling standard error per mean loss difference in input order, in loss\nunits. Available for SPA only.",
       "items": {
         "format": "double",
         "type": "number"

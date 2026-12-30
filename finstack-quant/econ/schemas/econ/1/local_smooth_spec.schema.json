@@ -1,7 +1,7 @@
 {
   "$defs": {
     "DensityKernel": {
-      "description": "Shape of a nonnegative kernel.",
+      "description": "Shape of a nonnegative kernel for density or local regression.\n\nFor density estimation, the compact support radii are √5, √6 and √3\ntimes the bandwidth for Epanechnikov, triangular and uniform shapes.\nFor local regression, compact kernels use the bandwidth itself as radius.",
       "oneOf": [
         {
           "const": "gaussian",
@@ -15,12 +15,12 @@
         },
         {
           "const": "triangular",
-          "description": "Linear taper with bounded support.",
+          "description": "Weight decreases linearly from the center to zero at either boundary.",
           "type": "string"
         },
         {
           "const": "uniform",
-          "description": "Constant weight through both endpoints.",
+          "description": "Equal weight on the closed support interval and zero outside.",
           "type": "string"
         }
       ]
@@ -30,7 +30,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Weighted regression on centered powers.",
+          "description": "Kernel-weighted powers of distance from each evaluation point.",
           "properties": {
             "polynomial": {
               "additionalProperties": false,
@@ -44,7 +44,7 @@
                   "type": "array"
                 },
                 "degree": {
-                  "description": "Degree from zero through three.",
+                  "description": "Highest fitted power, from zero for a local mean through three for a cubic.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -75,7 +75,7 @@
               "additionalProperties": false,
               "properties": {
                 "iterations": {
-                  "description": "Number of additional reweighting rounds after the initial fit.",
+                  "description": "Number of additional reweighting rounds after the initial fit.\nZero retains only distance weights.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -148,7 +148,7 @@
       "description": "Kernel polynomial or robust nearest-neighbor smoother."
     },
     "x": {
-      "description": "Nonempty finite predictor values.",
+      "description": "One finite predictor per observed response, in the same units as the grid.",
       "items": {
         "format": "double",
         "type": "number"
@@ -156,7 +156,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Finite responses in predictor order.",
+      "description": "Nonempty finite responses paired row by row with the predictors.",
       "items": {
         "format": "double",
         "type": "number"

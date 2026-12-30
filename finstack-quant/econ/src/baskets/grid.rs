@@ -1,4 +1,8 @@
 //! Exact search over a finite signed weight grid, with one common VAR projection.
+//!
+//! All admissible integer holdings use the same fitted lag space. The search checks
+//! discrete constraints in grid units and evaluates dispersion and predictability on the
+//! resulting unit-gross spread.
 
 use super::{BasketProjection, basket_spread, project_basket};
 use crate::{check_finite, check_work, check_workspace, checks::map_core_numeric};
@@ -13,11 +17,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BasketExposure {
-    /// Finite exposure per unit weight in security order, such as market betas.
+    /// One finite loading per security in panel order, such as market beta. The exposure is the
+    /// signed weighted sum after gross normalization.
     pub loadings: Vec<f64>,
-    /// Lowest permitted weighted exposure in the loadings' units.
+    /// Finite inclusive floor on the weighted exposure, in the loadings’ units.
     pub lower: f64,
-    /// Highest permitted weighted exposure in the same units.
+    /// Finite inclusive ceiling in the same units, at least `lower`. Equal limits impose an
+    /// exact exposure target.
     pub upper: f64,
 }
 
@@ -32,14 +38,18 @@ pub struct BasketTurnover {
     pub max_units: u32,
 }
 
-/// Constraints for an exhaustive minimum-predictability search.
+/// Integer holdings and portfolio constraints for [`crate::constrained_basket()`].
+/// The grid determines which signed holdings can be combined. Dispersion and
+/// exposure limits apply to the resulting unit-gross portfolio.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BasketSpec {
-    /// Unique, nonempty security labels in matrix column order.
+    /// At least two nonblank security labels in panel order, unique after trimming. This order
+    /// applies to every loading and previous holding.
     pub names: Vec<String>,
     /// Distinct allowed signed integer holdings for each leg, including zero.
-    /// Both positive and negative holdings must be available.
+    /// Include both signs and keep each magnitude at most `gross_units`. The same grid applies
+    /// independently to each security.
     pub grid: Vec<i32>,
     /// Required sum of absolute holdings. Divide each holding by this positive
     /// count to obtain a signed weight with unit gross exposure.
@@ -52,13 +62,15 @@ pub struct BasketSpec {
     /// Minimum population standard deviation of response spread levels,
     /// in spread units, nonnegative and unannualized.
     pub min_std: f64,
-    /// Optional inclusive upper limit on the same dispersion.
+    /// Optional finite ceiling on population spread dispersion, at least `min_std`. Omit to
+    /// impose only the floor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_std: Option<f64>,
     /// Additional factor or leg bounds. Omission imposes no extra exposures.
     #[serde(default)]
     pub exposures: Vec<BasketExposure>,
-    /// Optional two-sided turnover budget relative to a supplied portfolio.
+    /// Optional budget for total absolute changes from a supplied portfolio, in grid units.
+    /// Omit to leave turnover unconstrained.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turnover: Option<BasketTurnover>,
 }
@@ -75,7 +87,8 @@ pub struct BasketFit {
     pub units: Vec<i32>,
     /// Signed unit-gross multipliers ready for basket_spread.
     pub weights: Vec<f64>,
-    /// Number of nonzero legs selected.
+    /// Number of nonzero signed holdings. Zero-weight columns remain in the output to preserve
+    /// panel alignment.
     pub legs: usize,
     /// Signed sum of holdings in grid units.
     pub net_units: i64,
@@ -171,6 +184,8 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
+    /// Only the first `i` entries in `units` belong to this prefix. Pruning must
+    /// rule out every completion of those entries, including both possible signs.
     fn visit(&mut self, i: usize, prefix: PartialBasket) -> Result<()> {
         let spec = self.spec;
         let k = self.units.len();
@@ -301,7 +316,7 @@ impl Search<'_> {
     }
 }
 
-/// Minimize [Box–Tiao predictability](https://proceedings.mlr.press/v28/cuturi13.pdf)
+/// Minimize Box–Tiao predictability
 /// over a finite grid of signed, unit-gross baskets with at least two legs.
 ///
 /// All candidates use the same intercept and all lagged securities as predictors.
@@ -311,18 +326,48 @@ impl Search<'_> {
 ///
 /// # Arguments
 ///
-/// * `x` - Finite consecutive equally spaced formation levels flattened by row,
-///   oldest first, in fixed units per leg. For k columns supply at least 2k + 2
-///   rows. The first row is used only as a predictor.
-/// * `spec` - Column labels, signed grid, gross and net counts, sparsity and
-///   population spread dispersion limits, optional linear bounds and turnover.
-///   Each unit represents 1 / gross_units of the gross weight budget.
+/// * `x` - Consecutive equally spaced formation levels, oldest first, flattened by row in
+///   `spec.names` order. Supply at least `2k + 2` complete finite rows for `k` legs, in
+///   fixed units per leg. The first row serves only as a lagged predictor.
+/// * `spec` - [`crate::BasketSpec`] sets the signed holdings allowed on each leg. Choose a
+///   positive gross budget and a grid containing zero and both signs. Gross, net and
+///   turnover limits use integer units. Dispersion and factor bounds apply to weights after
+///   division by `gross_units`.
+///
+/// # Returns
+///
+/// The feasible grid optimum with full-length integer holdings and unit-gross weights in
+/// input order, realized constraints and formation diagnostics. Optimality applies only to
+/// the specified grid.
 ///
 /// # Errors
 ///
 /// Rejects malformed or rank-deficient panels, invalid constraints, no feasible
 /// grid portfolio, unresolved arithmetic or excessive work. A stopped search
 /// never returns a partial optimum.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{BasketSpec, constrained_basket};
+///
+/// let levels = [1., 2., 2., 4., 3., 5., 5., 2., 2., 7., 6., 8., 9., 2., 4., 8.];
+/// let fit = constrained_basket(&levels, &BasketSpec {
+///     names: vec!["A".into(), "B".into()], grid: vec![-1, 0, 1],
+///     gross_units: 2, max_net_units: 0, max_legs: 2, min_std: 0.,
+///     max_std: None, exposures: vec![], turnover: None,
+/// })?;
+/// assert_eq!(fit.net_units, 0);
+/// assert_eq!(fit.legs, 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Cuturi and d’Aspremont (2013). [Mean Reversion with a Variance
+///   Threshold](https://proceedings.mlr.press/v28/cuturi13.html). The spread variance
+///   constraint motivates the dispersion floor. This implementation searches a finite signed
+///   grid.
 pub fn constrained_basket(x: &[f64], spec: &BasketSpec) -> Result<BasketFit> {
     let grid = spec.validate()?;
     let projection = project_basket(x, &spec.names)?;

@@ -1,4 +1,6 @@
 //! Canonical correlations of residualized changes and lagged equilibrium terms.
+//! The deterministic case selects the critical values. Normalization sets
+//! coordinates on the chosen space without changing the rank evidence.
 
 use super::types::*;
 use crate::{

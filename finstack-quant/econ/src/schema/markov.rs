@@ -1,4 +1,6 @@
-//! Filtering with an initial likelihood ratio of three.
+//! Two-regime filtering example with fixed parameters. A single observation has a
+//! likelihood ratio of three under equal initial probabilities and a common variance.
+
 pub(super) fn markov_switching() -> crate::SwitchingSpec {
     crate::SwitchingSpec {
         y: vec![0.],

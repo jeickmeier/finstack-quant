@@ -1,4 +1,9 @@
 //! Physical layouts, release-specific domains and shared accounting checks.
+//!
+//! A codebook identifies the intended numeric columns before any row is
+//! read. Calendar and measurement checks run on each row. Cross-row checks
+//! then enforce coverage and any national accounting identities.
+
 use super::types::{DatasetEntry, DatasetFile, DatasetFrequency, DatasetKey, DatasetVariable};
 use crate::{IoSpec, macro_econ::input_output::accounts};
 use finstack_quant_core::{Error, Result};

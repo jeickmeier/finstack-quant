@@ -1,3 +1,7 @@
+//! Coefficient and simulation conventions for [`crate::perturbation()`]. Supply
+//! standardized draws and an impulse in standard deviations. The common scale converts
+//! both into model innovations.
+
 use crate::PolicySpec;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -7,6 +11,10 @@ fn unit() -> f64 {
 }
 
 /// Gaussian perturbation around a deterministic steady state.
+///
+/// [`crate::perturbation()`] adds the impact impulse to the shocked member of each
+/// pair. Supply deviations for the initial condition and standardized innovations for
+/// any explicit draws. The baseline simulation returns levels.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PerturbationSpec {
@@ -25,9 +33,12 @@ pub struct PerturbationSpec {
     pub horizon: usize,
     /// Positive number of paired paths with common innovations.
     pub paths: usize,
-    /// Reproducible seed for the independent PCG stream of each path.
+    /// Seed for per-path PCG streams. When `innovations` is supplied all draws come
+    /// from that array instead.
     pub seed: u32,
-    /// Optional standard draws in flat path, date, shock order replacing generated draws.
+    /// Optional finite standard draws in path, date, shock order.
+    /// Supply `paths × horizon × shock_count` entries or omit to generate
+    /// independent normals from `seed`.
     pub innovations: Option<Vec<f64>>,
 }
 
@@ -37,15 +48,16 @@ pub struct PerturbationSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PerturbationFit {
-    /// Variable names in output order.
+    /// Model variable names indexing levels, coefficient rows and response columns.
     pub variables: Vec<String>,
     /// Names of innovations following the lag axes.
     pub shocks: Vec<String>,
-    /// Deterministic steady state levels.
+    /// Deterministic steady-state levels by variable, before adding any risk
+    /// correction.
     pub levels: Vec<f64>,
-    /// Highest retained total degree.
+    /// Highest retained total Taylor degree shared by the policy and pruned paths.
     pub order: usize,
-    /// Common innovation standard deviation.
+    /// Common standard deviation applied to both baseline and impulse innovations.
     pub scale: f64,
     /// Linear lag effect, row-major variable by variable.
     pub transition: Vec<f64>,
@@ -66,8 +78,10 @@ pub struct PerturbationFit {
     pub risk_slope: Vec<Vec<f64>>,
     /// Stationary mean levels through the requested order. Absent for a nonstationary law.
     pub mean: Option<Vec<f64>>,
-    /// Stationary covariance by variable through the requested order. Gaussian odd
-    /// moments vanish, so higher corrections first enter at degree four.
+    /// Stationary covariance with both axes in `variables` order, through the
+    /// requested Taylor degree. Odd Gaussian moments vanish, so higher corrections
+    /// first enter at degree four.
+    /// Absent when the first-order law is nonstationary.
     pub covariance: Option<Vec<Vec<f64>>>,
     /// First-order deviations on the first baseline path, date by variable.
     pub first: Vec<Vec<f64>>,
@@ -79,7 +93,7 @@ pub struct PerturbationFit {
     pub simulation: Vec<Vec<f64>>,
     /// Average paired response in model units, date by variable starting on impact.
     pub response: Vec<Vec<f64>>,
-    /// Number of paired paths averaged.
+    /// Number of baseline and shocked pairs contributing to each response row.
     pub paths: usize,
     /// Maximum normalized residual across higher-order coefficient recursions.
     pub residual: f64,

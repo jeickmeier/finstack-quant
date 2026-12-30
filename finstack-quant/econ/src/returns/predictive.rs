@@ -27,17 +27,22 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PredictiveSpec {
-    /// Distinct predictor labels in column order. Exclude the intercept.
+    /// At least one nonblank predictor label in column order. Labels must be unique after
+    /// trimming and cannot use the reserved name `intercept`.
     pub names: Vec<String>,
     /// Consecutive period ordinals including the initial observation and final return date.
     pub periods: Vec<i32>,
-    /// One finite predictor row frozen at each period close. Row i predicts the next return.
+    /// One finite row per period, with one column per name. Freeze each observation at the
+    /// period close. Row `i` is available before return `i`, and the last row completes the
+    /// predictor history.
     pub x: Vec<Vec<f64>>,
     /// N one-period decimal returns, observed at periods 1 through N. Use log returns for additive multi-period growth.
     pub returns: Vec<f64>,
     /// Positive number of periods to sum, including the first return after each origin.
     pub horizon: usize,
-    /// Zero-based index of the first forecast origin, with at least names.len() + 2 complete training windows.
+    /// Zero-based row index of the first forecast origin. For `N` returns, horizon `h` and `p`
+    /// predictors choose from `h + p + 1` through `N − h` to leave training data and a complete
+    /// target.
     pub first_forecast: usize,
 }
 
@@ -79,9 +84,11 @@ pub struct PredictiveFit {
     pub covariance: Option<Vec<Vec<f64>>>,
     /// IVX coefficient standard errors, absent with the covariance.
     pub std_errors: Option<Vec<f64>>,
-    /// Joint Wald test of zero slopes with one degree of freedom per predictor.
+    /// Joint Wald statistic for zero IVX slopes, absent when uncertainty cannot be estimated.
+    /// Each predictor contributes one degree of freedom.
     pub wald: Option<f64>,
-    /// Asymptotic upper-tail chi-squared probability of the joint IVX statistic.
+    /// Asymptotic upper-tail chi-squared probability for the joint IVX test, absent when the
+    /// Wald statistic is unavailable.
     pub p_value: Option<f64>,
     /// Reason for withholding IVX uncertainty, if any.
     pub unavailable: Option<String>,
@@ -91,7 +98,8 @@ pub struct PredictiveFit {
     pub forecasts: Vec<PredictiveOrigin>,
     /// One minus the ratio of OLS to historical-mean squared errors, absent for a perfect or numerically unresolved benchmark.
     pub out_of_sample_r2: Option<f64>,
-    /// Reason for withholding the forecast comparison.
+    /// Reason relative out-of-sample R² is unavailable, independent of the IVX test status.
+    /// Absent when the benchmark resolves.
     pub comparison_unavailable: Option<String>,
     /// Fraction of forecast signs matching the realized sign. Exact zeros match only exact zeros.
     pub directional_accuracy: f64,
@@ -304,14 +312,47 @@ fn ivx(
 ///
 /// # Arguments
 ///
-/// * `spec` - N additive decimal returns, N+1 consecutive frozen predictor
-///   snapshots, horizon and first out-of-sample origin. The first predictor
-///   precedes the first return. Use point-in-time vintages known at each close.
+/// * `spec` - [`crate::PredictiveSpec`] aligns `N` additive one-period decimal returns with
+///   `N + 1` consecutive predictor rows. Freeze each row at its period close. The initial
+///   row precedes the first return. Choose a positive horizon in periods and a zero-based
+///   first origin that leaves enough matured training outcomes and one complete future
+///   window. Use log returns when the sum should measure multi-period growth.
+///
+/// # Returns
+///
+/// Full-sample IVX slopes and a separate direct fit, followed by one expanding-window
+/// forecast per origin from `first_forecast` through the last mature window. Check
+/// `unavailable` for IVX inference and `comparison_unavailable` for benchmark precision.
 ///
 /// # Errors
 ///
 /// Rejects misaligned or nonfinite data, unsupported horizons, rank loss,
 /// unidentified IVX instruments, excessive work or unrepresentable results.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{PredictiveSpec, predictive};
+///
+/// let fit = predictive(&PredictiveSpec {
+///     names: vec!["yield".into()], periods: (0..=12).collect(),
+///     x: [3., 3.4, 3.5, 3.1, 2.9, 3.2, 3.7, 3.8, 3.6, 3.4, 3.9, 4., 3.8]
+///         .into_iter().map(|v| vec![v]).collect(),
+///     returns: vec![0.01, -0.02, 0.03, 0.01, -0.04, 0.02, 0.03, 0., -0.01, 0.04, 0.02, 0.01],
+///     horizon: 2, first_forecast: 8,
+/// })?;
+/// assert_eq!(fit.forecasts[0].origin, 8);
+/// assert_eq!(fit.forecasts[0].target, 10);
+/// assert_eq!(fit.forecasts.len(), 3);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Kostakis, Magdalinos and Stamatogiannis (2023). [Taking Stock of Long-Horizon
+///   Predictability Tests: Are Factor Returns
+///   Predictable?](https://doi.org/10.1016/j.jeconom.2022.10.009). Equations 15 and 23 motivate
+///   the IVX test. The direct forecast exercise uses a separate regression.
 pub fn predictive(spec: &PredictiveSpec) -> Result<PredictiveFit> {
     validate(spec)?;
     let n = spec.returns.len();

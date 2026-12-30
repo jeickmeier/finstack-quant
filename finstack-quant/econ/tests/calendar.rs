@@ -1,3 +1,5 @@
+//! A fixed seasonal origin keeps gaps inside a sample distinct from missing observations at
+//! its edges.
 //! Exact-date release and endpoint controls.
 use finstack_quant_econ::{
     CalendarSpec, SampleReason, SampleRow, SampleSpec, ShiftLoss, calendar_sample,

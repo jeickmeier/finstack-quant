@@ -1,4 +1,7 @@
 //! Common-level Johansen analysis and fixed-order FHLZ singular block VAR.
+//!
+//! Keep the column order chosen for the cointegration system separate from
+//! the full panel order used to report common dynamics.
 use super::{
     GeneralizedFactorsSpec, SingularBlockVar,
     projection::{block, eig},

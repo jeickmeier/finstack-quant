@@ -43,7 +43,7 @@
       "type": "array"
     },
     "driver": {
-      "description": "One known threshold variable per date. If absent, use past outcomes.",
+      "description": "One known finite threshold variable per date, including lag history.\nOmit to search on past outcomes in their original units.",
       "items": {
         "format": "double",
         "type": "number"

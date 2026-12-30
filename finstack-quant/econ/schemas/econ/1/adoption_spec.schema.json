@@ -1,7 +1,7 @@
 {
   "$defs": {
     "AdoptionMethod": {
-      "description": "Construction of the treatment contrast.",
+      "description": "Construction of the treatment contrast.\n\nUse `GroupTime` for explicit cohort comparisons and `SunAbraham` for\ninteractions relative to never-treated units. `DynamicTwfe` fits one\ncoefficient per event time across cohorts. `Imputation` instead learns\nthe untreated outcome model on unexposed rows. Only `Switching` and\n`LpDid` can accommodate reversals, subject to the projection rule.",
       "oneOf": [
         {
           "const": "group_time",
@@ -37,7 +37,7 @@
     },
     "CleanProjection": {
       "additionalProperties": false,
-      "description": "Clean-control projection choices, in calendar periods.",
+      "description": "Clean-control projection choices, in calendar periods.\n\nKeep each lag count, stabilization window and baseline shorter than\nthe panel calendar. To weight controls, supply either fixed entry\nprobabilities at the origin or predictors for a fitted logit. Omit\nboth for equal observation weights within each comparison group.",
       "properties": {
         "balanced": {
           "description": "Freeze the origins and control rows at common support across all requested horizons.",
@@ -80,7 +80,7 @@
           "type": "integer"
         },
         "propensity": {
-          "description": "Fixed externally supplied probabilities of entry, one per panel row in (0,1).\nThe odds weight clean controls. Uncertainty conditions on these probabilities.",
+          "description": "Optional external entry probabilities strictly between zero and one,\none per original row. The comparison uses the origin row per unit.\nClean controls receive weight `p / (1 - p)`. Inference treats `p` as fixed.",
           "items": {
             "format": "double",
             "type": "number"
@@ -114,7 +114,7 @@
     },
     "DidSpec": {
       "additionalProperties": false,
-      "description": "Observation keys and interval coverage for an unadjusted adoption study.",
+      "description": "Observation keys and interval coverage for an unadjusted adoption study.\n\nBoth key vectors must have the same length as the observation vectors.\nUse the same calendar scale across entities. For [`crate::did()`], gaps\npreserve calendar distance and each cohort needs the date immediately\nbefore onset. [`crate::adoption()`] and [`crate::bacon()`] require a\nconsecutive calendar.",
       "properties": {
         "entities": {
           "description": "Entity codes in outcome row order. Each entity must have the same dates.",
@@ -265,7 +265,7 @@
       ]
     },
     "draws": {
-      "description": "Number of common draws. Defaults to 999 when a seed is supplied.",
+      "description": "Common multiplier draws, allowed only with a seed (default 999 draws).\nRequire at least two and `panel.level <= draws / (draws + 1)`.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -274,7 +274,7 @@
       ]
     },
     "horizons": {
-      "description": "Increasing signed offsets from entry. Omit −1, the reference.",
+      "description": "Nonempty, strictly increasing period offsets from the transition. Exclude −1.",
       "items": {
         "format": "int32",
         "type": "integer"
@@ -283,7 +283,7 @@
     },
     "method": {
       "$ref": "#/$defs/AdoptionMethod",
-      "description": "Estimator and comparison population."
+      "description": "Estimator determining eligible controls and whether exposure can reverse."
     },
     "not_yet": {
       "default": false,
@@ -311,10 +311,10 @@
           "type": "null"
         }
       ],
-      "description": "Required only for LP-DiD."
+      "description": "Clean-window and control settings. Required for LP-DiD and forbidden otherwise."
     },
     "seed": {
-      "description": "Request a Rademacher multiplier band using this unsigned PCG seed.",
+      "description": "Optional unsigned PCG seed for a simultaneous Rademacher multiplier\nband. Omit to skip the multiplier draws and retain pointwise inference.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -331,7 +331,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional conservative post-treatment sensitivity intervals on a complete event grid."
+      "description": "Optional trend bounds. Require cluster inference at every requested\nhorizon, consecutive leads ending at −2 and consecutive lags starting\nat zero, with both sides present. Disable `varying_base` and use a\none-period baseline for LP-DiD. Missing support fails the request."
     },
     "treated": {
       "description": "Binary exposure in input row order.",

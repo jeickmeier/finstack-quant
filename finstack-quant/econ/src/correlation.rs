@@ -24,6 +24,10 @@ use serde::{Deserialize, Serialize};
 const MAX_DCC_WORK: usize = 100_000_000;
 
 /// Compare fixed-parameter, updating one-step forecasts on later returns.
+///
+/// Reserve a positive trailing sample. Its length determines the training
+/// cutoff independently of the forecast horizon. Each holdout observation
+/// updates the states only after the corresponding forecast is scored.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DccEvaluationSpec {
@@ -34,6 +38,10 @@ pub struct DccEvaluationSpec {
 }
 
 /// Dated panel of decimal returns with one common period length.
+///
+/// Defaults to dynamic correlation. To compare models out of sample, reserve
+/// trailing rows with `evaluation`. The forecast origin then moves back to
+/// the last training row, independently of the requested horizon.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DccSpec {
@@ -48,13 +56,15 @@ pub struct DccSpec {
     /// Common specification fitted separately to each column.
     pub marginal: GarchSpec,
     /// Set true for constant correlation (both dynamic coefficients fixed to zero).
+    /// Defaults to false. Constant correlation still permits changing marginal variances.
     #[serde(default)]
     pub constant: bool,
     /// Apply Aielli's corrected innovation and parameter-dependent correlation target.
     /// Defaults to false and cannot be combined with constant correlation.
     #[serde(default)]
     pub corrected: bool,
-    /// Positive horizon, path count and PCG seed. Use Gaussian margins beyond one period.
+    /// Positive horizon and at least two requested paths. A zero PCG seed is valid.
+    /// One step uses zero paths. Longer horizons require Gaussian margins.
     pub forecast: VolatilitySpec,
     /// Exclude and score a trailing panel. Omit to fit through the last return.
     pub evaluation: Option<DccEvaluationSpec>,
@@ -86,7 +96,7 @@ pub struct DccLoss {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DccScores {
-    /// Period of the withheld observation.
+    /// Target period ordinal for this one-step holdout comparison.
     pub period: i32,
     /// Fitted CCC or DCC losses, computed before updating with this period's return.
     pub model: DccLoss,
@@ -109,7 +119,7 @@ pub struct DccScores {
 pub struct DccFit {
     /// Asset order in every marginal vector and matrix.
     pub names: Vec<String>,
-    /// Frequency label of each return.
+    /// Input frequency label shared by training, forecast and holdout periods.
     pub frequency: String,
     /// Final training period, excluding the complete holdout.
     pub origin: i32,
@@ -126,7 +136,8 @@ pub struct DccFit {
     /// Initial state and recursion target, row-major. Standardized second moments
     /// for CCC and DCC, normalized corrected second moments for corrected DCC.
     pub target: Vec<f64>,
-    /// Dated covariances and correlations before each training return, excluding holdout.
+    /// Covariances and correlations before each training return's update. Fitted
+    /// parameters and the target use the full training prefix. Holdout rows are excluded.
     pub history: Vec<DccForecast>,
     /// Gaussian correlation log likelihood relative to independent margins.
     pub correlation_log_likelihood: f64,
@@ -511,16 +522,63 @@ fn evaluate(
 ///
 /// # Arguments
 ///
-/// * `spec` - Consecutive periods and aligned decimal return rows, one per
-///   period, in asset-label order. Supply at least twelve training periods
-///   and more rows than assets. Choose marginal GARCH settings, simulation
-///   horizon and seed, CCC, DCC or corrected DCC and an optional out-of-sample comparison.
+/// * `spec` - [`crate::DccSpec`] with at least two assets and one row of finite
+///   simple decimal returns per consecutive period, in `names` order. After
+///   any trailing holdout, retain at least twelve training rows and more
+///   rows than assets. The marginal model is fitted separately per column.
+///   Leave both flags false for ordinary DCC, or select `constant` or
+///   `corrected` exclusively. Request at least one forecast period and
+///   two paths. Horizons beyond one require Gaussian margins.
+///
+/// # Returns
+///
+/// Training history, fixed-origin forecasts and any rolling one-step
+/// holdout scores are separate sequences. Forecasts begin at `origin + 1`
+/// even with a holdout. Each covariance or correlation contains a square
+/// matrix flattened by row in asset order. At longer horizons, correlation
+/// is derived from the averaged covariance.
 ///
 /// # Errors
 ///
 /// Rejects invalid timing, nonfinite data, singular matrices, infeasible
 /// horizons, unsupported multi-step Student-t margins or excessive work.
 /// Returns a calculation error if a required likelihood does not converge.
+///
+/// # Examples
+///
+/// Reserve three observations for comparison with the fixed-origin forecast.
+///
+/// ```
+/// use finstack_quant_econ::{DccEvaluationSpec, DccSpec, GarchSpec, VolatilitySpec, dcc};
+///
+/// let fit = dcc(&DccSpec {
+///     names: vec!["credit".into(), "stocks".into()],
+///     frequency: "monthly".into(),
+///     periods: (1..=24).collect(),
+///     returns: vec![
+///         vec![0.02, 0.01], vec![0.01, 0.02], vec![-0.02, -0.03], vec![0.04, 0.02],
+///         vec![0.03, 0.02], vec![0.05, 0.03], vec![0.02, 0.02], vec![0.01, 0.01],
+///         vec![-0.03, 0.02], vec![-0.04, 0.05], vec![0.01, -0.01], vec![0.03, -0.01],
+///         vec![-0.02, 0.03], vec![0.02, -0.01], vec![0.01, -0.01], vec![-0.01, 0.01],
+///         vec![0.05, -0.04], vec![-0.02, -0.01], vec![0.02, 0.03], vec![0.01, 0.01],
+///         vec![-0.02, -0.02], vec![0.05, 0.03], vec![0.04, 0.02], vec![0.03, -0.01],
+///     ],
+///     marginal: GarchSpec::default(),
+///     constant: false, corrected: false,
+///     forecast: VolatilitySpec { horizon: 1, seed: 0, simulations: 99 },
+///     evaluation: Some(DccEvaluationSpec { holdout: 3, decay: 0.94 }),
+/// })?;
+/// assert_eq!(fit.origin, 21);
+/// assert_eq!(fit.scores.len(), 3);
+/// assert_eq!(fit.paths, 0);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Engle (2002), [Dynamic Conditional Correlation: A Simple Class of Multivariate Generalized Autoregressive Conditional Heteroskedasticity Models](https://doi.org/10.1198/073500102288618487).
+/// * Aielli (2013), [Dynamic Conditional Correlation: On Properties and Estimation](https://doi.org/10.1080/07350015.2013.771027).
+///   Select `corrected` for the scaled shock and updated targeting convention.
 pub fn dcc(spec: &DccSpec) -> Result<DccFit> {
     let k = spec.names.len();
     let total = spec.returns.len();

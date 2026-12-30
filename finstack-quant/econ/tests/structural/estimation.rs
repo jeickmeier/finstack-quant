@@ -1,3 +1,7 @@
+//! Structural estimation checks cover dated measurements, parameter identification,
+//! transformed priors and posterior evidence. Scalar quadrature supplies independent
+//! sampler controls.
+
 use finstack_quant_econ::{
     EstimatedParameter, EstimationSpec, InnovationScale, ModelEquation, ModelObservation, ModelOp,
     ModelParameter, ModelSpec, ModelVariable, ObservationTerm, StructuralPrior,

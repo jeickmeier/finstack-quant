@@ -22,6 +22,9 @@ pub enum AdfRegression {
 }
 
 /// Fixed specification of the augmented Dickey–Fuller regression.
+///
+/// Select the deterministic terms and lag order before interpreting the
+/// critical values. The test fits exactly this order without lag selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdfSpec {
@@ -65,15 +68,46 @@ pub struct AdfTest {
 ///
 /// # Arguments
 ///
-/// * `y` - Finite, equally spaced levels in consecutive chronological order.
-///   Provide the original series in consistent units without differencing.
-/// * `spec` - Fixed number of lagged changes and choice of deterministic terms.
-///   The remaining sample must exceed the number of fitted coefficients.
+/// * `y` - Original, equally spaced levels in consistent units, oldest first. Supply
+///   finite observations without gaps. The regression loses one initial level and
+///   one more row per lagged difference.
+/// * `spec` - Use [`crate::AdfSpec`] to choose the deterministic terms under the
+///   alternative and fix the lag count. Zero lags gives the unaugmented test. Leave
+///   more usable rows than regression coefficients, counting the lagged level and
+///   any deterministic terms.
+///
+/// # Returns
+///
+/// An [`crate::AdfTest`] on the usable rows. More negative statistics favor
+/// the stationary alternative. The p-value and critical values refer to the
+/// same deterministic specification but use different sample approximations.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{AdfRegression, AdfSpec, adf};
+///
+/// let levels = [4., 3., 7., 2., 6., 3., 1., 5., 4., 3., 6., 1.];
+/// let test = adf(&levels, &AdfSpec { lags: 1, regression: AdfRegression::Constant })?;
+/// assert_eq!(test.n_obs, 10);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects nonfinite or constant inputs, insufficient rows, rank loss,
 /// unresolved residual variance, excess work or workspace, and numerical failure.
+///
+/// # References
+///
+/// - Dickey and Fuller (1979),
+///   [Distribution of the Estimators for Autoregressive Time Series with a Unit Root](https://doi.org/10.1080/01621459.1979.10482531).
+/// - MacKinnon (1994),
+///   [Approximate Asymptotic Distribution Functions for Unit-Root and Cointegration Tests](https://www.jstor.org/stable/1391481).
+///   Provides the asymptotic p-value approximation.
+/// - MacKinnon (2010),
+///   [Critical Values for Cointegration Tests](https://www.econ.queensu.ca/sites/econ.queensu.ca/files/wpaper/qed_wp_1227.pdf).
+///   Provides finite-sample critical value surfaces.
 pub fn adf(y: &[f64], spec: &AdfSpec) -> Result<AdfTest> {
     let (n_obs, statistic) = tau_statistic(y, spec)?;
     let [critical_1pct, critical_5pct, critical_10pct] = critical_values(spec.regression, n_obs);

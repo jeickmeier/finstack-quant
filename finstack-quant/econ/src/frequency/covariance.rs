@@ -1,4 +1,6 @@
 //! Long-run score covariance with optional VAR(1) prewhitening.
+//! Center before the VAR fit and keep the dates of the residual rows. Exact
+//! period offsets then define the lag products regardless of the divisor.
 
 use crate::{
     HacKernel, VarSpec, check_finite, check_names, check_work, check_workspace,
@@ -30,6 +32,10 @@ pub enum LongRunDivisor {
 }
 
 /// Multivariate kernel covariance with explicit centering and scale.
+///
+/// Dates may have gaps only when using raw scores. The effective sample
+/// size is the number of input rows less one for prewhitening. The bandwidth
+/// must be below that size, including for the quadratic spectral kernel.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LongRunSpec {
@@ -41,7 +47,9 @@ pub struct LongRunSpec {
     pub periods: Option<Vec<i32>>,
     /// Remove each column's arithmetic mean before fitting or weighting.
     pub demean: bool,
-    /// Fit a no-intercept VAR(1) and recolor its residual covariance. Requires consecutive rows.
+    /// Fit a stable VAR(1) without an intercept and recolor its residual covariance.
+    /// This requires consecutive rows and consumes the first observation. False
+    /// applies the lag window directly to the optionally centered scores.
     pub prewhiten: bool,
     /// Integer width from zero to effective rows minus one. Positive widths set kernel scale to width plus one.
     pub bandwidth: usize,
@@ -52,6 +60,10 @@ pub struct LongRunSpec {
 }
 
 /// Weighted long-run covariance of the original scores, in column order.
+///
+/// Read the denominator together with the retained date count. Recoloring
+/// undoes the fitted short-run dynamics without restoring the date lost to
+/// the first lag.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LongRunFit {
@@ -69,7 +81,7 @@ pub struct LongRunFit {
     pub demean: bool,
     /// Lag window used for the covariance calculation.
     pub kernel: HacKernel,
-    /// Requested bandwidth in periods.
+    /// Requested bandwidth in observation periods, zero for contemporaneous score products only.
     pub bandwidth: usize,
     /// Score covariance after any recoloring, in product units. No eigenvalue projection.
     pub covariance: Vec<Vec<f64>>,
@@ -89,14 +101,48 @@ pub struct LongRunFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Ordered finite score rows and column labels, optional increasing
-///   periods, centering, prewhitening, kernel window in periods and divisor.
+/// * `spec` - Use [`crate::LongRunSpec`] with finite score rows flattened by date,
+///   one column per unique label. Optional increasing integer dates set lag
+///   distances. Prewhitening requires consecutive dates and consumes one row. Choose
+///   a bandwidth from zero through the remaining row count minus one. The divisor
+///   controls normalization of every lag sum.
+///
+/// # Returns
+///
+/// A [`crate::LongRunFit`] with the square covariance in the original score
+/// order. The reported dates and denominator refer to the rows entering
+/// the lag products. Only prewhitened fits report slopes and a root radius.
+/// No projection onto positive semidefinite matrices is applied.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{HacKernel, LongRunDivisor, LongRunSpec, long_run_covariance};
+///
+/// let fit = long_run_covariance(&LongRunSpec {
+///     names: vec!["growth".into(), "surprise".into()],
+///     scores: vec![2., 1., 3., -1., 0., 4.],
+///     periods: Some(vec![10, 11, 13]), demean: true, prewhiten: false,
+///     bandwidth: 1, kernel: HacKernel::Bartlett, divisor: LongRunDivisor::Rows,
+/// })?;
+/// assert_eq!(fit.periods, [10, 11, 13]);
+/// assert!(fit.coefficients.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid shapes or dates, unsupported bandwidths, unrepresentable
 /// products and excessive work or memory. Prewhitening additionally rejects
 /// gaps, deficient designs, singular innovations and unstable fitted dynamics.
+///
+/// # References
+///
+/// - Andrews (1991),
+///   [Heteroskedasticity and Autocorrelation Consistent Covariance Matrix Estimation](https://personal.utdallas.edu/~d.sul/Econo2/andrews91.pdf).
+/// - Andrews and Monahan (1992),
+///   [An Improved Heteroskedasticity and Autocorrelation Consistent Covariance Matrix Estimator](https://doi.org/10.2307/2951574).
+///   Applies when prewhitening is enabled.
 pub fn long_run_covariance(spec: &LongRunSpec) -> Result<LongRunFit> {
     let k = spec.names.len();
     if k == 0 || !spec.scores.len().is_multiple_of(k) {

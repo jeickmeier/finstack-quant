@@ -10,7 +10,7 @@
         },
         {
           "const": "uniform",
-          "description": "Constant weights, including both endpoints.",
+          "description": "Equal weight through both bandwidth endpoints and zero outside.",
           "type": "string"
         },
         {
@@ -25,12 +25,12 @@
       "description": "Right-minus-left discontinuity and pointwise normal intervals with HC0 errors.",
       "properties": {
         "bandwidth": {
-          "description": "Estimation half-width in score units.",
+          "description": "Local-linear estimation half-width in the original running-variable units.",
           "format": "double",
           "type": "number"
         },
         "bias_bandwidth": {
-          "description": "Pilot half-width in score units.",
+          "description": "Local-quadratic bias estimation half-width in the original running-variable units.",
           "format": "double",
           "type": "number"
         },
@@ -40,7 +40,7 @@
           "type": "number"
         },
         "cutoff": {
-          "description": "Score at the discontinuity.",
+          "description": "Running-variable cutoff, assigned to the right side on equality.",
           "format": "double",
           "type": "number"
         },
@@ -277,7 +277,7 @@
       "type": "boolean"
     },
     "degree": {
-      "description": "Main fit degree.",
+      "description": "Polynomial degree for the main estimate, one less than the bias pilot.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -288,7 +288,7 @@
     },
     "kernel": {
       "$ref": "#/$defs/CutoffKernel",
-      "description": "Kernel used on both sides."
+      "description": "Weight profile shared by the two sides and both polynomial windows."
     }
   },
   "required": [

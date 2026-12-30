@@ -1,3 +1,10 @@
+//! Pooled categorical outcomes with one predictor matrix.
+//!
+//! Binary models identify code one as the event. Ordered fits estimate
+//! thresholds and common slopes. Multinomial fits normalize against code
+//! zero. Effects always index categories first, independent of the parameter
+//! layout used by the selected likelihood.
+
 use super::{diagnostics, likelihood};
 use crate::{check_finite, check_names, check_work, check_workspace, scale::Standardized};
 use finstack_quant_core::{
@@ -33,11 +40,16 @@ pub enum ChoiceEffects {
     Average,
     /// Evaluate at the vector of arithmetic predictor means.
     Means,
-    /// Evaluate at one finite row in original predictor units.
+    /// Evaluate at one finite value per predictor in `names` order and original units.
     Profile(Vec<f64>),
 }
 
 /// Fully observed independent choices with a common predictor design.
+///
+/// For `p` predictors and `c` categories, supply more rows than free
+/// parameters. Binary and ordered models have `p + c - 1` parameters,
+/// multinomial logit has `(p + 1) * (c - 1)`. Enter predictor values in
+/// the units in which the marginal effects should be reported.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChoiceSpec {
@@ -56,10 +68,12 @@ pub struct ChoiceSpec {
     pub effects: ChoiceEffects,
     /// Optional binary event probability cutoff in (0,1), default 0.5 with ties positive.
     pub threshold: Option<f64>,
-    /// Request the joint Brant test of proportional slopes for ordered logit only.
+    /// Request the Brant test of proportional slopes for ordered logit with at least one predictor.
     #[serde(default)]
     pub brant: bool,
-    /// Zero-based alternative to drop for the multinomial Hausman–McFadden IIA test.
+    /// Optional zero-based alternative to drop for the Hausman–McFadden
+    /// IIA diagnostic. Allowed only for multinomial logit. The full model
+    /// retains every alternative.
     pub omit: Option<usize>,
 }
 
@@ -67,7 +81,7 @@ pub struct ChoiceSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChoiceDiagnostic {
-    /// Either brant or hausman_mcfadden.
+    /// Restriction tested, `brant` for proportionality or `hausman_mcfadden` for substitution.
     pub test: String,
     /// Number of slope contrasts or shared coefficients.
     pub df: usize,
@@ -80,10 +94,14 @@ pub struct ChoiceDiagnostic {
 }
 
 /// Pooled categorical maximum likelihood estimates and fitted probabilities.
+///
+/// Use `terms` to read coefficients and covariance. Use `categories`
+/// and predictor `names` to read effects. The effect rows include the
+/// multinomial reference alternative even though it has no free coefficients.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChoiceFit {
-    /// Fitted link and parameter convention.
+    /// Fitted family determining the reference code and ordering of `terms`.
     pub model: ChoiceModel,
     /// Predictor order for the effect columns.
     pub names: Vec<String>,
@@ -99,7 +117,7 @@ pub struct ChoiceFit {
     pub std_errors: Vec<f64>,
     /// One-unit slope odds ratios for binary and ordered logit, absent otherwise.
     pub odds_ratios: Option<Vec<f64>>,
-    /// Training row by category probabilities.
+    /// Fitted probabilities in original row order with one column per category code.
     pub probabilities: Vec<Vec<f64>>,
     /// Score with respect to each linear index, one row per observation.
     pub generalized_residuals: Vec<Vec<f64>>,
@@ -113,11 +131,11 @@ pub struct ChoiceFit {
     pub marginal_effects: Vec<Vec<f64>>,
     /// Delta-method standard errors conditional on the evaluation rows.
     pub effect_std_errors: Vec<Vec<f64>>,
-    /// Summed conditional log likelihood.
+    /// Conditional log likelihood summed over all training choices at the reported coefficients.
     pub log_likelihood: f64,
     /// Number of scoring updates at convergence.
     pub iterations: usize,
-    /// Requested proportionality or substitution diagnostic.
+    /// Requested proportionality or substitution test, absent if neither was requested.
     pub diagnostic: Option<ChoiceDiagnostic>,
 }
 
@@ -324,14 +342,47 @@ fn effects(
 ///
 /// # Arguments
 ///
-/// * `spec` - Independent complete observations, ordered category labels, link,
-///   predictor rows without a constant and optional evaluation and diagnostic choices.
-///   The first code is the multinomial reference and binary code one is the event.
+/// * `spec` - Construct [`crate::ChoiceSpec`] with one finite predictor row per
+///   independent outcome, in name order without a constant. Use zero-based category
+///   codes and observe every category. Binary links need two categories with code one
+///   as the event. Ordered and multinomial links need at least three categories, in
+///   increasing outcome order for ordered models and with the reference first for
+///   multinomial logit. Choose where to evaluate derivatives and, for binary
+///   predictions only, an optional probability threshold in (0, 1), default 0.5.
+///
+/// # Returns
+///
+/// The full fit, row-by-category probabilities, observed-by-predicted
+/// confusion counts and category-by-predictor derivatives. A requested
+/// test may have no statistic when its comparison covariance fails.
+/// Check `diagnostic.unavailable` before using the p-value. For repeated
+/// binary observations with entity effects see [`crate::panel_choice()`].
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{choice, ChoiceSpec, ChoiceModel, ChoiceEffects};
+///
+/// let fit = choice(&ChoiceSpec {
+///     model: ChoiceModel::BinaryLogit, categories: vec!["no".into(), "yes".into()],
+///     y: vec![0, 1, 1, 1], names: vec![], x: vec![vec![]; 4],
+///     effects: ChoiceEffects::Average, threshold: None, brant: false, omit: None,
+/// })?;
+/// assert_eq!(fit.probabilities.len(), 4);
+/// assert_eq!(fit.categories, ["no", "yes"]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects incomplete support, incompatible diagnostics, unresolved score overlap,
 /// singular information, excessive work, numerical overflow and nonconvergence.
+///
+/// # References
+///
+/// Brant (1990), [Assessing Proportionality in the Proportional Odds
+/// Model for Ordinal Logistic Regression](https://doi.org/10.2307/2532457)
+/// describes the optional ordered-logit comparison across cumulative splits.
 pub fn choice(spec: &ChoiceSpec) -> Result<ChoiceFit> {
     validate(spec)?;
     let p = spec.names.len();

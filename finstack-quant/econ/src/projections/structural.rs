@@ -11,37 +11,55 @@ use finstack_quant_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// A complete chronological series system for structural local projections.
+/// A complete chronological series system for [`crate::structural_projection()`].
+///
+/// With T observations, K series and p lags, supply T by K data and
+/// optionally (T − p) by K identified shocks. After lag trimming the
+/// observation count must exceed both `bandwidth` and K(p + 1) + 1.
+/// Later horizons lose one origin per step and may lack support even
+/// when the input passes validation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StructuralProjectionSpec {
     /// Finite observations by series, equally spaced and oldest first.
     pub data: Vec<Vec<f64>>,
-    /// Unique series labels in response and shock order.
+    /// One nonblank label per column, unique after trimming. The label
+    /// `intercept` is reserved. With recursive identification, changing
+    /// the series order can change which shocks drive each response.
     pub names: Vec<String>,
     /// Positive order for the auxiliary VAR and the LP lag controls.
     pub lags: usize,
     /// Last response horizon in periods, including impact at zero.
     pub max_horizon: usize,
-    /// Bartlett HAC lag in periods used at all horizons.
+    /// Common maximum Bartlett HAC lag in periods. A horizon with no
+    /// more usable origins than this lag is unavailable.
     pub bandwidth: usize,
     /// Fractional two-sided coverage strictly between zero and one.
     pub level: f64,
-    /// Structural shocks for each row after lag trimming, one column per series.
-    /// Omit for standardized recursive shocks from the auxiliary VAR.
+    /// Optional finite historical shock matrix in `names` order. The
+    /// first row aligns with `data[lags]`. Supplied shocks enter in their
+    /// original units. Omit to derive standardized recursive shocks from
+    /// the auxiliary VAR.
     pub shocks: Option<Vec<Vec<f64>>>,
-    /// Future shocks at steps one through max_horizon plus one, in shock order.
-    /// Defaults to an all-zero path.
+    /// Future shocks in historical shock units, one row per future step
+    /// from 1 through `max_horizon + 1`, in `names` order. Omit to retain
+    /// direct forecasts. Supplying even an all-zero path requests convolution
+    /// and requires every impulse through the step to be available.
     pub scenario: Option<Vec<Vec<f64>>>,
 }
 
 /// A single horizon in a multi-shock projection.
+///
+/// Each matrix has one row per response and one column per shock. If
+/// the regression fails, `rows` still identifies potential origins and
+/// `unavailable` explains the empty matrices. Variance share failures are
+/// recorded separately by cell and can affect just the corrected share.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionImpulse {
     /// Response lag, starting with zero for immediate impact.
     pub horizon: usize,
-    /// Original zero-based shock origin rows.
+    /// Original zero-based data rows after lag and horizon trimming, earliest first.
     pub rows: Vec<usize>,
     /// Responses in outcome units per unit shock, by series then shock.
     pub response: Vec<Vec<f64>>,
@@ -60,6 +78,10 @@ pub struct ProjectionImpulse {
 }
 
 /// Structural response system including direct forecasts and a finite response history.
+///
+/// Index h identifies the response h periods after impact and the direct
+/// forecast for step h + 1. Historical contributions begin at the first
+/// retained date and use only supported impulses with observed shocks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StructuralProjectionFit {
@@ -74,7 +96,10 @@ pub struct StructuralProjectionFit {
     /// Zero-shock direct forecasts in data units, by future step then series.
     /// Impact regression forecasts step one. Unsupported steps are absent.
     pub forecasts: Vec<Option<Vec<f64>>>,
-    /// Direct forecasts plus convolution with the supplied scenario in the same order.
+    /// Direct forecasts unchanged when `scenario` is absent. With a supplied
+    /// path, element h adds the responses at lags 0 through h to shocks
+    /// at path indices h back to 0. It is `None` if the direct forecast or
+    /// any required impulse is missing, even for zero future shocks.
     pub scenario_forecasts: Vec<Option<Vec<f64>>>,
     /// Finite distributed-lag contributions by retained date, series and shock.
     pub history: Vec<Vec<Vec<f64>>>,
@@ -350,17 +375,56 @@ impl ProjectionImpulse {
 /// path of one shock at a time. Bias correction uses a fixed-design delete-one
 /// jackknife refitting both regressions. It holds the shock extraction fixed.
 ///
+/// # References
+///
+/// Gorodnichenko and Lee (2020), [Forecast Error Variance Decompositions with Local Projections](https://doi.org/10.1080/07350015.2019.1610661).
+/// Here the correction leaves the shock identification fixed and does not
+/// force the individual shares to sum to one.
+///
 /// # Arguments
 ///
-/// * `spec` - Equally spaced observations, names in recursive order, lag and
-///   horizon counts, conditional HAC settings, optional aligned identified
-///   shocks and an optional future shock path in the same units.
+/// * `spec` - A [`crate::StructuralProjectionSpec`] with a finite T by K
+///   matrix of consecutive observations, oldest first, and K series names
+///   in column order. With positive lag count p, supply T − p rows of K
+///   identified shocks aligned to the observations after lag trimming, or
+///   omit them for recursive identification in name order. Specify the
+///   maximum response horizon H and common Bartlett lag in periods, and
+///   coverage in (0, 1). An optional scenario contains H + 1 rows of K
+///   shocks in historical shock units, starting one period after the data.
+///
+/// # Returns
+///
+/// One impulse record and one optional direct and scenario forecast per
+/// horizon from zero through the requested maximum. Omit the path to copy
+/// the direct forecasts. An explicit path requires all intermediate responses.
+/// Inspect [`crate::ProjectionImpulse`] for unsupported regressions or variance
+/// shares. The historical remainder retains unexplained and omitted effects.
 ///
 /// # Errors
 ///
 /// Rejects misaligned data, singular recursive systems, invalid settings,
-/// nonfinite arithmetic and excessive work. Unsupported future regressions
+/// arithmetic failure in history or scenario accumulation and excessive work.
+/// Unsupported horizon regressions
 /// and variance decompositions include individual failure reasons.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{StructuralProjectionSpec, structural_projection};
+///
+/// let fit = structural_projection(&StructuralProjectionSpec {
+///     data: vec![vec![1.], vec![0.], vec![-1.], vec![2.], vec![1.], vec![3.]],
+///     names: vec!["output".into()], lags: 1, max_horizon: 2,
+///     bandwidth: 0, level: 0.9,
+///     shocks: Some(vec![vec![1.], vec![2.], vec![0.], vec![-1.], vec![3.]]),
+///     scenario: None,
+/// })?;
+/// assert_eq!(fit.forecasts, fit.scenario_forecasts);
+/// // The final horizon has only three origins for three coefficients.
+/// assert!(fit.impulses[2].unavailable.is_some());
+/// assert!(fit.forecasts[2].is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn structural_projection(spec: &StructuralProjectionSpec) -> Result<StructuralProjectionFit> {
     let n = validate(spec)?;
     let critical = crate::normal_critical(spec.level)?;

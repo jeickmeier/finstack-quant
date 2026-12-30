@@ -1,4 +1,9 @@
 //! Conditional levels relationships and mixed-frequency distributed lags.
+//!
+//! Use [`crate::ardl_bounds()`] for equal-frequency levels and a joint test of
+//! the long-run relation. Use [`crate::midas()`] to associate each
+//! low-frequency observation with a high-frequency endpoint and an explicit
+//! release calendar.
 
 mod bounds;
 mod critical;

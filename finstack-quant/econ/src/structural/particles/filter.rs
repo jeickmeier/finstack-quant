@@ -1,3 +1,9 @@
+//! Bootstrap state propagation within one calibration.
+//!
+//! Each cloud carries normalized log weights. Low effective sample size
+//! triggers systematic resampling before the next transition. A missing
+//! observation still consumes a transition and leaves its likelihood unchanged.
+
 use super::ParticleSpec;
 use crate::{
     ensure_finite_computation,

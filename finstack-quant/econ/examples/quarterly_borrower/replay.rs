@@ -1,4 +1,14 @@
-//! Decision-by-decision replay over the public forecasting kernels.
+//! Replay Juniper's base-case free cash flow forecasts in decision order.
+//!
+//! Index quarters by `4 * year + quarter - 1` and days from 1970-01-01.
+//! A release belongs to a snapshot when its publication day is at or before
+//! the cutoff. Prior forecasts stay frozen even when a later decision sees
+//! revised filings. The scoring date is independent of every forecast cutoff.
+//!
+//! The dynamic path starts after the last filing, so it can include quarters
+//! before the scheduled target. Cash flow remains in USD through scoring.
+//! See Hyndman and Athanasopoulos on [rolling forecast origins](https://otexts.com/fpptr/tscv.html)
+//! and Angelini et al. on [monthly bridge equations](https://www.ecb.europa.eu/pub/pdf/scpwps/ecbwp949.pdf).
 
 use finstack_quant_econ::{
     ArdlFit, ArdlOrder, ArdlPredictionSpec, ArdlSimulationSpec, ArdlSpec, ArimaSpec, BridgeRule,
@@ -12,10 +22,13 @@ use finstack_quant_econ::{
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+/// Propagate fixture, calendar and estimation errors to the example driver.
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Rows = Vec<(i32, Vec<f64>)>;
 
+/// Entity key shared by filings, guidance and the scoring schedule.
 pub const ISSUER: &str = "Juniper Packaging";
+/// Fiscal-quarter index of the 2025 fourth-quarter cash flow target.
 pub const Q4: i32 = 2025 * 4 + 3;
 /// 6 March 2026, when the Q4 revision was published.
 pub const AS_OF: i32 = 20518;
@@ -31,14 +44,23 @@ pub const SCORED: [&str; 7] = [
 ];
 const PROVIDERS: [&str; 2] = ["management", "supplied"];
 
+/// A scheduled review with one information cutoff shared by all horizons.
 #[derive(Clone, Deserialize)]
 pub struct Decision {
+    /// ISO decision date used to build the schedule key for each horizon.
     pub id: String,
+    /// Reference fiscal quarter, which may still lack a published filing.
     pub origin: i32,
+    /// Day of the review measured from 1970-01-01.
     pub decision: i32,
+    /// Last eligible publication day, one day before this fixture's review.
     pub cutoff: i32,
+    /// Within-quarter review stage used to match past combination errors.
     pub slot: String,
+    /// Target offsets in quarters from `origin`. Zero targets the origin itself.
     pub horizons: Vec<i32>,
+    /// Previous review's cutoff for nowcast revisions, absent at the first
+    /// review of an origin quarter.
     pub previous_cutoff: Option<i32>,
 }
 
@@ -69,22 +91,37 @@ struct NamedCombination {
     spec: Combination,
 }
 
+/// Synthetic releases and forecasting rules spanning the whole replay.
+/// Access the release histories through an as-of snapshot when forecasting.
 #[derive(Clone, Deserialize)]
 pub struct Fixture {
     calendar: Vec<FiscalPeriod>,
+    /// Reviews in chronological order, including repeated origins.
     pub decisions: Vec<Decision>,
     targets: Vec<Target>,
     models: Vec<String>,
     combinations: Vec<NamedCombination>,
     scenarios: Vec<Scenario>,
+    /// Seed, path count and draw retention for the full schedule.
     pub simulation: SimulationSpec,
     max_lags: usize,
+    /// Dated management and external estimates, including later updates.
     pub guidance: Vec<Release>,
     nowcast: Bridge,
+    /// Macro observations and issuer accounts with release IDs and revisions.
     pub releases: Vec<Release>,
 }
 
 impl Fixture {
+    /// Decode the embedded quarterly borrower JSON.
+    ///
+    /// # Returns
+    ///
+    /// All reviews, including those omitted by the short command-line run.
+    ///
+    /// # Errors
+    ///
+    /// Returns a decoding error for malformed records or missing required fields.
     pub fn load() -> Result<Self> {
         Ok(serde_json::from_str(include_str!(
             "../quarterly_borrower.json"
@@ -112,6 +149,21 @@ pub struct Archive {
 }
 
 impl Archive {
+    /// Index fiscal closes and prepare separate selectors for each release source.
+    ///
+    /// # Arguments
+    ///
+    /// * `fixture` - Complete archive including the fiscal calendar and FCF model
+    ///   orders. The archive takes ownership of all vintages.
+    ///
+    /// # Returns
+    ///
+    /// A replay archive with an empty snapshot cache. The first read at each
+    /// cutoff selects the then-visible versions.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the calendar is empty or the FCF target is missing.
     pub fn new(fixture: Fixture) -> Result<Self> {
         let calendar: BTreeMap<_, _> = fixture
             .calendar
@@ -193,16 +245,40 @@ impl Archive {
     }
 }
 
-/// One review: visible history, driver paths and the fitted borrower equation.
+/// Forecast inputs and fitted models frozen at one decision cutoff.
 pub struct Review {
+    /// Complete observed macro quarters in the driver's column order.
     pub history: Rows,
+    /// Visible filing levels in USD, sorted by fiscal-quarter index.
     pub filed: Vec<(i32, f64)>,
+    /// Conditional VAR paths starting with pending macro quarters.
     pub outlook: ConditionalVarFit,
+    /// Borrower ARDL estimated on the visible cash flow and driver histories.
     pub fit: ArdlFit,
+    /// Last fiscal quarter required by the longest requested horizon.
     pub end: i32,
 }
 
 /// Estimate the pending macro quarters, project the drivers and fit the borrower equation.
+///
+/// The bridge supplies both a mean and a covariance for the conditional VAR.
+/// See Waggoner and Zha on [conditional forecasts in dynamic systems](https://fraser.stlouisfed.org/title/working-papers-federal-reserve-bank-atlanta-8586/conditional-forecasts-dynamic-multivariate-models-656664/fulltext).
+///
+/// # Arguments
+///
+/// * `archive` - Mutable release archive that caches the snapshot for this cutoff.
+/// * `day` - Review supplying the inclusive cutoff, origin quarter, previous
+///   revision date if available and at least one forecast horizon.
+///
+/// # Returns
+///
+/// The visible histories, scenario paths and fitted cash flow equation through
+/// the requested data vintage. Pass a path from the outlook to `project`.
+///
+/// # Errors
+///
+/// Fails on missing calendar or history, an incomplete nowcast, missing joint
+/// covariance, or an invalid or unidentifiable VAR or borrower equation.
 pub fn review(archive: &mut Archive, day: &Decision) -> Result<Review> {
     archive.load(day.cutoff)?;
     let seen = archive.at(day.cutoff)?;
@@ -272,16 +348,47 @@ pub fn review(archive: &mut Archive, day: &Decision) -> Result<Review> {
     })
 }
 
-/// Projected quarter with its simulated central 80% range.
+/// One projected quarter with its simulated central 80% range in USD.
+/// Any failed replication for the quarter suppresses all three percentiles.
 pub struct Step {
+    /// Fiscal-quarter index, including any unfiled quarter before the target.
     pub period: i32,
+    /// Recursive point forecast at the supplied driver means.
     pub mean: f64,
+    /// Simulated lower endpoint at probability 0.10.
     pub p10: Option<f64>,
+    /// Simulated median, which may differ from the point forecast.
     pub p50: Option<f64>,
+    /// Simulated upper endpoint at probability 0.90.
     pub p90: Option<f64>,
 }
 
 /// Project the borrower along one driver path.
+///
+/// The [fixed-length block bootstrap](https://stat.ethz.ch/R-manual/R-devel/library/boot/html/tsboot.html)
+/// uses aligned histories. Simulated levels follow the
+/// [type 7 quantile convention](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/quantile.html).
+///
+/// # Arguments
+///
+/// * `review` - Frozen driver history, filed cash flows and ARDL for this vintage.
+/// * `path` - Macro scenario with matching drivers and coverage to the last target.
+/// * `simulation` - Seed and at least two joint replications. The returned steps
+///   retain only summaries, even when the simulation retains individual draws.
+///
+/// # Returns
+///
+/// One step per quarter from the first unfiled period through `review.end`,
+/// in chronological order. An unavailable simulated range preserves the point.
+///
+/// # Errors
+///
+/// Propagates inconsistent driver or filing histories, invalid simulation
+/// settings and insufficient residual history for a four-quarter block.
+///
+/// # Panics
+///
+/// Asserts that the analytical and simulated paths cover the same number of steps.
 pub fn project(
     review: &Review,
     path: &MacroPath,
@@ -507,17 +614,39 @@ fn combine(
     })
 }
 
-/// Issued forecasts with the schedule they answer, ready for `evaluate_forecasts`.
+/// Append-only schedule and record of every forecast attempt, including failures.
 #[derive(Clone, Default)]
 pub struct Book {
+    /// One target per decision and horizon, in processing order.
     pub schedule: Vec<ForecastSchedule>,
+    /// Model and combination attempts keyed by schedule ID and model name.
+    /// Count issued points by present `value`. Missing values retain a reason.
     pub forecasts: Vec<ForecastPoint>,
 }
 
 /// Issue every forecast at each decision, using only releases visible at its cutoff.
 ///
-/// `book` holds earlier decisions, which supply the combination weights. An
-/// attempt without a forecast keeps a null value and its reason.
+/// # Arguments
+///
+/// * `archive` - Caches the current snapshot and historical snapshots needed to
+///   align the direct quantile regressors at the same offset from quarter close.
+/// * `decisions` - New reviews in chronological order, with unique IDs and
+///   horizons covered by the fixture calendar.
+/// * `simulation` - Joint path settings for the dynamic model at every review.
+/// * `book` - Prior schedule and attempts, consumed and extended in order.
+///   Start with an empty book. Combination weights use earlier reviews in the
+///   same slot and horizon, with outcomes visible at the current cutoff.
+///
+/// # Returns
+///
+/// The extended book. Model estimation failures, missing guidance and
+/// unavailable combinations keep a missing point with a reason. A crossed
+/// quantile fit can still contribute its median without the outer quantiles.
+///
+/// # Errors
+///
+/// Propagates archive, calendar and combination errors. Missing base filings,
+/// unknown model names and duplicate quantile requests abort the replay.
 pub fn replay(
     archive: &mut Archive,
     decisions: &[Decision],
@@ -625,6 +754,24 @@ pub fn replay(
 }
 
 /// Score the named models on their common sample of published outcomes.
+///
+/// # Arguments
+///
+/// * `archive` - Supplies every Juniper FCF revision for outcome selection.
+/// * `book` - Frozen schedule and attempts. Scoring leaves earlier forecasts intact.
+/// * `models` - At least two distinct model keys in the desired comparison order.
+/// * `policy` - Choose the first print or the latest revision visible through
+///   the inclusive scoring day `AS_OF`.
+///
+/// # Returns
+///
+/// Absolute-loss comparisons in USD on matched rows, plus attempt counts
+/// and row-level reasons for excluding candidates. No bootstrap is requested.
+///
+/// # Errors
+///
+/// Returns the evaluator's validation error for an invalid model list,
+/// inconsistent dates, duplicate keys or malformed forecasts and outcomes.
 pub fn score(
     archive: &Archive,
     book: &Book,

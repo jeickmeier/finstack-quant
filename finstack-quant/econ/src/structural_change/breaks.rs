@@ -1,3 +1,9 @@
+//! Multiple-break regression on the first-release sample visible at an inclusive cutoff.
+//!
+//! The best full-sample partition describes historical regimes. The monitor separately
+//! tests expanding prefixes, so its first alert can follow the estimated beginning of a new
+//! regime.
+
 use crate::{
     Covariance, CusumTest, LinearSpec, check_level, check_workspace, chow_test, cusum_test, linear,
 };
@@ -20,21 +26,25 @@ pub struct BreaksSpec {
     pub names: Vec<String>,
     /// One row per consecutive period, with columns in name order. Use empty rows for means.
     pub x: Vec<Vec<f64>>,
-    /// Outcomes observed at first publication in one consistent unit.
+    /// One finite outcome per observation period in a common unit. Use values observed at first
+    /// publication so later revisions cannot change historical monitoring.
     pub y: Vec<f64>,
     /// Consecutive period ordinals from oldest to newest.
     pub periods: Vec<i32>,
     /// Day each row first became complete, measured from 1970-01-01 in nondecreasing order.
     pub available: Vec<i32>,
-    /// Last publication day admissible at this decision, inclusive.
+    /// Inclusive scoring day in days since 1970-01-01. Only rows with `available` on or before
+    /// this day enter the visible sample.
     pub as_of: i32,
     /// Minimum observations on each side, strictly more than the coefficient count.
     pub min_segment: usize,
-    /// Highest positive break count compared by BIC. All segments must fit.
+    /// Largest break count compared by BIC, at least one. The visible sample must contain at
+    /// least `max_breaks + 1` segments of length `min_segment`.
     pub max_breaks: usize,
     /// Family-wise false alarm probability for the sequential monitor, strictly between 0 and 1.
     pub alpha: f64,
-    /// Number of Gaussian bootstrap paths for the single-look supremum F test.
+    /// Number of Gaussian bootstrap paths for the single-look supremum F test, at least two.
+    /// The sequential alarm uses a separate analytic bound.
     pub replications: usize,
     /// Deterministic PCG seed for the simulated null distribution.
     pub seed: u32,
@@ -58,7 +68,8 @@ pub struct BreakAlarm {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BreaksFit {
-    /// Observations visible by the cutoff.
+    /// Number of consecutive first-release rows available on or before the cutoff, shared by
+    /// the retrospective fits.
     pub n_obs: usize,
     /// OLS residual CUSUM for the full dated sample.
     pub cusum: CusumTest,
@@ -312,7 +323,7 @@ pub(crate) struct BreakAnalysis {
 /// Date multiple coefficient breaks and monitor expanding samples for instability.
 ///
 /// Use first releases only. Fit an intercept and all slopes separately in
-/// each segment following [Bai and Perron (2003)](https://doi.org/10.1002/jae.659).
+/// each segment following Bai and Perron (2003).
 /// BIC charges one parameter per break and one common residual variance.
 /// The Gaussian bootstrap repeats the full single-split search. The sequential
 /// alarm separately uses Bonferroni over splits and spends alpha / (j × (j + 1))
@@ -321,13 +332,49 @@ pub(crate) struct BreakAnalysis {
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned first-release observations, inclusive as-of day, trimming,
-///   maximum break count, monitoring error rate and seeded simulation controls.
+/// * `spec` - [`crate::BreaksSpec`] aligns finite first-release outcomes and predictor rows
+///   on consecutive observation periods. Record publication days separately and set the
+///   inclusive cutoff on that day scale. Choose the minimum segment length and break cap so
+///   every segment can be fitted in the visible sample. `alpha` controls sequential false
+///   alarms, while seeded Gaussian draws calibrate the single-look split search.
+///
+/// # Returns
+///
+/// The BIC path by break count, selected segment coefficients, one-break test and CUSUM
+/// diagnostic. `break_periods` dates the fitted historical changes. The optional `alarm`
+/// records the first eligible alert from prefix monitoring.
 ///
 /// # Errors
 ///
 /// Rejects gaps, deficient segments, zero unrestricted variance, invalid
 /// timing, insufficient history or excessive workspace or search work.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{BreaksSpec, StabilitySpec, breaks, stability};
+///
+/// let data = BreaksSpec {
+///     names: vec![], x: vec![vec![]; 18], // Intercept-only changes in mean.
+///     y: vec![1., 2., 1., 2., 1., 2., 11., 12., 11., 12., 11., 12., 4., 5., 4., 5., 4., 5.],
+///     periods: (100..118).collect(), available: (200..218).collect(), as_of: 217,
+///     min_segment: 4, max_breaks: 2, alpha: 0.05, replications: 49, seed: 8,
+/// };
+/// let dated = breaks(&data)?;
+/// assert_eq!(dated.bic.len(), 3); // Zero, one or two breaks.
+/// let tests = stability(&StabilitySpec {
+///     data, known_period: Some(106), confidence_breaks: Some(2), factors: None,
+/// })?;
+/// assert!(tests.chow.is_some());
+/// assert_eq!(tests.date_sets.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Bai and Perron (2003). [Computation and Analysis of Multiple Structural Change
+///   Models](https://doi.org/10.1002/jae.659). Segmented least squares motivates the
+///   retrospective partition. The prefix alert uses its own error-spending rule.
 pub fn breaks(spec: &BreaksSpec) -> Result<BreaksFit> {
     Ok(analyze(spec, true, |_, _, _| Ok(()))?.fit)
 }

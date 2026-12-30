@@ -50,21 +50,24 @@ class GarchFitPlots(_ObjectPlots):
         forecast : VolatilityForecast or None
             Optional ``econ.volatility_forecast`` result for the same fit. Horizon
             one follows the last observed period. Omit to show history alone.
+            The plot checks path length but cannot check the source fit.
         ax : Axes or None
             Existing axes to draw on. Omit to create a new figure.
 
         Returns:
         -------
         Axes
-            Single-period variances by one-based period, with forecasts dashed.
+            Single-period variances in squared input units by one-based period.
+            The dashed path shows expected variances without annualization.
+            Fitted values use full-sample initialization and parameter estimates.
 
         Raises:
         ------
         KeyError
-            A mapping lacks variances, observation count or forecast horizon.
+            The forecast lacks ``variance``, ``spec`` or its nested ``horizon``.
         ValueError
             A variance path is empty or inconsistent with its period count.
-        ImportError
+        ModuleNotFoundError
             Matplotlib is unavailable.
 
         Examples:
@@ -127,22 +130,25 @@ class RegimeFitPlots(_ObjectPlots):
         Parameters
         ----------
         smoothed : bool, default False
-            Also show the retrospective estimate using future observations.
+            Add the retrospective probability using all dates, including the
+            holdout. The default filtered path uses measurements through each
+            date, with model parameters estimated on the full training window.
         ax : Axes or None
             Existing axes to draw on. Omit to create a new figure.
 
         Returns:
         -------
         Axes
-            State probabilities plotted against one-based modeled observation index.
+            State probabilities on a zero-to-one scale with percentage ticks.
+            Only observations at or beyond the training endpoint avoid using
+            later data in the filtered estimate.
 
         Raises:
         ------
-        KeyError
-            The mapping lacks state variances, ``first``, ``train_rows``, or a requested path.
         ValueError
-            Variances or probability paths are empty, malformed, or misaligned.
-        ImportError
+            The fit lacks two variances, the starting index is invalid, or a
+            requested path lacks two probabilities per modeled date.
+        ModuleNotFoundError
             Matplotlib is unavailable.
 
         Examples:
@@ -217,14 +223,14 @@ class PcaFitPlots(_ObjectPlots):
         -------
         Axes
             Scree plot in descending order with decimal shares labelled as percentages.
+            The denominator is total variance after centering and any requested
+            standardization. Retained shares can therefore sum to less than 100%.
 
         Raises:
         ------
-        KeyError
-            The mapping lacks component counts or explained variance.
         ValueError
-            The fractions do not align with the retained component count.
-        ImportError
+            The fractions are empty or do not align with the retained component count.
+        ModuleNotFoundError
             Matplotlib is unavailable.
 
         Examples:
@@ -261,14 +267,14 @@ class PcaFitPlots(_ObjectPlots):
         -------
         Axes
             Series-by-component heatmap with a fixed color scale from −1 to +1.
+            Columns are orthonormal directions on the fitted scale. Rows follow
+            the input series order even when the plot thins tick labels.
 
         Raises:
         ------
-        KeyError
-            The mapping lacks names, component count or loadings.
         ValueError
             Loadings are empty or misaligned with the series and component labels.
-        ImportError
+        ModuleNotFoundError
             Matplotlib is unavailable.
 
         Examples:

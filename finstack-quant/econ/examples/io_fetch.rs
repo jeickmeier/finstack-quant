@@ -1,5 +1,9 @@
 //! Fetch one pinned release file or replay it from a private byte cache.
-//! See examples/README.md for the request and offline transport.
+//! Run `io_fetch REQUEST.json PRIVATE_CACHE [OFFLINE_FILE]` with an
+//! `IoCatalogueSpec` containing one file and a lowercase SHA-256 pin.
+//! A cache hit still verifies the bytes. On a miss, supply the offline
+//! file or a direct HTTPS source. Pass the JSON result's `manifest` back
+//! as `cache` on the next request. See `examples/README.md` for both runs.
 use finstack_quant_econ::{IoCatalogueSpec, io_catalogue};
 use std::{
     error::Error,

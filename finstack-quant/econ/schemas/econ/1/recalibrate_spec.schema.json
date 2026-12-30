@@ -2,7 +2,7 @@
   "$defs": {
     "CalibrationFeed": {
       "additionalProperties": false,
-      "description": "One indicator's month availability and target lag at forecast issue.",
+      "description": "One indicator's month availability and target lag at forecast issue.\n\nUse the same name only for the same series and aggregation. Even a lag-only\nfeed must match by name, visible months and lag across calibration rows.",
       "properties": {
         "lag": {
           "description": "Positive quarterly lag of the target release used alongside this indicator.",
@@ -33,7 +33,7 @@
     },
     "CalibrationVintage": {
       "additionalProperties": false,
-      "description": "Information available to a frozen forecast.",
+      "description": "Release evidence for a single scheduled forecast.\n\nProvide one record per scheduled comparison, including unsuccessful attempts.\nFeed order is immaterial. Within each record names must be unique and nonblank.",
       "properties": {
         "feeds": {
           "description": "Unordered indicators, empty for a model without monthly inputs.",
@@ -43,7 +43,7 @@
           "type": "array"
         },
         "schedule_id": {
-          "description": "Exact scheduled comparison to which this evidence belongs.",
+          "description": "Exact ID from the archive schedule. Include a record even for\nan omitted or failed forecast so vintage coverage can be checked.",
           "type": "string"
         }
       },
@@ -55,7 +55,7 @@
     },
     "ForecastActual": {
       "additionalProperties": false,
-      "description": "A dated release or revision of one realized target.",
+      "description": "A dated release or revision of one realized target.\n\nIdentify each publication separately. An issuer and target may have\nmultiple releases for one period only on distinct publication days.",
       "properties": {
         "available": {
           "description": "Publication day since 1970-01-01, at or after the target period end.",
@@ -67,7 +67,7 @@
           "type": "string"
         },
         "issuer": {
-          "description": "Entity identifier from the schedule.",
+          "description": "Entity whose fiscal calendar and reporting basis apply to this release.",
           "type": "string"
         },
         "period": {
@@ -76,7 +76,7 @@
           "type": "integer"
         },
         "target": {
-          "description": "Measure identifier from the schedule.",
+          "description": "Series label matching the scheduled target, including reporting basis.",
           "type": "string"
         },
         "value": {
@@ -97,10 +97,10 @@
     },
     "ForecastBootstrap": {
       "additionalProperties": false,
-      "description": "Moving-block uncertainty for common-date cohort loss differences.",
+      "description": "Block resampling settings shared by forecast and projection studies.\n\nCohort inference samples whole issuer panels by date. Projection bands\nuse circular date blocks. Each caller imposes additional support rules.",
       "properties": {
         "block_length": {
-          "description": "Positive number of consecutive fiscal periods in one block.",
+          "description": "Positive number of consecutive dates per draw, measured in fiscal\nperiods for forecasts or on the observation grid for projections.\nForecast contrasts need blocks at least as long as verified depth.\nProjection bands need blocks longer than every requested horizon.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -112,7 +112,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "Seed for deterministic resampling of aligned issuer panels.",
+          "description": "Seed for drawing the same block sequence across the columns of\na joint sample. Fix this and the data order for reproducible draws.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -127,10 +127,10 @@
     },
     "ForecastEvaluationSpec": {
       "additionalProperties": false,
-      "description": "Inputs for one reproducible as-of comparison over rolling origins.",
+      "description": "Inputs for one reproducible as-of comparison over rolling origins.\n\n[`crate::evaluate_forecasts()`] expects at least two models and one\nschedule. [`crate::recalibrate()`] uses the same archive with exactly\none model and no bootstrap. Include dated base releases for tests\nrequiring verified reporting depth.",
       "properties": {
         "actuals": {
-          "description": "Dated outcomes and revisions. May be empty before the first publication.",
+          "description": "Dated outcomes and revisions, including any named base releases.\nUse unique release IDs and distinct publication days per issuer,\ntarget and fiscal period. May be empty without published actuals.",
           "items": {
             "$ref": "#/$defs/ForecastActual"
           },
@@ -150,10 +150,10 @@
               "type": "null"
             }
           ],
-          "description": "Optional common-date block bootstrap for cohort comparisons."
+          "description": "Supply [`crate::ForecastBootstrap`] for paired 95% cohort intervals\non balanced dates with adequate block support. Omit for descriptive\ncohort results. This does not control the issuer-level Bartlett tests."
         },
         "forecasts": {
-          "description": "Frozen attempts, possibly empty. Missing models remain visible as exclusions.",
+          "description": "At most one [`crate::ForecastPoint`] per model and schedule ID,\nin any order. An explicit failure is distinguished from an omitted\nattempt. Both prevent a complete match for that comparison.",
           "items": {
             "$ref": "#/$defs/ForecastPoint"
           },
@@ -165,7 +165,7 @@
           "description": "Loss function for paired comparisons. Defaults to absolute error."
         },
         "models": {
-          "description": "Ordered list of at least two unique nonblank names. Every comparison requires all named models.\nThe key `__proto__` is reserved for JavaScript object transport.",
+          "description": "Ordered unique nonblank names. Each scored comparison requires all named models.\nThe key `__proto__` is reserved for JavaScript object transport.",
           "items": {
             "type": "string"
           },
@@ -177,7 +177,7 @@
           "description": "Actual revision rule, latest available by default."
         },
         "schedule": {
-          "description": "Required schedule. Each row expects every named model at one common cutoff.",
+          "description": "One [`crate::ForecastSchedule`] per expected comparison. Use unique\nIDs and distinct combinations of issuer, target, scenario, slot,\ntarget period, decision and cutoff. Origin and target period ends\nmust agree across all rows on the same issuer's calendar.",
           "items": {
             "$ref": "#/$defs/ForecastSchedule"
           },
@@ -194,7 +194,7 @@
       "type": "object"
     },
     "ForecastLoss": {
-      "description": "Loss used to compare pairs of predictions on their common sample.",
+      "description": "Loss used to compare point predictions on the all-model matched sample.\n\nThe choice changes paired contrasts. Descriptive MAE and RMSE are\nalways reported and quantile comparisons always use pinball loss.",
       "oneOf": [
         {
           "const": "absolute",
@@ -210,17 +210,17 @@
     },
     "ForecastPoint": {
       "additionalProperties": false,
-      "description": "One frozen point prediction or an explicit failed attempt.",
+      "description": "One frozen point prediction or an explicit failed attempt.\n\nSupply exactly one of a finite value and a nonblank failure reason.\nFailed attempts cannot carry intervals or predictive quantiles. A\nverified depth requires a named base and matching period and steps.\nExplicit bounds drive coverage in preference to P10/P90. Marginal\nquantile scores still count submitted levels when the quantiles cross.",
       "properties": {
         "base_id": {
-          "description": "ID of the issuer and target release already available at issue.",
+          "description": "Exact [`crate::ForecastActual`] ID for the same issuer, target and\nbase period, released by `issued` inclusive. This identifies the\nvintage actually used, independent of the scoring release policy.\nOmit with `base_period` to forgo verified depth and the U2 benchmark.",
           "type": [
             "string",
             "null"
           ]
         },
         "base_period": {
-          "description": "Fiscal ordinal of that base. Supply together with `base_id` and `steps`.",
+          "description": "Optional fiscal ordinal of the base actual, equal to the scheduled\ntarget period minus `steps`. Supply exactly when `base_id` is present.\nBoth fields require `steps`, even for a current-period prediction.",
           "format": "int32",
           "type": [
             "integer",
@@ -229,7 +229,7 @@
         },
         "crossed": {
           "default": false,
-          "description": "True if the submitted quantiles crossed, including when the endpoints were\nsuppressed. Defaults to false. Raw inverted levels are also counted.",
+          "description": "Set when quantiles crossed and either the submitted levels show\nan inversion or only the median survives suppression. Defaults to\nfalse. Inverted levels count as crossed regardless of this flag.",
           "type": "boolean"
         },
         "issued": {
@@ -238,7 +238,7 @@
           "type": "integer"
         },
         "lower": {
-          "description": "Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.",
+          "description": "Inclusive finite lower endpoint in target units. Supply with `upper`\nfor a successful point forecast only. Omit both for no explicit interval.",
           "format": "double",
           "type": [
             "number",
@@ -285,7 +285,7 @@
           "type": "string"
         },
         "steps": {
-          "description": "Fiscal steps from the observable reporting base at issue to the target.\nA count alone does not establish eligibility for inference.",
+          "description": "Optional reporting depth in fiscal periods from the base actual\nto the target. The positive count must fit `u32` and subtract from\nthe target ordinal to give a valid period strictly before `origin`.\nWithout a named base, the implied period's first known release\n(or its scheduled close if no release exists) must be no later\nthan issue when known. A count alone leaves depth unverified.\nOmit all three base fields when the reporting depth is unknown.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -294,7 +294,7 @@
           ]
         },
         "upper": {
-          "description": "Inclusive finite upper interval endpoint, at least as large as the lower endpoint.",
+          "description": "Inclusive finite upper endpoint in target units, required exactly\nwhen `lower` is present and no smaller than it. If absent, coverage\nuses uncrossed P10 and P90 when both are available. Explicit bounds\ndo not substitute for quantiles in central interval scoring.",
           "format": "double",
           "type": [
             "number",
@@ -319,10 +319,10 @@
     },
     "ForecastSchedule": {
       "additionalProperties": false,
-      "description": "One expected comparison across all requested models, including missing attempts.",
+      "description": "One expected comparison across all requested models, including missing attempts.\n\nUse a common information cutoff for every model. The target period must\nbe at least the origin period. A forward decision must occur no later\nthan the origin close. Decisions for a closed target keep its ordinal\nas the origin and are grouped separately from pre-close decisions.",
       "properties": {
         "cohort": {
-          "description": "Comparable group for equal-issuer aggregation.",
+          "description": "Nonblank label for comparable issuers in the equal-weight cohort.",
           "type": "string"
         },
         "cutoff": {
@@ -331,7 +331,7 @@
           "type": "integer"
         },
         "decision": {
-          "description": "Decision day since 1970-01-01. Must precede the first release for a proposed forecast.",
+          "description": "Day since 1970-01-01, after any earlier scheduled fiscal close\npreceding the origin. A successful forecast requires a decision\nstrictly before first publication of the target.",
           "format": "int32",
           "type": "integer"
         },
@@ -376,7 +376,7 @@
           "type": "string"
         },
         "unit": {
-          "description": "Unit of forecasts, actuals and signed errors for this series.",
+          "description": "Common unit of forecasts, actuals and errors for this issuer and\ntarget. Keep it fixed across schedules, scenarios and cohorts.",
           "type": "string"
         }
       },
@@ -398,7 +398,7 @@
       "type": "object"
     },
     "ReleasePolicy": {
-      "description": "Version of each outcome to use for scoring.",
+      "description": "Version of each outcome to use for scoring.\n\nSelection is restricted to publications through the inclusive cutoff.\nUnder either policy a successful forecast must precede first publication.",
       "oneOf": [
         {
           "const": "first",
@@ -1003,14 +1003,14 @@
       "type": "string"
     },
     "vintages": {
-      "description": "One record per schedule, including the current forecast.",
+      "description": "One record per schedule ID, in any order. Only histories matching\nthe current feed names, visible-month masks and quarterly lags\ncontribute to the adjustment.",
       "items": {
         "$ref": "#/$defs/CalibrationVintage"
       },
       "type": "array"
     },
     "window": {
-      "description": "Maximum number of most recent comparable, matured observations.",
+      "description": "Maximum number of most recent comparable, matured observations.\nCount eligible target periods after filtering, without padding gaps.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

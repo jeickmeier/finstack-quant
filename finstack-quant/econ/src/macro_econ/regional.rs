@@ -1,4 +1,7 @@
 //! Multi-region input-output accounts, aggregation and bilateral flows.
+//! Mappings act on the original keys before coefficient estimation. Trade
+//! totals omit domestic sales even though the regional blocks retain them.
+
 use crate::{
     Extraction, ExtractionMode, FinalUse, IoFit, IoSector, RegionalTable, check_names, check_work,
     check_workspace, leontief,
@@ -24,6 +27,8 @@ pub struct RegionExtraction {
 }
 
 /// Region-by-industry accounts in a common monetary unit.
+/// Maps combine monetary flows before the national and regional solves.
+/// Keep both maps absent to retain the exact original sector keys.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegionalSpec {
@@ -35,7 +40,8 @@ pub struct RegionalSpec {
     /// Optional original industry to group label, applied once across all regions.
     /// Unmapped labels remain unchanged. Unknown sources and blank targets fail.
     pub industry_map: Option<BTreeMap<String, String>>,
-    /// Optional extraction experiment on the resulting production regions.
+    /// Optional extraction experiment on the mapped production regions.
+    /// The remaining outputs describe the original mapped economy.
     pub extraction: Option<RegionExtraction>,
 }
 
@@ -341,9 +347,26 @@ fn submatrix(x: &[Vec<f64>], rows: &[usize], cols: &[usize]) -> Vec<Vec<f64>> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Balanced supplier-by-purchaser flows and supplier-by-final-use sales
-///   in common monetary units, optional partial label maps and optional extraction
-///   of post-mapping production regions by mode and decimal removal share.
+/// * `spec` - [`crate::RegionalSpec`] uses one ordered list of region–industry
+///   pairs on both axes of the square transaction matrix. Give each supplier
+///   one final-sales amount per destination–category pair in the same
+///   monetary units. Optional region and industry maps combine flows once
+///   before calculating coefficients. Unlisted labels stay unchanged.
+///   For extraction, name producing regions after mapping, choose which
+///   links to remove and express the removal share as a fraction in (0, 1].
+///
+/// # Returns
+///
+/// A [`RegionalFit`] with the mapped table, global accounts and one block
+/// for every ordered region pair. The rows of each trade matrix are origins.
+/// The diagonal is zero even when the corresponding domestic block has flows.
+///
+/// # References
+///
+/// Miller and Blair (2022), [Input–Output Analysis: Foundations and
+/// Extensions](https://doi.org/10.1017/9781108676212), third edition,
+/// for interregional requirements and the propagation of final demand
+/// across producing regions.
 ///
 /// # Errors
 ///

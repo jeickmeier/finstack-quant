@@ -17,7 +17,7 @@
           ]
         },
         "supplier": {
-          "description": "Sector selling the input.",
+          "description": "Supplier label identifying the row of the removed negative flow.",
           "type": "string"
         }
       },
@@ -181,7 +181,7 @@
       "type": "array"
     },
     "household_shares": {
-      "description": "Shares of final household expenditure.",
+      "description": "Decimal shares of household spending by sector at the solved prices.",
       "items": {
         "format": "double",
         "type": "number"
@@ -189,7 +189,7 @@
       "type": "array"
     },
     "markups": {
-      "description": "Gross markup ratios after shocks.",
+      "description": "Sector price divided by unit cost after applying markup shocks.",
       "items": {
         "format": "double",
         "type": "number"
@@ -197,7 +197,7 @@
       "type": "array"
     },
     "nominal_gdp": {
-      "description": "Nominal GDP in table units.",
+      "description": "Nominal GDP fixed at benchmark final expenditure in table units.",
       "format": "double",
       "type": "number"
     },
@@ -223,7 +223,7 @@
       "type": "array"
     },
     "quantities": {
-      "description": "Gross production at benchmark prices.",
+      "description": "Real gross output by sector, measured at benchmark prices.",
       "items": {
         "format": "double",
         "type": "number"
@@ -244,7 +244,7 @@
       "type": "array"
     },
     "sales": {
-      "description": "Gross sales in table units.",
+      "description": "Sector revenues at counterfactual prices, in table monetary units.",
       "items": {
         "format": "double",
         "type": "number"

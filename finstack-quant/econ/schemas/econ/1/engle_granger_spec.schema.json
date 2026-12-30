@@ -33,14 +33,14 @@
   ],
   "properties": {
     "lags": {
-      "description": "Fixed number of lagged residual changes in the second step.",
+      "description": "Number of lagged residual changes to include after differencing. Each lag removes one\nmore observation from the second step. Use zero for the unaugmented test.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "regression": {
       "$ref": "#/$defs/AdfRegression",
-      "description": "First-step constant or constant and linear trend. Both are excluded\nfrom the second step. The no-intercept case has no tabulated cutoffs here."
+      "description": "First-step constant or constant and linear trend. Both are excluded\nfrom the second step. The no-intercept specification is rejected because no critical\nvalues are supplied for it."
     }
   },
   "required": [

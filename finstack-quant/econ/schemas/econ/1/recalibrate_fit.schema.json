@@ -2,17 +2,17 @@
   "$defs": {
     "ForecastPoint": {
       "additionalProperties": false,
-      "description": "One frozen point prediction or an explicit failed attempt.",
+      "description": "One frozen point prediction or an explicit failed attempt.\n\nSupply exactly one of a finite value and a nonblank failure reason.\nFailed attempts cannot carry intervals or predictive quantiles. A\nverified depth requires a named base and matching period and steps.\nExplicit bounds drive coverage in preference to P10/P90. Marginal\nquantile scores still count submitted levels when the quantiles cross.",
       "properties": {
         "base_id": {
-          "description": "ID of the issuer and target release already available at issue.",
+          "description": "Exact [`crate::ForecastActual`] ID for the same issuer, target and\nbase period, released by `issued` inclusive. This identifies the\nvintage actually used, independent of the scoring release policy.\nOmit with `base_period` to forgo verified depth and the U2 benchmark.",
           "type": [
             "string",
             "null"
           ]
         },
         "base_period": {
-          "description": "Fiscal ordinal of that base. Supply together with `base_id` and `steps`.",
+          "description": "Optional fiscal ordinal of the base actual, equal to the scheduled\ntarget period minus `steps`. Supply exactly when `base_id` is present.\nBoth fields require `steps`, even for a current-period prediction.",
           "format": "int32",
           "type": [
             "integer",
@@ -21,7 +21,7 @@
         },
         "crossed": {
           "default": false,
-          "description": "True if the submitted quantiles crossed, including when the endpoints were\nsuppressed. Defaults to false. Raw inverted levels are also counted.",
+          "description": "Set when quantiles crossed and either the submitted levels show\nan inversion or only the median survives suppression. Defaults to\nfalse. Inverted levels count as crossed regardless of this flag.",
           "type": "boolean"
         },
         "issued": {
@@ -30,7 +30,7 @@
           "type": "integer"
         },
         "lower": {
-          "description": "Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.",
+          "description": "Inclusive finite lower endpoint in target units. Supply with `upper`\nfor a successful point forecast only. Omit both for no explicit interval.",
           "format": "double",
           "type": [
             "number",
@@ -77,7 +77,7 @@
           "type": "string"
         },
         "steps": {
-          "description": "Fiscal steps from the observable reporting base at issue to the target.\nA count alone does not establish eligibility for inference.",
+          "description": "Optional reporting depth in fiscal periods from the base actual\nto the target. The positive count must fit `u32` and subtract from\nthe target ordinal to give a valid period strictly before `origin`.\nWithout a named base, the implied period's first known release\n(or its scheduled close if no release exists) must be no later\nthan issue when known. A count alone leaves depth unverified.\nOmit all three base fields when the reporting depth is unknown.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -86,7 +86,7 @@
           ]
         },
         "upper": {
-          "description": "Inclusive finite upper interval endpoint, at least as large as the lower endpoint.",
+          "description": "Inclusive finite upper endpoint in target units, required exactly\nwhen `lower` is present and no smaller than it. If absent, coverage\nuses uncrossed P10 and P90 when both are available. Explicit bounds\ndo not substitute for quantiles in central interval scoring.",
           "format": "double",
           "type": [
             "number",
@@ -173,7 +173,7 @@
   ],
   "properties": {
     "actual_rows": {
-      "description": "Zero-based input release indices, one per retained schedule index.",
+      "description": "Zero-based target release indices selected under the archive policy\nthrough the current cutoff, paired one-to-one with `rows` in the same order.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -190,14 +190,14 @@
           "type": "null"
         }
       ],
-      "description": "Forecast reissued at the cutoff with adjusted P10/P90 and interval bounds.\nIts point and any submitted median are preserved."
+      "description": "Optional forecast reissued at `archive.as_of` with adjusted P10/P90\nas its lower and upper bounds in target units. The point and any\nsubmitted median are preserved. Absent if the current attempt is\nineligible, support is insufficient or the adjustment would cross\na submitted quantile."
     },
     "original": {
       "$ref": "#/$defs/ForecastPoint",
       "description": "Original forecast, with any submitted quantiles and bounds unchanged."
     },
     "rows": {
-      "description": "Zero-based input schedule indices in chronological order.",
+      "description": "Zero-based schedule indices, oldest first, up to the requested window.\nEach is a matched, earlier target period with the same issuer, target,\nunits, scenario, slot, cohort, horizon and post-close status. Both\nforecasts need verified bases, equal steps, identical feed evidence\nand uncrossed quantiles with the same tail availability.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -206,7 +206,7 @@
       "type": "array"
     },
     "unavailable": {
-      "description": "Reason for withholding an adjusted interval.",
+      "description": "Reason for withholding the interval, present exactly when `adjusted` is absent.",
       "type": [
         "string",
         "null"

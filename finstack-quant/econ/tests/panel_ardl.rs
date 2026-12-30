@@ -1,3 +1,5 @@
+//! Panel ARDL tests compare mean-group dispersion with individual regressions and check the
+//! pooled profile optimum.
 //! See golden/panel_ardl.md and golden/panel_ardl.R for independent references.
 
 use finstack_quant_core::Error;

@@ -1,4 +1,8 @@
 //! Panel binary likelihoods and finite-state rational attention models.
+//!
+//! The binary panel models group decisions by entity. The attention
+//! models instead group state-conditional choices by menu and prior and
+//! make information costs explicit in the decision problem.
 
 mod attention;
 mod estimation;

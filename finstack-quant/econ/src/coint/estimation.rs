@@ -1,4 +1,9 @@
 //! Phillips–Hansen FMOLS, Park CCR and Stock–Watson DOLS.
+//!
+//! The levels relation and its short-run correction have separate coefficient vectors.
+//! Retained row indices identify the original response periods after removing rows without
+//! the required changes.
+
 use super::common::*;
 use crate::{AdfRegression, HacKernel};
 use finstack_quant_core::{
@@ -25,15 +30,18 @@ pub enum CointEstimator {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CointegratingSpec {
-    /// Aligned level series in their original units.
+    /// Consecutive response and regressor levels in original units. Start at the first common
+    /// date and exclude deterministic columns.
     pub data: CointData,
     /// Correction or augmented design used in the final regression.
     pub method: CointEstimator,
-    /// None, a constant, or a constant and one-based linear time.
+    /// Deterministic part of the levels equation. Choose no extra columns, an intercept, or an
+    /// intercept plus a trend starting at one on the first supplied date.
     pub regression: AdfRegression,
     /// Number of lagged regressor differences in DOLS. Zero otherwise.
     pub lags: usize,
-    /// Number of future regressor differences in DOLS. Zero otherwise.
+    /// Number of future regressor differences in DOLS. Each lead removes one row from the end
+    /// of the estimation sample. Set to zero for other methods.
     pub leads: usize,
     /// Lag window in periods, strictly below the retained sample size.
     pub bandwidth: usize,
@@ -47,7 +55,8 @@ pub struct CointegratingSpec {
 pub struct CointegratingFit {
     /// Estimator applied after aligning the sample.
     pub method: CointEstimator,
-    /// Number of response rows retained.
+    /// Number of original response levels used in the final fit, after trimming for differences
+    /// and any DOLS lags or leads.
     pub n_obs: usize,
     /// Original zero-based time indices retained for the final regression.
     pub rows: Vec<usize>,
@@ -55,7 +64,8 @@ pub struct CointegratingFit {
     pub deterministic: Vec<f64>,
     /// Coefficients on original level regressors in input order.
     pub slopes: Vec<f64>,
-    /// DOLS difference coefficients from furthest lag to furthest lead, in regressor order.
+    /// DOLS difference coefficients from furthest lag through current change to furthest lead,
+    /// in regressor order within each block. Empty for FMOLS and CCR.
     pub dynamics: Vec<f64>,
     /// Response less deterministic and levels components in original units.
     pub residuals: Vec<f64>,
@@ -80,13 +90,53 @@ pub struct CointegratingFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete aligned levels, deterministic terms, estimator,
-///   counts of lagged and leading changes and kernel bandwidth in periods.
+/// * `spec` - [`crate::CointegratingSpec`] pairs one integrated response with a rectangular
+///   matrix of integrated regressors, oldest row first. Choose the deterministic terms
+///   separately. For DOLS, allow for the first difference and both ends lost to lags and
+///   leads. Set both orders to zero for FMOLS and CCR. The kernel and bandwidth in
+///   observation periods control the long-run covariance estimate.
+///
+/// # Returns
+///
+/// Long-run slopes and covariance in input-column order, deterministic coefficients and
+/// level residuals aligned to `rows`. The difference coefficients and correction matrices
+/// depend on the chosen estimator. DOLS leads require future changes and therefore trim the
+/// end of the sample.
 ///
 /// # Errors
 ///
 /// Rejects rank loss, nonpositive conditional variance, nonfinite values,
 /// incompatible settings and short or excessive designs.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     AdfRegression, CointData, CointEstimator, CointegratingSpec, HacKernel, cointegrating_regression,
+/// };
+///
+/// let fit = cointegrating_regression(&CointegratingSpec {
+///     data: CointData {
+///         y: vec![20., 21., 19., 23., 24., 22., 27., 29., 26., 30., 33., 32.],
+///         x: [10., 11., 9., 12., 13., 11., 14., 15., 13., 16., 18., 17.]
+///             .into_iter().map(|v| vec![v]).collect(),
+///     },
+///     method: CointEstimator::Dols, regression: AdfRegression::Constant,
+///     lags: 1, leads: 1, bandwidth: 1, kernel: HacKernel::Bartlett,
+/// })?;
+/// assert_eq!(fit.rows, (2..11).collect::<Vec<_>>());
+/// assert_eq!(fit.dynamics.len(), 3);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Phillips and Hansen (1990). [Statistical Inference in Instrumental Variables Regression
+///   with I(1) Processes](https://doi.org/10.2307/2297545). Fully modified estimation.
+/// * Park (1992). [Canonical Cointegrating Regressions](https://doi.org/10.2307/2951679).
+///   Canonical transformation.
+/// * Stock and Watson (1993). [A Simple Estimator of Cointegrating Vectors in Higher Order
+///   Integrated Systems](https://doi.org/10.2307/2951763). Lead and lag augmentation.
 pub fn cointegrating_regression(spec: &CointegratingSpec) -> Result<CointegratingFit> {
     let (n, k) = spec.data.validate()?;
     let width = estimation_width(
@@ -137,6 +187,9 @@ pub(super) struct Corrected {
     lambda: Mat,
 }
 
+/// Return the symmetric long-run, contemporaneous and one-sided covariance
+/// matrices in that order. The last includes lag zero and places current
+/// innovations on rows and past innovations on columns.
 pub(super) fn long_run_terms(eta: &Mat, bw: usize, kernel: HacKernel) -> Result<(Mat, Mat, Mat)> {
     let n = eta.nrows();
     let omega = hac(eta, bw, kernel)?;
@@ -150,6 +203,8 @@ pub(super) fn long_run_terms(eta: &Mat, bw: usize, kernel: HacKernel) -> Result<
     Ok((omega, sigma, lambda))
 }
 
+/// Project the first innovation onto the remaining innovations and require
+/// positive residual variance before studentizing the fitted relation.
 pub(super) fn conditional(omega: &Mat) -> Result<(DVector<f64>, f64)> {
     let k = omega.nrows() - 1;
     let weights = inverse(&omega.view((1, 1), (k, k)).into_owned())? * omega.column(0).rows(1, k);

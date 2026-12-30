@@ -1,3 +1,9 @@
+//! Publication and statistical provenance returned by [`crate::citations()`].
+//!
+//! A method names a family. A fitted source also records selected options.
+//! Critical-value metadata separates the reference distribution, its numerical
+//! resolution and the domain where the calibration applies.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -5,10 +11,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CitationFormat {
-    /// American Economic Association author-year bibliography.
+    /// American Economic Association author-year text with source URLs, the default.
     #[default]
     Aea,
-    /// BibTeX database with one entry per publication.
+    /// BibTeX database with one entry per publication and a numbered `@misc`
+    /// entry for each distinct data credit.
     Bibtex,
     /// HTML ordered list with escaped content and links.
     Html,
@@ -28,13 +35,13 @@ pub enum CitationMethod {
     Kpss,
     /// Simulation-calibrated root test. Supply a fit for the statistic family.
     UnitRoot,
-    /// Bivariate residual-based cointegration test.
+    /// Two-series cointegration test with a residual-based reference distribution.
     EngleGranger,
-    /// System rank inference.
+    /// Cointegration rank inference from trace and maximum eigenvalue tests.
     Johansen,
-    /// Structural shock identification.
+    /// Structural shock identification, with additional restrictions described by a fit.
     Identify,
-    /// Stationary solution of structural equations.
+    /// Deterministic steady-state solution of the structural model.
     SteadyState,
 }
 
@@ -45,39 +52,48 @@ pub enum CitationMethod {
 pub enum CitationSource {
     /// Linear fit with weighting, design and sampling covariance.
     Linear(Box<crate::LinearFit>),
-    /// Fixed-lag unit-root test.
+    /// Dickey–Fuller test with its actual lag order and deterministic regression.
     Adf(crate::AdfTest),
-    /// Level or trend stationarity test.
+    /// KPSS result identifying the stationarity null and deterministic terms.
     Kpss(crate::KpssTest),
-    /// Simulated reference, including search settings.
+    /// Simulation-calibrated test including its statistic family and search settings.
     UnitRoot(Box<crate::RootFit>),
-    /// Cointegrating regression and residual test.
+    /// Estimated cointegrating regression with the selected residual test specification.
     EngleGranger(Box<crate::EngleGrangerTest>),
-    /// System rank test.
+    /// System rank test with its fitted deterministic specification.
     Johansen(Box<crate::JohansenTest>),
-    /// Fitted VAR shock identification.
+    /// Identified VAR shocks with the chosen identification method.
     Identify(Box<crate::IdentificationFit>),
     /// Checked structural solution with the actual solver.
     SteadyState(Box<crate::SteadyStateFit>),
 }
 
-/// Combine one method or fitted result with ordered publication keys and data credits.
+/// Request references and calibration notes from [`crate::citations()`].
+///
+/// Supply a method, a fit, or just explicit keys and credits. A default
+/// request with no content is invalid. The combined input limit is 512
+/// keys and credits, each up to 2048 UTF-8 bytes without control characters.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CitationSpec {
     /// Base method with no assumptions about unreported options. Omit for a fit.
     #[serde(default)]
     pub method: Option<CitationMethod>,
-    /// Fitted result tagged by method. Mutually exclusive with method.
+    /// Fitted result supplying the method and its options. Omit when giving
+    /// a method directly or resolving explicit keys and credits alone.
     #[serde(default)]
     pub fit: Option<CitationSource>,
-    /// Additional case-sensitive publication keys, in first-use order.
+    /// Additional case-sensitive keys appended after the method references.
+    /// Repeated keys retain their first position and unknown keys are
+    /// reported in [`crate::CitationFit::unknown`].
     #[serde(default)]
     pub keys: Vec<String>,
-    /// Plain-text dataset credits from the caller, including provider, vintage and link.
+    /// Plain-text credits, typically provider, vintage and link. Give each
+    /// credit as one nonblank line. Identical credits are rendered once,
+    /// after the publication list.
     #[serde(default)]
     pub data: Vec<String>,
-    /// Bibliographic presentation, default AEA.
+    /// Rendering for the text field, defaulting to AEA author-year text.
     #[serde(default)]
     pub format: CitationFormat,
 }
@@ -152,9 +168,11 @@ pub struct CitationFit {
     pub choices: Vec<String>,
     /// Distinct data credits in input order.
     pub data: Vec<String>,
-    /// Applicable statistical calibration descriptions.
+    /// One calibration description for ADF, KPSS, simulation-based unit-root,
+    /// Engle–Granger or Johansen requests. Empty for other methods.
     pub critical: Vec<CriticalReference>,
-    /// Selected output format.
+    /// Presentation convention used for [`Self::text`]. Structured entries
+    /// remain unescaped regardless of this selection.
     pub format: CitationFormat,
     /// Rendered references and data credits. Inspect unknown before publishing.
     pub text: String,

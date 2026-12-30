@@ -1,4 +1,8 @@
 //! Monthly and quarterly regression adjustment, filtering and revision analysis.
+//!
+//! [`crate::seasonal_adjustment()`] estimates the regression and extracts
+//! components. Use [`crate::seasonal_reconstruction()`] to recombine supplied
+//! components directly under additive or multiplicative identities.
 
 mod adjust;
 mod calendar;

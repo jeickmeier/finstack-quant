@@ -1,4 +1,8 @@
 //! Empirical distribution tests with fixed or refitted continuous nulls.
+//!
+//! Fixed parameters permit simulation on the uniform probability scale.
+//! When fitted, each simulated sample repeats parameter estimation so the
+//! reference discrepancies use the same fitting rule as the observed data.
 
 use crate::{
     check_finite, check_work, check_workspace, ensure_finite_computation, map_core_numeric,
@@ -23,11 +27,11 @@ use std::f64::consts::{EULER_GAMMA, LN_2, PI};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum GoodnessDistribution {
-    /// Mean and standard deviation.
+    /// Location mean and strictly positive standard deviation in sample units.
     Normal,
     /// Positive mean, with lower endpoint zero.
     Exponential,
-    /// Location and positive logistic scale.
+    /// Location followed by a strictly positive logistic scale in sample units.
     Logistic,
     /// Location and positive scale for maxima.
     Gumbel,
@@ -49,27 +53,32 @@ pub enum GoodnessTest {
     KolmogorovSmirnov,
     /// Supremum discrepancy for fitted normal or exponential data.
     Lilliefors,
-    /// Integrated squared discrepancy.
+    /// Integrated squared difference between the empirical and reference CDFs.
     CramerVonMises,
-    /// Integrated squared discrepancy after centering.
+    /// Integrated squared CDF discrepancy after removing its mean deviation.
     Watson,
 }
 
 /// Parameters and calibration for independent observations.
+///
+/// Supply a complete parameter vector or leave it absent. A fixed null
+/// uses simulated probability integral transforms. A fitted null repeats
+/// the estimation rule on each simulated sample. Use the same seed and
+/// replicate count to reproduce a calibration for the same input data.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GoodnessSpec {
     /// At least three finite observations, strictly positive for positive-support nulls.
     pub sample: Vec<f64>,
-    /// Upper-tail test statistic to calibrate.
+    /// Upper-tail statistic to calibrate. Lilliefors requires a fitted normal or exponential null.
     pub test: GoodnessTest,
-    /// Candidate family and parameter order.
+    /// Candidate null family specifying the support and parameter order.
     pub distribution: GoodnessDistribution,
     /// Complete fixed parameters in family order. Omit for refitted moment estimates.
     pub parameters: Option<Vec<f64>>,
     /// Positive number of independent Monte Carlo samples.
     pub simulations: usize,
-    /// PCG seed, stream zero.
+    /// PCG stream-zero seed for the full sequence of null samples.
     pub seed: u32,
 }
 
@@ -79,19 +88,19 @@ pub struct GoodnessSpec {
 pub struct GoodnessFit {
     /// Number of observations in the sample and each replicate.
     pub n_obs: usize,
-    /// Selected discrepancy.
+    /// Discrepancy used for both observed and simulated samples.
     pub test: GoodnessTest,
-    /// Continuous null family.
+    /// Reference distribution determining the order of `parameters`.
     pub distribution: GoodnessDistribution,
     /// True when parameters were estimated on every sample.
     pub fitted: bool,
     /// Observed parameters in family order and original units.
     pub parameters: Vec<f64>,
-    /// Dimensionless observed statistic.
+    /// Dimensionless observed discrepancy, with larger values indicating worse fit.
     pub statistic: f64,
     /// Count of simulated statistics at least as large as observed.
     pub exceedances: usize,
-    /// Number of completed replicates.
+    /// Number of completed null samples in the calibration.
     pub simulations: usize,
     /// PCG seed used for calibration.
     pub seed: u32,
@@ -276,15 +285,46 @@ impl GoodnessDistribution {
 ///
 /// # Arguments
 ///
-/// * `spec` - Independent observations, family, test, optional complete
-///   fixed parameters in family order, positive simulation count and PCG seed.
-///   Omit parameters to fit the null, as required for Lilliefors.
+/// * `spec` - Use [`crate::GoodnessSpec`] to compare at least three independent
+///   finite values to a continuous family. Supply strictly positive values for
+///   positive-support distributions. Pass the complete parameter vector in family
+///   order to fix the null, or omit it to refit each replicate. Lilliefors requires a
+///   fitted normal or exponential null. Set a positive replicate count and a PCG seed
+///   for the simulated reference distribution.
+///
+/// # Returns
+///
+/// The observed discrepancy and parameters, the count of simulated
+/// statistics at least as large, and the upper-tail probability
+/// `(exceedances + 1) / (simulations + 1)`. Failed refits abort calibration.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{goodness_of_fit, GoodnessSpec, GoodnessTest, GoodnessDistribution};
+///
+/// let result = goodness_of_fit(&GoodnessSpec {
+///     sample: vec![-0.8, 0.1, 0.4, 1.2],
+///     test: GoodnessTest::KolmogorovSmirnov, distribution: GoodnessDistribution::Normal,
+///     parameters: Some(vec![0., 1.]), simulations: 99, seed: 7,
+/// })?;
+/// assert!(!result.fitted);
+/// assert_eq!(result.simulations, 99);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects incompatible calibrations, observations outside the open support,
 /// constant fitted samples, invalid parameters, failed refits, unresolved
 /// probabilities and excessive simulation work or storage.
+///
+/// # References
+///
+/// Anderson and Darling (1952), [Asymptotic Theory of Certain “Goodness
+/// of Fit” Criteria Based on Stochastic Processes](https://doi.org/10.1214/aoms/1177729437)
+/// describes the weighted distribution discrepancy. This implementation
+/// calibrates its upper tail by simulation.
 pub fn goodness_of_fit(spec: &GoodnessSpec) -> Result<GoodnessFit> {
     let n = spec.sample.len();
     let family = spec.distribution;

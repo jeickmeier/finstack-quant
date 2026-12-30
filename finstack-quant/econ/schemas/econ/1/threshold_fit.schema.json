@@ -94,7 +94,7 @@
       "type": "number"
     },
     "states": {
-      "description": "Regime indicator at each fitted date, zero for driver at or below cutoff.",
+      "description": "Chronological labels from `first`, zero at or below the cutoff and one above.",
       "items": {
         "format": "uint8",
         "maximum": 255,

@@ -1,4 +1,8 @@
 //! Exact fiscal lags on a vintage-frozen time index.
+//!
+//! Fiscal period ordinals determine the neighbors of each row. Release and
+//! fiscal-end cutoffs first freeze the visible panel, so a missing neighbor
+//! inside an entity's observed span counts as a gap even in sorted input.
 use crate::{Sample, SampleReason, SampleSpec, panel::sample::sample_through};
 use finstack_quant_core::{Error, Result};
 use schemars::JsonSchema;
@@ -27,7 +31,7 @@ pub struct ShiftLoss {
     pub gaps: usize,
     /// Null source or current cells, counted once for each affected result.
     pub missing: usize,
-    /// Usable observations.
+    /// Selected rows with a usable shifted value in this column.
     pub retained: usize,
 }
 
@@ -35,9 +39,9 @@ pub struct ShiftLoss {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CalendarFit {
-    /// Observations per fiscal year.
+    /// Requested observation frequency per fiscal year, without resampling.
     pub frequency: u32,
-    /// Last eligible fiscal period.
+    /// Inclusive origin ordinal supplied by the caller, even if no row closes there.
     pub origin: i32,
     /// Selected vintages with original input positions, present mask and shifted values.
     pub sample: Sample,
@@ -52,12 +56,27 @@ pub struct CalendarFit {
 /// Freeze a dated release panel at a forecast origin and audit exact shifts.
 ///
 /// # Arguments
-/// * `spec` - Positive sampling frequency, inclusive origin ordinal and the
-///   sample's independent fiscal-end and release day cutoffs. Only releases
-///   satisfying all three limits can supply a cell or a shift.
+///
+/// * `spec` - [`crate::CalendarSpec`] sets the last eligible fiscal ordinal
+///   independently of the sample's fiscal-end and publication cutoffs. Supply a
+///   positive number of observations per fiscal year and express shifts in grid
+///   periods. The frequency labels the grid without resampling. Only observations
+///   passing all three limits can supply shifted values.
+///
+/// # Returns
+///
+/// The selected sample plus one loss count per input column for each of
+/// lag, lead and difference. Each selected row contributes to exactly one
+/// category per shift and column, including when its current cell is null.
 ///
 /// # Errors
 /// Rejects a zero frequency or any invalid sample, including malformed future releases.
+///
+/// # References
+///
+/// Croushore and Stark (2001), [A real-time data set for macroeconomists](https://www.sciencedirect.com/science/article/pii/S0304407601000720),
+/// motivate preserving the information available at each forecast origin.
+/// The fiscal shift loss categories are specific to this function.
 pub fn calendar_sample(spec: &CalendarSpec) -> Result<CalendarFit> {
     if spec.frequency == 0 {
         return Err(Error::Validation(

@@ -1,3 +1,5 @@
+//! Input-output reader checks align labelled rectangular tables and select archive members
+//! before validating margins.
 //! Independent two-economy fixtures and negative format cases in golden/io_reader.md.
 use finstack_quant_econ::{
     FinalUse, IoFormat, IoLayout, IoMetadata, IoReadSpec, IoSector, IoSheet, read_io,

@@ -32,6 +32,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// One dated observation. Use the same sampling frequency and measurement units throughout.
+///
+/// Periods need only be unique within an entity. Missing calendar periods
+/// can remove different rows at different horizons. Each optional column
+/// must be present on every row or absent throughout.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionRow {
@@ -41,37 +45,57 @@ pub struct ProjectionRow {
     pub outcome: f64,
     /// Finite shock at this date, e.g. 0.01 for a one percentage point rate surprise.
     pub shock: f64,
-    /// One excluded instrument for the current shock. Set for every row or none.
+    /// Finite excluded instrument for the current shock. Set for every
+    /// row or none. An IV interpretation assumes relevance and exclusion
+    /// conditional on the controls.
     pub instrument: Option<f64>,
-    /// Observable state at this date. If set throughout, split by the state one period earlier.
+    /// Observable state at this date. Local and panel projections split
+    /// the sample by the previous period's state when supplied throughout.
+    /// Missing predecessor dates exclude those origins. Omit for [`crate::projections()`].
     pub state: Option<bool>,
-    /// Predetermined controls known before this shock, in a fixed order without a constant.
+    /// Predetermined finite controls known before this shock. Use the
+    /// same width and order throughout. Exclude the constant and lags
+    /// already requested in the specification. Use an empty vector for none.
     #[serde(default)]
     pub controls: Vec<f64>,
 }
 
 /// Horizon grid, conditioning and uncertainty for a local projection.
+///
+/// Supply at least one horizon. For a response at h the estimator pairs
+/// the shock at t with the outcome at t + h. Cumulative responses also
+/// need every intervening date within the same series or entity.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionSpec {
     /// Unique nonnegative horizons in calendar periods. Zero includes impact.
     pub horizons: Vec<u32>,
-    /// Number of consecutive past periods of the outcome and shock to control for.
+    /// Number of consecutive past periods of the outcome and shock to
+    /// control for. Use zero for no automatic lags. Origins without all
+    /// requested lags on the entity's calendar are excluded.
     pub lags: usize,
     /// Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.
     pub cumulative: bool,
     /// Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).
     pub level: f64,
-    /// Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.
+    /// Minimum Bartlett HAC lag, below the input row count. Each horizon h
+    /// uses at least h to cover possible overlap.
     pub bandwidth: usize,
     /// Circular blocks of calendar dates for simultaneous bands. Use more than the largest
-    /// horizon and at most half the date range as the block length.
+    /// horizon and at most half the date range as the block length. Request
+    /// at least two replications B and a level no greater than B / (B + 1).
+    /// Omit to request pointwise inference only.
     pub bootstrap: Option<ForecastBootstrap>,
-    /// Caller-supplied justification for external identification. Omit for associations.
+    /// Optional nonblank explanation of external identification. It is
+    /// recorded with the settings and does not change the fitted model.
+    /// Omit when reporting conditional associations.
     pub identification: Option<String>,
 }
 
-/// Dated shock and outcome observations for one time series.
+/// Dated shock and outcome observations for [`crate::local_projection()`].
+///
+/// Supply row instruments for IV or leave them absent for ordinary least
+/// squares. State splits use the previous calendar period, even at impact.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LocalProjectionSpec {
@@ -81,7 +105,10 @@ pub struct LocalProjectionSpec {
     pub spec: ProjectionSpec,
 }
 
-/// Dated shock and outcome observations for an unbalanced issuer panel.
+/// Dated shock and outcome observations for [`crate::panel_projection()`].
+///
+/// The entity vector follows input order. Leads and lags cannot cross
+/// issuers. Fixed effects are estimated on each retained sample.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelProjectionSpec {
@@ -97,13 +124,17 @@ pub struct PanelProjectionSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionBand {
-    /// Lower bound.
+    /// Lower confidence limit at the requested fractional coverage.
     pub lower: f64,
-    /// Upper bound.
+    /// Upper confidence limit at the same coverage as the lower limit.
     pub upper: f64,
 }
 
 /// One response conditional on a horizon and optional pre-shock state.
+///
+/// A reported effect may lack conventional inference. Inspect
+/// `unavailable` before using its standard error. Weak identification may
+/// leave the Anderson–Rubin test available even without pointwise bands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionResponse {
@@ -113,28 +144,31 @@ pub struct ProjectionResponse {
     pub state: Option<bool>,
     /// Zero-based shock-row indices retained after lag, lead and fixed-effect exclusions.
     pub rows: Vec<usize>,
-    /// Distinct retained shock dates.
+    /// Number of distinct shock dates, counting a shared panel date once.
     pub dates: usize,
-    /// Effective Bartlett lag in periods.
+    /// Effective Bartlett lag, the larger of horizon and requested bandwidth.
     pub bandwidth: usize,
     /// Slope in outcome units per shock unit, if the design supports it.
     pub effect: Option<f64>,
     /// Date-summed HAC standard error, absent when deleting a date loses identification,
     /// influence is unresolved or the first stage is weak.
     pub std_error: Option<f64>,
-    /// Asymptotic normal interval for this response.
+    /// Pointwise normal interval, absent when the standard error is withheld.
     pub pointwise: Option<ProjectionBand>,
     /// Joint band over all requested states and horizons if all are supported.
     pub simultaneous: Option<ProjectionBand>,
-    /// HAC Wald statistic for a zero first-stage instrument slope in the IV design.
+    /// HAC Wald statistic for the zero instrument slope, absent outside IV or without support.
     pub first_stage_wald: Option<f64>,
-    /// Two-sided HAC Anderson–Rubin p-value for a zero response in the IV design.
+    /// Two-sided HAC Anderson–Rubin p-value for a zero response, absent outside supported IV tests.
     pub ar_p_value: Option<f64>,
     /// Reason for a missing estimate or suppressed uncertainty.
     pub unavailable: Option<String>,
 }
 
 /// Local or issuer fixed-effects responses in requested horizon order, false state before true.
+///
+/// Each requested state and horizon keeps its place even if a fit fails.
+/// The single critical value applies to the complete requested family.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionFit {
@@ -147,6 +181,7 @@ pub struct ProjectionFit {
     /// Common maximum-statistic critical value, absent without supported joint inference.
     pub critical_value: Option<f64>,
     /// Reason requested simultaneous bands could not be estimated on common origins.
+    /// Absent on success and when no bootstrap was requested.
     pub band_unavailable: Option<String>,
 }
 
@@ -160,16 +195,54 @@ pub struct ProjectionFit {
 /// also requires identification after removing each date from the frozen design.
 /// Joint bands require this on the common origins within each state.
 ///
+/// # References
+///
+/// Jordà (2005), [Estimation and Inference of Impulse Responses by Local Projections](https://doi.org/10.1257/0002828053828518).
+/// The common-support check and first-stage screen are implementation choices.
+///
 /// # Arguments
 ///
-/// * `spec` - Calendar observations and horizon, lag and inference settings.
-///   Express every shock in the same units. Conditional associations require
-///   a separate external identification argument to admit causal interpretation.
+/// * `spec` - A [`crate::LocalProjectionSpec`] with one finite
+///   [`crate::ProjectionRow`] per observed period, in any order. Use a single
+///   frequency and shock unit throughout. Give each row the same control
+///   columns, omitting the intercept. Set instruments on all rows for IV,
+///   or none for OLS. Supplying states throughout splits by the previous
+///   period's state. In [`crate::ProjectionSpec`], request distinct horizon
+///   distances, lag controls and coverage in (0, 1). For cumulative responses
+///   supply outcome increments. A causal reading requires an external
+///   identification argument.
+///
+/// # Returns
+///
+/// One [`crate::ProjectionResponse`] per requested horizon, or two per
+/// horizon with states. Each response reports the original shock rows and
+/// any reason for withheld estimates or inference. A failed common-support
+/// check leaves marginal estimates intact and sets `band_unavailable`.
 ///
 /// # Errors
 ///
 /// Rejects invalid keys, inconsistent columns, nonfinite numbers and invalid settings.
 /// Missing support affects only the corresponding estimates and any joint band.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{LocalProjectionSpec, ProjectionRow, ProjectionSpec, local_projection};
+///
+/// let rows = [(0, 1., 2.), (1, -1., 1.), (2, 0., 3.), (4, 2., 0.), (5, -2., 4.)]
+///     .into_iter().map(|(period, shock, outcome)| ProjectionRow {
+///         period, shock, outcome, instrument: None, state: None, controls: vec![],
+///     }).collect();
+/// let fit = local_projection(&LocalProjectionSpec {
+///     rows, spec: ProjectionSpec {
+///         horizons: vec![0, 1], lags: 0, cumulative: false, level: 0.9,
+///         bandwidth: 0, bootstrap: None, identification: None,
+///     },
+/// })?;
+/// // The origin at period 2 has no observation one calendar period ahead.
+/// assert_eq!(fit.responses[1].rows, [0, 1, 3]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn local_projection(spec: &LocalProjectionSpec) -> Result<ProjectionFit> {
     estimate(&spec.rows, None, &spec.spec)
 }
@@ -179,16 +252,58 @@ pub fn local_projection(spec: &LocalProjectionSpec) -> Result<ProjectionFit> {
 /// Absorb issuer effects separately per horizon and preceding state. Sum scores
 /// within dates before applying Bartlett HAC and resampling whole date blocks.
 /// Use sufficiently long histories to limit dynamic fixed-effects bias. The
-/// IV screening and identification assumptions match [`local_projection`].
+/// IV screening and identification assumptions match [`crate::local_projection()`].
+///
+/// # References
+///
+/// Driscoll and Kraay (1998), [Consistent Covariance Matrix Estimation with Spatially Dependent Panel Data](https://doi.org/10.1162/003465398557825).
+/// Here the score aggregation applies separately to each supported response.
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned issuer codes and calendar rows in common units, plus horizons
-///   and uncertainty settings. Missing periods are never compressed.
+/// * `spec` - A [`crate::PanelProjectionSpec`] with one integer entity code
+///   per [`crate::ProjectionRow`] in input order. Each entity-period key
+///   must be unique. Keep units and control columns consistent across entities.
+///   The same instrument and state choices as [`crate::local_projection()`]
+///   apply to the entire panel. Choose horizons and lags in calendar periods
+///   in [`crate::ProjectionSpec`]. Missing periods remove affected origins
+///   for that entity. The bandwidth and optional bootstrap block length count
+///   dates across the panel, irrespective of the number of entities.
+///
+/// # Returns
+///
+/// The same ordered horizon and state records as [`crate::local_projection()`].
+/// Each record identifies retained input rows after absorption. Distinct
+/// dates count shared periods once. Unsupported responses or joint bands
+/// carry reasons without suppressing other estimates.
 ///
 /// # Errors
 ///
-/// Rejects malformed panel keys and all invalid inputs to [`local_projection`].
+/// Rejects malformed panel keys and all invalid inputs to [`crate::local_projection()`].
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{PanelProjectionSpec, ProjectionRow, ProjectionSpec, panel_projection};
+///
+/// let rows = [
+///     (0, 1., 2.), (1, -1., 1.), (2, 0., 3.), (3, 2., 0.), (4, -2., 4.),
+///     (0, 2., 0.), (1, 0., 1.), (2, -1., 3.), (3, 1., 0.), (4, 0., 1.),
+/// ].into_iter().map(|(period, shock, outcome)| ProjectionRow {
+///     period, shock, outcome, instrument: None, state: None, controls: vec![],
+/// }).collect();
+/// let fit = panel_projection(&PanelProjectionSpec {
+///     rows, entities: vec![1, 1, 1, 1, 1, 2, 2, 2, 2, 2],
+///     spec: ProjectionSpec {
+///         horizons: vec![1], lags: 0, cumulative: false, level: 0.9,
+///         bandwidth: 1, bootstrap: None, identification: None,
+///     },
+/// })?;
+/// // Each issuer supplies four origins. They share the same four dates.
+/// assert_eq!(fit.responses[0].rows.len(), 8);
+/// assert_eq!(fit.responses[0].dates, 4);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn panel_projection(spec: &PanelProjectionSpec) -> Result<ProjectionFit> {
     estimate(&spec.rows, Some(&spec.entities), &spec.spec)
 }

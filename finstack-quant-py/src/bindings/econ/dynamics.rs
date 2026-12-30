@@ -9,7 +9,11 @@ use pyo3::types::PyDict;
 #[doc = pydoc!("finstack_quant.econ._dynamics", "bvar")]
 #[pyfunction]
 pub(super) fn bvar<'py>(py: Python<'py>, spec: &Bound<'py, PyDict>) -> PyResult<Bound<'py, PyAny>> {
-    estimate(py, spec, "BvarSpec", econ::bvar)
+    let model = spec
+        .get_item("model")?
+        .ok_or_else(|| crate::errors::value_error("BvarSpec requires model"))?;
+    let input = super::models::var_record(spec, &model, &["x", "actuals"])?;
+    estimate(py, &input, "BvarSpec", econ::bvar)
 }
 
 #[doc = pydoc!("finstack_quant.econ._dynamics", "dcc")]

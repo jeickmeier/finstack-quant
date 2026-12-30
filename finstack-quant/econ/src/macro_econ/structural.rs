@@ -1,4 +1,6 @@
 //! Simultaneous linear equations with one lag and exogenous shocks.
+//! Eliminate contemporaneous coefficients once for the steady state,
+//! unit responses and simulation. Response dates start at impact.
 
 use crate::{check_names, check_workspace};
 use finstack_quant_core::math::elementary;
@@ -58,7 +60,7 @@ pub struct EquilibriumFit {
     pub simulation: Vec<f64>,
     /// Number H of response periods including impact.
     pub horizon: usize,
-    /// Number T of simulated periods.
+    /// Number of simulation dates in the returned path, independent of the response horizon.
     pub periods: usize,
     /// Largest modulus among eigenvalues of the reduced-form transition matrix.
     pub spectral_radius: f64,
@@ -274,9 +276,26 @@ fn stable_radius(transition: &DMatrix<f64>) -> Result<f64> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Finite, row-major structural equations with one lag, unique
-///   variable and shock labels, an optional initial level vector, a supplied
-///   innovation path and a positive response horizon including impact.
+/// * `spec` - [`crate::EconomySpec`] specifies `A x(t) = c + B x(t−1) + D e(t)`
+///   for n variables and k shocks at a common time step. Supply finite
+///   row-major n × n current and lagged matrices, n constants and n × k
+///   loadings in equation order. A must be invertible and the resulting
+///   transition stable. For simulation, pass chronological blocks of k
+///   innovations and optionally n presample levels, defaulting to steady
+///   state. An empty path skips simulation. The positive response horizon
+///   counts impact as its first date and is independent of the path length.
+///
+/// # Returns
+///
+/// An [`EquilibriumFit`] with steady levels and responses to independent
+/// unit changes in each supplied shock coordinate. The response path always
+/// includes impact. The simulation is empty when no innovations are supplied.
+///
+/// # References
+///
+/// Sargent and Stachurski, [Linear State Space Models](https://python.quantecon.org/linear_models.html),
+/// for state transitions and innovation propagation after solving the
+/// contemporaneous equations.
 ///
 /// # Errors
 ///

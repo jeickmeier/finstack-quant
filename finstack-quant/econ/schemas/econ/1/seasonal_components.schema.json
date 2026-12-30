@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "additive",
-          "description": "Add effects in observation units.",
+          "description": "Add trend, seasonal, irregular and calendar effects in observation units.",
           "type": "string"
         },
         {
@@ -53,7 +53,7 @@
       "type": "array"
     },
     "calendar": {
-      "description": "Trading-day, leap-year and Easter effects.",
+      "description": "Combined calendar effect per period, zero or one when neutral according to scale.",
       "items": {
         "format": "double",
         "type": "number"
@@ -78,7 +78,7 @@
     },
     "scale": {
       "$ref": "#/$defs/SeasonalScale",
-      "description": "Combination rule for each row."
+      "description": "Whether effects add to the trend or multiply it as dimensionless factors."
     },
     "seasonal": {
       "description": "Periodic component in observation units or positive factors.",

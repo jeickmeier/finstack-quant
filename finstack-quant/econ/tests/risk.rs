@@ -1,3 +1,6 @@
+//! Forecast evaluation checks for coverage, joint scores and migration log loss. Replay
+//! cases freeze each training sample at its origin and preserve gaps in submissions.
+
 use finstack_quant_econ::{
     GarchSpec, RiskForecast, RiskModel, RiskReplaySpec, RiskSpec, risk_backtest, risk_replay,
 };

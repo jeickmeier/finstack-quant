@@ -1,3 +1,7 @@
+//! Simulation and event windows for [`crate::sovereign_default()`]. Burn-in affects
+//! the state inherited at the first retained observation. New defaults need a complete
+//! window to contribute to the profile.
+
 use super::{
     borrower::{DefaultMethod, decide, interpolate},
     sovereign::{DefaultSpec, State},
@@ -13,15 +17,18 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DefaultSimulation {
-    /// Positive retained length after initialization.
+    /// Positive sample length after burn-in, large enough to contain a complete event
+    /// window.
     pub periods: usize,
-    /// Number of initial periods discarded.
+    /// Initial simulated periods discarded before computing moments or identifying
+    /// events.
     pub burn_in: usize,
-    /// Number of complete pre-default periods required per event.
+    /// Retained periods required before each new default. Together with the default
+    /// date and `after`, the window must fit inside `periods`.
     pub before: usize,
     /// Number of complete post-default periods required per event.
     pub after: usize,
-    /// Zero-based starting income state.
+    /// Zero-based row of the income transition matrix at the start of burn-in.
     pub initial_income: usize,
     /// Zero-based initial inherited debt node. The borrower starts with access.
     pub initial_debt: usize,
@@ -50,9 +57,10 @@ impl DefaultSimulation {
 pub struct DefaultEvent {
     /// Periods from default, with zero denoting a new default.
     pub horizon: i32,
-    /// Realized output after default losses.
+    /// Average output in goods after any losses at this relative date.
     pub output: f64,
-    /// Consumption including any repayment-endowment shock.
+    /// Mean consumption in goods including any repayment-endowment shock at this
+    /// relative date.
     pub consumption: f64,
     /// Inherited debt divided by contemporaneous output.
     pub debt_to_output: f64,
@@ -66,7 +74,8 @@ pub struct DefaultEvent {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DefaultStudy {
-    /// Retained dates after burn-in.
+    /// Number of retained periods used as the denominator of the unconditional default
+    /// rate.
     pub periods: usize,
     /// Count of new defaults, excluding periods already in autarky.
     pub defaults: usize,

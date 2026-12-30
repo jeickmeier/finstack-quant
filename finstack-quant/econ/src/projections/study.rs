@@ -1,4 +1,8 @@
 //! Dated projection methods and joint inference.
+//!
+//! Build each horizon on its own exact calendar support. Marginal fits
+//! contribute aligned influence columns. Spline and GMM methods instead
+//! collect eligible frames before a common estimation step.
 use super::{
     common::{covariance, finite, interval, invalid},
     estimates, joint,
@@ -12,6 +16,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Dependence allowed between shock-date observations.
+///
+/// White applies to either design. Use HAC for a single series and
+/// Driscoll–Kraay for a panel. The common bandwidth must be below the input
+/// row count and is used as supplied, without a horizon-specific increase.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProjectionInference {
@@ -39,6 +47,11 @@ impl ProjectionInference {
 }
 
 /// Shock identification, smoothing or adjustment for horizon regressions.
+///
+/// Use IV with a single row-level instrument. Joint GMM takes a separate
+/// rectangular instrument matrix and estimates supported leads together.
+/// State and propensity methods require predictors aligned to the original
+/// observations, before exclusions at any horizon.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProjectionMethod {
@@ -46,17 +59,19 @@ pub enum ProjectionMethod {
     Linear,
     /// Just-identified IV with inversion of the reduced-form Wald test.
     Iv {
-        /// Strictly increasing candidate effects in outcome units per shock unit.
+        /// Nonempty, strictly increasing finite effects in outcome units per shock unit.
         grid: Vec<f64>,
     },
     /// Two-step joint linear GMM over supported horizons after partial regression.
     JointGmm {
-        /// Excluded instruments in original observation order. Exclude controls and constant.
+        /// One finite row per observation with at least one instrument and fewer
+        /// columns than observations. Exclude controls and constant.
         instruments: Vec<Vec<f64>>,
     },
-    /// Cubic B-splines in horizon with free controls at each horizon.
+    /// Cubic B-splines over at least two distinct horizons with free controls at each lead.
     Smooth {
-        /// Strictly increasing knots strictly inside the horizon range.
+        /// Finite knots in calendar periods, strictly increasing and
+        /// interior to the horizon range. An empty vector omits interior knots.
         knots: Vec<f64>,
         /// Positive multiplier on summed squared second differences of basis coefficients.
         penalty: f64,
@@ -65,51 +80,68 @@ pub enum ProjectionMethod {
     Logistic {
         /// Finite state observations in original row order. The fit lags these by one calendar period.
         states: Vec<f64>,
-        /// State where each regime has half weight.
+        /// Finite state value where each regime has half weight.
+        /// Higher states increase the weight on the high-state response.
         midpoint: f64,
         /// Positive transition steepness in reciprocal state units.
         slope: f64,
     },
-    /// Binary-treatment inverse probability weighting on each horizon sample.
+    /// Single-series inverse probability weighting requiring shocks of exactly zero or one.
     Propensity {
         /// Include separate linear outcome models in the two arms for doubly robust adjustment.
         augmented: bool,
-        /// Known treatment probabilities in original row order. Omit to estimate binary logit.
+        /// One known treatment probability strictly between zero and
+        /// one per input row, in original order. Omit to fit a binary
+        /// logit with intercept on the retained controls at each horizon.
+        /// Both treatment arms must remain represented.
         probabilities: Option<Vec<f64>>,
     },
 }
 
-/// Horizon-specific projection settings and source observations.
+/// Horizon-specific projection settings for [`crate::projections()`].
+///
+/// Choose a common dependence rule for the stacked responses. Supply one
+/// or more distinct horizons and preserve the original row order in every
+/// method-specific input, including entity codes when supplied.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionStudySpec {
     /// Dated observations. Omit binary state. Supply the instrument only for IV.
     pub rows: Vec<ProjectionRow>,
-    /// Optional aligned entity codes. Absorb entity effects separately at each horizon.
+    /// Omit for a single series with distinct periods. For a panel,
+    /// supply one integer code per row and unique entity-period pairs.
+    /// Entity effects are absorbed separately at each horizon.
     pub entities: Option<Vec<i32>>,
     /// Unique nonnegative periods from the shock to the outcome, in requested order.
     pub horizons: Vec<u32>,
-    /// Number of consecutive lags of both outcome and shock.
+    /// Number of consecutive lags of both outcome and shock. Zero omits
+    /// automatic lags. Missing required dates exclude that origin.
     pub lags: usize,
     /// Sum increments through the horizon inclusive, requiring a gap-free path.
     pub cumulative: bool,
-    /// Two-sided normal coverage in (0,1).
+    /// Central normal interval coverage strictly between zero and one.
     pub level: f64,
-    /// Shock and conditioning model.
+    /// Estimation method and any method-specific instruments or conditioning variables.
     pub method: ProjectionMethod,
-    /// Sandwich calculation with an explicit common truncation lag.
+    /// Dependence assumptions for the sandwich covariance. Use White
+    /// for independent rows, HAC for a series or Driscoll–Kraay for a panel.
+    /// Any supplied bandwidth applies unchanged to all horizons.
     pub inference: ProjectionInference,
 }
 
 /// Marginal estimation support and impulse estimates.
+///
+/// `effects` and available uncertainty vectors follow the fit's label order.
+/// Use `covariance_offset` to locate the corresponding block. Weak IV can
+/// leave a grid test available without a conventional interval.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionEstimate {
-    /// Requested lead in calendar periods.
+    /// Requested lead in calendar periods, where zero is contemporaneous.
     pub horizon: u32,
     /// Zero-based original row numbers at the shock origins after all exclusions.
     pub rows: Vec<usize>,
-    /// Number of distinct shock dates.
+    /// Number of distinct dates among retained shock origins.
     pub dates: usize,
     /// Responses in label order. Empty when unavailable.
     pub effects: Vec<f64>,
@@ -157,6 +189,10 @@ impl ProjectionEstimate {
 }
 
 /// Projection estimates and covariance in requested horizon order.
+///
+/// Only responses with a covariance offset occupy the joint matrix.
+/// Logistic projections label low and high effects separately. Other
+/// methods use a single effect per supported horizon.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionStudyFit {
@@ -170,9 +206,9 @@ pub struct ProjectionStudyFit {
     pub inference: ProjectionInference,
     /// Joint two-step GMM overidentifying statistic, absent for exact identification.
     pub hansen_j: Option<f64>,
-    /// Excess instrument moments in the joint system.
+    /// Excess moments over supported horizons, present only for overidentified joint GMM.
     pub hansen_df: Option<usize>,
-    /// Upper-tail chi-square probability for Hansen's statistic.
+    /// Upper-tail chi-square probability, absent without an overidentification test.
     pub hansen_p_value: Option<f64>,
 }
 
@@ -434,16 +470,59 @@ fn frame(
 /// IV grid inversion tests each null without relying on strong identification.
 /// Causal interpretations require valid shock or treatment identification.
 ///
+/// # References
+///
+/// * Jordà (2005), [Estimation and Inference of Impulse Responses by Local Projections](https://doi.org/10.1257/0002828053828518).
+/// * Barnichon and Brownlees (2019), [Impulse Response Estimation by Smooth Local Projections](https://doi.org/10.1162/rest_a_00778).
+///   The smooth method uses a second-difference penalty on cubic spline coefficients.
+///
 /// # Arguments
 ///
-/// * `spec` - Aligned dated observations, horizon and lag settings, estimation
-///   method, explicit covariance rule and coverage probability.
+/// * `spec` - A [`crate::ProjectionStudySpec`] with distinct calendar
+///   horizons, finite dated rows and optional aligned entity codes. Express
+///   lags and horizons at the observation frequency. Supply outcome increments
+///   when accumulating through each horizon. Omit binary row states. The
+///   [`crate::ProjectionMethod`] determines which extra columns to supply
+///   in original row order. Only IV takes a row-level instrument. Select
+///   [`crate::ProjectionInference`] for a single series or a panel and a
+///   two-sided confidence level in (0, 1). Choose the common bandwidth
+///   explicitly to account for overlap across the requested leads.
+///
+/// # Returns
+///
+/// A [`crate::ProjectionStudyFit`] preserving every requested horizon.
+/// Responses carry source indices and any marginal failure reason. Read the
+/// joint covariance by response offset then effect label. The matrix can be
+/// empty when no horizon supports inference.
 ///
 /// # Errors
 ///
 /// Rejects inconsistent keys, nonfinite values, unsupported options, excessive
 /// work and unidentified joint systems. Marginal support failures are reported
 /// at their original positions in the response vector.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     ProjectionInference, ProjectionMethod, ProjectionRow, ProjectionStudySpec, projections,
+/// };
+///
+/// let rows = [(0, 1., 3.), (1, -1., 1.), (2, 2., 0.), (3, 0., 4.), (4, 1., 2.), (5, 3., 2.)]
+///     .into_iter()
+///     .map(|(period, shock, outcome)| ProjectionRow {
+///         period, shock, outcome, instrument: None, state: None, controls: vec![],
+///     })
+///     .collect();
+/// let fit = projections(&ProjectionStudySpec {
+///     rows, entities: None, horizons: vec![0, 1], lags: 0, cumulative: false,
+///     level: 0.9, method: ProjectionMethod::Linear, inference: ProjectionInference::White,
+/// })?;
+/// assert_eq!(fit.responses[0].covariance_offset, Some(0));
+/// assert_eq!(fit.responses[1].covariance_offset, Some(1));
+/// assert_eq!(fit.covariance.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn projections(spec: &ProjectionStudySpec) -> Result<ProjectionStudyFit> {
     let (opt, calendar) = validate(spec)?;
     let transition = matches!(spec.method, ProjectionMethod::Logistic { .. });

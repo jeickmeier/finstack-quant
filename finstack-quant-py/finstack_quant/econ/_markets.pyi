@@ -1,4 +1,11 @@
-"""Dated signal, return and announcement studies."""
+"""Dated signal, return and announcement studies.
+
+>>> import json
+>>> from finstack_quant import econ
+>>> spec = json.loads(econ.schema.get("event_study_spec.schema.json"))["examples"][0]
+>>> econ.event_study(spec)["matched"]
+2
+"""
 
 from __future__ import annotations
 
@@ -18,8 +25,12 @@ def evaluate_signals(spec: EvaluateSignalsSpec) -> EvaluateSignalsFit:
     Parameters
     ----------
     spec : EvaluateSignalsSpec
-        Dated security signals and decimal returns, benchmark and exit information, and holding horizons in
-        periods.
+        Supply dated signals in names order, including membership as known at each decision. Select one
+        signal for sorting. Use simple decimal returns of at least -1 for securities, benchmark and
+        cash, including exit proceeds in the last security return. The latest return revisions and exits
+        available by as_of determine outcomes. Specify distinct positive horizons and distinct
+        nonnegative entry delays in periods, at least two quantiles and level in (0, 1). Missing returns
+        leave outcomes unavailable and never imply an exit.
 
     Returns
     -------
@@ -35,9 +46,17 @@ def evaluate_signals(spec: EvaluateSignalsSpec) -> EvaluateSignalsFit:
     TypeError
         The specification is not a dictionary or cannot be serialized.
     ValueError
-        Required fields, sample dimensions or numerical settings are invalid.
+        Names, release dates or vintages conflict, an exit repeats, a return is below -1 or the
+        horizons, delays, quantiles or confidence level are invalid.
     RuntimeError
-        The calculation fails a numerical or convergence check.
+        Compounding or cross-sectional estimates exceed numerical range.
+
+    Sources
+    -------
+    - Fama and MacBeth (1973). Risk, Return, and Equilibrium: Empirical Tests.
+      https://doi.org/10.1086/260061
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -45,8 +64,8 @@ def evaluate_signals(spec: EvaluateSignalsSpec) -> EvaluateSignalsFit:
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("evaluate_signals_spec.schema.json"))["examples"][0]
     >>> result = econ.evaluate_signals(spec)
-    >>> bool(result)
-    True
+    >>> [h.horizon for h in result.horizons]
+    [1, 2]
     """
     ...
 
@@ -56,24 +75,36 @@ def event_study(spec: EventStudySpec) -> EventStudyFit:
     Parameters
     ----------
     spec : EventStudySpec
-        Ordered trading sessions, aligned decimal market and issuer returns, announcement dates and
-        estimation and event windows in sessions.
+        Supply strictly increasing trading sessions and aligned market and issuer simple decimal total
+        returns of at least -1. Use None for a missing issuer return. Map each announcement to the first
+        affected session, moving after-close news to the next session. Use at least three estimation
+        sessions, a nonnegative gap before the event window, nonnegative before and after counts around
+        the announcement and level in (0, 1).
 
     Returns
     -------
     EventStudyFit
-        Daily and cumulative abnormal returns, the mean and overlap diagnostics. The mean test,
-        standard error and bounds are None when issuer and date clusters or the original return
-        precision cannot resolve the variance. See ``unavailable`` for the reason.
+        Daily abnormal returns and their sums in decimals by issuer and announcement. The mean includes
+        overlapping complete windows. Missing observations invalidate affected windows. If issuer and
+        session clusters or return precision cannot resolve variance, inference fields are None and
+        unavailable gives the reason.
 
     Raises
     ------
     TypeError
         The specification is not a dictionary or cannot be serialized.
     ValueError
-        Required fields, sample dimensions or numerical settings are invalid.
+        Issuers or announcements within an issuer repeat, a session is unknown, no event is supplied or
+        the returns, windows or confidence level are invalid.
     RuntimeError
-        The calculation fails a numerical or convergence check.
+        Market-model fitting or cumulative abnormal returns exceed numerical range.
+
+    Sources
+    -------
+    - MacKinlay (1997). Event Studies in Economics and Finance.
+      https://ideas.repec.org/a/aea/jeclit/v35y1997i1p13-39.html
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -81,8 +112,8 @@ def event_study(spec: EventStudySpec) -> EventStudyFit:
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("event_study_spec.schema.json"))["examples"][0]
     >>> result = econ.event_study(spec)
-    >>> bool(result)
-    True
+    >>> result["matched"]
+    2
     """
     ...
 
@@ -92,24 +123,36 @@ def predictive(spec: PredictiveSpec) -> PredictiveFit:
     Parameters
     ----------
     spec : PredictiveSpec
-        N additive decimal returns, N+1 consecutive predictor rows, holding horizon in periods and
-        zero-based first_forecast origin. Use log returns for multi-period growth.
+        For N additive decimal returns supply N+1 consecutive integer periods and finite x rows with p
+        named columns (p >= 1). Row i is frozen before return i. Use log returns for multi-period
+        growth. For positive horizon h in periods choose the zero-based first_forecast origin from h + p
+        + 1 through N - h.
 
     Returns
     -------
     PredictiveFit
-        Full-sample IVX estimates, direct OLS forecasts and historical means. A perfect or numerically
-        unresolved historical-mean benchmark leaves ``out_of_sample_r2`` as None with a reason in
-        ``comparison_unavailable``. The dated forecasts remain available.
+        Full-sample IVX estimates for inference and expanding-window direct OLS forecasts against
+        historical means. The unavailable field explains missing IVX uncertainty. A perfect or
+        unresolved benchmark leaves out_of_sample_r2 as None with a separate reason in
+        comparison_unavailable.
 
     Raises
     ------
     TypeError
         The specification is not a dictionary or cannot be serialized.
     ValueError
-        Required fields, sample dimensions or numerical settings are invalid.
+        The calendar has gaps, predictor rows or names are invalid, forecast windows lack support or the
+        instruments or training design lose rank.
     RuntimeError
-        The calculation fails a numerical or convergence check.
+        IVX estimation or forecast error calculations exceed numerical range.
+
+    Sources
+    -------
+    - Kostakis, Magdalinos and Stamatogiannis (2023). Taking Stock of Long-Horizon Predictability
+      Tests: Are Factor Returns Predictable?.
+      https://doi.org/10.1016/j.jeconom.2022.10.009
+
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------
@@ -117,8 +160,8 @@ def predictive(spec: PredictiveSpec) -> PredictiveFit:
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("predictive_spec.schema.json"))["examples"][0]
     >>> result = econ.predictive(spec)
-    >>> bool(result)
-    True
+    >>> result["forecasts"][0]["origin"], result["forecasts"][0]["target"]
+    (24, 27)
     """
     ...
 
@@ -128,7 +171,8 @@ def predictive_table(fit: PredictiveFit) -> ArrowTable:
     Parameters
     ----------
     fit : PredictiveFit
-        Result of :func:`predictive`.
+        Complete predictive result with forecasts in original origin order. The export
+        reads stored predictions without refitting.
 
     Returns
     -------
@@ -136,8 +180,8 @@ def predictive_table(fit: PredictiveFit) -> ArrowTable:
         Columns ``origin`` and ``target`` (periods of the last known return and
         of the window's last return), ``training`` (fully observed training
         outcomes), ``forecast`` (direct OLS prediction), ``benchmark``
-        (expanding historical mean) and ``actual`` (realized sum), all in
-        additive return units, oldest origin first.
+        (expanding historical mean) and ``actual`` (realized sum), oldest origin first.
+        The last three columns use additive return units.
 
     Raises
     ------
@@ -166,7 +210,8 @@ def event_study_table(fit: EventStudyFit) -> ArrowTable:
     Parameters
     ----------
     fit : EventStudyFit
-        Result of :func:`event_study`.
+        Complete event study including unmatched announcements. Preserve the original order
+        to align rows with issuer and session identifiers.
 
     Returns
     -------

@@ -2,7 +2,7 @@
   "$defs": {
     "ComparisonSample": {
       "additionalProperties": false,
-      "description": "Matched fiscal sample for one issuer, target, horizon, scenario and update slot.",
+      "description": "Matched fiscal sample for one issuer, target, horizon, scenario and update slot.\n\nCohort and post-close status also separate groups. Join both index fields\nto the original schedule. Even an empty sample retains its group identity.",
       "properties": {
         "excluded": {
           "description": "Count excluded by the common forecast evaluation, including pending outcomes.",
@@ -26,7 +26,7 @@
           "type": "array"
         },
         "tested_depth": {
-          "description": "Verified common reporting span in fiscal periods, absent without support.",
+          "description": "Common steps from verified base to target. Absent for post-close or\ncurrent-period estimates, mixed or unknown depths, or a matched count\nno greater than that depth.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -44,7 +44,7 @@
     },
     "ConfidenceGroup": {
       "additionalProperties": false,
-      "description": "Surviving candidates at the requested level for one forecast series.",
+      "description": "Surviving candidates at the requested level for one forecast series.\n\nAn empty retained set signals unavailable inference. When a test stops\nwithout rejection, all remaining names stay in their original order.",
       "properties": {
         "retained": {
           "description": "Surviving names in input order. Empty if inference is unsupported.",
@@ -65,7 +65,7 @@
           "type": "array"
         },
         "unavailable": {
-          "description": "Reason a confidence set could not be constructed.",
+          "description": "Absent for an estimated set. Otherwise explains why this group lacks\nsupport, such as a gap in origins or insufficient block coverage.",
           "type": [
             "string",
             "null"
@@ -81,7 +81,7 @@
     },
     "RangeTest": {
       "additionalProperties": false,
-      "description": "One range test before eliminating the candidate with greatest standardized loss.",
+      "description": "One joint comparison of the currently retained candidates.\n\nA rejection removes the worse model of the pair with the largest\nabsolute studentized contrast. A nonrejection ends the sequence.",
       "properties": {
         "adjusted_p_value": {
           "description": "Running maximum of the test probabilities through this step.",
@@ -164,7 +164,7 @@
   ],
   "properties": {
     "groups": {
-      "description": "Series-specific tests and support diagnostics.",
+      "description": "One entry per forecast summary, including groups without enough support.",
       "items": {
         "$ref": "#/$defs/ConfidenceGroup"
       },

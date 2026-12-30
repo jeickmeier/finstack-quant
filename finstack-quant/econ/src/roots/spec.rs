@@ -1,3 +1,10 @@
+//! Method-specific controls for [`crate::unit_root()`] and metadata needed to interpret the
+//! resulting marginal tests.
+//!
+//! Unused options generally must be absent. The significance level is the rejection
+//! probability, so a 5% test uses 0.05. This differs from an upper critical quantile such
+//! as the level in [`crate::BubbleSpec`].
+
 use crate::AdfRegression;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -36,9 +43,10 @@ pub enum RootMethod {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RootLagSearch {
-    /// Akaike information criterion.
+    /// Akaike information criterion, with a penalty of two per additional lag.
     Aic,
-    /// Schwarz information criterion.
+    /// Schwarz information criterion, penalizing each additional lag by the log of the common
+    /// sample size.
     Bic,
 }
 
@@ -46,7 +54,8 @@ pub enum RootLagSearch {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RootShift {
-    /// A step in the intercept.
+    /// An intercept shift from the reported break period onward, keeping the trend slope
+    /// unchanged.
     Level,
     /// Change in trend slope with a continuous linear spline.
     Slope,
@@ -70,9 +79,9 @@ pub enum RootNull {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RootTail {
-    /// Smaller statistics reject.
+    /// Reject for a statistic strictly below the simulated lower critical value.
     Left,
-    /// Larger statistics reject.
+    /// Reject for a statistic strictly above the simulated upper critical value.
     Right,
 }
 
@@ -80,39 +89,53 @@ pub enum RootTail {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RootSpec {
-    /// Finite levels in common units, oldest observation first.
+    /// At least four consecutive finite levels in common units, oldest first. The largest
+    /// candidate lag and all terms must leave enough observations to estimate the regression.
     pub y: Vec<f64>,
     /// Consecutive signed period codes in row order. Defaults to zero-based row indices.
     pub periods: Option<Vec<i32>>,
     /// Test family defining the null process, statistics and permitted options.
     pub method: RootMethod,
-    /// None, intercept or intercept and time trend, subject to the family's restrictions.
+    /// No deterministic term is allowed only for ADF, Phillips–Perron and HEGY. The
+    /// unknown-break ADF and minimum LM methods require an intercept with trend. Other families
+    /// permit an intercept or intercept with trend.
     pub regression: AdfRegression,
     /// Fixed augmentation order or largest candidate when searching. Zero for PP and KPSS.
     pub lags: usize,
-    /// Optional information criterion. Omit for a fixed lag order.
+    /// Optional criterion minimized from zero through `lags` on common rows. Omit for a fixed
+    /// order and for all Phillips–Perron or KPSS tests.
     pub lag_search: Option<RootLagSearch>,
-    /// Largest Bartlett lag in periods, required only for PP and KPSS variants.
+    /// Largest Bartlett lag in periods. Required for Phillips–Perron and KPSS variants, absent
+    /// otherwise. Use less than the number of differences for Phillips–Perron or the level
+    /// count for KPSS.
     pub bandwidth: Option<usize>,
-    /// HEGY cycle length in observations, from two through twelve.
+    /// Required for HEGY only. Supply a cycle of two through twelve observations shorter than
+    /// the sample, for example four for quarterly seasonality.
     pub season: Option<usize>,
-    /// Include season-specific intercepts in HEGY. Defaults to false.
+    /// Optional HEGY seasonal intercepts, default false. Enabling them requires a deterministic
+    /// intercept. Omit the field for other methods.
     pub seasonal_dummies: Option<bool>,
     /// Number of unknown breaks, required only for minimum LM and limited to two.
     pub breaks: Option<usize>,
     /// Type of change at each unknown break, required only for positive break counts.
     pub shift: Option<RootShift>,
-    /// Minimum segment length as a positive sample fraction. Defaults to 0.15 for break scans.
+    /// Minimum segment fraction in (0, 1), default 0.15 for break scans. The implied count
+    /// rounds up, must be at least `lags + 3` and must fit every segment. Omit without breaks.
     pub trim: Option<f64>,
-    /// Fixed positive integer cycles per sample below the Nyquist frequency for Fourier tests.
+    /// Fixed integer cycles per sample for a Fourier test, positive and below
+    /// Nyquist. Omit when searching over frequencies. Fourier tests require
+    /// exactly one frequency setting and other methods reject both.
     pub frequency: Option<usize>,
-    /// Alternative to frequency. Search integer frequencies one through this limit by RSS.
+    /// Inclusive upper search limit in cycles per sample, positive and below
+    /// Nyquist. Minimize the residual sum of squares over integers from one
+    /// through this limit. Omit for a fixed frequency or a non-Fourier test.
     pub max_frequency: Option<usize>,
     /// Number of independent Gaussian null samples replaying the complete specification.
     pub simulations: usize,
     /// Unsigned PCG seed for the independent innovation sequence.
     pub seed: u32,
-    /// Marginal rejection probability strictly between zero and one.
+    /// Marginal significance probability in (0, 1), at least `1 / (simulations + 1)` to allow
+    /// rejection.
     pub level: f64,
 }
 
@@ -124,7 +147,8 @@ pub struct RootStatistic {
     pub name: String,
     /// Dimensionless statistic in the original test's normalization.
     pub statistic: f64,
-    /// Rejection direction.
+    /// Direction of evidence against the simulated null, used to count exceedances and choose
+    /// the critical value.
     pub tail: RootTail,
     /// Strict rejection threshold from the corresponding simulated order statistic.
     pub critical_value: f64,
@@ -140,7 +164,7 @@ pub struct RootStatistic {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RootFit {
-    /// Selected test family.
+    /// Test family determining the reported statistics and the reference null.
     pub method: RootMethod,
     /// Joint reference process, including all seasonal roots for HEGY calibration.
     pub null: RootNull,
@@ -171,7 +195,8 @@ pub struct RootFit {
     pub trim: Option<f64>,
     /// First affected period of each selected shift in chronological order.
     pub break_periods: Vec<i32>,
-    /// Selected or fixed Fourier frequency in cycles per sample.
+    /// Selected or fixed cycles per sample for the fitted sine–cosine pair, absent for
+    /// non-Fourier methods.
     pub frequency: Option<usize>,
     /// Largest Fourier candidate, absent for a fixed frequency.
     pub max_frequency: Option<usize>,
@@ -181,7 +206,7 @@ pub struct RootFit {
     pub calibration: String,
     /// Independent null replicates used for every statistic.
     pub simulations: usize,
-    /// PCG seed, stream zero.
+    /// PCG64 seed used on stream zero to reproduce the null paths.
     pub seed: u32,
     /// Marginal significance level as a fraction.
     pub level: f64,

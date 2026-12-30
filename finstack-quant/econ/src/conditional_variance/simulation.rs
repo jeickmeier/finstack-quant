@@ -1,4 +1,9 @@
 //! Forward simulation under fixed primitive Gaussian coordinates.
+//!
+//! Couple scenarios through common normal quantiles before applying the
+//! variance recursion. This lets a change of innovation law reuse the same
+//! underlying random coordinates.
+
 use super::{
     VarianceLaw, VarianceModel,
     density::Density,

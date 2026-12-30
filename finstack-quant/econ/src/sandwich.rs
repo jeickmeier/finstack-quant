@@ -1,4 +1,9 @@
 //! Multiway cluster intersections and Conley spatial HAC on fitted influence rows.
+//!
+//! Cluster covariance adds odd-order intersections and subtracts even-order
+//! intersections. Spatial covariance weights each influence pair by distance and, when
+//! supplied, time separation. Check the projection count when interpreting standard
+//! errors.
 use crate::{
     CovarianceInput, CovarianceOutput, CustomCovarianceSpec, check_work, check_workspace,
     custom_covariance, regression::covariance::component,
@@ -15,6 +20,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Least squares with multiway clustered or spatial covariance.
+///
+/// Choose a single dependence structure. Clustering requires at least one grouping
+/// dimension. Spatial HAC requires empty groups and `adjust` set to false.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SandwichSpec {
@@ -22,10 +30,12 @@ pub struct SandwichSpec {
     pub regression: CustomCovarianceSpec,
     /// Spatial rule. Omit to cluster on all supplied grouping dimensions.
     pub conley: Option<Conley>,
-    /// Apply CR1 separately to each cluster intersection. Unavailable for spatial HAC.
+    /// Apply the CR1 degrees-of-freedom correction separately to each cluster
+    /// intersection. Defaults to false and must remain false for spatial HAC.
     #[serde(default)]
     pub adjust: bool,
-    /// Clip negative eigenvalues to zero before inference. Otherwise reject indefinite estimates.
+    /// Set negative covariance eigenvalues to zero before inference and report how many
+    /// were clipped. Defaults to false, so an indefinite estimate fails validation.
     #[serde(default)]
     pub project: bool,
 }
@@ -41,10 +51,15 @@ pub enum DistanceMetric {
 }
 
 /// Spatial and optional time taper. Self pairs always receive unit weight.
+///
+/// A spatial weight is multiplied by the time taper when both time controls are present.
+/// Repeated periods and irregular spacing use the absolute difference of the supplied
+/// period codes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Conley {
-    /// One location per observation, in regression order.
+    /// One finite pair per regression row. Supply planar `[x, y]` or `[latitude,
+    /// longitude]` in degrees, within ±90° and ±180° respectively.
     pub coordinates: Vec<[f64; 2]>,
     /// Distance convention and coordinate units.
     pub metric: DistanceMetric,
@@ -52,25 +67,36 @@ pub struct Conley {
     pub cutoff: f64,
     /// Linear taper to zero at the cutoff. False uses an inclusive rectangular window.
     pub bartlett: bool,
-    /// Integer observation periods. Omit both time fields for purely spatial dependence.
+    /// Integer grid position per observation. Supply with `max_lag` or omit both to
+    /// ignore time separation.
     pub periods: Option<Vec<i32>>,
-    /// Maximum lag L, with time weight 1 - lag/(L+1) inside the window.
+    /// Maximum lag L in grid periods. Weight each pair by `1 - lag/(L+1)` through L and
+    /// zero beyond. Set L to zero for same-period pairs only. Omit both time fields for
+    /// purely spatial weights.
     pub max_lag: Option<u32>,
 }
 
 /// Estimates, spatial or clustered uncertainty and audit information.
+///
+/// When projection is enabled, the covariance and standard errors reflect the clipped
+/// spectrum. Coefficients remain the original least-squares estimates.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SandwichFit {
     /// Coefficient order on both covariance axes.
     pub names: Vec<String>,
-    /// Least-squares estimates in original units.
+    /// Least-squares estimates in `names` order, with slopes per original predictor
+    /// unit.
     pub coefficients: Vec<f64>,
-    /// Covariance after any requested projection.
+    /// Square covariance in product coefficient units after any requested projection.
+    /// Both axes follow `names`.
     pub covariance: Vec<Vec<f64>>,
-    /// Standard errors in coefficient units.
+    /// Square roots of the reported covariance diagonal, in coefficient units and
+    /// `names` order.
     pub std_errors: Vec<f64>,
-    /// Intersection counts in ascending nonzero subset mask order, dimension zero in the low bit.
+    /// Unique cluster counts in ascending nonzero subset mask order, with dimension zero
+    /// in the low bit. For two dimensions the counts cover the first, second and joint
+    /// groups. Empty for spatial HAC.
     pub clusters: Vec<usize>,
     /// Number of strictly negative eigenvalues replaced by zero.
     pub clipped: usize,
@@ -236,8 +262,49 @@ fn project(matrix: &mut [Vec<f64>]) -> Result<usize> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete regression rows, cluster dimensions or spatial kernel,
-///   correction and projection policy. A group ID is local to its dimension.
+/// * `spec` - In [`crate::SandwichSpec`], supply complete ordinary or weighted regression
+///   data. For clustering, omit `conley` and provide at least two distinct groups in each
+///   dimension. Group codes are local to their dimension. For spatial HAC, omit all groups,
+///   disable `adjust` and supply one location per row in [`crate::Conley`]. Enable `project`
+///   to clip negative eigenvalues before computing standard errors.
+///
+/// # Returns
+///
+/// A [`crate::SandwichFit`] with coefficient covariance, standard errors and the number
+/// of negative eigenvalues clipped. Cluster fits also report group counts for every
+/// nonempty subset of dimensions.
+///
+/// # Errors
+///
+/// Rejects invalid or rank-deficient regression data, unsupported cluster counts,
+/// invalid locations or time controls, mixing spatial and cluster options, and
+/// indefinite covariance without projection. Excessive work, nonfinite arithmetic and
+/// failed eigendecomposition also return errors.
+///
+/// # References
+///
+/// * Cameron, Gelbach and Miller (2011), [Robust Inference With Multiway
+///   Clustering](https://doi.org/10.1198/jbes.2010.07136). The cluster branch applies inclusion
+///   and exclusion across all nonempty intersections.
+/// * Conley (1999), [GMM Estimation with Cross Sectional
+///   Dependence](https://doi.org/10.1016/S0304-4076(98)00084-0). The spatial branch offers
+///   rectangular or linear distance weights and an optional time taper.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{CustomCovarianceSpec, SandwichSpec, sandwich};
+///
+/// let regression = CustomCovarianceSpec {
+///     names: vec![], intercept: true, x: vec![vec![], vec![], vec![], vec![]],
+///     y: vec![1., 2., 4., 5.], weights: None,
+///     groups: vec![vec!["A".into(), "A".into(), "B".into(), "B".into()]],
+/// };
+/// let fit = sandwich(&SandwichSpec { regression, conley: None, adjust: true, project: false })?;
+/// assert_eq!(fit.clusters, [2]);
+/// assert_eq!(fit.clipped, 0);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn sandwich(spec: &SandwichSpec) -> Result<SandwichFit> {
     let mut clusters = Vec::new();
     let mut clipped = 0;

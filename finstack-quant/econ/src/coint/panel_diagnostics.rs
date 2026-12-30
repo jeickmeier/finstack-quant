@@ -1,4 +1,9 @@
 //! Raw panel statistics. No lag row crosses a unit boundary.
+//!
+//! Compute within-unit changes before pooling residual moments or averaging unit
+//! statistics. Preserve each unit’s contribution so the same aggregation can be replayed on
+//! the resampled panel.
+
 use super::{common::*, estimation::conditional, panel::PanelCointSpec, residual::pp};
 use crate::{AdfRegression, JohansenSpec};
 use finstack_quant_core::{

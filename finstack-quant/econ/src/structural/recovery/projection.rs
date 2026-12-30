@@ -1,4 +1,8 @@
 //! Population autocovariances and truncation separately from recursive identification.
+//!
+//! Compare finite-lag responses with exact policy responses under the same structural
+//! impact before interpreting the effect of a recursive shock ordering.
+
 use super::{
     ResponseProjection,
     system::{Matrix, System},

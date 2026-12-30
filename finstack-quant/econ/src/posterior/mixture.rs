@@ -1,4 +1,8 @@
 //! Reversible auxiliary-mixture proposals and exact stochastic volatility corrections.
+//!
+//! The mixture supplies an auxiliary Gaussian model for drawing a joint
+//! path. Keep the proposal weights separate from the target observation
+//! law when applying the Metropolis correction.
 use super::{draws::invalid, smoother::sample_states};
 use crate::{
     KalmanSpec, LinearStateSpec, StateInitialization, check_finite, check_workspace,

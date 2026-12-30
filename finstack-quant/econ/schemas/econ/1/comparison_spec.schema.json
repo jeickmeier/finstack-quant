@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "two_sided",
-          "description": "Test differences of either sign.",
+          "description": "Count departures in either direction using the absolute statistic.",
           "type": "string"
         },
         {
@@ -25,12 +25,12 @@
       "oneOf": [
         {
           "const": "one_sample_t",
-          "description": "Mean of one sample.",
+          "description": "Test one sample mean against the specified location using estimated variance.",
           "type": "string"
         },
         {
           "const": "paired_t",
-          "description": "Mean of aligned first-minus-second differences.",
+          "description": "Test the mean of aligned first-minus-second differences against the null.",
           "type": "string"
         },
         {
@@ -50,7 +50,7 @@
         },
         {
           "const": "welch_anova",
-          "description": "Equal means under unequal variances.",
+          "description": "Compare independent means with inverse-variance weights and Welch's F correction.",
           "type": "string"
         },
         {
@@ -105,17 +105,17 @@
         },
         {
           "const": "pearson",
-          "description": "Zero linear correlation.",
+          "description": "Test zero linear correlation between two aligned series with a t reference.",
           "type": "string"
         },
         {
           "const": "spearman",
-          "description": "Zero midrank correlation.",
+          "description": "Test zero correlation of paired midranks with a t approximation.",
           "type": "string"
         },
         {
           "const": "kendall",
-          "description": "Zero tie-adjusted Kendall tau-b.",
+          "description": "Test zero Kendall tau-b on paired observations, accounting for ties in either margin.",
           "type": "string"
         }
       ]
@@ -125,17 +125,17 @@
       "oneOf": [
         {
           "const": "below",
-          "description": "Assign to the lower row.",
+          "description": "Count median ties with observations below the median. This is the default.",
           "type": "string"
         },
         {
           "const": "above",
-          "description": "Assign to the upper row.",
+          "description": "Count median ties with observations above the median.",
           "type": "string"
         },
         {
           "const": "discard",
-          "description": "Omit from the table.",
+          "description": "Drop ties from the contingency table and count them in `excluded`.",
           "type": "string"
         }
       ]
@@ -177,7 +177,7 @@
       "description": "Direction for differences, U, signed ranks, ratios or associations.\nDefaults to two-sided, required for omnibus tests."
     },
     "groups": {
-      "description": "One finite vector per sample. Pair by position, without dropping rows.",
+      "description": "One nonempty, finite vector per sample. For paired tests and\ncorrelations supply equal lengths. Independent groups may differ\nin length. No missing observations are dropped.",
       "items": {
         "items": {
           "format": "double",
@@ -189,22 +189,22 @@
     },
     "level": {
       "default": 0.95,
-      "description": "Central confidence probability in (0,1), default 0.95, for t and Pearson.",
+      "description": "Central confidence probability in (0, 1), default 0.95. Validated\nfor all methods, used for mean and Pearson intervals.",
       "format": "double",
       "type": "number"
     },
     "median_ties": {
       "$ref": "#/$defs/MedianTies",
       "default": "below",
-      "description": "Classification in the median test. Defaults to below."
+      "description": "Classification of observations equal to the pooled median. Use\nthe default `Below` for every method except the median test."
     },
     "method": {
       "$ref": "#/$defs/ComparisonMethod",
-      "description": "Test and sample design."
+      "description": "Selects the null hypothesis, required number of groups and pairing rules."
     },
     "null": {
       "default": 0.0,
-      "description": "Hypothesized location in sample units for t and signed-rank tests.\nDefaults to zero. Leave zero for all other tests.",
+      "description": "Finite hypothesized location in sample units for t and signed-rank\ntests. With two samples the direction is first minus second.\nDefaults to zero. Leave zero for all other tests.",
       "format": "double",
       "type": "number"
     }

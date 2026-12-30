@@ -1,4 +1,5 @@
-//! Balanced panel with an intercept and no lagged changes.
+//! Balanced panel unit root example. Rows represent four named series and columns span
+//! twelve periods. The IPS regressions include an intercept and no lagged differences.
 
 pub(super) fn panel_roots() -> crate::PanelRootSpec {
     crate::PanelRootSpec {

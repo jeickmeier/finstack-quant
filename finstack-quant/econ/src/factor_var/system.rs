@@ -1,4 +1,8 @@
 //! Project the augmented transition law back into the original panel.
+//!
+//! Latent coordinates precede the observables in each lag block. When the
+//! measurement model spans several probabilities, a single system shock can
+//! therefore change several projected quantiles.
 use super::{
     common::*,
     gibbs,
@@ -304,14 +308,31 @@ fn estimate(
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete measurement and observable rows in chronological
-///   order, latent rank, transition lag length, forecast horizon in periods
-///   and estimation method including its numerical controls.
+/// * `spec` - [`crate::FactorVarSpec`] aligns two complete matrices by date, oldest
+///   first. Put measurements in `panel.values` and observed transition variables in
+///   `observed`, each in its own label order. Choose a positive rank below both panel
+///   dimensions, a positive lag count and a positive horizon in sampling periods.
+///   Quantile methods expand the transition by one latent block per requested
+///   probability.
+///
+/// # Returns
+///
+/// The joint transition path and its panel projections. System forecasts
+/// start at step one and responses include impact. Gibbs fits also return
+/// individual paths and average their derived quantities. For quantile fits,
+/// inspect measurement convergence and `crossings` before interpreting tails.
 ///
 /// # Errors
 ///
 /// Rejects malformed data, insufficient rank or observations, numerical
 /// failures, unsupported settings and estimates exceeding work limits.
+///
+/// # References
+///
+/// Bernanke, Boivin and Eliasz (2004), [Measuring the Effects of Monetary Policy:
+/// A Factor-Augmented Vector Autoregressive (FAVAR) Approach](https://www.nber.org/papers/w10220),
+/// motivate the Gaussian factor-augmented system. The quantile methods
+/// instead stack probability-specific factors in one transition.
 pub fn factor_var(spec: &FactorVarSpec) -> Result<FactorVarFit> {
     let x = panel(&spec.panel)?;
     let model = validate(spec, &x)?;

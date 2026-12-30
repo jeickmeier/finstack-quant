@@ -1,3 +1,9 @@
+//! Measurement units, parameter coordinates and diagnostics for structural inference.
+//!
+//! Data rows advance the model clock even when fully masked. Parameters and
+//! reported derivatives use natural units. Sampler step sizes live on the
+//! unbounded coordinates induced by the parameter domains.
+
 use crate::{DrawSummary, LinearStateFit, ModelSpec, SamplingSpec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -8,7 +14,8 @@ use serde::{Deserialize, Serialize};
 pub struct ObservationTerm {
     /// Exact endogenous variable label.
     pub variable: String,
-    /// Lag if negative, current at zero, conditional forecast horizon if positive.
+    /// Shift in model periods. Negative selects a lag, zero the current level
+    /// and positive a conditional forecast, without reading future data.
     pub shift: i32,
     /// Multiplier converting levels to measurement units.
     pub weight: f64,
@@ -20,18 +27,20 @@ pub struct ObservationTerm {
 pub struct ModelObservation {
     /// Unique label matching this data column.
     pub name: String,
-    /// Weighted sum of dated levels, or deviations if demeaned.
+    /// Nonempty list of weighted dated levels, or deviations if demeaned.
     pub terms: Vec<ObservationTerm>,
     /// Known constant in measurement units. Defaults to zero.
     #[serde(default)]
     pub offset: f64,
-    /// Known linear increment per model period from date zero. Defaults to zero.
+    /// Known linear increment in measurement units per period. The first row
+    /// is date zero, so its trend adjustment is zero. Defaults to zero.
     #[serde(default)]
     pub trend: f64,
     /// Standard deviation of independent measurement noise. Zero means exact.
     #[serde(default)]
     pub error_sd: f64,
-    /// Remove observed sample mean after offsets and trends and use model deviations.
+    /// Remove this column’s observed sample mean after offsets and trends
+    /// and use model deviations. Missing cells do not enter the sample mean.
     /// Likelihood then refers to the prefiltered series. Defaults to false.
     #[serde(default)]
     pub demean: bool,
@@ -41,7 +50,7 @@ pub struct ModelObservation {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InnovationScale {
-    /// Exact model shock label.
+    /// Exact innovation name from the structural declaration, independent of list order.
     pub shock: String,
     /// Positive standard deviation in the innovation's equation units.
     pub sd: f64,
@@ -55,9 +64,9 @@ pub enum StructuralPrior {
     Uniform,
     /// Normal distribution truncated to any declared open bounds.
     Normal {
-        /// Untruncated location.
+        /// Finite location of the unbounded normal in natural parameter units.
         mean: f64,
-        /// Positive untruncated standard deviation.
+        /// Positive finite standard deviation before truncation, in the same units as the mean.
         sd: f64,
     },
 }
@@ -68,7 +77,8 @@ pub enum StructuralPrior {
 pub struct EstimatedParameter {
     /// Exact model parameter name. The supplied value initializes estimation.
     pub name: String,
-    /// Independent density. Mandatory for posterior estimation and sampling.
+    /// Independent density. Required for posterior modes, MCMC and tempering.
+    /// Omit for a pure likelihood evaluation or fit without prior diagnostics.
     pub prior: Option<StructuralPrior>,
 }
 
@@ -76,7 +86,7 @@ pub struct EstimatedParameter {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EstimationMethod {
-    /// Use supplied parameter values.
+    /// Evaluate at declared coefficients with no optimization, retaining any requested sensitivities.
     #[default]
     Evaluate,
     /// Maximize the likelihood using the model bounds.
@@ -86,17 +96,24 @@ pub enum EstimationMethod {
 }
 
 /// Transition kernel on unconstrained coordinates with identity mass matrix.
+///
+/// # References
+///
+/// Hoffman and Gelman (2014), [The No-U-Turn Sampler: Adaptively Setting
+/// Path Lengths in Hamiltonian Monte Carlo](https://www.jmlr.org/papers/v15/hoffman14a.html).
+/// The slice variant chooses a trajectory length with the supplied fixed
+/// step size and tree depth cap.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ModelKernel {
-    /// Symmetric isotropic Gaussian proposal.
+    /// Propose symmetric Gaussian increments with common scale across free coordinates.
     RandomWalk,
-    /// Metropolis-corrected Hamiltonian dynamics.
+    /// Simulate a fixed number of leapfrog steps with a Metropolis correction.
     Hmc {
         /// Positive leapfrog step count per transition, at most 1024.
         steps: usize,
     },
-    /// Slice-based no-U-turn sampler.
+    /// Grow a slice-based trajectory until a U-turn, divergence or depth limit.
     Nuts {
         /// Positive cap on binary tree depth, at most 10.
         max_depth: usize,
@@ -107,26 +124,37 @@ pub enum ModelKernel {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelSampler {
-    /// Equal length chains with independent PCG64 stream selectors.
+    /// Equal-length chains with independent PCG64 stream selectors. Raw draw
+    /// retention controls storage separately from evidence and summaries.
     pub sampling: SamplingSpec,
-    /// Proposal family.
+    /// Transition applied in each chain on the unconstrained parameter scale.
     pub kernel: ModelKernel,
-    /// Positive proposal standard deviation or leapfrog step size.
+    /// Positive finite Gaussian proposal standard deviation for random walks
+    /// or fixed leapfrog step size for HMC and NUTS, in unconstrained coordinates.
     pub step_size: f64,
 }
 
 /// Observed sample, structural equations and inference controls.
+///
+/// Start with a declared system and measurements for [`crate::estimate_model()`].
+/// With no free coefficients or simulation controls, the default `Evaluate`
+/// computes likelihood and histories at fixed values. Selecting coefficients
+/// also requests their sensitivities and local identification checks, even
+/// when the method leaves those values unchanged.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EstimationSpec {
     /// Fixed and initial parameters with strict optional bounds. The bijection
     /// is identity, log distance to one bound, or logit between two bounds.
     pub model: ModelSpec,
-    /// Unique labels in data-column order.
+    /// One uniquely named measurement equation per data column in the same order.
     pub observables: Vec<ModelObservation>,
-    /// Consecutive dates × observables in measurement units. Null marks a missing cell.
+    /// Nonempty rectangular dates × observables in measurement units.
+    /// `None` masks a cell. A whole row may be missing, but each column
+    /// needs at least one finite observation.
     pub data: Vec<Vec<Option<f64>>>,
-    /// Free parameters in output order. May be empty for a fixed evaluation.
+    /// One to 32 distinct free coefficient names in output order. May be empty
+    /// only for `Evaluate` without a sampler or tempering.
     #[serde(default)]
     pub parameters: Vec<EstimatedParameter>,
     /// Supply one positive scale per shock, or omit all for unit innovations.
@@ -137,7 +165,8 @@ pub struct EstimationSpec {
     pub method: EstimationMethod,
     /// Optional MCMC and predictive diagnostics at the selected starting point.
     pub sampler: Option<ModelSampler>,
-    /// Optional adaptive tempered SMC with a continuous parameter prior.
+    /// Optional adaptive tempered SMC from a continuous prior, independent
+    /// of the MCMC request. For finite calibrations see [`crate::tempered_smc()`].
     pub tempering: Option<ModelTempering>,
 }
 
@@ -154,12 +183,28 @@ pub struct PolicySensitivity {
 }
 
 /// Monte Carlo diagnostics at retained parameter values.
+///
+/// Bridge and Geweke estimates both require at least 20 retained draws
+/// across chains and a positive move rate in every chain. Each estimator
+/// then applies its own feasibility checks. A missing estimate leaves
+/// the other diagnostics available. Suppressing storage of raw draws
+/// still allows evidence calculations on the retained sample.
+///
+/// # References
+///
+/// - Meng and Wong (1996), [Simulating Ratios of Normalizing Constants via a
+///   Simple Identity: A Theoretical Exploration](https://www3.stat.sinica.edu.tw/statistica/j6n4/j6n43/j6n43.htm).
+///   The bridge here pairs equal numbers of prior and posterior draws.
+/// - Geweke (1999), [Using simulation methods for Bayesian econometric models:
+///   inference, development, and communication](https://doi.org/10.1080/07474939908800428).
+///   The reciprocal estimator uses separate fitting and evaluation draws.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelPosterior {
     /// Means, variances, R-hat, batch ESS and standard errors in natural units.
     pub summary: DrawSummary,
-    /// Retained natural values in chain-major order if requested.
+    /// Natural parameter vectors in chain-major order with columns in free
+    /// parameter order. Omitted when sample retention is disabled.
     pub draws: Option<Vec<Vec<f64>>>,
     /// Fraction of transitions changing state in each chain, including warm-up.
     pub move_rate: Vec<f64>,
@@ -167,19 +212,31 @@ pub struct ModelPosterior {
     pub divergences: Vec<usize>,
     /// Fraction of prior proposals yielding usable stationary likelihoods.
     pub prior_feasible: f64,
-    /// Prior importance effective sample size divided by draw count.
+    /// Prior importance ESS divided by proposal count, zero without feasible
+    /// draws. Infeasible proposals contribute zero likelihood mass and
+    /// remain in the denominator. [`crate::ParticleFit`] uses discrete overlap.
     pub prior_overlap: f64,
     /// Conditional predictive probability that the replicated whitened innovation sum of
-    /// squares exceeds the observed one, conditional on feasible prior draws.
+    /// squares exceeds the observed one. Averages feasible prior draws only,
+    /// and is absent if none are feasible.
     pub prior_predictive: Option<f64>,
     /// Same discrepancy probability averaged over posterior draws.
     pub posterior_predictive: f64,
     /// Bridge log marginal density with the normalized prior as reference.
+    /// Requires at least one feasible prior proposal and convergence of
+    /// the bridge iteration within 128 steps.
     pub bridge: Option<f64>,
     /// Geweke log marginal density with a truncated Gaussian reference in
-    /// unconstrained coordinates. Absent if the reference is unresolved.
+    /// unconstrained coordinates. Withheld if any prior draw is infeasible
+    /// or the held-out reciprocal estimate cannot be resolved. With `d` free
+    /// coefficients, the first half must include at least `10 × (d + 1)` draws
+    /// with positive definite covariance. At least five held-out draws must
+    /// fall inside the fitted Gaussian’s central 50% ellipsoid.
     pub geweke: Option<f64>,
-    /// Flags low overlap, chain failures and untrustworthy evidence.
+    /// Flags prior overlap below 0.05 or feasibility below 90%, a chain
+    /// with no moves, divergence, R-hat above 1.1 or missing ESS or ESS below 50.
+    /// Evidence warnings include missing bridge or Geweke estimates and
+    /// absolute differences above one log unit from the bridge.
     pub warnings: Vec<String>,
 }
 
@@ -187,17 +244,17 @@ pub struct ModelPosterior {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EstimationFit {
-    /// Structural variable axis.
+    /// Variable names in declaration order for levels and historical effects.
     pub variables: Vec<String>,
-    /// Standardized shock axis.
+    /// Shock names in model order for smoothed innovations and contributions.
     pub shocks: Vec<String>,
-    /// Measurement axis.
+    /// Measurement labels in data-column order for innovations and centers.
     pub observables: Vec<String>,
-    /// Free coefficient axis.
+    /// Selected coefficient names in input order, empty for a fully fixed model.
     pub parameters: Vec<String>,
-    /// Selected natural parameter values.
+    /// One natural value per free parameter at the evaluation point or fitted optimum.
     pub values: Vec<f64>,
-    /// Accepted quasi-Newton updates.
+    /// Accepted quasi-Newton updates, zero for a supplied calibration.
     pub iterations: usize,
     /// Log density of observed, prefiltered cells only.
     pub log_likelihood: f64,
@@ -205,9 +262,10 @@ pub struct EstimationFit {
     pub log_prior: f64,
     /// Log absolute Jacobian from unconstrained to natural coordinates.
     pub log_jacobian: f64,
-    /// Log marginal density by Laplace approximation at an interior posterior mode.
+    /// Log marginal density by Laplace approximation for a posterior mode.
+    /// Absent for fixed evaluation and maximum likelihood.
     pub laplace: Option<f64>,
-    /// Likelihood derivative in natural coordinates.
+    /// One likelihood derivative per free parameter, excluding prior and Jacobian terms.
     pub score: Vec<f64>,
     /// Negative Hessian of the selected objective in natural units, row-major.
     pub curvature: Vec<f64>,
@@ -235,13 +293,19 @@ pub struct EstimationFit {
     pub initial_effect: Vec<f64>,
     /// Date × variable × shock contributions in level units, excluding initial effects.
     pub contributions: Vec<f64>,
-    /// Optional simulation report.
+    /// Chain summaries and evidence diagnostics when a sampler was requested.
     pub posterior: Option<ModelPosterior>,
-    /// Optional tempered posterior population and log marginal density.
+    /// Posterior population and log marginal density only when tempering was requested.
     pub tempered: Option<TemperedEstimate>,
 }
 
 /// Adaptive likelihood tempering from the continuous structural prior.
+///
+/// Two or more prior particles must yield usable likelihoods. Remaining
+/// infeasible mass reduces the evidence estimate. Every positive power,
+/// including one, ends in systematic resampling and a random-walk proposal
+/// for each particle. The discrete-prior [`crate::tempered_smc()`] retains
+/// weighted particles at the endpoint instead.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelTempering {
@@ -253,7 +317,7 @@ pub struct ModelTempering {
     pub ess_fraction: f64,
     /// Positive isotropic proposal standard deviation in unconstrained units.
     pub step_size: f64,
-    /// Reproducible PCG64 stream seed.
+    /// Seed for the PCG64 stream used for prior draws, resampling and proposals.
     pub seed: u32,
     /// Include every equally weighted natural parameter draw at the endpoint.
     pub retain: bool,
@@ -275,7 +339,8 @@ pub struct TemperedEstimate {
     pub log_evidence: f64,
     /// Natural posterior means in parameter order.
     pub mean: Vec<f64>,
-    /// Final natural parameter vectors in particle order if requested.
+    /// One row per final particle in free parameter order. Omitted when
+    /// [`ModelTempering::retain`] is false.
     pub draws: Option<Vec<Vec<f64>>>,
     /// Low overlap, poor mixing or disagreements with other evidence measures.
     pub warnings: Vec<String>,

@@ -1,4 +1,9 @@
 //! Infinite-horizon homothetic recursion in consumption units.
+//!
+//! [`crate::recursive_utility()`] first solves continuation utility on the state grid,
+//! then evaluates asset prices and conditional return moments under the same
+//! innovation law.
+
 use super::{
     contract::{UtilityFit, UtilitySpec},
     grid::{Grid, log_mean, positive_exp},
@@ -39,20 +44,59 @@ fn stationary(discount: f64, power: f64, growth: f64) -> Result<f64> {
 /// current deviations to zero and retains the conditional distribution of
 /// future shocks. The state grid encloses every quadrature transition.
 /// Bilinear interpolation acts on log utility and log bond prices.
-/// See [Backus, Routledge and Zin](https://pages.stern.nyu.edu/~dbackus/GE_asset_pricing/Zin_lausanne/BRZ_returns_latest.pdf)
-/// for consumption normalization and the real pricing kernel.
 ///
 /// # Arguments
 ///
-/// * `spec` - Preferences, per-period decimal log growth and inflation processes,
-///   Gaussian integration order, grid sizes, pricing horizon, annual frequency
-///   and iteration controls. Positive elasticity and risk aversion admit their
-///   unit limits. The optional volatility state scales both consumption shocks.
+/// * `spec` - [`crate::UtilitySpec`]. Supply positive risk aversion and elasticity,
+///   allowing their unit limits, and a discount factor strictly between zero and one.
+///   Express growth and inflation as decimal log changes per period. Use a single
+///   expected-growth node without news or an odd grid of at least three nodes with news.
+///   Optional persistent volatility scales both consumption shocks. Choose quadrature
+///   order per innovation, a positive maximum bond maturity in model periods and a
+///   positive number of periods per year for yield quotes.
+///
+/// # Returns
+///
+/// A [`crate::UtilityFit`] with grid continuation values, quadrature outcomes and
+/// one-period moments at the risky steady state. Both curves run from one period
+/// through the requested maturity and quote annualized log yields.
 ///
 /// # Errors
 ///
 /// Rejects nonstationary or invalid parameters, excessive work or storage,
 /// divergent or nonconvergent recursions and unrepresentable values or prices.
+///
+/// # References
+///
+/// - Epstein and Zin (1989), [Substitution, Risk Aversion, and the Temporal Behavior
+///   of Consumption and Asset Returns: A Theoretical
+///   Framework](https://people.bu.edu/lepstein/files-research/EZ1989.pdf). Recursive
+///   preferences separate risk aversion from intertemporal substitution.
+/// - Backus, Routledge and Zin (2009 draft), [The cyclical component of US asset
+///   returns](https://pages.stern.nyu.edu/~dbackus/GE_asset_pricing/Zin_lausanne/BRZ_returns_latest.pdf).
+///   Section 4 motivates consumption normalization and the real pricing kernel.
+///
+/// # Examples
+///
+/// Price one- and two-period claims with constant consumption and no inflation risk.
+/// With no growth news the grid has only one growth state.
+///
+/// ```
+/// use finstack_quant_econ::{UtilitySpec, recursive_utility};
+///
+/// let fit = recursive_utility(&UtilitySpec {
+///     discount: 0.98, risk_aversion: 2.0, elasticity: 1.5,
+///     mean_growth: 0.0, growth_volatility: 0.0, persistence: 0.0,
+///     news_volatility: 0.0, growth_points: 1, volatility: None,
+///     inflation: 0.0, inflation_loading: 0.0, inflation_growth: 0.0,
+///     inflation_news: 0.0, inflation_volatility: 0.0,
+///     quadrature: 5, periods: 2, annualization: 1, leverage: 1.0,
+///     tolerance: 1e-12, max_iterations: 2000,
+/// })?;
+/// assert_eq!(fit.real.prices.len(), 2);
+/// assert_eq!(fit.nominal.yields.len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn recursive_utility(spec: &UtilitySpec) -> Result<UtilityFit> {
     let grid = Grid::new(spec)?;
     let power = 1.0 - spec.elasticity.recip();

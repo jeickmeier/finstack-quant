@@ -1,3 +1,6 @@
+//! Examples of dated bubble scans and variance tests. Each supplies its own first period
+//! and seed. The small wild bootstrap budgets keep example evaluation inexpensive.
+
 pub(super) fn bubble_scan() -> crate::BubbleSpec {
     crate::BubbleSpec {
         y: vec![0., 2., -1., 3., 2., 5., 3., 7., 11., 19., 32., 53., 89.],

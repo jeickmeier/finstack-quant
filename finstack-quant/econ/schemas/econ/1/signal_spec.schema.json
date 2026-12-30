@@ -13,7 +13,7 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Largest lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.",
+      "description": "Largest Bartlett lag for direct signal studies, in decision periods. Use at least the\nholding horizon minus one. Gaps between usable dates retain their original spacing.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -25,7 +25,7 @@
       "type": "number"
     },
     "quantiles": {
-      "description": "At least two equally weighted portfolios, sorted low to high.",
+      "description": "Number of equal-weight portfolios, at least two. Tied scores stay together, so some\nbuckets can be empty even when there are many names.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

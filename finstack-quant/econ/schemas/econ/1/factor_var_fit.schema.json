@@ -31,7 +31,7 @@
           "type": "array"
         },
         "intercept": {
-          "description": "Panel intercepts.",
+          "description": "One additive intercept in original units per panel series.",
           "items": {
             "format": "double",
             "type": "number"
@@ -39,7 +39,7 @@
           "type": "array"
         },
         "iterations": {
-          "description": "Iterations of measurement estimation.",
+          "description": "Number of measurement sweeps, one for Gaussian measurement paths.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -445,13 +445,13 @@
       "type": "array"
     },
     "n_obs": {
-      "description": "Dates remaining after initial lags.",
+      "description": "Number of transition response dates after removing the initial lags.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "panel_names": {
-      "description": "Original panel labels.",
+      "description": "Measurement labels in the column order of projected panel forecasts.",
       "items": {
         "type": "string"
       },

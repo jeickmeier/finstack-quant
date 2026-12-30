@@ -17,16 +17,27 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Sequential tests of equal predictive accuracy on a common fiscal sample.
+///
+/// Each group uses the same matched dates throughout elimination. The
+/// bootstrap needs consecutive origins spanning at least two full blocks
+/// and each block must cover the common verified reporting depth.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelConfidenceSetSpec {
-    /// Dated forecasts, releases, loss and required moving-block bootstrap options.
+    /// Dated forecast archive with a mandatory moving-block bootstrap.
+    /// Model order resolves ties. All elimination steps reuse the same
+    /// matched rows and point-loss convention.
     pub evaluation: ForecastEvaluationSpec,
-    /// Desired coverage as a fraction strictly between zero and one.
+    /// Desired coverage strictly between zero and one. For example,
+    /// 0.90 tests at 10% and retains the remaining candidates once the
+    /// adjusted probability exceeds that threshold.
     pub level: f64,
 }
 
-/// One range test before eliminating the candidate with greatest standardized loss.
+/// One joint comparison of the currently retained candidates.
+///
+/// A rejection removes the worse model of the pair with the largest
+/// absolute studentized contrast. A nonrejection ends the sequence.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RangeTest {
@@ -41,6 +52,9 @@ pub struct RangeTest {
 }
 
 /// Surviving candidates at the requested level for one forecast series.
+///
+/// An empty retained set signals unavailable inference. When a test stops
+/// without rejection, all remaining names stay in their original order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfidenceGroup {
@@ -50,7 +64,8 @@ pub struct ConfidenceGroup {
     pub retained: Vec<String>,
     /// Sequential joint tests up to the first nonrejection or one remaining model.
     pub tests: Vec<RangeTest>,
-    /// Reason a confidence set could not be constructed.
+    /// Absent for an estimated set. Otherwise explains why this group lacks
+    /// support, such as a gap in origins or insufficient block coverage.
     pub unavailable: Option<String>,
 }
 
@@ -58,7 +73,7 @@ pub struct ConfidenceGroup {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelConfidenceSetFit {
-    /// Series-specific tests and support diagnostics.
+    /// One entry per forecast summary, including groups without enough support.
     pub groups: Vec<ConfidenceGroup>,
 }
 
@@ -69,11 +84,28 @@ pub struct ModelConfidenceSetFit {
 /// squared deviation of resampled means from the observed mean. Identical paired
 /// losses contribute zero. Break exact worst-model ties in input pair order.
 ///
+/// # References
+///
+/// Hansen, Lunde and Nason (2011), [The Model Confidence Set](https://doi.org/10.3982/ECTA5771).
+/// This implementation uses the range statistic with noncircular moving blocks.
+///
 /// # Arguments
 ///
-/// * `spec` - Confidence level and a forecast evaluation with at least two names,
-///   absolute or squared error loss, a seed, at least two draws and positive
-///   block length in fiscal periods covering the verified prediction depth.
+/// * `spec` - A [`crate::ModelConfidenceSetSpec`] with coverage strictly
+///   between zero and one and a [`crate::ForecastEvaluationSpec`] for at
+///   least two models. Choose absolute or squared error and supply a
+///   [`crate::ForecastBootstrap`] with a seed and at least two draws.
+///   Set the positive block length in fiscal periods to cover the common
+///   verified base-to-target depth. Each group needs consecutive matched
+///   origins spanning at least two such blocks to support elimination.
+///
+/// # Returns
+///
+/// One [`crate::ConfidenceGroup`] per series in forecast summary order.
+/// Inspect `tests` in elimination order. A group with insufficient support
+/// has an `unavailable` reason and empty tests and retained names. Retention
+/// indicates the test could not distinguish the surviving models at this level.
+/// See [`crate::evaluate_forecasts()`] for a short-history example.
 ///
 /// # Errors
 ///

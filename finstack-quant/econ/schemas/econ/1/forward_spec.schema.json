@@ -285,7 +285,7 @@
       "type": "integer"
     },
     "delays": {
-      "description": "Distinct nonnegative waiting periods before entry. Use `[0]` for immediate entry.",
+      "description": "Nonempty list of distinct waiting periods before entry. Use `[0]` for immediate entry.\nDelay `d` starts with the return ending at decision period plus `d + 1`.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -300,21 +300,21 @@
       "type": "integer"
     },
     "names": {
-      "description": "Unique nonempty characteristic names in signal column order.",
+      "description": "One nonblank name per characteristic column, unique after trimming. Supply at least one\nand reserve `intercept` for regression use.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "returns": {
-      "description": "One-period realized returns with publication dates.",
+      "description": "Realized one-period returns keyed by entity, period and publication date. Each key must\nbe unique. The latest vintage visible at `as_of` replaces earlier values even if\nmissing.",
       "items": {
         "$ref": "#/$defs/ReturnRelease"
       },
       "type": "array"
     },
     "signals": {
-      "description": "Decision snapshots, possibly including multiple vintages at different availability dates.",
+      "description": "At least one decision snapshot. For each entity and decision period, use distinct\navailability periods for revisions. The last snapshot visible at the decision determines\nmembership and all predictor cells.",
       "items": {
         "$ref": "#/$defs/SignalRelease"
       },

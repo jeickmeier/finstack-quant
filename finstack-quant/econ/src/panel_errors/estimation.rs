@@ -1,3 +1,11 @@
+//! Estimate pooled or within slopes and account for dependence across
+//! entities.
+//!
+//! A feasible AR correction changes the pooled estimating equation before
+//! covariance estimation. Driscoll–Kraay aggregates influences by actual date.
+//! Pairwise and casewise corrections differ in which dates contribute to
+//! residual moments while retaining all fitted rows in the sandwich.
+
 use crate::{HacKernel, PanelIndex, PanelSummary, panel, series::correlogram};
 use finstack_quant_core::{
     Error, Result,
@@ -12,12 +20,18 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Contemporaneous or serial covariance for a panel estimator.
+///
+/// Driscoll–Kraay needs at least two distinct retained dates. Pairwise
+/// estimation needs two shared dates per pair. Casewise estimation needs
+/// at least two dates on which all retained entities appear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PanelCovariance {
     /// Unscaled HAC of date sums of coefficient influences.
     DriscollKraay {
-        /// HAC bandwidth below the date count. Positive b sets scale b + 1.
+        /// Integer lag bandwidth b below the distinct retained date count.
+        /// Zero uses contemporaneous date sums alone. Positive b sets scale b
+        /// + 1.
         bandwidth: usize,
         /// Quadratic spectral includes all pairs at positive bandwidth. Other windows stop at b.
         kernel: HacKernel,
@@ -29,10 +43,14 @@ pub enum PanelCovariance {
 }
 
 /// Optional single feasible Prais–Winsten transformation of a pooled equation.
+///
+/// Each estimated AR coefficient requires nonzero variation in lagged
+/// residuals on adjacent dates and must have absolute value below one. A
+/// calendar gap restarts the stationary scaling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelAr {
-    /// Leave observations unwhitened.
+    /// Leave the equation unwhitened, as required for within estimation.
     None,
     /// Pool lag products over all units for one AR coefficient.
     Common,
@@ -41,14 +59,21 @@ pub enum PanelAr {
 }
 
 /// Finite panel data and choices for slope and covariance estimation.
+///
+/// With `within` enabled, set `intercept` to false and `ar` to `None`.
+/// Otherwise set `panel.time_effects` to false. At least two entities must
+/// remain after any singleton pruning.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelErrorsSpec {
-    /// Flat row-major predictors, excluding any constant.
+    /// Finite predictors as a flat `y.len() × names.len()` row-major matrix,
+    /// excluding the constant. Supply at least one column if `intercept` is
+    /// false.
     pub x: Vec<f64>,
-    /// Outcomes in input row order.
+    /// One finite outcome per predictor row in consistent response units.
     pub y: Vec<f64>,
-    /// Distinct slope labels in column order.
+    /// Nonblank slope labels in predictor order, unique after trimming and
+    /// excluding `intercept`.
     pub names: Vec<String>,
     /// Unique unit and date keys. Time effects require within estimation.
     pub panel: PanelIndex,
@@ -70,15 +95,15 @@ pub struct PanelErrorsFit {
     pub names: Vec<String>,
     /// Estimated coefficients in response units per predictor unit.
     pub coefficients: Vec<f64>,
-    /// Sampling covariance, without degrees-of-freedom scaling.
+    /// Square sampling covariance in `names` order, without degrees-of-freedom scaling.
     pub covariance: Vec<Vec<f64>>,
     /// Square roots of the diagonal covariance entries.
     pub std_errors: Vec<f64>,
     /// Final transformed residuals in retained row order.
     pub residuals: Vec<f64>,
-    /// Retained zero-based source indices.
+    /// Zero-based retained input indices in original order, aligned with residuals.
     pub rows: Vec<usize>,
-    /// Effect rank, projection convergence and singleton exclusions for within fits.
+    /// Rank, projection convergence and exclusions for within fits, absent for pooled fits.
     pub absorption: Option<PanelSummary>,
     /// Sorted unit codes for pair counts, AR estimates and overlap axes.
     pub entities: Vec<i32>,
@@ -88,7 +113,7 @@ pub struct PanelErrorsFit {
     pub rho: Vec<f64>,
     /// Counts of exact date pairs at lags zero through the reported bandwidth only, otherwise empty.
     pub lag_counts: Vec<usize>,
-    /// Dates used to estimate each residual cross moment, empty for HAC.
+    /// Shared date counts by entity pair in `entities` order on both axes, empty for HAC.
     pub overlap: Vec<Vec<usize>>,
 }
 
@@ -176,13 +201,56 @@ pub(super) fn columns(
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned outcome, row-major predictors and panel keys, effect
-///   treatment, optional AR correction and dependence model.
+/// * `spec` - [`crate::PanelErrorsSpec`] aligns each finite outcome with one
+///   flat row-major predictor row and a unique entity–period key. Supply levels
+///   without an intercept column. For within estimation disable both the
+///   explicit intercept and AR correction. For pooled estimation disable time
+///   effects. Select the dependence model according to the available date
+///   overlap and retain at least two entities.
+///
+/// # Returns
+///
+/// Coefficients with sampling covariance, transformed residuals and input row
+/// indices. For Driscoll–Kraay inspect `lag_counts` for exact date spacing.
+/// For the panel corrections inspect `overlap` for the number of dates behind
+/// each moment.
 ///
 /// # Errors
 ///
 /// Rejects inconsistent keys, unidentified designs, unsupported lag estimates,
-/// fewer than two shared dates per panel moment or indefinite covariance.
+/// nonstationary AR estimates, insufficient date support for the selected
+/// covariance or an indefinite covariance matrix.
+///
+/// # References
+///
+/// - Driscoll and Kraay (1998). [Consistent Covariance Matrix Estimation with
+///   Spatially Dependent Panel Data](https://doi.org/10.1162/003465398557825).
+///   The HAC option uses date sums of coefficient influences.
+/// - Beck and Katz (1995). [What To Do (and Not to Do) with Time-Series
+///   Cross-Section Data](https://doi.org/10.2307/2082979). The panel-corrected
+///   options expose pairwise and complete-date overlap separately.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{PanelAr, PanelCovariance, PanelErrorsSpec, PanelIndex, panel_errors};
+///
+/// let fit = panel_errors(&PanelErrorsSpec {
+///     names: vec!["sales".into()],
+///     x: vec![1., 2., 4., 3., 4., 1.],
+///     y: vec![2., 3., 3., 2., 5., 1.],
+///     panel: PanelIndex {
+///         entities: vec![1, 1, 1, 2, 2, 2],
+///         periods: vec![1, 2, 3, 1, 2, 4],
+///         time_effects: false,
+///     },
+///     intercept: true, within: false, ar: PanelAr::None,
+///     covariance: PanelCovariance::Casewise,
+/// })?;
+/// assert_eq!(fit.overlap[0][1], 2);
+/// assert_eq!(fit.rows, [0, 1, 2, 3, 4, 5]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn panel_errors(spec: &PanelErrorsSpec) -> Result<PanelErrorsFit> {
     if (spec.within && (spec.intercept || spec.ar != PanelAr::None))
         || (!spec.within && spec.panel.time_effects)

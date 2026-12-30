@@ -1,3 +1,5 @@
+//! Distributed lag checks compare deterministic specifications and the correspondence
+//! between level and error correction predictions.
 //! R references and hand checks in golden/distributed.md.
 
 use finstack_quant_econ::{

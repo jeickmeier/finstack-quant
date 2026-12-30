@@ -1,4 +1,9 @@
 //! Unit-variance symmetric densities and moments for the recursion and prediction.
+//!
+//! The same scaling must apply to the likelihood, simulated innovations and
+//! power moments. For log variance, distinguish a divergent exponential
+//! moment from a finite one that needs simulation.
+
 use super::VarianceLaw;
 use crate::ensure_finite_computation;
 use finstack_quant_core::{

@@ -1,4 +1,7 @@
 //! External instrument identification and Fieller inversion conditional on the lag polynomial.
+//! Normalize the instrument covariance direction at the target response.
+//! Confidence sets are ratios per unit impact even though the impulse
+//! paths themselves use standard-deviation shocks.
 //! See Montiel Olea, Stock and Watson (2021), section 4.
 
 use super::{

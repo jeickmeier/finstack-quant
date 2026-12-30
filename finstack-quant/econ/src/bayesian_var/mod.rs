@@ -1,4 +1,9 @@
 //! Bayesian VAR priors, posterior simulation and identification.
+//!
+//! The law module constructs the training update, fit selects any calibrated
+//! prior, and simulation generates parameter and predictive draws. Compare
+//! [`crate::bvar()`] for holdout scoring and [`crate::tvp_var()`] for drifting
+//! parameters. These models condition on different objects at the forecast origin.
 mod fit;
 mod law;
 mod model;

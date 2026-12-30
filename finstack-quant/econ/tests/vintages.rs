@@ -1,3 +1,5 @@
+//! Vintage bridge tests check quarterly growth against first releases and restrict
+//! interpolation to visible data.
 //! Fixed controls from golden/vintage_bridge.R and factors/tests.rs.
 use finstack_quant_econ::{
     AccuracySpec, FactorRelease, GroupedNewsSpec, VintageBridgeSpec, forecast_accuracy,

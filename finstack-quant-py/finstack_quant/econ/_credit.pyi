@@ -1,4 +1,11 @@
-"""Survival analysis, competing exits and ordered grade transitions."""
+"""Survival analysis, competing exits and ordered grade transitions.
+
+>>> import json
+>>> from finstack_quant import econ
+>>> sample = json.loads(econ.schema.get("survival_spec.schema.json"))["examples"][0]
+>>> econ.survival(sample)["at_risk"]
+[6, 3]
+"""
 
 from __future__ import annotations
 
@@ -27,22 +34,35 @@ def competing_risks(spec: CompetingRisksSpec) -> CompetingRisksFit:
     Parameters
     ----------
     spec : CompetingRisksSpec
-        At-risk observations, outcome causes and predictors available at the start of each period. Keep
-        borrower and facility histories separate.
+        Supply a survival sample with one finite x row per quarter in names order, known before the
+        quarter. Set duration to include log age in quarters. Use nonnegative ridge on the raw slopes
+        (zero disables shrinkage). For fixed-term facilities, set positive maturity_age in quarters and
+        include maturity and at least one other cause. Omit maturity_age to estimate every exit.
 
     Returns
     -------
     CompetingRisksFit
-        Multinomial hazard coefficients and estimation diagnostics relative to continued exposure.
+        Log odds relative to continued exposure. Rows follow cause order, excluding deterministic
+        maturity. Each row lists the intercept, named slopes and optional log-age slope. Counts start
+        with continued exposure and include all causes.
 
     Raises
     ------
     TypeError
         The specification is not a dictionary or cannot be serialized.
     ValueError
-        Required fields, sample dimensions or numerical settings are invalid.
+        Histories violate release or term rules, predictors do not match names, training lacks a
+        reference outcome or fitted cause, or unpenalized outcomes are separated.
     RuntimeError
-        The calculation fails a numerical or convergence check.
+        The hazard optimizer fails to converge or fitted scores exceed finite range.
+
+    Sources
+    -------
+    - Heyard et al. (2019). Dynamic clinical prediction models for discrete time-to-event data
+      with competing risks.
+      https://doi.org/10.1002/bimj.201700259
+
+    docs/REFERENCES.md#econometrics
 
     Examples
     --------
@@ -50,8 +70,8 @@ def competing_risks(spec: CompetingRisksSpec) -> CompetingRisksFit:
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("competing_risks_spec.schema.json"))["examples"][0]
     >>> result = econ.competing_risks(spec)
-    >>> bool(result)
-    True
+    >>> result["counts"]
+    [5, 2, 2]
     """
     ...
 
@@ -61,21 +81,34 @@ def evaluate_migration(spec: EvaluateMigrationSpec) -> EvaluateMigrationFit:
     Parameters
     ----------
     spec : EvaluateMigrationSpec
-        Grade distributions, observed transitions and issuer identifiers on the same ordered rating scale.
+        Supply 2 to 32 performing grades, best first, and one forecast per issuer and origin quarter.
+        Use zero-based start and end indices and probabilities summing to one with default last. Set a
+        positive horizon in quarters. Supply end and available together, with release at or after
+        origin + horizon. Only outcomes released by as_of enter scores.
 
     Returns
     -------
     EvaluateMigrationFit
-        Transition counts, probabilistic scores and calibration diagnostics.
+        Observed and expected counts by starting and ending grade, scored row indices, Brier loss with
+        issuer-clustered uncertainty, log loss in nats and downgrade AUC. A zero probability on a
+        realized grade increments impossible and leaves log_loss as None. AUC requires both classes.
 
     Raises
     ------
     TypeError
         The specification is not a dictionary or cannot be serialized.
     ValueError
-        Required fields, sample dimensions or numerical settings are invalid.
+        Grade histories conflict, a decision repeats, a release precedes maturity or the probability
+        vector is invalid.
     RuntimeError
-        The calculation fails a numerical or convergence check.
+        Losses or clustered uncertainty cannot be represented.
+
+    Sources
+    -------
+    - Brier (1950). Verification of Forecasts Expressed in Terms of Probability.
+      https://journals.ametsoc.org/view/journals/mwre/78/1/1520-0493_1950_078_0001_vofeit_2_0_co_2.xml
+
+    docs/REFERENCES.md#econometrics
 
     Examples
     --------
@@ -83,8 +116,8 @@ def evaluate_migration(spec: EvaluateMigrationSpec) -> EvaluateMigrationFit:
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("evaluate_migration_spec.schema.json"))["examples"][0]
     >>> result = econ.evaluate_migration(spec)
-    >>> bool(result)
-    True
+    >>> result["grades"], result["scored_rows"]
+    (['A', 'B', 'default'], [0, 1, 2])
     """
     ...
 
@@ -94,22 +127,37 @@ def evaluate_survival(spec: EvaluateSurvivalSpec) -> EvaluateSurvivalFit:
     Parameters
     ----------
     spec : EvaluateSurvivalSpec
-        Dated probability forecasts and follow-up through the scoring cutoff with issuer identifiers for
-        repeated observations.
+        Supply one probability in [0, 1] per issuer or facility and origin, a positive horizon in
+        quarters and a common cause. Borrowers allow only default and omit facility. Supply
+        trained_through no later than origin and observed quarters to first exit, censoring or
+        horizon. Report available at or after origin + observed. Both origin + horizon and available
+        must be at most as_of to score, even for early exits. Keep censored rows and consistent
+        first-exit dates and causes across mature origins.
 
     Returns
     -------
     EvaluateSurvivalFit
-        Horizon-specific calibration and discrimination with censoring and support diagnostics.
+        Horizon-specific calibration and discrimination with censoring and support diagnostics. Exits
+        precede censoring at a tied close. Without censoring support through the horizon, incidence,
+        Brier score and AUC are absent. AUC also requires cases and controls.
 
     Raises
     ------
     TypeError
         The specification is not a dictionary or cannot be serialized.
     ValueError
-        Required fields, sample dimensions or numerical settings are invalid.
+        A probability or follow-up length is out of range, an entity and origin repeat, training uses
+        future data, release precedes follow-up or first exits conflict.
     RuntimeError
-        The calculation fails a numerical or convergence check.
+        The forecast mean or censoring-adjusted scores overflow.
+
+    Sources
+    -------
+    - Van Geloven et al. (2022). Validation of prediction models in the presence of competing
+      risks: a guide through modern methods.
+      https://doi.org/10.1136/bmj-2021-069249
+
+    docs/REFERENCES.md#econometrics
 
     Examples
     --------
@@ -117,8 +165,8 @@ def evaluate_survival(spec: EvaluateSurvivalSpec) -> EvaluateSurvivalFit:
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("evaluate_survival_spec.schema.json"))["examples"][0]
     >>> result = econ.evaluate_survival(spec)
-    >>> bool(result)
-    True
+    >>> result["count"], result["censored"], result["pending"]
+    (6, 1, 0)
     """
     ...
 
@@ -130,8 +178,9 @@ def facility_path(spec: FacilityPathSpec) -> FacilityPathFit:
     spec : FacilityPathSpec
         Match the borrower issuer and loan owner. Supply the loan's first risk quarter
         as an integer ordinal, one-based age at the first projection and contractual
-        term in quarters. Align the forecast origin, horizon and scenario of the two
-        paths. The borrower path has default alone. Fit refinancing then prepayment on
+        term in quarters. Set entry to borrower as_of + 2 - start and at most maturity_age.
+        Align the origin, horizon and scenario of both paths. The borrower path has
+        default alone. Fit refinancing and prepayment in that order on
         open pre-maturity quarters conditional on borrower survival. Probabilities are
         fractions. The caller verifies that the loan was open at the start.
 
@@ -148,6 +197,14 @@ def facility_path(spec: FacilityPathSpec) -> FacilityPathFit:
         The specification is not a serializable dictionary.
     ValueError
         Keys, dates, ages, cause order, dimensions or probabilities are inconsistent.
+
+    Sources
+    -------
+    - Underlying survival model from Heyard et al. (2019). Dynamic clinical prediction models for
+      discrete time-to-event data with competing risks.
+      https://doi.org/10.1002/bimj.201700259
+
+    docs/REFERENCES.md#econometrics
 
     Examples
     --------
@@ -168,22 +225,34 @@ def migration(spec: MigrationSpec) -> MigrationFit:
     Parameters
     ----------
     spec : MigrationSpec
-        Borrower observations, surviving grades ordered best to worst, starting grades, predictors and
-        training cutoff.
+        List 2 to 32 performing grades from best to worst. Supply one row per issuer and origin quarter
+        with zero-based start and finite x in names order. The starting grade enters automatically. Pair
+        the next grade end (default follows the last grade) with available at or after origin + 1, or
+        omit both. Only survivors released by as_of enter estimation. Set nonnegative ridge on
+        standardized slopes, zero for no penalty.
 
     Returns
     -------
     MigrationFit
-        Ordered probit slopes, grade thresholds and estimation evidence.
+        Ordered probit slopes in original units, starting grade first, increasing cutpoints, zero-based
+        training indices and counts of excluded defaults and pending outcomes.
 
     Raises
     ------
     TypeError
         The specification is not a dictionary or cannot be serialized.
     ValueError
-        Required fields, sample dimensions or numerical settings are invalid.
+        Borrower histories conflict, predictors are incomplete, an ending grade lacks surviving
+        observations or the design lacks support.
     RuntimeError
-        The calculation fails a numerical or convergence check.
+        The probit optimizer fails to converge or scores lose precision in the original units.
+
+    Sources
+    -------
+    - Nickell, Perraudin and Varotto (2001). Stability of ratings transitions.
+      https://www.bankofengland.co.uk/-/media/boe/files/working-paper/2001/stability-of-ratings-transitions.pdf
+
+    docs/REFERENCES.md#econometrics
 
     Examples
     --------
@@ -191,8 +260,8 @@ def migration(spec: MigrationSpec) -> MigrationFit:
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("migration_spec.schema.json"))["examples"][0]
     >>> result = econ.migration(spec)
-    >>> bool(result)
-    True
+    >>> result["training_rows"]
+    [0, 1, 2, 3, 4, 5, 6, 7]
     """
     ...
 
@@ -202,22 +271,33 @@ def predict_migration(spec: PredictMigrationSpec) -> PredictMigrationFit:
     Parameters
     ----------
     spec : PredictMigrationSpec
-        Fitted grade model and future paths with matching borrower population and default probabilities in
-        decimal units.
+        Supply a migration fit and one finite x row per future quarter, in fitted names order and units.
+        Use a borrower default_risk path from predict_survival with matching as_of quarter, nonblank
+        scenario and horizon. Its only cause must be default. Use conditional hazards in [0, 1] shared
+        across performing grades.
 
     Returns
     -------
     PredictMigrationFit
-        Transition probabilities by horizon including default.
+        Cumulative transition matrices starting at one quarter. Rows index original grades, columns
+        index horizon grades and default is last on both axes and absorbing.
 
     Raises
     ------
     TypeError
         The specification is not a dictionary or cannot be serialized.
     ValueError
-        Required fields, sample dimensions or numerical settings are invalid.
+        The fit, labels, exposures or path dimensions disagree, or survival is inconsistent with the
+        default hazards.
     RuntimeError
-        The calculation fails a numerical or convergence check.
+        Projection loses probability mass or a grade score exceeds finite range.
+
+    Sources
+    -------
+    - Nickell, Perraudin and Varotto (2001). Stability of ratings transitions.
+      https://www.bankofengland.co.uk/-/media/boe/files/working-paper/2001/stability-of-ratings-transitions.pdf
+
+    docs/REFERENCES.md#econometrics
 
     Examples
     --------
@@ -225,8 +305,8 @@ def predict_migration(spec: PredictMigrationSpec) -> PredictMigrationFit:
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("predict_migration_spec.schema.json"))["examples"][0]
     >>> result = econ.predict_migration(spec)
-    >>> bool(result)
-    True
+    >>> result["transitions"][0][-1]
+    [0.0, 0.0, 1.0]
     """
     ...
 
@@ -236,21 +316,35 @@ def predict_survival(spec: PredictSurvivalSpec) -> PredictSurvivalFit:
     Parameters
     ----------
     spec : PredictSurvivalSpec
-        A fitted hazard model and ordered scenario predictors in training units for each projection period.
+        Supply a competing_risks fit, a nonblank scenario and one-based entry age in quarters no later
+        than any fixed maturity. Repeat the fitted names and provide one finite x row per future quarter
+        in those units and order. Omit the intercept and log age from x. Use empty rows if there are no
+        named predictors.
 
     Returns
     -------
     PredictSurvivalFit
-        Conditional exit probabilities, survival and cumulative incidence for each cause.
+        Conditional hazards, survival and cumulative incidence as fractions in fitted cause order,
+        starting at step one. At fixed maturity, remaining exposure pays off. Later hazards and survival
+        are zero.
 
     Raises
     ------
     TypeError
         The specification is not a dictionary or cannot be serialized.
     ValueError
-        Required fields, sample dimensions or numerical settings are invalid.
+        The fitted counts or coefficients are invalid, the scenario is blank, the opening age is invalid
+        or the predictor path is empty, nonfinite or misaligned.
     RuntimeError
-        The calculation fails a numerical or convergence check.
+        A projected logit score exceeds finite range.
+
+    Sources
+    -------
+    - Heyard et al. (2019). Dynamic clinical prediction models for discrete time-to-event data
+      with competing risks.
+      https://doi.org/10.1002/bimj.201700259
+
+    docs/REFERENCES.md#econometrics
 
     Examples
     --------
@@ -258,8 +352,8 @@ def predict_survival(spec: PredictSurvivalSpec) -> PredictSurvivalFit:
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("predict_survival_spec.schema.json"))["examples"][0]
     >>> result = econ.predict_survival(spec)
-    >>> bool(result)
-    True
+    >>> result["population"], result["causes"]
+    ('borrower', ['default'])
     """
     ...
 
@@ -269,22 +363,34 @@ def survival(spec: SurvivalSpec) -> SurvivalFit:
     Parameters
     ----------
     spec : SurvivalSpec
-        Dated risk histories with observed exit causes and censoring. Use one time grid and one risk
-        population.
+        Use population borrower with default alone, or facility with distinct causes from default,
+        maturity, refinancing and prepayment. Supply one history per issuer (and loan ID for
+        facilities), one-based entry age and consecutive quarter ordinals through first exit. Set x to
+        [], known before period and available at or after period. Training stops before the first
+        outcome released after as_of. A final observed non-exit counts as censored.
 
     Returns
     -------
     SurvivalFit
-        Risk counts, survival and cause-specific cumulative probabilities by period.
+        Risk and censoring counts by age, conditional hazards, survival and cumulative incidence in
+        cause order. Probabilities condition on survival to the earliest observed age. Histories with no
+        released first quarter count as pending.
 
     Raises
     ------
     TypeError
         The specification is not a dictionary or cannot be serialized.
     ValueError
-        Required fields, sample dimensions or numerical settings are invalid.
-    RuntimeError
-        The calculation fails a numerical or convergence check.
+        An entity repeats, ages are disconnected, timing or causes are invalid, observations continue
+        after exit or no quarter is resolved by the cutoff.
+
+    Sources
+    -------
+    - Aalen and Johansen (1978). An Empirical Transition Matrix for Non-Homogeneous Markov Chains
+      Based on Censored Observations.
+      https://www.math.ku.dk/bibliotek/arkivet/preprints-fra-ims/1977/preprint_1977_-_no_6_aalen__odd__johansen__s_ren_-_an_empirical_transition_matrix_for_non-homogeneous---.pdf
+
+    docs/REFERENCES.md#econometrics
 
     Examples
     --------
@@ -292,7 +398,7 @@ def survival(spec: SurvivalSpec) -> SurvivalFit:
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("survival_spec.schema.json"))["examples"][0]
     >>> result = econ.survival(spec)
-    >>> bool(result)
-    True
+    >>> result["at_risk"], result["censored"]
+    ([6, 3], [1, 1])
     """
     ...

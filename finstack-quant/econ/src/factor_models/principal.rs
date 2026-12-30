@@ -1,4 +1,8 @@
 //! Principal components within disjoint blocks, followed by joint score dynamics.
+//!
+//! Block membership determines the support of each loading column. A single
+//! VAR can then link the retained scores across blocks. Undo centering and
+//! scaling when mapping predictions to the panel.
 use super::{FactorRank, rank::invalid, select_rank};
 use crate::{
     PcaSpec, VarFit, VarSpec, check_finite, check_names, check_work, check_workspace,
@@ -24,7 +28,8 @@ use serde::{Deserialize, Serialize};
 pub struct FactorBlock {
     /// Distinct zero-based columns. The blocks must partition the input.
     pub columns: Vec<usize>,
-    /// Positive upper bound on retained factors.
+    /// Positive upper bound on retained factors, at most the smaller of the
+    /// block width and the number of dates minus one.
     pub cap: usize,
     /// Rule for choosing the number of factors in this block.
     pub method: FactorRank,
@@ -34,7 +39,7 @@ pub struct FactorBlock {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorResampling {
-    /// Seed for PCG64 stream zero.
+    /// PCG64 seed for reproducing the sequence of sampled block starts.
     pub seed: u32,
     /// Number of complete future paths, at least two.
     pub draws: usize,
@@ -46,7 +51,8 @@ pub struct FactorResampling {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorForecast {
-    /// Number of preceding score vectors in each equation.
+    /// Positive number of previous score vectors per equation. These initial
+    /// dates condition the VAR and leave the forecast origin unchanged.
     pub lags: usize,
     /// Positive forecast horizon in sample periods.
     pub horizon: usize,
@@ -102,7 +108,7 @@ pub struct StaticFactorFit {
     pub spectra: Vec<Vec<f64>>,
     /// Retained singular values grouped by block.
     pub singular_values: Vec<f64>,
-    /// Original-unit column means.
+    /// One training mean per series in its original units.
     pub means: Vec<f64>,
     /// Training sample standard deviations, or one when unscaled.
     pub scales: Vec<f64>,
@@ -110,11 +116,11 @@ pub struct StaticFactorFit {
     pub loadings: Vec<Vec<f64>>,
     /// Transformed projections by observation and retained factor.
     pub scores: Vec<Vec<f64>>,
-    /// Reconstructed observations including training means.
+    /// Reconstructed observations by date then series, including training means.
     pub common: Vec<Vec<f64>>,
-    /// Observations less reconstructed values.
+    /// Original observations less reconstructed levels by date then series.
     pub residuals: Vec<Vec<f64>>,
-    /// Joint forecasts when requested.
+    /// Joint score dynamics and panel predictions, absent when `forecast` was omitted.
     pub prediction: Option<FactorPrediction>,
 }
 
@@ -134,13 +140,50 @@ fn project(center: TwoPartCenter, loading: &[f64], score: &[f64], error: f64) ->
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete panel, training transformations, partition, rank
-///   criteria and optional VAR order, horizon and interval settings.
+/// * `spec` - [`crate::StaticFactorSpec`] supplies at least two complete chronological
+///   rows with one finite column per named series. Partition every zero-based column
+///   into exactly one block and choose a rank rule and cap for each. Optional
+///   standardization uses sample deviations before PCA. Omit `forecast` for
+///   decomposition alone or supply a joint score VAR and interval controls.
+///
+/// # Returns
+///
+/// Block ranks and score columns in block order, with loadings and
+/// reconstructed levels restored to the original series order. The optional
+/// prediction projects joint score dynamics back to panel units.
 ///
 /// # Errors
 ///
 /// Rejects missing or duplicate columns, unresolved rank, a cut through
 /// tied axes, deficient dynamics, unsupported bootstrap sizes and overflow.
+///
+/// # References
+///
+/// Bai and Ng (2002), [Determining the Number of Factors in Approximate Factor Models](https://doi.org/10.1111/1468-0262.00273),
+/// provide the information criteria. This implementation applies the chosen
+/// criterion separately within each declared block.
+///
+/// # Examples
+///
+/// Keep one common axis for a pair of proportional series.
+///
+/// ```
+/// use finstack_quant_econ::{FactorBlock, FactorRank, StaticFactorSpec, static_factors};
+///
+/// let fit = static_factors(&StaticFactorSpec {
+///     x: vec![vec![-1., -2.], vec![0., 0.], vec![1., 2.]],
+///     names: vec!["a".into(), "b".into()],
+///     standardize: false,
+///     blocks: vec![FactorBlock {
+///         columns: vec![0, 1], cap: 1, method: FactorRank::Fixed { rank: 1 },
+///     }],
+///     forecast: None,
+/// })?;
+/// assert_eq!(fit.block_ranks, [1]);
+/// assert_eq!(fit.common.len(), 3);
+/// assert!(fit.prediction.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn static_factors(spec: &StaticFactorSpec) -> Result<StaticFactorFit> {
     let n = spec.x.len();
     let p = spec.names.len();

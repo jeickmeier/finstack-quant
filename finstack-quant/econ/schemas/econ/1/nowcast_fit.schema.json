@@ -13,7 +13,7 @@
           "type": "array"
         },
         "indicator": {
-          "description": "Monthly series supplying the predictor.",
+          "description": "Monthly series whose visible positions define the matched predictor.",
           "type": "string"
         },
         "lag": {
@@ -34,7 +34,7 @@
           "type": "array"
         },
         "reason": {
-          "description": "Explanation of an unavailable estimate.",
+          "description": "Explanation of an unavailable estimate, absent for an eligible bridge equation.",
           "type": [
             "string",
             "null"
@@ -91,10 +91,10 @@
     },
     "BridgeEstimate": {
       "additionalProperties": false,
-      "description": "A released component or the median of its eligible bridge equations.",
+      "description": "One target in the pending block, with its source or estimation diagnostics.",
       "properties": {
         "equations": {
-          "description": "Individual bridge results, empty when the outcome is known.",
+          "description": "Individual bridge results, empty for released outcomes and factor fits.",
           "items": {
             "$ref": "#/$defs/BridgeEquation"
           },
@@ -108,7 +108,7 @@
           ]
         },
         "period": {
-          "description": "Target quarter ordinal.",
+          "description": "Fiscal quarter ordinal shared by the target and its mapped indicators.",
           "format": "int32",
           "type": "integer"
         },
@@ -142,7 +142,7 @@
           ]
         },
         "value": {
-          "description": "Latest visible outcome or median estimate in quarterly series units.",
+          "description": "Latest visible outcome, median eligible bridge estimate or joint factor\nestimate in quarterly units. Absent if no bridge can supply a value.",
           "format": "double",
           "type": [
             "number",
@@ -210,7 +210,7 @@
     },
     "DynamicFactorFit": {
       "additionalProperties": false,
-      "description": "Estimated AR(1) factors and loadings from one information vintage.",
+      "description": "Estimated AR(1) factors and loadings from one information vintage.\n\nUse `source_ids` to distinguish released observations from missing cells.\nBoth state paths use parameters fitted across the selected vintage.\nOnly the smoothed path also conditions earlier states on later measurements.",
       "properties": {
         "filtered": {
           "description": "Month by factor, conditioned on measurements through that month at\nthis vintage's parameters. Refit by vintage for historical decisions.",
@@ -593,7 +593,7 @@
       "type": "array"
     },
     "covariance": {
-      "description": "Row-major joint sample covariance in products of series units, conditional\non each current contributing equation's month positions and target lag.\nKnown components have zero variance. Absent for inadequate aligned history.",
+      "description": "Row-major joint sample covariance in products of series units, conditional\non each current contributing equation's month positions and target lag.\nKnown components have zero variance. Absent if a mean is unavailable,\nfewer than `min_errors` blocks qualify, or a comparable historical\nrefit fails numerically or exceeds its iteration budget.",
       "items": {
         "format": "double",
         "type": "number"

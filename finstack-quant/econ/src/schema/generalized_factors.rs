@@ -1,3 +1,6 @@
+//! Generalized factor example with two proportional series in their original units. A
+//! single common component supports the one-step forecast.
+
 pub(super) fn generalized_factors() -> crate::GeneralizedFactorsSpec {
     crate::GeneralizedFactorsSpec {
         names: vec!["a".into(), "b".into()],

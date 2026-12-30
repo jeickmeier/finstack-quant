@@ -1,4 +1,7 @@
 //! Validate each study before allocating its innovations or observable rows.
+//! A study fixes both axes before simulation. Shared validation happens once,
+//! then each indexed path produces a complete history before masking.
+
 use super::{
     GeneratorBatchFit, GeneratorBatchSpec, GeneratorDesign, GeneratorFit, GeneratorOutcome,
     GeneratorSource, GeneratorSpec, cross, factor, panel, time, vector,
@@ -234,14 +237,56 @@ fn seed_key(seed: &str) -> Result<u64> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Validated design, positive retained count, optional time burn-in,
-///   fixed standard-normal coordinates or a decimal seed and indexed stream,
-///   and optional retained-row availability. Random draws are consumed row by row.
+/// * `spec` - [`crate::GeneratorSpec`] selects the economic law, source of draws
+///   and observation schedule. Set `observations` to the positive retained
+///   row count. Cross sections and entity-major panels require zero burn-in.
+///   For fixed draws, provide one finite row of standard-normal coordinates
+///   per simulated row, including burn-in, in the design’s driver order.
+///   For seeded draws, supply a canonical decimal `u64` string such as
+///   `"42"` and a zero-based stream index. The optional boolean mask
+///   covers retained rows and output columns only. False hides a cell
+///   without changing its latent value or subsequent draws.
+///
+/// # Returns
+///
+/// A [`GeneratorFit`] with one row per retained observation. Selection,
+/// quarterly aggregation and the mask determine which cells are present.
+/// The returned innovation matrix still contains every burn-in draw.
+/// This call propagates a computation failure directly. Use
+/// [`crate::generate_batch()`] to keep a failure alongside other paths.
+///
+/// # References
+///
+/// O’Neill (2014), [PCG: A Family of Simple Fast Space-Efficient Statistically
+/// Good Algorithms for Random Number Generation](https://pcg-random.org/pdf/hmc-cs-2014-0905.pdf),
+/// for the generator family behind seeded draws. Fixed coordinates bypass
+/// the random stream.
 ///
 /// # Errors
 ///
 /// Rejects invalid designs, inconsistent axes, nonfinite paths, unsupported
 /// initial conditions and studies exceeding workspace or work limits.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{generate_sample, GeneratorDesign, GeneratorSource, GeneratorSpec};
+///
+/// let fit = generate_sample(&GeneratorSpec {
+///     design: GeneratorDesign::Hac { rho: 0.5 },
+///     observations: 2,
+///     burn_in: 1,
+///     source: GeneratorSource::Fixed {
+///         innovations: vec![vec![2.], vec![0.], vec![1.]],
+///     },
+///     mask: Some(vec![vec![false], vec![true]]),
+/// })?;
+/// assert_eq!(fit.names, ["error"]);
+/// assert_eq!(fit.innovations.len(), 3);
+/// assert_eq!(fit.values[0][0], None);
+/// assert!(fit.values[1][0].is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn generate_sample(spec: &GeneratorSpec) -> Result<GeneratorFit> {
     let study = Study::new(spec, Budget(1))?;
     match &spec.source {
@@ -268,14 +313,60 @@ pub fn generate_sample(spec: &GeneratorSpec) -> Result<GeneratorFit> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Seeded design with a starting stream, positive replication
-///   count and scheduling chunk size in 1..=replications. Resource bounds
-///   apply to all requested draws together, including burn-in and latent paths.
+/// * `spec` - [`crate::GeneratorBatchSpec`] reuses one [`crate::GeneratorSpec`] for
+///   every path. Its seeded source supplies the master seed and the first
+///   stream index. Request a positive number of consecutive indices ending
+///   at or below `u32::MAX`. Fixed draws cannot supply a batch. Set
+///   `chunk_size` between one and the replication count inclusive to
+///   control scheduling. Resource bounds apply to all paths together,
+///   including burn-in and latent histories, regardless of chunk size.
+///
+/// # Returns
+///
+/// A [`GeneratorBatchFit`] with exactly one outcome per requested stream,
+/// starting at the supplied replicate index. A computation failure during
+/// an individual simulation leaves `sample` absent and records its reason
+/// in `error`. Even if every path fails this way, the batch returns all
+/// outcomes. The `failed` count includes those paths.
+///
+/// # References
+///
+/// O’Neill (2014), [PCG: A Family of Simple Fast Space-Efficient Statistically
+/// Good Algorithms for Random Number Generation](https://pcg-random.org/pdf/hmc-cs-2014-0905.pdf),
+/// for the PCG family. Core maps replicate indices to streams so restarting
+/// a batch at a given index preserves the draws for that replicate.
 ///
 /// # Errors
 ///
 /// Rejects fixed draws, malformed shared settings, wrapping stream ranges,
 /// requests above the aggregate limits and invalid design parameters.
+/// Any error during shared setup aborts the request. During simulation
+/// only `Error::Computation` becomes a failed outcome. Other errors abort
+/// the entire batch without returning any previously completed chunks.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     generate_batch, GeneratorBatchSpec, GeneratorDesign, GeneratorSource, GeneratorSpec,
+/// };
+///
+/// let batch = generate_batch(&GeneratorBatchSpec {
+///     sample: GeneratorSpec {
+///         design: GeneratorDesign::Hac { rho: 0.25 },
+///         observations: 8,
+///         burn_in: 2,
+///         source: GeneratorSource::Seeded { seed: "42".into(), replicate: 7 },
+///         mask: None,
+///     },
+///     replications: 3,
+///     chunk_size: 2,
+/// })?;
+/// assert_eq!(batch.failed, 0);
+/// assert_eq!(batch.outcomes[0].replicate, 7);
+/// assert_eq!(batch.outcomes[2].replicate, 9);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn generate_batch(spec: &GeneratorBatchSpec) -> Result<GeneratorBatchFit> {
     let GeneratorSource::Seeded {
         seed,

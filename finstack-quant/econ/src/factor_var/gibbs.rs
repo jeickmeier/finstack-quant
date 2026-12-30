@@ -1,4 +1,8 @@
 //! Joint Gaussian trajectory sampler with an identified leading measurement block.
+//!
+//! Fix the leading measurement equations to identify latent coordinates
+//! across sweeps. Compute forecasts and shocks within each draw before
+//! averaging so nonlinear projections retain posterior variation.
 use super::{
     common::*,
     model::*,

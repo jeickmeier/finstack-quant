@@ -130,7 +130,7 @@
   ],
   "properties": {
     "cross": {
-      "description": "Optional row-major state by measurement covariance between shocks\ndriving the next transition and the current measurement.",
+      "description": "Optional row-major state by measurement covariance between shocks\ndriving the next transition and the current measurement. Omit for\nindependent process and measurement disturbances.",
       "items": {
         "format": "double",
         "type": "number"
@@ -147,7 +147,7 @@
       "type": "integer"
     },
     "regularization": {
-      "description": "Nonnegative variance added to each measurement diagonal.",
+      "description": "Finite, nonnegative variance added to each measurement diagonal in squared\nmeasurement units. Zero leaves the measurement covariance unchanged.",
       "format": "double",
       "type": "number"
     },

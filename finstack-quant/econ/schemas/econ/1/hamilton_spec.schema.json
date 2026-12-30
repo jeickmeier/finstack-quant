@@ -45,7 +45,7 @@
       ]
     },
     "y": {
-      "description": "Finite chronological level observations.",
+      "description": "Finite levels on a complete time grid, oldest first.",
       "items": {
         "format": "double",
         "type": "number"

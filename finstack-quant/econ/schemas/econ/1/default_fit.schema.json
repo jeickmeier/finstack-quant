@@ -5,7 +5,7 @@
       "description": "Averages across complete default windows at one relative date.",
       "properties": {
         "consumption": {
-          "description": "Consumption including any repayment-endowment shock.",
+          "description": "Mean consumption in goods including any repayment-endowment shock at this\nrelative date.",
           "format": "double",
           "type": "number"
         },
@@ -20,7 +20,7 @@
           "type": "integer"
         },
         "output": {
-          "description": "Realized output after default losses.",
+          "description": "Average output in goods after any losses at this relative date.",
           "format": "double",
           "type": "number"
         },
@@ -87,7 +87,7 @@
           ]
         },
         "periods": {
-          "description": "Retained dates after burn-in.",
+          "description": "Number of retained periods used as the denominator of the unconditional default\nrate.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -290,7 +290,7 @@
       "type": "array"
     },
     "income": {
-      "description": "Income levels labelling rows.",
+      "description": "Current income levels indexing borrower decisions, prices and exclusion values.",
       "items": {
         "format": "double",
         "type": "number"
@@ -388,7 +388,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional simulated moments and complete-window event profiles."
+      "description": "Retained-sample moments and complete event profiles. Absent when simulation was\nomitted."
     },
     "values": {
       "description": "Market access values before contemporaneous choices or shocks.",

@@ -1,4 +1,8 @@
 //! Conditional projection of a simultaneous release batch, at fixed parameters.
+//!
+//! A revision changes an existing cell. A new release expands the conditioned
+//! set. Treating the second group jointly keeps correlated releases from being
+//! credited according to their order in the input.
 
 use super::{
     DynamicFactorSpec, FactorNowcastSpec, Vintage,
@@ -135,13 +139,30 @@ pub(crate) fn quarter_updates(
 ///
 /// # Arguments
 ///
-/// * `spec` - One estimation grid, target month and series with a complete
-///   publication archive and strictly ordered inclusive cutoffs.
+/// * `spec` - [`crate::NewsSpec`] identifies a target series and reference month on one
+///   model grid. Supply the full archive including earlier versions, a
+///   `previous_cutoff` strictly before the current model cutoff and enough observations
+///   to fit both vintages. Both cutoffs are inclusive publication days since
+///   1970-01-01.
+///
+/// # Returns
+///
+/// Previous and current target levels and the signed effects of revisions,
+/// new observations and refitting in target units. Each changed cell has a
+/// surprise in its own units and an impact in target units. To aggregate
+/// these effects by source, use [`crate::grouped_news()`].
 ///
 /// # Errors
 ///
 /// Rejects invalid targets and vintage dates, insufficient data or failed
 /// convergence in either vintage and unreconciled numerical contributions.
+///
+/// # References
+///
+/// Bańbura and Modugno (2014), [Maximum likelihood estimation of factor models
+/// on datasets with arbitrary pattern of missing data](https://doi.org/10.1002/jae.2306),
+/// motivate the joint news projection. Revision effects are calculated first
+/// and the parameter refit is reported separately.
 pub fn news(spec: &NewsSpec) -> Result<NewsFit> {
     let model = &spec.nowcast.model;
     if spec.previous_cutoff >= model.cutoff {

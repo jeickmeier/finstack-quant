@@ -1,4 +1,8 @@
 //! Matching, timing and anticipation live here so every study uses the same rows.
+//!
+//! Convert calendar labels to horizons relative to the first forecast period.
+//! A column’s implementation date selects its news tenor. Keep the caller’s
+//! date order when stacking all outcomes back into the response matrix.
 use super::{kernel::*, types::*};
 use crate::{check_finite, check_names, check_work};
 use finstack_quant_core::{Result, math::elementary::powi};

@@ -42,7 +42,7 @@
       "type": "array"
     },
     "frequency": {
-      "description": "Supplied cycles per observation.",
+      "description": "Strictly increasing evaluation grid in cycles per observation.",
       "items": {
         "format": "double",
         "type": "number"

@@ -1,5 +1,9 @@
 //! Compose first-exit probabilities under the event order in the dated credit
 //! study. A facility can default only when the borrower defaults while it is open.
+//!
+//! Both projections use the same scenario and horizon. The nondefault loan
+//! hazards apply to borrowers who have survived that step, before the next
+//! quarter opens. The contractual term overrides voluntary exits at maturity.
 
 use super::{
     ExitCause, PredictSurvivalFit, RiskPopulation, SurvivalPoint, append, check_entity, invalid,
@@ -40,11 +44,11 @@ pub struct FacilityPathSpec {
 pub struct FacilityPathFit {
     /// Borrower key common to both inputs.
     pub issuer: String,
-    /// Individual loan spell identifier.
+    /// Identifier of the original loan spell, which ends on refinancing.
     pub facility: String,
     /// Origin quarter ordinal. Step one ends in the next quarter.
     pub as_of: i32,
-    /// Common scenario name.
+    /// Scenario label shared by the borrower and facility projections.
     pub scenario: String,
     /// Columns in default, maturity, refinancing and prepayment order.
     pub causes: Vec<ExitCause>,
@@ -107,14 +111,30 @@ fn validate_curve(path: &PredictSurvivalFit, causes: &[ExitCause]) -> Result<()>
 ///
 /// # Arguments
 ///
-/// * `spec` - Verified loan and issuer identities, first risk quarter, one-based
-///   entry and maturity ages, and two aligned quarterly paths in decimal
-///   probabilities. The second path must condition on borrower survival.
+/// * `spec` - Use [`crate::FacilityPathSpec`] for one open facility whose owner
+///   matches the borrower. Supply the first risk quarter and one-based ages at
+///   projection entry and maturity. Give two nonempty paths with the same calendar
+///   origin, scenario and length, all probabilities as fractions. The borrower path
+///   covers default alone. The facility path gives refinancing then prepayment
+///   probabilities conditional on borrower survival.
+///
+/// # Returns
+///
+/// One record per forecast step, with hazards and incidence ordered as
+/// default, maturity, refinancing and prepayment. Survival is the remaining
+/// probability of an open loan. After closure, hazards are zero and cumulative
+/// probabilities stay fixed.
 ///
 /// # Errors
 ///
 /// Rejects mismatched keys, dates, scenarios, ages, populations, cause order,
 /// horizons or incoherent hazard and cumulative probability records.
+///
+/// # References
+///
+/// See [`crate::predict_survival()`] for the discrete competing-risk model
+/// behind each input. Default precedence and deterministic term payoff
+/// are specific to this facility composition rule.
 pub fn facility_path(spec: &FacilityPathSpec) -> Result<FacilityPathFit> {
     use ExitCause::{Default, Maturity, Prepayment, Refinancing};
     let borrower = &spec.borrower;

@@ -1,4 +1,8 @@
 //! Generalized one-sided recovery and finite two-sided filters.
+//!
+//! One-sided recovery fills missing coordinates first. The two-sided filter
+//! then clips its summation to available rows, equivalent to padding with zero
+//! in centered coordinates.
 use super::spectral::{Filters, tolerance};
 use crate::ensure_finite_computation;
 use finstack_quant_core::{Error, Result, math::linalg::symmetric_eigen};
@@ -89,6 +93,22 @@ pub(super) struct Recovery {
 }
 
 impl Recovery {
+    /// Recover one-sided projections, refreshing weights when the observed mask changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `filters` - Full and band covariance sequences on the window's series axes.
+    /// * `x` - Transformed date-by-series observations, with absent entries masked.
+    /// * `rank` - Number of generalized directions, or all supported directions if absent.
+    /// * `horizon` - Future steps supported by the covariance sequence after lag stacking.
+    ///
+    /// # Returns
+    ///
+    /// Projections and a completed panel plus forecasts from the final score.
+    ///
+    /// # Errors
+    ///
+    /// Rejects empty information sets, unresolved precision or unsupported rank.
     pub fn estimate(
         filters: &Filters,
         x: &[Vec<Option<f64>>],
@@ -138,6 +158,20 @@ impl Recovery {
         })
     }
 
+    /// Apply a centered filter at a single date.
+    ///
+    /// # Arguments
+    ///
+    /// * `weights` - Odd-length matrix sequence with lag zero at the midpoint.
+    /// * `t` - Zero-based row within the completed estimation window.
+    ///
+    /// # Returns
+    ///
+    /// One contribution per series, using centered zero padding at both edges.
+    ///
+    /// # Errors
+    ///
+    /// Returns a computation error for nonfinite filtered values.
     pub fn filter(&self, weights: &[Matrix], t: usize) -> Result<Vector> {
         let b = weights.len() / 2;
         let mut y = Vector::zeros(self.filled[0].len());

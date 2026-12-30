@@ -1,4 +1,8 @@
 //! Unit conversion, centering and pooled covariance whitening.
+//!
+//! All methods use one pooled mean per series. The inverse Cholesky map
+//! acts on centered observations. Reversing that map restores the original
+//! response units for the impact matrix.
 use crate::{check_finite, check_names, check_workspace, scale::Standardized};
 use finstack_quant_core::{
     Error, Result,

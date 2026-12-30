@@ -2,7 +2,7 @@
   "$defs": {
     "PanelIndex": {
       "additionalProperties": false,
-      "description": "Aligned unit and date codes for an unweighted panel.",
+      "description": "Aligned unit and date codes for an unweighted panel.\n\nSupply keys in observation order. Absorption groups identical codes even\nif their rows are interleaved. No rows are inserted for missing dates.",
       "properties": {
         "entities": {
           "description": "Entity codes, one per input row. Codes may be nonconsecutive.",
@@ -152,7 +152,7 @@
       "type": "boolean"
     },
     "invariant": {
-      "description": "All and only the predictors constant within every unit.",
+      "description": "Names of all predictors constant over time within every unit. This set\ncan overlap `endogenous` in level models. Exclude the automatic\nintercept.",
       "items": {
         "type": "string"
       },
@@ -160,7 +160,7 @@
     },
     "method": {
       "$ref": "#/$defs/PanelIvMethod",
-      "description": "Identification assumptions and sample transformation."
+      "description": "Identification strategy determining the transformation and admissible instruments."
     },
     "names": {
       "description": "Unique labels in predictor order, including endogenous predictors.",
@@ -171,7 +171,7 @@
     },
     "panel": {
       "$ref": "#/$defs/PanelIndex",
-      "description": "Unique entity and period keys. No time effects are absorbed."
+      "description": "One unique entity–period key per outcome across at least two entities.\nSet `time_effects` to false."
     },
     "variance_ratio": {
       "description": "Unit-effect variance divided by idiosyncratic variance, finite and\nnonnegative. Omit for residual moments or first differences.",
@@ -182,7 +182,7 @@
       ]
     },
     "x": {
-      "description": "Flat row-major structural predictors, excluding the constant.",
+      "description": "Finite structural levels in a flat `y.len() × names.len()` row-major\nmatrix without a constant column. The transformation applies to all\npredictors.",
       "items": {
         "format": "double",
         "type": "number"
@@ -198,7 +198,7 @@
       "type": "array"
     },
     "z": {
-      "description": "Flat row-major excluded instruments, empty for Hausman–Taylor.",
+      "description": "Finite excluded instruments in a flat `y.len() × instruments.len()`\nrow-major matrix aligned with `x`. Empty for Hausman–Taylor.",
       "items": {
         "format": "double",
         "type": "number"

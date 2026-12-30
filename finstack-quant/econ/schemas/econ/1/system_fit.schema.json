@@ -1,7 +1,7 @@
 {
   "$defs": {
     "SystemMethod": {
-      "description": "Estimation procedure for an aligned equation system.",
+      "description": "Estimation procedure for an aligned equation system.\n\nChoose SUR for exogenous regressors with correlated equation errors.\nIterated SUR re-estimates the error weights. ThreeStage uses instruments\nfor endogenous regressors and does not accept SUR restrictions.",
       "oneOf": [
         {
           "const": "sur",
@@ -22,10 +22,10 @@
     },
     "SystemRestriction": {
       "additionalProperties": false,
-      "description": "A single linear equality imposed on the joint SUR solve.",
+      "description": "A single linear equality imposed on the joint SUR solve.\n\nSupply one weight per stacked coefficient, including zeros for terms\noutside this restriction. Equal coefficients across two equations use\nopposite unit weights and a zero target.",
       "properties": {
         "target": {
-          "description": "Required value of the linear combination.",
+          "description": "Finite right-hand side in the units of the weighted coefficient sum.",
           "format": "double",
           "type": "number"
         },
@@ -164,7 +164,7 @@
       "type": "array"
     },
     "equations": {
-      "description": "Equation labels in stacking order.",
+      "description": "Equation labels in coefficient-block order, also indexing residual rows.",
       "items": {
         "type": "string"
       },

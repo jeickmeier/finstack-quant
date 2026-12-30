@@ -97,11 +97,11 @@ def test_splice_drivers_appends_path_means_in_fit_order() -> None:
             "end": 11,
         }
     )
-    assert [(period, list(values)) for period, values in rows] == [
-        (8, [0.010, 0.047]),
-        (9, [0.009, 0.046]),
-        (10, [0.007, 0.045]),
-        (11, [0.004, 0.044]),
+    assert rows == [
+        [8, [0.010, 0.047]],
+        [9, [0.009, 0.046]],
+        [10, [0.007, 0.045]],
+        [11, [0.004, 0.044]],
     ]
     with pytest.raises(ValueError, match="end 13"):
         econ.splice_drivers({"names": ["output"], "path": _macro_path(), "end": 13})

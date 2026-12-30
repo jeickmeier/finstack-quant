@@ -1,4 +1,8 @@
 //! Global dynamic programming, sovereign credit and spectral collocation.
+//!
+//! [`crate::sovereign_default()`] jointly determines debt prices and borrowing
+//! choices. [`crate::collocation()`] instead accepts polynomial rewards and state
+//! transitions for a bounded scalar decision.
 
 mod borrower;
 mod collocation;

@@ -1,4 +1,6 @@
 //! CES unit costs and sparse inner clearing with safeguarded outer Broyden steps.
+//! An inner solve holds wages fixed. Only a candidate with a completed
+//! price and quantity solution can enter the wage iteration history.
 
 use super::{
     equilibrium::{Calibration, NetworkFit, NetworkIteration, NetworkSolver, NetworkSpec},

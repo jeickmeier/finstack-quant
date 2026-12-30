@@ -32,6 +32,11 @@ pub enum GmmWeighting {
 }
 
 /// Predictor and instrument layout for linear generalized method of moments.
+///
+/// For [`crate::gmm()`] the instrument labels cover the full design,
+/// including exogenous controls that instrument themselves. This differs
+/// from [`crate::IvSpec`], which names only excluded instruments in that
+/// field. In either case omit any implicit constant from the input labels.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GmmSpec {
@@ -53,7 +58,7 @@ pub struct GmmFit {
     pub names: Vec<String>,
     /// Moment order, including the leading constant when requested.
     pub instruments: Vec<String>,
-    /// Structural parameters in original units.
+    /// Structural coefficients in `names` order, expressed per original regressor unit.
     pub coefficients: Vec<f64>,
     /// Observed minus structural fitted outcomes in input row order.
     pub residuals: Vec<f64>,
@@ -69,11 +74,11 @@ pub struct GmmFit {
     pub weighting: GmmWeighting,
     /// Minimized weighted quadratic form in the mean moments, before multiplication by N.
     pub objective: f64,
-    /// N times the objective for an overidentified, two-step robust fit.
+    /// N times the objective, absent unless the two-step robust fit is overidentified.
     pub hansen_j: Option<f64>,
     /// Instrument count less parameter count, including any added constants on both sides.
     pub df: usize,
-    /// Upper tail of the asymptotic chi-square law with `df` degrees of freedom.
+    /// Asymptotic chi-square upper-tail probability with `df` degrees of freedom, absent without Hansen's test.
     pub p_value: Option<f64>,
     /// Reason Hansen's test is unavailable, absent when the test is reported.
     pub unavailable: Option<String>,
@@ -88,20 +93,59 @@ pub struct GmmFit {
 ///
 /// # Arguments
 ///
-/// * `x` - Finite, observation-major structural regressors. The width is
-///   `spec.names.len()`. Supply an empty slice for an intercept-only model.
-/// * `y` - Finite outcomes in the same row order, with more observations than moments.
-/// * `instruments` - Complete finite instrument matrix in observation-major
-///   order, with one column per instrument label. Include exogenous controls
-///   explicitly. An intercept is added separately if requested.
-/// * `spec` - Regressor and instrument labels, constant policy and moment weighting.
-///   The two label lists must each be unique but may share names.
+/// * `x` - Flattened finite structural design in observation-major order, one row per
+///   outcome and one column per `spec.names` entry. Include all exogenous controls.
+///   Supply an empty slice for an intercept-only equation.
+/// * `y` - Finite structural outcomes in common units from independent observations.
+///   Supply more rows than instruments, counting an added constant as an instrument.
+/// * `instruments` - Complete finite instrument design flattened by observation, with
+///   columns in `spec.instruments` order. Include every exogenous control used as an
+///   instrument. Provide at least as many instrument columns as regressor columns.
+///   Omit the automatic constant from both designs.
+/// * `spec` - Use [`crate::GmmSpec`] to name the columns and choose whether to
+///   prepend a constant to both matrices. Each label list must be unique, but a
+///   control can have the same name in both. Choose identity weighting in instrument
+///   units, two-stage least squares or two-step robust weighting for Hansen
+///   inference.
+///
+/// # Returns
+///
+/// Structural estimates and robust covariance in regressor order, plus
+/// the minimized objective in mean-moment units. Only overidentified
+/// two-step fits report Hansen's J and its probability. Unlike [`crate::iv()`],
+/// this function expects the full set of nonconstant instrument columns.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{gmm, GmmSpec, GmmWeighting};
+///
+/// let design = GmmSpec {
+///     names: vec!["dose".into()], instruments: vec!["offer".into(), "distance".into()],
+///     intercept: true, weighting: GmmWeighting::TwoStep,
+/// };
+/// let fit = gmm(
+///     &[2., 3., 5., 7., -2., 1., 4., 3.], &[5., 9., 17., 19., -6., 6., 11., 7.],
+///     &[1., 4., 1., 0., 3., -2., 5., 3., -3., 2., 0., 2., 4., 3., 2., 2.],
+///     &design,
+/// )?;
+/// assert_eq!(fit.df, 1);
+/// assert!(fit.hansen_j.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects malformed inputs, underidentification, singular weighting or
 /// rank loss. A computation error reports nonconvergence or unrepresentable
 /// arithmetic. Exactly identified models have no overidentification test.
+///
+/// # References
+///
+/// Hansen (1982), [Large Sample Properties of Generalized Method of
+/// Moments Estimators](https://larspeterhansen.org/wp-content/uploads/2016/11/Hansen-econometrica-GMM.pdf)
+/// covers weighting and overidentification. The covariance here specializes
+/// the moment framework to independent observations.
 pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<GmmFit> {
     let n = y.len();
     let intercept = usize::from(spec.intercept);

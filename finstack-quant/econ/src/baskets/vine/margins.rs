@@ -1,4 +1,8 @@
 //! Frozen empirical midranks for both vine estimators.
+//!
+//! Every observation is located in the sorted training column, including holdout values
+//! outside its range. Half steps keep normal and Student quantiles finite without reranking
+//! the training sample.
 
 use finstack_quant_core::{Error, Result};
 

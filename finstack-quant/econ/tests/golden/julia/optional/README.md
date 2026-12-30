@@ -1,13 +1,14 @@
 # Optional Julia numerical backends · 30 December 2026
 
-Stage 13.3 compares the separate Julia extensions X001–X003 with the
+Run this comparison separately from the 19 studies in the [ordinary
+Julia suite](../README.md#reproduction). Stage 13.3 compares the separate Julia extensions X001–X003 with the
 [positive root](../../../structural/model.rs) and [constrained
 problems](../../../structural/constraints.rs) already exercised through
 Quant 0.11.0. No Julia package enters a Quant build. The numerical
 [solver choices](../../numerics.md) still differ, including in the browser.
 
-Both the initial installation run and an offline replay passed 54 of
-58 assertions. Both returned a nonzero exit code. The four failures
+On 30 December 2026, the initial installation run and an offline
+replay each passed **54 of 58 assertions**. Both returned a nonzero exit code. The four failures
 come from two root comparisons and their residuals, reported below.
 
 ## Reproduction

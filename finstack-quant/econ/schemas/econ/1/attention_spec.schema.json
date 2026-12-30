@@ -30,7 +30,7 @@
   ],
   "properties": {
     "capacity": {
-      "description": "Interior information budget in nats, exclusive of price.",
+      "description": "Interior information budget in nats. Supply only when `price` is absent.",
       "format": "double",
       "type": [
         "number",
@@ -38,21 +38,21 @@
       ]
     },
     "choices": {
-      "description": "Ordered nonempty distinct choice labels.",
+      "description": "Distinct nonempty labels identifying utility columns and optional menu deletion.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "omit": {
-      "description": "Optionally remove this label and solve again at the same price or capacity.",
+      "description": "Optional existing choice label to remove for a second solve under the\nsame price or capacity. At least one choice must remain. Omit to solve\nonly the original menu.",
       "type": [
         "string",
         "null"
       ]
     },
     "price": {
-      "description": "Utility paid per nat of mutual information, positive and exclusive of capacity.",
+      "description": "Positive utility cost per nat of mutual information. Supply exactly\nwhen `capacity` is absent. A capacity constraint implies its own price.",
       "format": "double",
       "type": [
         "number",

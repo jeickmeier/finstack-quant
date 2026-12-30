@@ -50,7 +50,7 @@ pub enum GarchModel {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum VolatilityDistribution {
-    /// Standard Gaussian shocks.
+    /// Gaussian shocks with zero mean and unit variance.
     #[default]
     Normal,
     /// Standardized Student t with estimated degrees of freedom in (2, 500].
@@ -69,10 +69,14 @@ pub enum VolatilityMean {
 }
 
 /// Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.
+///
+/// Use a fixed zero mean for centered innovations or estimate a constant
+/// location with the variance dynamics. The shock distribution sets both
+/// the likelihood and the absolute-shock centering term for EGARCH.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct GarchSpec {
-    /// Equation for the conditional variance.
+    /// First-order variance recursion, symmetric GARCH by default.
     pub model: GarchModel,
     /// Distribution of the independent standardized innovations.
     pub distribution: VolatilityDistribution,
@@ -120,15 +124,20 @@ pub struct GarchFit {
     pub std_errors: Option<Vec<f64>>,
 }
 
-/// Variance forecast settings. Horizon is always in observation periods.
+/// Settings shared by [`crate::volatility_forecast()`] and [`crate::dcc()`].
+///
+/// Horizon is always in observation periods. Both calls validate the path
+/// count before choosing the analytic or simulated forecast. A single step
+/// is exact in either API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VolatilitySpec {
     /// Number of future one-period variances, at least one.
     pub horizon: usize,
-    /// PCG stream seed for multi-step EGARCH simulation.
+    /// PCG seed, including zero, used for multi-step EGARCH or joint DCC paths.
     pub seed: u32,
-    /// Independent paths for multi-step EGARCH, at least two. Defaults to 999.
+    /// Requested independent paths, at least two even for analytic forecasts.
+    /// Defaults to 999 when deserializing. See the result's `paths` for actual usage.
     #[serde(default = "default_replications")]
     pub simulations: usize,
 }
@@ -166,16 +175,58 @@ pub struct VolatilityForecast {
 ///
 /// # Arguments
 ///
-/// * `y` - At least twelve finite nonconstant returns or innovations in
-///   consecutive periods, oldest first, e.g. daily decimal returns.
-/// * `spec` - Conditional mean, shock density and variance equation. The
-///   Student-t density uses the scale sqrt((nu-2)/nu) for unit variance.
+/// * `y` - Between 12 and 1,000,000 finite, nonconstant returns or
+///   innovations from consecutive periods, oldest first, in common units
+///   such as daily decimal returns. Fixed-zero-mean GARCH and GJR require
+///   variation in squared shocks. For zero-mean GJR include both signs
+///   before the last observation, which enters only the next update.
+/// * `spec` - [`crate::GarchSpec`] selects the variance equation, innovation law
+///   and treatment of the conditional mean. The default assumes zero-mean
+///   Gaussian GARCH. Choose a constant mean to estimate it jointly. Student-t
+///   shocks are scaled by `sqrt((nu - 2) / nu)` for unit variance.
+///
+/// # Returns
+///
+/// The fitted coefficients, one pre-update variance and standardized
+/// residual per input, and the next variance in squared input units.
+/// Near a boundary the fit can be available without standard errors.
+/// Use [`crate::volatility_forecast()`] to extend the terminal state.
 ///
 /// # Errors
 ///
 /// Rejects insufficient or constant data, nonfinite values, constant
 /// squared shocks in zero-mean GARCH, and oversized fits. A failure of
 /// every start or unrepresentable output is a computation error.
+///
+/// # Examples
+///
+/// Fit daily decimal returns and request three daily variance forecasts.
+///
+/// ```
+/// use finstack_quant_econ::{GarchSpec, VolatilitySpec, garch, volatility_forecast};
+///
+/// let returns = [
+///     0.002, -0.001, 0.001, -0.003, 0.002, -0.002, 0.020, -0.015,
+///     0.017, -0.019, 0.012, -0.010, 0.004, -0.003, 0.003, -0.002,
+///     0.003, -0.002, 0.016, -0.013, 0.019, -0.016, 0.013, -0.010,
+///     0.003, -0.005, 0.002, -0.002, 0.003, -0.002, 0.002, -0.003,
+/// ];
+/// let fit = garch(&returns, &GarchSpec::default())?;
+/// let forecast = volatility_forecast(&fit, &VolatilitySpec {
+///     horizon: 3, seed: 0, simulations: 999,
+/// })?;
+/// assert_eq!(forecast.variance.len(), 3);
+/// assert_eq!(forecast.paths, 0);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Bollerslev (1986), [Generalized autoregressive conditional heteroskedasticity](https://doi.org/10.1016/0304-4076(86)90063-1).
+/// * Glosten, Jagannathan and Runkle (1993), [On the Relation between the Expected Value and the Volatility of the Nominal Excess Return on Stocks](https://doi.org/10.1111/j.1540-6261.1993.tb05128.x).
+///   The asymmetric term applies to negative residuals.
+/// * Nelson (1991), [Conditional Heteroskedasticity in Asset Returns: A New Approach](https://doi.org/10.2307/2938260).
+///   Here the centering constant depends on the chosen shock law.
 pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
     let n = y.len();
     if n < 12
@@ -712,15 +763,54 @@ fn information(
 ///
 /// # Arguments
 ///
-/// * `fit` - Fitted GARCH, GJR or EGARCH coefficients and terminal variance state
-///   from [`garch`]. Retains the return units of the original series.
-/// * `spec` - Forecast length in periods, simulation count and seed.
+/// * `fit` - The complete [`crate::GarchFit`] from [`crate::garch()`], including
+///   one variance and standardized residual per fitted observation. Keep
+///   the original units and fitted shock law. The last shock and variance
+///   must reproduce the stored next variance under those coefficients.
+/// * `spec` - [`crate::VolatilitySpec`] specifies a positive horizon in observation
+///   periods, at least two requested paths and a PCG seed, which may be zero.
+///   Only multi-step EGARCH draws paths. The path count defaults to 999
+///   when omitted in serialized input.
+///
+/// # Returns
+///
+/// One expected conditional variance per future period and its square root
+/// in the original return units. These are individual periods starting at
+/// horizon one, without accumulation or annualization. See [`crate::garch()`]
+/// for a complete example.
 ///
 /// # Errors
 ///
 /// Rejects invalid or incompatible model parameters, inconsistent terminal
 /// states, a nonpositive horizon, undefined moments, excessive work or
 /// memory, and forecasts outside the finite range.
+///
+/// # Examples
+///
+/// Request one exact variance forecast with a zero seed.
+///
+/// ```
+/// use finstack_quant_econ::{GarchSpec, VolatilitySpec, garch, volatility_forecast};
+///
+/// let fit = garch(&[
+///     0.2, -0.1, 0.1, -0.3, 0.2, -0.2, 2.0, -1.5, 1.7, -1.9, 1.2, -1.0,
+///     0.4, -0.3, 0.3, -0.2, 0.3, -0.2, 1.6, -1.3, 1.9, -1.6, 1.3, -1.0,
+///     0.3, -0.5, 0.2, -0.2, 0.3, -0.2, 0.2, -0.3,
+/// ], &GarchSpec::default())?;
+/// let forecast = volatility_forecast(&fit, &VolatilitySpec {
+///     horizon: 1, simulations: 2, seed: 0,
+/// })?;
+/// assert_eq!(forecast.volatility.len(), 1);
+/// assert_eq!(forecast.paths, 0);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Bollerslev (1986), [Generalized autoregressive conditional heteroskedasticity](https://doi.org/10.1016/0304-4076(86)90063-1).
+///   The linear variance equation permits analytic multi-step expectations.
+/// * Nelson (1991), [Conditional Heteroskedasticity in Asset Returns: A New Approach](https://doi.org/10.2307/2938260).
+///   This forecast averages simulated variances for later EGARCH horizons.
 pub fn volatility_forecast(fit: &GarchFit, spec: &VolatilitySpec) -> Result<VolatilityForecast> {
     let p = Parameters::fitted(fit);
     if !p.valid()

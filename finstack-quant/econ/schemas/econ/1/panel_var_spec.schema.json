@@ -22,10 +22,10 @@
     },
     "PanelVarData": {
       "additionalProperties": false,
-      "description": "A panel of jointly endogenous series, with gaps represented by absent dates.",
+      "description": "A panel of jointly endogenous series, with gaps represented by absent\ndates.\n\nInput row order is arbitrary. [`crate::panel_var()`] restarts history at\neach gap, while [`crate::panel_causality()`] needs uninterrupted\nobservations within every entity.",
       "properties": {
         "entities": {
-          "description": "Entity identifiers aligned with observations.",
+          "description": "One entity identifier per row of `values`, in the same input order.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -33,7 +33,7 @@
           "type": "array"
         },
         "names": {
-          "description": "Distinct series labels in equation and shock order.",
+          "description": "At least two distinct series labels in equation and shock order.",
           "items": {
             "type": "string"
           },
@@ -48,7 +48,7 @@
           "type": "array"
         },
         "values": {
-          "description": "Observation by series, in finite original units.",
+          "description": "One row per entity–period pair and one finite level per label in\n`names`. Keep each series in consistent units across observations.",
           "items": {
             "items": {
               "format": "double",
@@ -69,7 +69,7 @@
     },
     "PanelVarModel": {
       "additionalProperties": false,
-      "description": "A candidate lag order and moment window.",
+      "description": "A candidate lag order and moment window.\n\nThe outcome lag count sets the common width of each series block. The\ninclusive instrument window determines the available level instruments for\nthe transformed equation. All distances count calendar periods.",
       "properties": {
         "lags": {
           "description": "Positive number of lags per endogenous series.",
@@ -78,7 +78,7 @@
           "type": "integer"
         },
         "max_lag": {
-          "description": "Deepest level instrument lag, inclusive.",
+          "description": "Last instrument lag, at least `min_lag` and supported by a consecutive run.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -107,7 +107,7 @@
         },
         {
           "const": "fod",
-          "description": "Forward orthogonal deviations dated at the following period.",
+          "description": "Forward orthogonal deviations dated at the following period. The\nforward mean ends at the last consecutive date in that run.",
           "type": "string"
         }
       ]
@@ -641,7 +641,7 @@
       "type": "array"
     },
     "collapse": {
-      "description": "Pool transformed and level moments separately across dates for each lag.",
+      "description": "Pool transformed and level moments separately across dates for each\nlag. False creates distinct date-specific instruments.",
       "type": "boolean"
     },
     "horizon": {
@@ -663,7 +663,7 @@
     },
     "selection": {
       "$ref": "#/$defs/PanelVarCriterion",
-      "description": "Criterion minimized across models on a common retained date sample."
+      "description": "Criterion minimized across models on a common sample. Ties select the\nearliest candidate. A single one-step fit reports no objective."
     },
     "system": {
       "description": "Add level equations using one-period lagged changes as instruments.",
@@ -678,7 +678,7 @@
       "type": "boolean"
     },
     "windmeijer": {
-      "description": "Correct two-step uncertainty for weight estimation.",
+      "description": "Apply the Windmeijer covariance correction. Requires `two_step`.",
       "type": "boolean"
     }
   },

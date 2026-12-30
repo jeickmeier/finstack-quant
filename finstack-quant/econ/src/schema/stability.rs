@@ -1,4 +1,5 @@
-//! Stability monitoring on a first-release three-regime sample.
+//! Stability monitoring on a three-regime sample. The known break uses period label 106 and
+//! the confidence calculation requests two breaks.
 
 pub(super) fn stability() -> crate::StabilitySpec {
     crate::StabilitySpec {

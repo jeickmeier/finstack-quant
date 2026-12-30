@@ -1,3 +1,6 @@
+//! Reversion, pairs and basket diagnostics. Cases separate evidence of stationarity from
+//! fitted persistence and check which observations may enter formation and scoring.
+
 use finstack_quant_econ::{
     AdfRegression, BasketExposure, BasketSpec, BasketTurnover, HalfLifeSpec, ReversionSpec,
     SparseSearch, SparseSpec, SpreadStudySpec, StationarityEvidence, band_positions, basket_spread,

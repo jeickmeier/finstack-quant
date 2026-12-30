@@ -91,7 +91,7 @@
       ]
     },
     "dates": {
-      "description": "Chronological observation labels.",
+      "description": "One period label per simulated row. Forecast dates follow the last observation\nand are excluded here.",
       "items": {
         "format": "int32",
         "type": "integer"

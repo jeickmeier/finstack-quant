@@ -101,7 +101,7 @@
       "type": "number"
     },
     "as_of": {
-      "description": "Last publication day admissible at this decision, inclusive.",
+      "description": "Inclusive scoring day in days since 1970-01-01. Only rows with `available` on or before\nthis day enter the visible sample.",
       "format": "int32",
       "type": "integer"
     },
@@ -114,7 +114,7 @@
       "type": "array"
     },
     "max_breaks": {
-      "description": "Highest positive break count compared by BIC. All segments must fit.",
+      "description": "Largest break count compared by BIC, at least one. The visible sample must contain at\nleast `max_breaks + 1` segments of length `min_segment`.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -141,7 +141,7 @@
       "type": "array"
     },
     "replications": {
-      "description": "Number of Gaussian bootstrap paths for the single-look supremum F test.",
+      "description": "Number of Gaussian bootstrap paths for the single-look supremum F test, at least two.\nThe sequential alarm uses a separate analytic bound.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -164,7 +164,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Outcomes observed at first publication in one consistent unit.",
+      "description": "One finite outcome per observation period in a common unit. Use values observed at first\npublication so later revisions cannot change historical monitoring.",
       "items": {
         "format": "double",
         "type": "number"

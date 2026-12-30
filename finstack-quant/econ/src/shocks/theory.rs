@@ -1,5 +1,8 @@
 //! Gaussian delta bands. Factor the parameter covariance first and propagate
 //! one independent direction at a time through the finite VAR recursion.
+//!
+//! Differentiate normalized impulses with their scale factors. Variance
+//! shares use the original, uncumulated impulse sequence.
 
 use super::{
     model::ShockSpec,

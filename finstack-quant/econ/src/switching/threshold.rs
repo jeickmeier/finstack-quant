@@ -1,4 +1,8 @@
 //! Trimmed two-regime regression and self-exciting threshold autoregression.
+//!
+//! All candidate delays lose the same leading rows. The estimation and
+//! inference routes share the split search, including treatment of tied
+//! drivers and rank failures.
 
 use super::lagged;
 use finstack_quant_core::{
@@ -12,6 +16,10 @@ use serde::{Deserialize, Serialize};
 const MAX_THRESHOLD_WORK: usize = 500_000_000;
 
 /// Search a threshold on an observed driver or on lagged outcomes.
+///
+/// The common sample starts at the larger of the lag order and maximum
+/// delay. Each side must meet the trim count rounded up and have at least
+/// two more rows than the number of slopes, including outcome lags.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ThresholdSpec {
@@ -23,7 +31,8 @@ pub struct ThresholdSpec {
     pub x: Vec<f64>,
     /// Number of outcome lags in both regimes, zero for a static regression.
     pub lags: usize,
-    /// One known threshold variable per date. If absent, use past outcomes.
+    /// One known finite threshold variable per date, including lag history.
+    /// Omit to search on past outcomes in their original units.
     pub driver: Option<Vec<f64>>,
     /// Distinct positive outcome delays for SETAR. Empty with an external driver.
     pub delays: Vec<usize>,
@@ -47,7 +56,7 @@ pub struct ThresholdFit {
     pub coefficients: [Vec<f64>; 2],
     /// Count in each regime, lower first.
     pub counts: [usize; 2],
-    /// Regime indicator at each fitted date, zero for driver at or below cutoff.
+    /// Chronological labels from `first`, zero at or below the cutoff and one above.
     pub states: Vec<u8>,
     /// Sum of squared residuals in squared outcome units.
     pub rss: f64,
@@ -105,13 +114,47 @@ fn split(y: &[f64], x: &[f64], p: usize, groups: [&[usize]; 2]) -> Result<Option
 ///
 /// # Arguments
 ///
-/// * `spec` - Chronological observations, lag order and trimming fraction.
-///   Supply either a dated known driver or one or more positive SETAR delays.
+/// * `spec` - [`crate::ThresholdSpec`] supplies finite, consecutive outcomes and
+///   predictors flattened by date then column, including the initial lag
+///   rows. Use a known trigger per date with no delays, or omit the trigger
+///   and list distinct positive delays to search on lagged outcomes.
+///   Set `trim` strictly between zero and one half to bound the minimum
+///   fraction of the common fitted sample assigned to each equation.
+///
+/// # Returns
+///
+/// One selected split and a pair of coefficient rows in lower-then-upper
+/// order. State membership starts at the common first eligible date. Use
+/// [`crate::threshold_test()`] for inference over the searched grid.
 ///
 /// # Errors
 ///
 /// Rejects inconsistent inputs, excessive work, or the absence of any trimmed
 /// split with a full-rank design and residual degrees of freedom on both sides.
+///
+/// # Examples
+///
+/// Estimate a split on a supplied trigger, keeping equal values together.
+///
+/// ```
+/// use finstack_quant_econ::{ThresholdSpec, threshold};
+///
+/// let fit = threshold(&ThresholdSpec {
+///     y: vec![1., 2., 1., 2., 9., 8., 9., 8.],
+///     names: vec![], x: vec![], lags: 0,
+///     driver: Some(vec![1., 1., 2., 2., 3., 3., 4., 4.]),
+///     delays: vec![],
+///     trim: 0.2,
+/// })?;
+/// assert_eq!(fit.states.len(), 8);
+/// assert_eq!(fit.delay, None);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Hansen (2000), [Sample Splitting and Threshold Estimation](https://doi.org/10.1111/1468-0262.00124).
+///   This call selects a split. Inference is available in [`crate::threshold_test()`].
 pub fn threshold(spec: &ThresholdSpec) -> Result<ThresholdFit> {
     search(spec, |_, _, _| Ok(()))
 }

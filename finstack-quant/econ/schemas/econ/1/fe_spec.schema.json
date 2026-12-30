@@ -1,7 +1,7 @@
 {
   "$defs": {
     "Covariance": {
-      "description": "Sampling covariance of the coefficient vector.",
+      "description": "Sampling covariance of the coefficient vector.\n\nChoose the independent, serial or clustered score model before fitting. Only the\nclustered estimators accept group arrays. HAC matches observed lags using the period\nordinals supplied to [`crate::LinearSpec`].\n\n# References\n\n* White (1980), [A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct\n  Test for Heteroskedasticity](https://doi.org/10.2307/1912934). The HC0 estimator uses\n  unadjusted influence products.\n* Newey and West (1987), [A Simple, Positive Semi-Definite, Heteroskedasticity and\n  Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). Bartlett\n  HAC is one of the available kernels.\n* Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust\n  Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). For\n  cluster tests the smallest marginal cluster count determines the reference degrees of\n  freedom.",
       "oneOf": [
         {
           "const": "classical",
@@ -107,7 +107,7 @@
     },
     "PanelIndex": {
       "additionalProperties": false,
-      "description": "Aligned unit and date codes for an unweighted panel.",
+      "description": "Aligned unit and date codes for an unweighted panel.\n\nSupply keys in observation order. Absorption groups identical codes even\nif their rows are interleaved. No rows are inserted for missing dates.",
       "properties": {
         "entities": {
           "description": "Entity codes, one per input row. Codes may be nonconsecutive.",
@@ -177,7 +177,7 @@
   "properties": {
     "covariance": {
       "$ref": "#/$defs/Covariance",
-      "description": "Classical, entity-clustered or entity-period-clustered CR0 or CR1 inference."
+      "description": "Classical inference or CR0 or CR1 clustering by entity alone or jointly\nby entity and period. Clusters are formed after pruning."
     },
     "level": {
       "description": "Coverage probability of each coefficient interval, strictly between zero and one.",
@@ -185,7 +185,7 @@
       "type": "number"
     },
     "names": {
-      "description": "Unique slope labels in predictor order. The effects absorb the constant.",
+      "description": "One nonblank slope label per predictor, unique after trimming. Reserve\n`intercept` because the effects absorb the constant.",
       "items": {
         "type": "string"
       },
@@ -193,7 +193,7 @@
     },
     "panel": {
       "$ref": "#/$defs/PanelIndex",
-      "description": "Entity and date keys for the rows of the response and predictors."
+      "description": "One entity and date per outcome. Enable `time_effects` to absorb date\nindicators alongside entity intercepts."
     }
   },
   "required": [

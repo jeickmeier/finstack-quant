@@ -73,7 +73,7 @@
   "properties": {
     "model": {
       "$ref": "#/$defs/PenaltyModel",
-      "description": "Selected model produced by penalized."
+      "description": "Selected model from `PenalizedFit.model`, including its fitted intercept and any\ntraining means."
     },
     "names": {
       "description": "New predictor labels in exactly the training order.",

@@ -5,7 +5,7 @@
       "description": "A closed interval on a single decision variable.",
       "properties": {
         "lower": {
-          "description": "Inclusive lower limit in variable units. Omit for no floor.",
+          "description": "Inclusive floor in decision units. Omit for a ceiling alone. Supply at least\none finite endpoint per interval.",
           "format": "double",
           "type": [
             "number",
@@ -42,7 +42,7 @@
           "type": "array"
         },
         "label": {
-          "description": "Unique constraint identifier.",
+          "description": "Unique label indexing this constraint's value and multipliers.",
           "type": "string"
         },
         "lower": {
@@ -54,7 +54,7 @@
           ]
         },
         "upper": {
-          "description": "Inclusive upper limit in expression units. Equal limits give an equality.",
+          "description": "Upper endpoint in expression units. Omit for a lower bound only. Equal\nendpoints impose equality.",
           "format": "double",
           "type": [
             "number",
@@ -69,11 +69,11 @@
       "type": "object"
     },
     "ModelOp": {
-      "description": "Postfix scalar operations. Binary operators consume the left operand\nfollowed by the right. A complete formula leaves exactly one value.",
+      "description": "Postfix scalar operations. Binary operators consume the left operand\nfollowed by the right. A complete formula leaves exactly one value.\n\nFor example, `[Current(\"x\".into()), Constant(2.), Sub]` represents\n`x(t) − 2`. Use [`ModelOp::Integrate`] to bind a grid point and\n[`ModelOp::Expect`] to average over hidden innovations. See\n[`crate::steady_state()`] for an equation with a dated variable.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Finite real constant.",
+          "description": "Push a finite literal in the units required by the surrounding formula.",
           "properties": {
             "constant": {
               "format": "double",
@@ -87,7 +87,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Value of a declared parameter.",
+          "description": "Push a fixed coefficient by its declared parameter name.",
           "properties": {
             "parameter": {
               "type": "string"
@@ -100,7 +100,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Endogenous variable at t−1.",
+          "description": "Read the named endogenous level one model period before the equation date.",
           "properties": {
             "lag": {
               "type": "string"
@@ -113,7 +113,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Endogenous variable at t.",
+          "description": "Read the named endogenous level at the equation date.",
           "properties": {
             "current": {
               "type": "string"
@@ -139,7 +139,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Innovation at t.",
+          "description": "Read the named contemporaneous innovation, zero at deterministic equilibrium.",
           "properties": {
             "shock": {
               "type": "string"
@@ -165,17 +165,17 @@
         },
         {
           "const": "add",
-          "description": "Sum.",
+          "description": "Add the two topmost scalar operands.",
           "type": "string"
         },
         {
           "const": "sub",
-          "description": "Left minus right.",
+          "description": "Subtract the top value from the one immediately below it.",
           "type": "string"
         },
         {
           "const": "mul",
-          "description": "Product.",
+          "description": "Multiply the two topmost scalar operands.",
           "type": "string"
         },
         {
@@ -185,7 +185,7 @@
         },
         {
           "const": "neg",
-          "description": "Change sign.",
+          "description": "Replace the top scalar by its additive inverse.",
           "type": "string"
         },
         {
@@ -195,7 +195,7 @@
         },
         {
           "const": "exp",
-          "description": "Natural exponential.",
+          "description": "Apply the natural exponential to the top scalar.",
           "type": "string"
         },
         {
@@ -284,7 +284,7 @@
   "properties": {
     "bounds": {
       "default": [],
-      "description": "Optional variable intervals, default none.",
+      "description": "Variable intervals keyed by name. An omitted decision has no explicit bounds.",
       "items": {
         "$ref": "#/$defs/MinimumBound"
       },
@@ -292,14 +292,14 @@
     },
     "constraints": {
       "default": [],
-      "description": "Optional nonlinear constraints, default none.",
+      "description": "Scalar expression intervals in multiplier order. Leave empty for a problem with\nonly variable limits.",
       "items": {
         "$ref": "#/$defs/MinimumConstraint"
       },
       "type": "array"
     },
     "initial": {
-      "description": "Finite initial levels in variable order, inside the domain of all expressions.",
+      "description": "One finite starting value per decision in declaration order. Every objective\nand constraint expression must be defined at this point.",
       "items": {
         "format": "double",
         "type": "number"
@@ -314,7 +314,7 @@
       "type": "integer"
     },
     "objective": {
-      "description": "Scalar objective in postfix order.",
+      "description": "Scalar expression to minimize in postfix order. The final stack must contain\none value.",
       "items": {
         "$ref": "#/$defs/ModelOp"
       },
@@ -322,7 +322,7 @@
     },
     "tolerance": {
       "default": 1e-8,
-      "description": "Absolute first-order and complementary slackness tolerance, default 1e-8.",
+      "description": "Absolute tolerance in (0, 1) for first-order feasibility, stationarity and\ncomplementary slackness. Defaults to 1e-8.",
       "format": "double",
       "type": "number"
     },

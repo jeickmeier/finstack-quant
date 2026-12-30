@@ -1,4 +1,5 @@
-//! Small input-output accounts for the published schema examples.
+//! Input-output, Bellman and dynamic equilibrium requests. The balancing example
+//! distinguishes row and column targets for two sectors with equal starting flows.
 
 pub(super) fn balance_spec() -> crate::BalanceSpec {
     crate::BalanceSpec {

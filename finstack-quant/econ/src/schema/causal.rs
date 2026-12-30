@@ -1,4 +1,6 @@
-//! Small empirical examples using the public estimators.
+//! Causal estimation examples built with public estimators. Each fit pairs with its
+//! corresponding design, from fixed effects and instrumental variables to dated
+//! projections.
 
 use std::sync::OnceLock;
 

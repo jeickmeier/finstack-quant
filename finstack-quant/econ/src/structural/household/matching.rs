@@ -1,4 +1,8 @@
 //! Free entry and forward-looking job creation with beginning-of-period employment.
+//!
+//! Employment transitions affect subsequent income shares. Current pay and expected
+//! continuation values determine vacancies through the free-entry condition.
+
 use super::{
     economy::{failed, invalid},
     types::*,

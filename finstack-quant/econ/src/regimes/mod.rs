@@ -1,4 +1,8 @@
 //! Nonlinear autoregressive estimation, inference and recursive forecasting.
+//!
+//! Use [`crate::threshold_test()`] for a discrete split and
+//! [`crate::smooth_transition()`] for a continuously changing regression
+//! weight. Both keep fitted parameters fixed when bootstrapping future paths.
 
 mod forecast;
 mod smooth;

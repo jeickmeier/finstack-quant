@@ -1,3 +1,8 @@
+//! Select a diagnostic before constructing its sample. Mean-model tests
+//! fit a restricted OLS regression. Innovation tests can instead consume
+//! ordered residuals directly or standardize returns through GARCH. Only
+//! tests with a reference law report a tail probability.
+
 use crate::{
     check_finite, check_work, check_workspace, ensure_finite_computation,
     scale::{Standardized, scaled_levels},
@@ -30,13 +35,13 @@ pub enum DiagnosticTest {
     White,
     /// Studentized Breusch–Pagan test on squared residuals.
     BreuschPagan,
-    /// Absolute residual LM test.
+    /// LM test regressing absolute residuals on the mean predictors.
     Glejser,
-    /// Log squared residual LM test.
+    /// LM test regressing log squared residuals on the mean predictors.
     Harvey,
-    /// Engle squared residual lag regression.
+    /// Engle LM test for dependence on lagged squared residuals.
     Arch,
-    /// First difference energy divided by residual energy.
+    /// First difference energy divided by residual energy, reported without a p-value.
     DurbinWatson,
     /// Residual lag LM test with zero initial conditions.
     BreuschGodfrey,
@@ -49,6 +54,21 @@ pub enum DiagnosticTest {
 }
 
 /// Series or model to diagnose, with options specific to the selected test.
+///
+/// Supply at least three observations. Omit settings that do not apply,
+/// including optional adjustments set to zero for tests that forbid them.
+///
+/// | Field | Selection rule |
+/// | --- | --- |
+/// | `x` | Required for Reset, LikelihoodRatio, Score, White, BreuschPagan, Glejser, Harvey and BreuschGodfrey. Forbidden for SignBias or alongside `volatility`. Optional otherwise. |
+/// | `volatility` | Optional GARCH fit in place of a supplied innovation series when `x` is absent and the test permits that omission. |
+/// | `order` | Required exactly for Reset, Bds, Arch, BreuschGodfrey, BoxPierce and LjungBox. Always require `1 <= order < y.len()`. |
+/// | `additions` | Required exactly for LikelihoodRatio and Score. |
+/// | `epsilon` | Required exactly for Bds. |
+/// | `fit_df` | Allowed only for BoxPierce, LjungBox and Arch. Defaults to zero. |
+///
+/// These are necessary conditions. Regressions also require sufficient
+/// variation, rank and residual degrees of freedom. See [`crate::regression_diagnostic()`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DiagnosticSpec {
@@ -58,15 +78,20 @@ pub struct DiagnosticSpec {
     pub y: Vec<f64>,
     /// Optional aligned OLS design excluding the intercept, one row per response.
     pub x: Option<Vec<Vec<f64>>>,
-    /// Extra aligned columns for the unrestricted likelihood ratio or score regression.
+    /// Additional predictors by observation, required only for LikelihoodRatio
+    /// and Score. Omit for other tests. Do not repeat the restricted design.
     pub additions: Option<Vec<Vec<f64>>>,
     /// Optional GARCH settings for converting returns into standardized innovations.
     pub volatility: Option<crate::GarchSpec>,
-    /// Serial lag count, maximum RESET power or BDS embedding dimension.
+    /// Positive lag count for Arch, BreuschGodfrey, BoxPierce or LjungBox.
+    /// For Reset supply the maximum power (at least two), for Bds the
+    /// embedding dimension (at least two, leaving at least three embedded
+    /// rows). Omit for every other test.
     pub order: Option<usize>,
     /// Optional fitted parameter adjustment for ARCH or portmanteau tests, default zero.
     pub fit_df: Option<usize>,
-    /// Strictly positive BDS proximity threshold in innovation units.
+    /// Finite positive proximity threshold in innovation units for Bds.
+    /// Required for Bds and absent for every other test.
     pub epsilon: Option<f64>,
 }
 
@@ -74,11 +99,11 @@ pub struct DiagnosticSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DiagnosticLaw {
-    /// Upper-tail chi-squared test.
+    /// Upper-tail chi-squared test with the reported degrees of freedom.
     ChiSquared,
-    /// Upper-tail F test.
+    /// Upper-tail F test with numerator and denominator degrees of freedom.
     F,
-    /// Two-sided standard normal test.
+    /// Two-sided standard normal comparison for the signed BDS statistic.
     Normal,
     /// No model-free reference probability supplied.
     Descriptive,
@@ -92,13 +117,13 @@ pub struct DiagnosticFit {
     pub test: DiagnosticTest,
     /// Effective rows after dropping any incomplete lag or embedding prefix.
     pub n_obs: usize,
-    /// Dimensionless test statistic.
+    /// Dimensionless statistic interpreted using `law` and the applicable degrees of freedom.
     pub statistic: f64,
-    /// Reference law and tail convention.
+    /// Reference distribution and tail convention used for `p_value`.
     pub law: DiagnosticLaw,
     /// Chi-squared or numerator F degrees of freedom when applicable.
     pub df: Option<usize>,
-    /// Residual degrees of freedom for RESET.
+    /// Residual degrees of freedom for RESET, absent for all other tests.
     pub denominator_df: Option<usize>,
     /// Nominal probability, omitted for descriptive statistics.
     pub p_value: Option<f64>,
@@ -359,14 +384,47 @@ fn bds(e: &[f64], m: usize, eps: f64) -> Result<DiagnosticFit> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Finite chronological observations, optional aligned design or
-///   volatility model, test and applicable lag, calibration or distance options.
-///   Use standardized innovations for sign bias.
+/// * `spec` - Use the test-specific options in [`crate::DiagnosticSpec`]. Supply at
+///   least three consecutive finite observations, oldest first. Give innovations
+///   directly, align one predictor row per response without a constant for OLS, or
+///   supply GARCH settings for returns. Sign bias requires standardized innovations.
+///   Omit unused fields, including `order` on tests without a lag, power or embedding
+///   parameter.
+///
+/// # Returns
+///
+/// One test statistic and effective observation count. The reference law
+/// determines which degrees of freedom and tail probability are present.
+/// Durbin–Watson is descriptive. Use [`crate::DiagnosticSpec`] to select
+/// compatible settings for each test.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{regression_diagnostic, DiagnosticSpec, DiagnosticTest};
+///
+/// let result = regression_diagnostic(&DiagnosticSpec {
+///     test: DiagnosticTest::DurbinWatson,
+///     y: vec![0.1, -0.2, 0.4, -0.1, 0.2],
+///     x: None, volatility: None, additions: None,
+///     order: None, epsilon: None, fit_df: None,
+/// })?;
+/// assert_eq!(result.n_obs, 5);
+/// assert!(result.p_value.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects incompatible options, rank deficiency, insufficient variation,
 /// invalid orders, numerical failures and excessive work or workspace.
+///
+/// # References
+///
+/// Ljung and Box (1978), [On a measure of lack of fit in time series
+/// models](https://doi.org/10.1093/biomet/65.2.297) describes the weighted
+/// portmanteau statistic. The `BoxPierce` alternative uses a common sample-size
+/// multiplier for all squared autocorrelations.
 pub fn regression_diagnostic(spec: &DiagnosticSpec) -> Result<DiagnosticFit> {
     use DiagnosticTest::*;
     let test = spec.test;

@@ -1,4 +1,6 @@
 //! Stabilizing prediction covariance by forward discrete Riccati iteration.
+//! The fixed point describes the next prediction when every measurement
+//! is available. The gain for the current filtered state is a separate map.
 
 use super::{
     inference::condition,
@@ -17,6 +19,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Time-invariant system and convergence settings for steady-state filtering.
+///
+/// Use this system for a time-invariant measurement pattern. For missing
+/// measurements or changing loadings use [`crate::linear_states()`] instead.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RiccatiSpec {
@@ -24,9 +29,11 @@ pub struct RiccatiSpec {
     /// have no effect. Use all measurement rows on every date.
     pub system: KalmanSpec,
     /// Optional row-major state by measurement covariance between shocks
-    /// driving the next transition and the current measurement.
+    /// driving the next transition and the current measurement. Omit for
+    /// independent process and measurement disturbances.
     pub cross: Option<Vec<f64>>,
-    /// Nonnegative variance added to each measurement diagonal.
+    /// Finite, nonnegative variance added to each measurement diagonal in squared
+    /// measurement units. Zero leaves the measurement covariance unchanged.
     pub regularization: f64,
     /// Positive maximum relative fixed-point residual, strictly below one.
     pub tolerance: f64,
@@ -55,7 +62,7 @@ pub struct RiccatiFit {
     /// Maximum absolute residual after scaling each axis by the larger
     /// standard deviation from the covariance and its image.
     pub residual: f64,
-    /// Number of Riccati map evaluations.
+    /// Number of Riccati evaluations including the successful residual check.
     pub iterations: usize,
     /// Adjustment added to each measurement variance.
     pub regularization: f64,
@@ -68,14 +75,47 @@ pub struct RiccatiFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Constant state system with a positive semidefinite starting
-///   covariance, optional cross-shock block, measurement variance adjustment,
-///   relative residual tolerance and positive iteration budget.
+/// * `spec` - In [`crate::RiccatiSpec`], supply a constant system and a positive
+///   semidefinite starting covariance. Every measurement row enters each update.
+///   Omit `cross` for independent shocks and use zero regularization to leave
+///   measurement variances unchanged. Set a relative residual tolerance strictly
+///   between zero and one and a positive evaluation limit.
+///
+/// # Returns
+///
+/// The [`crate::RiccatiFit`] separates the same-date filtered covariance and
+/// gain from the one-step prediction covariance and gain. The normalized
+/// residual is bounded by `tolerance`. The spectral radius tests stability
+/// of the closed-loop prediction error, independent of residual size.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{KalmanSpec, RiccatiSpec, riccati};
+///
+/// let fit = riccati(&RiccatiSpec {
+///     system: KalmanSpec {
+///         initial_mean: vec![0.], initial_covariance: vec![1.],
+///         transition: vec![1.], state_offset: vec![0.], process_covariance: vec![0.25],
+///         observation: vec![1.], observation_offset: vec![0.],
+///         measurement_covariance: vec![3.], horizon: 0,
+///     },
+///     cross: None, regularization: 0., tolerance: 1e-13, max_iterations: 100,
+/// })?;
+/// assert!(fit.residual <= 1e-13);
+/// assert!(fit.spectral_radius < 1.);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects inconsistent dimensions, invalid covariances, singular innovations,
 /// excessive work, nonconvergence and nonstabilizing fixed points.
+///
+/// # References
+///
+/// - Kalman (1960),
+///   [A New Approach to Linear Filtering and Prediction Problems](https://doi.org/10.1115/1.3662552).
 pub fn riccati(spec: &RiccatiSpec) -> Result<RiccatiFit> {
     let (k, m) = validate(&spec.system, spec.cross.as_deref(), spec.regularization)?;
     if !(0. < spec.tolerance && spec.tolerance < 1.) || spec.max_iterations == 0 {

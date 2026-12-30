@@ -1,4 +1,8 @@
 //! Common loading spaces, defactored autoregression and PANIC recumulation.
+//!
+//! Extract common directions from changes. PANIC recumulates the separated
+//! components for individual root tests. Moon–Perron uses defactored variation
+//! and a Bartlett correction in the pooled statistic.
 
 use super::{
     PanelRootSpec,

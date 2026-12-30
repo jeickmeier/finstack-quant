@@ -2,6 +2,12 @@
 
 On 30 September 2025, how much free cash flow might Juniper Packaging generate in Q4? What would a downside path imply for its credit outlook? Could the gap between an issuer's dynamic and seasonal forecasts have helped select bonds or equities in earlier reviews?
 
+Start with the compact study. The [forecast module](forecast.rs) freezes
+the inputs visible at each cutoff. The [credit module](credit.rs) follows
+the borrower after an individual facility exits. The [market module](markets.rs)
+scores issuer selection separately from asset rotation. The [timing
+check](timing.rs) perturbs later data to test whether a past decision changes.
+
 The [Rust example](../investment.rs) joins the [quarterly release archive](../quarterly_borrower.json) to [synthetic loan histories and markets](../investment.json). Run these commands from the checkout root.
 
 ```sh
@@ -9,6 +15,11 @@ uv run --no-sync python finstack-quant/econ/tests/golden/investment.py --check
 cargo run -p finstack-quant-econ --example investment
 cargo run -p finstack-quant-econ --example investment -- --check-timing
 ```
+
+The compact run prints the review. Adding `--check-timing` exercises
+the information cutoff. Use `--export` for the machine-readable trace
+consumed by the checks below. Keep the [independent credit controls](../../tests/data/README.md#how-the-controls-are-used)
+separate from the calls used to generate the trace.
 
 To compare the three hosts, first build the Python and WASM packages from the same checkout. Then save the Rust calls and replay each one in Python and Node. The trace includes the inputs derived from earlier fits as well as the outputs. Regenerate it when the checkout changes.
 

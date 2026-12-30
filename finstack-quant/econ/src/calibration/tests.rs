@@ -1,4 +1,7 @@
-//! References in tests/golden/calibration.R and tests/golden/calibration.py.
+//! Compare matched-sample tests and recalibration against fixed references
+//! from `tests/golden/calibration.R` and `tests/golden/calibration.py`.
+//! Exercise partial results separately from malformed archives.
+
 use super::*;
 use crate::schema::evaluation::{
     encompassing_example, model_confidence_set_example, recalibrate_example,

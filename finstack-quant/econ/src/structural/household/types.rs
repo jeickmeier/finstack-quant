@@ -1,45 +1,65 @@
 //! Inputs and diagnostics for discrete-time incomplete markets.
+//!
+//! [`crate::HouseholdSpec`] describes stationary income risk and optional experiments.
+//! In [`crate::HouseholdFit`], distinguish the stationary policy on the asset grid
+//! from date-indexed aggregate responses.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// One liquid asset and a finite Markov income process. Quantities are real levels per person.
+///
+/// [`crate::household()`] starts with a stationary solve. Set `inputs` and a positive
+/// `horizon` for date-by-date partial derivatives. A sequence of `shocks` instead
+/// specifies an anticipated path in the original units of each input.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HouseholdSpec {
-    /// Strictly increasing asset nodes. The endpoints are hard borrowing and saving limits.
+    /// At least two strictly increasing asset levels in goods. The first node fixes
+    /// the borrowing limit and the last the saving ceiling.
     pub grid: Vec<f64>,
     /// Positive endowments by state, or efficiency units with a firm.
     /// With matching, supply unemployment income and baseline match productivity in that order.
     pub income: Vec<f64>,
-    /// Current-by-next state probabilities. Search uses unemployed then employed.
+    /// Square probability matrix with current states in rows and next states in
+    /// columns. Rows sum to one. Search uses unemployed then employed and requires
+    /// both off-diagonal probabilities strictly between zero and one.
     pub transition: Vec<Vec<f64>>,
-    /// Discount factor in (0,1).
+    /// One-period utility discount factor strictly between zero and one.
     pub beta: f64,
     /// Positive relative risk aversion. One gives log utility.
     pub risk_aversion: f64,
-    /// Net real return on inherited assets as a decimal, or initial trial within the market bracket.
+    /// Net decimal real return on inherited assets, strictly above −1. With market
+    /// clearing this is the trial rate and must lie in the supplied closed bracket.
     pub rate: f64,
-    /// Unit mass by state and grid point, selecting an invariant mixture if needed.
+    /// Initial probabilities by income row and original asset node column, summing to
+    /// one across the entire grid. Supply to select a mixture when several invariant
+    /// classes exist.
     pub initial: Option<Vec<Vec<f64>>>,
-    /// Endogenous returns clearing saving against bonds and optionally productive capital.
+    /// Endogenous returns clearing saving against bonds and optionally productive
+    /// capital. Omit to hold the baseline rate fixed.
     pub market: Option<HouseholdMarket>,
-    /// Endogenous job transitions and wages for a two-state process.
+    /// Endogenous job transitions and wages for two states. Omit for an exogenous
+    /// income process.
     pub search: Option<HouseholdSearch>,
-    /// Number of adaptive midpoint insertion passes, default zero.
+    /// Number of adaptive midpoint insertion passes, from zero through twelve. Omit to
+    /// retain the input grid.
     #[serde(default)]
     pub refinements: usize,
     /// Number of dates for the square sequence Jacobians, zero disables them.
     #[serde(default)]
     pub horizon: usize,
-    /// Unique requested partial-equilibrium inputs, in return order.
+    /// Distinct partial-equilibrium inputs in return order. Use a nonempty list
+    /// exactly when `horizon` is positive.
     #[serde(default)]
     pub inputs: Vec<HouseholdInput>,
     /// Additive deterministic news, revealed together before date zero. Omit for no path.
     #[serde(default)]
     pub shocks: Vec<HouseholdShock>,
-    /// Central difference step for derivatives in level units, default 0.00001.
+    /// Central difference step in input level units, at least 1e-9. Defaults to 1e-5.
     pub step: Option<f64>,
-    /// If present, use this positive amplitude for a second-order expansion along the shock path.
+    /// Amplitude of at least 1e-6 for a second-order expansion along a nonempty shock
+    /// path. Omit to skip the directional expansion.
     pub curvature_step: Option<f64>,
 }
 
@@ -51,25 +71,31 @@ pub struct HouseholdMarket {
     pub bonds: f64,
     /// Lower bound on the net real return, strictly above -1.
     pub lower_rate: f64,
-    /// Upper bound on the net real return.
+    /// Upper net decimal return, strictly above the lower bound. The bracket must
+    /// contain a market-clearing rate.
     pub upper_rate: f64,
-    /// Cobb–Douglas production with one unit of inelastic effective labour.
+    /// Cobb–Douglas production with one unit of inelastic effective labour. Without a
+    /// firm, bonds alone absorb household saving.
     pub firm: Option<HouseholdFirm>,
 }
 
-/// Competitive constant returns technology with unit aggregate labour.
+/// Competitive constant returns technology with unit aggregate labour. The stationary
+/// mean efficiency must equal one. The lower rate plus depreciation must be positive.
+/// This option excludes search.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HouseholdFirm {
-    /// Positive total factor productivity.
+    /// Positive output multiplier at unit capital and effective labour.
     pub productivity: f64,
-    /// Capital exponent in (0,1).
+    /// Output elasticity with respect to capital, strictly between zero and one.
     pub share: f64,
     /// Per-period capital depreciation fraction in `[0, 1]`.
     pub depreciation: f64,
 }
 
-/// Search market calibrated to the supplied baseline transition probabilities.
+/// Search market calibrated to the two baseline transition probabilities. Match
+/// productivity must exceed unemployment income. Search determines pay and job flows,
+/// so omit direct wage, finding and separation shocks.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HouseholdSearch {
@@ -90,14 +116,15 @@ pub struct HouseholdSearch {
 pub enum HouseholdMatching {
     /// Finding probability equals efficiency times tightness to the power one minus elasticity.
     CobbDouglas {
-        /// Matching efficiency, strictly positive.
+        /// Positive multiplier on the Cobb–Douglas flow of new matches.
         efficiency: f64,
         /// Elasticity with respect to unemployed workers, in (0,1).
         elasticity: f64,
     },
     /// Den Haan–Ramey–Watson matching with bounded finding and filling rates.
     Drw {
-        /// Positive shape exponent.
+        /// Positive curvature parameter controlling how quickly matching rates
+        /// approach their bounds.
         curvature: f64,
     },
 }
@@ -108,15 +135,19 @@ pub enum HouseholdMatching {
 pub struct HouseholdShock {
     /// Additive decimal return on current assets. Unavailable with endogenous rates.
     pub rate: f64,
-    /// Common nonasset transfer in goods.
+    /// Additive transfer in goods to each household regardless of income or wealth.
     pub transfer: f64,
-    /// Pay increment per efficiency unit, or increment to employed earnings in search.
+    /// Increment to the multiplier on endowments or efficiency units. Leave zero
+    /// under search, where the model determines wages.
     pub wage: f64,
-    /// Increment to unemployed-to-employed transition probability.
+    /// Additive probability change from unemployment to employment for the next
+    /// period. Requires two states with neither a firm nor search.
     pub finding: f64,
-    /// Increment to employed-to-unemployed transition probability.
+    /// Additive probability change from employment to unemployment for the next
+    /// period. Requires two states with neither a firm nor search.
     pub separation: f64,
-    /// Match productivity increment, passed through wages and hiring.
+    /// Match productivity increment passed through wages and hiring. Use only
+    /// with a search market.
     pub productivity: f64,
 }
 
@@ -124,17 +155,19 @@ pub struct HouseholdShock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HouseholdInput {
-    /// Current asset return.
+    /// Net decimal return on assets inherited at the input date.
     Rate,
-    /// Uniform income transfer.
+    /// Transfer in goods to all households at the input date.
     Transfer,
     /// Wage per efficiency unit or employed pay.
     Wage,
-    /// Job finding probability.
+    /// One-period finding probability from unemployed to employed. Requires
+    /// exactly two income states.
     Finding,
-    /// Separation probability.
+    /// Probability of losing a job before the next period. Requires exactly two
+    /// income states.
     Separation,
-    /// Match productivity, including all hiring and wage feedback.
+    /// Match productivity in a search market, including hiring and wage feedback.
     Productivity,
 }
 
@@ -144,9 +177,10 @@ pub enum HouseholdInput {
 pub struct HouseholdJacobian {
     /// Additive perturbation differentiated around the stationary path.
     pub input: HouseholdInput,
-    /// Aggregate consumption derivatives.
+    /// Consumption per person per unit input, by response date then input date.
     pub consumption: Vec<Vec<f64>>,
-    /// Aggregate end-of-period saving derivatives.
+    /// End-of-period assets per person per unit input, by response date then input
+    /// date.
     pub assets: Vec<Vec<f64>>,
 }
 
@@ -156,21 +190,21 @@ pub struct HouseholdJacobian {
 pub struct HouseholdJobs {
     /// Wage at the current match productivity.
     pub wage: f64,
-    /// Value of a filled job.
+    /// Employer continuation value of a filled job in goods.
     pub value: f64,
     /// Real cost per vacancy implied by baseline free entry.
     pub cost: f64,
-    /// Posted vacancies per person.
+    /// Number of vacancies posted per member of the entire population.
     pub vacancies: f64,
-    /// Unemployed population fraction before hiring.
+    /// Share of the population available for matching before current hires.
     pub unemployment: f64,
-    /// Hires per person.
+    /// New matches per person entering employment next period.
     pub hires: f64,
-    /// Separations per person.
+    /// Jobs lost per person before the next period.
     pub separations: f64,
-    /// Probability of finding employment.
+    /// One-period job finding probability conditional on current unemployment.
     pub finding: f64,
-    /// Probability of filling a vacancy.
+    /// One-period probability that a posted vacancy results in a match.
     pub filling: f64,
     /// Absolute free-entry error for active vacancies, or positive profit at a corner.
     pub entry_error: f64,
@@ -184,11 +218,11 @@ pub struct HouseholdPeriod {
     pub rate: f64,
     /// Net return on newly chosen assets, payable one period later even on the last path date.
     pub next_rate: f64,
-    /// End-of-period assets.
+    /// Average asset position chosen at this date for the next period.
     pub assets: f64,
-    /// Current consumption.
+    /// Mean real household consumption over the current period.
     pub consumption: f64,
-    /// Current wage or endowment multiplier.
+    /// Real pay per unit of efficiency or multiplier applied to endowments.
     pub wage: f64,
     /// Newly installed capital. Zero in an endowment economy.
     pub capital: f64,
@@ -196,7 +230,7 @@ pub struct HouseholdPeriod {
     pub clearing_error: Option<f64>,
     /// Current mass by employment or income state.
     pub state_mass: Vec<f64>,
-    /// Search outcomes when enabled.
+    /// Current labor market flows and matching probabilities, absent without search.
     pub jobs: Option<HouseholdJobs>,
     /// Absolute error in the aggregate household budget.
     pub resource_error: f64,
@@ -210,7 +244,7 @@ pub struct HouseholdExpansion {
     pub consumption_linear: Vec<f64>,
     /// Half the second derivative of consumption.
     pub consumption_quadratic: Vec<f64>,
-    /// First derivative of end-of-period assets.
+    /// First derivative of end-of-period assets by date with respect to path scale.
     pub assets_linear: Vec<f64>,
     /// Half the second derivative of end-of-period assets.
     pub assets_quadratic: Vec<f64>,
@@ -220,11 +254,11 @@ pub struct HouseholdExpansion {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HouseholdGrid {
-    /// Asset nodes per income state.
+    /// Number of nodes on the common asset grid at this refinement.
     pub nodes: usize,
-    /// Aggregate asset holdings.
+    /// Average savings in goods under this grid's invariant distribution.
     pub assets: f64,
-    /// Aggregate consumption.
+    /// Mean real consumption per person under the invariant distribution.
     pub consumption: f64,
     /// Maximum relative Euler inequality violation at nodes.
     pub euler_error: f64,
@@ -239,26 +273,31 @@ pub struct HouseholdGrid {
 }
 
 /// Household policies are indexed first by income and then by increasing assets.
+///
+/// Use `refinement` to compare node and midpoint Euler errors across grids. The
+/// distribution and policy arrays use the last grid. Sequence derivatives are partial
+/// responses, whereas the transition can also include asset-market clearing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HouseholdFit {
-    /// Final asset grid.
+    /// Increasing liquid asset nodes after all requested refinement passes.
     pub grid: Vec<f64>,
-    /// Current-to-next income probabilities at stationarity.
+    /// Stationary transition matrix with current income states in rows and next states
+    /// in columns.
     pub transition: Vec<Vec<f64>>,
-    /// Stationary asset choices.
+    /// End-of-period asset choices by current income and inherited asset node.
     pub savings: Vec<Vec<f64>>,
-    /// Stationary consumption policy.
+    /// Consumption in goods by current income and inherited asset node.
     pub consumption_policy: Vec<Vec<f64>>,
     /// Invariant probability mass by income and asset node.
     pub distribution: Vec<Vec<f64>>,
     /// Invariant probability mass by income state.
     pub state_mass: Vec<f64>,
-    /// Net decimal real return.
+    /// Per-period net real return, at the clearing rate when a market was supplied.
     pub rate: f64,
-    /// Aggregate end-of-period assets.
+    /// Average end-of-period household wealth in units of the consumption good.
     pub assets: f64,
-    /// Aggregate consumption.
+    /// Mean real consumption per person under the invariant distribution.
     pub consumption: f64,
     /// Real wage or income multiplier.
     pub wage: f64,
@@ -284,6 +323,7 @@ pub struct HouseholdFit {
     pub jacobians: Vec<HouseholdJacobian>,
     /// Perfect-foresight transition from the stationary distribution.
     pub path: Vec<HouseholdPeriod>,
-    /// Optional second-order directional expansion.
+    /// Directional coefficients by path date, absent without a requested curvature
+    /// step.
     pub expansion: Option<HouseholdExpansion>,
 }

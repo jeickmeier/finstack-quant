@@ -1,3 +1,6 @@
+//! Conditional volatility checks for asymmetric shocks and forecasts. Reference fits align
+//! the initial variance and the first forecast uses the final observed shock exactly once.
+
 use finstack_quant_core::Error;
 use finstack_quant_econ::{
     GarchModel, GarchSpec, VolatilityDistribution, VolatilityMean, VolatilitySpec, garch,

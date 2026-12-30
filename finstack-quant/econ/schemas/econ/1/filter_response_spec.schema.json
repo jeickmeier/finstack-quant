@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Infinite-history HP trend.",
+          "description": "Infinite-history HP trend, retaining the constant component.",
           "properties": {
             "hp_trend": {
               "additionalProperties": false,
@@ -29,7 +29,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Infinite-history HP cycle.",
+          "description": "Infinite-history HP cycle, removing the constant component.",
           "properties": {
             "hp_cycle": {
               "additionalProperties": false,
@@ -137,10 +137,10 @@
   "properties": {
     "filter": {
       "$ref": "#/$defs/ResponseFilter",
-      "description": "Selected filter and its parameters."
+      "description": "Theoretical filter and parameters in observation-period units."
     },
     "frequency": {
-      "description": "Increasing frequencies in cycles per observation from zero to 0.5.",
+      "description": "Nonempty, strictly increasing grid in cycles per observation between zero and 0.5 inclusive.",
       "items": {
         "format": "double",
         "type": "number"

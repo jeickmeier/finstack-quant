@@ -2,7 +2,7 @@
   "$defs": {
     "TransferFit": {
       "additionalProperties": false,
-      "description": "Complex frequency response and implied power density, in frequency order.",
+      "description": "Complex frequency response and implied power density, in frequency order.\n\nThe arrays share a common nonnegative frequency axis. The two-sided\ndensity is continuous in frequency. For one-sided empirical powers per\nbin see [`crate::spectrum()`].",
       "properties": {
         "density": {
           "description": "Two-sided density in squared output units per cycle per observation, evaluated on the nonnegative grid.",
@@ -13,7 +13,7 @@
           "type": "array"
         },
         "frequency": {
-          "description": "Supplied cycles per observation.",
+          "description": "Strictly increasing evaluation grid in cycles per observation.",
           "items": {
             "format": "double",
             "type": "number"
@@ -132,7 +132,7 @@
       ]
     },
     "n_obs": {
-      "description": "Number of equations after conditioning on the first order observations.",
+      "description": "Number of scored response rows after conditioning on the initial AR lags.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

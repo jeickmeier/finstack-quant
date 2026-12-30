@@ -1,4 +1,9 @@
 //! Observation, sampling and sector diagnostics on their native axes.
+//!
+//! An observation index, a draw coordinate and a sector label do not share
+//! a common ordering. Attach the appropriate labels before layout and carry
+//! undefined diagnostics as gaps.
+
 use super::{
     adapters::{Coordinates, axis, plain, row},
     layout::{budget, bytes, invalid},

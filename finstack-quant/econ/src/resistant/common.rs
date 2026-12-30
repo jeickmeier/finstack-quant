@@ -1,3 +1,7 @@
+//! Shared design checks and independent-row score covariance.
+//!
+//! The derivative and score slices have one entry per design row. Column scaling
+//! improves conditioning and is undone before returning coefficient uncertainty.
 use crate::{check_finite, check_names, check_work, check_workspace, regression};
 use finstack_quant_core::{Error, Result};
 use nalgebra::DMatrix;

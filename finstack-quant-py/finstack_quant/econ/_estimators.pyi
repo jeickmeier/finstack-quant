@@ -1,4 +1,17 @@
-"""Python declarations for the estimators.rs regression and causal inference bindings."""
+"""Fit regressions and estimate policy effects on aligned observations.
+
+Supply predictors in the order of the specification's slope names. The
+estimator adds the intercept when requested. Prediction checks names in
+the same order and uses the original predictor units.
+
+>>> from finstack_quant import econ
+>>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
+>>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
+>>> fit.names
+['intercept', 'x']
+>>> econ.predict(fit, [[0]], ["x"])["level"]
+0.95
+"""
 
 from __future__ import annotations
 
@@ -7,7 +20,7 @@ from collections.abc import Sequence
 import numpy as np
 import numpy.typing as npt
 
-from finstack_quant.econ._results import LinearFit, IvFit, FeFit, DidFit
+from finstack_quant.econ._results import LinearFit, IvFit, FeFit, DidFit, LogitFit, QuantileFit, RobustFit
 from finstack_quant._wire.econ import (
     DidSpec,
     FeSpec,
@@ -16,22 +29,18 @@ from finstack_quant._wire.econ import (
     InstrumentTest,
     IvSpec,
     LinearSpec,
-    LogitFit,
     LogitSpec,
     PanelDependence,
     Prediction,
-    QuantileFit,
     QuantilePrediction,
     QuantileSpec,
     RdFit,
     RdSpec,
-    RobustFit,
     RobustSpec,
     WildClusterSpec,
     WildClusterTest,
 )
 from finstack_quant.core.math.stats import MatrixInput, SeriesInput
-from finstack_quant.core.table import ArrowTable
 
 def linear(
     x: MatrixInput,
@@ -45,10 +54,12 @@ def linear(
     x : MatrixInput
         Finite predictor matrix with observations in rows. Supply named columns in
         specification order and omit the constant. Pass [] for an intercept-only model.
+        The full design must have independent columns and more rows than coefficients.
     y : SeriesInput
         Finite outcome values, one for each observation in the same row order.
     spec : LinearSpec
-        Supply unique predictor names, an intercept flag, covariance and level in (0, 1).
+        Supply nonblank predictor names unique after trimming, an intercept flag,
+        covariance and level in (0, 1). A fitted constant reserves the name "intercept".
         Use "classical" or "hc0" through "hc3" without cluster IDs. Supply clusters for
         "cr0" or "cr1", and both clusters and other_clusters for "cr0_two_way" or
         "cr1_two_way". Use one signed 32-bit code per observation and at least two groups
@@ -57,8 +68,9 @@ def linear(
         {"hac": {"bandwidth": 2, "kernel": "bartlett"}} with bandwidth from
         zero through sample size minus one and kernel "bartlett" (Newey–West),
         "parzen", "tukey_hanning" or "quadratic_spectral". Zero gives HC0.
-        Positive b sets scale b + 1. Quadratic spectral includes every date pair. Only HAC accepts optional strictly increasing integer
-        periods, one per row. Gaps retain their length. Omitting periods assumes
+        Positive b sets scale b + 1. Quadratic spectral includes every date pair.
+        Only HAC accepts optional strictly increasing signed 32-bit integer periods,
+        one per row. Gaps retain their length. Omitting periods assumes
         consecutive observations. HAC uses no finite-sample correction.
 
     Returns
@@ -68,7 +80,8 @@ def linear(
         covariance axes. Residuals and row indices follow input order. For each term with
         zero or numerically unresolved variance, statistics, p_values, lower and upper
         contain None and a warning identifies the term. Estimates, covariance and standard
-        errors remain available. Unavailable Cook's distances use None. The fit records rank,
+        errors remain available. Cook's distance is None when unavailable for the whole
+        fit, or a list with None at unsupported observations. The fit records rank,
         reference degrees of freedom and warnings. Two-way fits report both cluster counts,
         their intersection count and a reference degree count of the smaller group count
         minus one.
@@ -86,6 +99,14 @@ def linear(
 
     Sources
     -------
+    - Wooldridge (2010). Econometric Analysis of Cross Section and Panel Data, 2nd ed.
+      https://mitpress.mit.edu/9780262232586/econometric-analysis-of-cross-section-and-panel-data/
+    - MacKinnon and White (1985). Some Heteroskedasticity-Consistent Covariance Matrix Estimators
+      with Improved Finite Sample Properties.
+      https://doi.org/10.1016/0304-4076(85)90158-7
+    - Cook (1977). Detection of Influential Observation in Linear Regression.
+      https://doi.org/10.1080/00401706.1977.10489493
+
     docs/REFERENCES.md#econ-linear
     docs/REFERENCES.md#econ-two-way
     docs/REFERENCES.md#econ-finance
@@ -114,11 +135,13 @@ def wild_cluster(x: MatrixInput, y: SeriesInput, spec: WildClusterSpec) -> WildC
         Finite unweighted outcomes aligned to the predictor rows.
     spec : WildClusterSpec
         Supply slope names, intercept flag, signed 32-bit cluster codes (at least two groups),
-        exact term name and increasing nulls in coefficient units. Set level in (0, 1) and
-        restricted to impose each null or False to use unrestricted residuals. Use weights
+        exact term name ("intercept" for the constant) and a nonempty, strictly increasing
+        grid of nulls in coefficient units. Set level in (0, 1) and restricted to True
+        to impose each null or False to use unrestricted residuals. Use weights
         "exact" with empty draws for all sign vectors. For "rademacher" or "webb" supply
         at least two rows of codes in ascending cluster order or leave draws empty
-        and set an unsigned 32-bit seed and replications of at least two. Simulations
+        and set an unsigned 32-bit seed and replications of at least two. Omit seed
+        and replications for exact and supplied schedules. Simulations
         draw equiprobable codes with replacement from PCG64 stream zero and reuse
         the schedule across nulls. Rademacher codes are ±1. Webb codes ±1, ±2 and
         ±3 denote signed square roots of 0.5, 1 and 1.5 respectively.
@@ -126,8 +149,9 @@ def wild_cluster(x: MatrixInput, y: SeriesInput, spec: WildClusterSpec) -> WildC
     Returns
     -------
     WildClusterTest
-        Estimate, CR1 error, signed statistics, inclusive two-sided tail counts and fractions
-        without a pseudocount. Accepted marks grid points with p above one minus level.
+        Estimate, CR1 standard error, signed statistics, inclusive two-sided tail counts
+        and fractions without a pseudocount. The "accepted" array marks grid points
+        with p above one minus level.
         The discrete set can have gaps. No interpolation is performed. Seed is present
         for simulated schedules and None otherwise.
 
@@ -143,6 +167,10 @@ def wild_cluster(x: MatrixInput, y: SeriesInput, spec: WildClusterSpec) -> WildC
 
     Sources
     -------
+    - MacKinnon, Nielsen and Webb (2023). Cluster-Robust Inference: A Guide to Empirical
+      Practice.
+      https://pure.au.dk/ws/portalfiles/portal/391370322/1-s2.0-S0304407622000781-main.pdf
+
     docs/REFERENCES.md#econ-linear
 
     Examples
@@ -191,9 +219,11 @@ def logit(
     Returns
     -------
     LogitFit
-        Dictionary with labelled log-odds coefficients, intercept first when present,
+        Use ``fit.to_pandas()`` for the term table and ``fit.plot()`` for estimates.
+        Immutable result with labelled log-odds coefficients, intercept first when present,
         event probabilities in training order and log likelihood excluding the penalty.
-        Standard errors use inverse Fisher information and are None with positive ridge.
+        Standard errors use inverse Fisher information. They are None when ridge
+        penalizes slopes. An intercept-only fit retains them even with positive ridge.
 
     Raises
     ------
@@ -202,12 +232,17 @@ def logit(
     ValueError
         The design, labels, binary outcomes or ridge strength are invalid. Without ridge,
         the design must have full rank, more observations than coefficients and no
-        complete or quasi-complete separation.
+        complete or quasi-complete separation. Failure to converge without penalized
+        slopes also raises ValueError.
     RuntimeError
-        The fit fails to converge or a numerical result exceeds finite range.
+        The line search fails, a penalized fit fails to converge or arithmetic overflows.
 
     Sources
     -------
+    - Friedman, Hastie and Tibshirani (2010). Regularization Paths for Generalized Linear Models
+      via Coordinate Descent.
+      https://doi.org/10.18637/jss.v033.i01
+
     docs/REFERENCES.md#econ-logit
 
     Examples
@@ -215,7 +250,7 @@ def logit(
     >>> from finstack_quant import econ
     >>> fit = econ.logit([], [0, 1, 1, 1], {"names": [], "intercept": True})
     >>> import numpy as np
-    >>> np.testing.assert_allclose(fit["probabilities"][0], 0.75, atol=1e-8, rtol=0)
+    >>> np.testing.assert_allclose(fit.probabilities[0], 0.75, atol=1e-8, rtol=0)
     """
     ...
 
@@ -235,16 +270,17 @@ def quantile(
         Finite responses in matching row order and common units. Supply more observations
         than fitted coefficients.
     spec : QuantileSpec
-        Supply unique slope names, an intercept flag and strictly increasing quantiles
-        in (0, 1). For pointwise percentile intervals, include a bootstrap record with
-        an unsigned 32-bit seed. Replications default to 999 (minimum 2) and level to
-        0.95 in (0, 1). Omit clusters for independent row draws or supply aligned signed
-        32-bit IDs for at least two clusters to draw whole groups. All quantiles share
-        the same draws.
+        Supply unique slope names, an intercept flag and at least one quantile.
+        Quantiles must increase strictly within (0, 1). For pointwise percentile intervals,
+        include a bootstrap record with an unsigned 32-bit seed. Replications default
+        to 999 (minimum 2) and level to 0.95 in (0, 1). Omit clusters for independent
+        row draws or supply aligned signed 32-bit IDs for at least two clusters to
+        draw whole groups. All quantiles share the same draws.
 
     Returns
     -------
     QuantileFit
+        Use ``fit.to_pandas()`` for the term table and ``fit.plot()`` for estimates.
         Coefficients by quantile then term, with any intercept first. Intercept-only
         fits use empirical quantiles and choose the midpoint of an interval of optima.
         Fitted values and residuals have one row per quantile and one column per
@@ -266,6 +302,12 @@ def quantile(
 
     Sources
     -------
+    - Koenker and Bassett (1978). Regression Quantiles.
+      https://doi.org/10.2307/1913643
+    - Portnoy and Koenker (1997). The Gaussian Hare and the Laplacian Tortoise: Computability of
+      Squared-Error Versus Absolute-Error Estimators.
+      https://doi.org/10.1214/ss/1030037960
+
     docs/REFERENCES.md#econ-quantile
     docs/REFERENCES.md#econ-bootstrap
 
@@ -275,7 +317,7 @@ def quantile(
     >>> spec = {"names": [], "intercept": True, "quantiles": [0.5]}
     >>> fit = econ.quantile([], [0, 1, 3, 5, 100], spec)
     >>> import numpy as np
-    >>> np.testing.assert_allclose(fit["coefficients"][0][0], 3.0, atol=1e-8, rtol=0)
+    >>> np.testing.assert_allclose(fit.coefficients[0][0], 3.0, atol=1e-8, rtol=0)
     """
     ...
 
@@ -307,6 +349,7 @@ def robust(
     Returns
     -------
     RobustFit
+        Use ``fit.to_pandas()`` for the term table and ``fit.plot()`` for estimates.
         Coefficients with the intercept first when present, fitted responses, residuals,
         final row weights and iteration count. Scale is the median absolute residual
         divided by the standard normal 75th percentile, in response units. Uncertainty
@@ -325,6 +368,9 @@ def robust(
 
     Sources
     -------
+    - Huber (1964). Robust Estimation of a Location Parameter.
+      https://doi.org/10.1214/aoms/1177703732
+
     docs/REFERENCES.md#econ-robust
     docs/REFERENCES.md#econ-bootstrap
 
@@ -333,7 +379,7 @@ def robust(
     >>> from finstack_quant import econ
     >>> fit = econ.robust([], [1, 2, 3, 4, 5], {"names": [], "intercept": True})
     >>> import numpy as np
-    >>> np.testing.assert_allclose(fit["coefficients"][0], 3.0, atol=1e-8, rtol=0)
+    >>> np.testing.assert_allclose(fit.coefficients[0], 3.0, atol=1e-8, rtol=0)
     """
     ...
 
@@ -347,10 +393,12 @@ def predict(
     Parameters
     ----------
     fit : LinearFit
-        Result of linear with coefficient covariance and confidence level.
+        Ordinary or weighted result of linear with resolved residual variation.
+        Its covariance, confidence level and reference degrees of freedom determine
+        the intervals. Fixed-effects and IV results are unsupported.
     x : MatrixInput
-        New predictors in finite observation rows without a constant. For one
-        intercept-only estimate, pass [] as both x and names.
+        One or more finite predictor rows in training units without a constant.
+        For one intercept-only estimate, pass [] as both x and names.
     names : Sequence[str]
         Slope names in exactly the fitted order. Exclude the intercept.
 
@@ -366,10 +414,11 @@ def predict(
     TypeError
         Expected a LinearFit, a numeric matrix and string labels.
     ValueError
-        The fitted model is unsupported or malformed, the columns or names disagree
-        with the model or an observation is masked or invalid.
+        The model is unsupported, the fit is exact, columns or names disagree,
+        or an observation is masked or invalid. A nonzero loading on any term
+        with undefined inference invalidates the entire prediction request.
     RuntimeError
-        A numerical result cannot be represented.
+        A result exceeds finite range or cancellation obscures a projected variance.
 
     Sources
     -------
@@ -446,7 +495,7 @@ def predict_quantile(
         Complete quantile fit, including its original quantile and coefficient order.
     x : MatrixInput
         New finite predictor rows in the original units without a constant.
-        Pass [] for one intercept-only prediction.
+        Pass [] as both x and names for one intercept-only prediction.
     names : Sequence[str]
         Slope labels in the fitted order, excluding the intercept.
 
@@ -490,10 +539,10 @@ def predict_robust(
     Parameters
     ----------
     fit : RobustFit
-        Complete model dictionary returned by robust.
+        Fitted Huber model returned by robust or restored by RobustFit.from_json.
     x : MatrixInput
         Finite new predictor rows in the training units, excluding the intercept.
-        Pass [] for one intercept-only prediction.
+        Pass [] as both x and names for one intercept-only prediction.
     names : Sequence[str]
         Slope labels matching the training columns in order, without the constant.
 
@@ -534,12 +583,13 @@ def fixed_effects(
     Parameters
     ----------
     x : MatrixInput
-        Finite predictors in named column order. Omit the intercept and regressors spanned by
-        the absorbed effects.
+        At least one finite predictor column in named order, one row per entity-period
+        observation. Omit the intercept and regressors spanned by the absorbed effects.
     y : SeriesInput
         Finite outcome values, one for each observation in the same row order.
     spec : FeSpec
-        Predictor names and a panel with signed 32-bit entity and period codes for each row.
+        Unique predictor names excluding "intercept" and a panel with signed 32-bit
+        entity and period codes for each row. Each pair must occur once at most.
         Set time_effects to absorb period effects as well as entity effects. Supply level
         in (0, 1). Use covariance "classical" for independent errors, "cr0" or "cr1" for
         entity clustering, or "cr0_two_way" or "cr1_two_way" for entity and period
@@ -559,12 +609,16 @@ def fixed_effects(
         An argument has an incompatible container or element type.
     ValueError
         Keys repeat, rows disagree, the transformed predictors lose rank, or the requested
-        covariance or level is invalid.
+        covariance or level is invalid. Singleton pruning must leave positive residual
+        degrees of freedom. An indefinite two-way covariance also fails.
     RuntimeError
         Absorption fails to converge or a result cannot be represented.
 
     Sources
     -------
+    - Gaure (2013). OLS with multiple high dimensional category variables.
+      https://doi.org/10.1016/j.csda.2013.03.024
+
     docs/REFERENCES.md#econ-panel
     docs/REFERENCES.md#econ-two-way
 
@@ -601,7 +655,7 @@ def panel_dependence(fit: FeFit) -> PanelDependence:
     Raises
     ------
     TypeError
-        A supplied argument has an incompatible type.
+        The fit is not an FeFit from fixed_effects.
     ValueError
         The fitted record, row positions or panel keys are inconsistent or invalid.
     RuntimeError
@@ -609,6 +663,9 @@ def panel_dependence(fit: FeFit) -> PanelDependence:
 
     Sources
     -------
+    - Pesaran (2004). General Diagnostic Tests for Cross Section Dependence in Panels.
+      https://docs.iza.org/dp1240.pdf
+
     docs/REFERENCES.md#econ-panel-dependence
 
     Examples
@@ -633,22 +690,28 @@ def gmm(
     Parameters
     ----------
     x : MatrixInput
-        Finite regressors in observation rows, with no implicit constant column.
+        Finite regressors in observation rows, one column per entry of spec["names"].
+        Include exogenous controls. Omit the constant from both matrices.
     y : SeriesInput
-        Outcomes aligned with the rows of both matrices.
+        One finite structural outcome per observation, aligned with both matrices.
     instruments : MatrixInput
-        All included exogenous regressors and excluded instruments in specification order.
+        One finite row per outcome with all included exogenous regressors and
+        excluded instruments in spec["instruments"] order. Including any constant,
+        require at least as many instruments as coefficients and fewer than rows.
     spec : GmmSpec
-        Regressor and instrument names, intercept flag and weighting type. Select identity
-        for unit weighting, two_stage for two-stage least squares or two_step for a second
-        fit weighted by the first fit's heteroskedastic moment covariance. The intercept
-        flag adds a constant to both matrices.
+        Regressor and instrument names, unique within each matrix. The intercept
+        flag adds a leading constant to both matrices. Set weighting to "identity"
+        for unit weights in original instrument units, "two_stage" for two-stage
+        least squares or "two_step" for a second fit weighted by the inverse of
+        the moment covariance estimated at the two-stage solution.
 
     Returns
     -------
     GmmFit
-        Dictionary of coefficients, residuals, robust covariance, objective and overidentifying
-        restriction diagnostics. Check unavailable before using the Hansen J statistic.
+        Coefficients and both HC0 covariance axes follow the returned names. Residuals
+        follow input rows. Only an overidentified "two_step" fit reports Hansen J
+        (sample size times objective) and its p-value. Otherwise both are None and
+        "unavailable" gives the reason.
 
     Raises
     ------
@@ -662,6 +725,9 @@ def gmm(
 
     Sources
     -------
+    - Hansen (1982). Large Sample Properties of Generalized Method of Moments Estimators.
+      https://larspeterhansen.org/wp-content/uploads/2016/11/Hansen-econometrica-GMM.pdf
+
     docs/REFERENCES.md#econ-gmm
 
     Examples
@@ -686,20 +752,21 @@ def iv(
     Parameters
     ----------
     controls : MatrixInput
-        Finite matrix of exogenous controls included in both stages, one row per outcome. Use
-        [] when there are no controls.
+        Finite exogenous controls in spec["controls"] order, one row per outcome.
+        Exclude the intercept. Use [] when there are no controls.
     y : SeriesInput
         Finite outcome values, one for each observation in the same row order.
     treatment : SeriesInput
         One finite endogenous treatment measurement per outcome.
     instruments : MatrixInput
-        Finite excluded instruments in named column order, one row per outcome. Exclude the
-        controls.
+        At least one finite excluded instrument in spec["instruments"] order,
+        one row per outcome. Controls and any constant enter automatically.
     spec : IvSpec
-        Name controls, instruments and treatment. Specify intercept, covariance and interval
-        level in (0, 1). Omit panel and choose "classical" or "hc1" covariance for cross
-        sections, or set intercept to False, choose entity-clustered "cr0" or "cr1" covariance
-        and supply panel with signed 32-bit entities and periods plus time_effects for panel IV.
+        Use distinct names across controls, instruments and treatment. Specify the
+        intercept flag, covariance and interval level in (0, 1). For cross sections
+        omit panel and choose "classical" or "hc1" covariance. For panel IV set
+        intercept to False, choose entity-clustered "cr0" or "cr1" covariance and
+        supply panel with signed 32-bit entities and periods plus time_effects.
 
     Returns
     -------
@@ -720,6 +787,12 @@ def iv(
 
     Sources
     -------
+    - Basmann (1957). A Generalized Classical Method of Linear Estimation of Coefficients in a
+      Structural Equation.
+      https://www.jstor.org/stable/i332608
+    - linearmodels. linear IV covariance formulas.
+      https://bashtage.github.io/linearmodels/iv/mathematical-formula.html
+
     docs/REFERENCES.md#econ-iv
 
     Examples
@@ -754,19 +827,21 @@ def anderson_rubin(
     Parameters
     ----------
     controls : MatrixInput
-        Finite matrix of exogenous controls included in both stages, one row per outcome. Use
-        [] when there are no controls.
+        Finite exogenous controls in spec["controls"] order, one row per outcome.
+        Exclude the intercept. Use [] when there are no controls.
     y : SeriesInput
         Finite outcome values, one for each observation in the same row order.
     treatment : SeriesInput
         One finite endogenous treatment measurement per outcome.
     instruments : MatrixInput
-        Finite excluded instruments in named column order, one row per outcome. Exclude the
-        controls.
+        At least one finite excluded instrument in spec["instruments"] order,
+        one row per outcome. Controls and any constant enter automatically.
     spec : IvSpec
-        Name controls, instruments and treatment. Specify intercept, covariance and interval
-        level in (0, 1). For cross sections choose "classical" or "hc1". For panel IV include
-        the panel keys, disable the intercept and choose "cr0" or "cr1".
+        Use distinct names across controls, instruments and treatment. Specify the
+        intercept flag, covariance and interval level in (0, 1). For cross sections
+        choose "classical" or "hc1". For panel IV disable the intercept, choose
+        "cr0" or "cr1" for entity clustering and supply panel with signed 32-bit
+        entities and periods per row and a time_effects flag.
     null : float
         Candidate finite treatment effect in outcome units per treatment unit.
 
@@ -789,6 +864,10 @@ def anderson_rubin(
 
     Sources
     -------
+    - Anderson and Rubin (1949). Estimation of the Parameters of a Single Equation in a Complete
+      System of Stochastic Equations.
+      https://www.jstor.org/stable/2236803
+
     docs/REFERENCES.md#econ-iv
 
     Examples
@@ -826,7 +905,9 @@ def did(
         and must persist.
     spec : DidSpec
         Signed 32-bit entity and calendar period codes aligned with y, with each entity
-        observed on the same dates. Supply pointwise confidence level in (0, 1).
+        observed once on each common date. Include the calendar period immediately
+        before each adoption, at least one adopting entity and at least one never-treated
+        entity. Supply pointwise confidence level in (0, 1).
 
     Returns
     -------
@@ -851,6 +932,9 @@ def did(
 
     Sources
     -------
+    - Callaway and Sant’Anna (2021). Difference-in-Differences with Multiple Time Periods.
+      https://doi.org/10.1016/j.jeconom.2020.12.001
+
     docs/REFERENCES.md#econ-did
 
     Examples
@@ -880,11 +964,14 @@ def rd(
     y : SeriesInput
         Finite outcome values, one for each observation in the same row order.
     treatment : SeriesInput | None
-        Use None for a sharp design. Supply finite, row-aligned treatment receipt for a fuzzy
-        design.
+        Pass None for sharp assignment or one finite observed treatment receipt per
+        score for a fuzzy design. The fuzzy effect is in outcome units per treatment unit.
     spec : RdSpec
         Cutoff and positive estimation and pilot half-widths (bandwidth and bias_bandwidth) in
-        score units. Set level in (0, 1). Boundary weights of the triangular kernel are zero.
+        score units. Set level in (0, 1). On each side of the cutoff, the local linear
+        fit needs at least three rows with two distinct scores and the quadratic pilot
+        needs at least four rows with three distinct scores. The triangular kernel
+        excludes observations exactly one half-width from the cutoff.
 
     Returns
     -------
@@ -906,6 +993,10 @@ def rd(
 
     Sources
     -------
+    - Calonico, Cattaneo and Titiunik (2014). Robust Nonparametric Confidence Intervals for
+      Regression-Discontinuity Designs.
+      https://rdpackages.github.io/references/Calonico-Cattaneo-Titiunik_2014_ECMA.pdf
+
     docs/REFERENCES.md#econ-rd
 
     Examples
@@ -953,43 +1044,5 @@ def rd(
     >>> spec = {"cutoff": 0, "bandwidth": 5, "bias_bandwidth": 5, "level": 0.95}
     >>> import numpy as np
     >>> np.testing.assert_allclose(econ.rd(score, y, None, spec)["bias_corrected"], 5.0, atol=1e-8, rtol=0)
-    """
-    ...
-
-def quantile_table(fit: QuantileFit) -> ArrowTable:
-    """Tabulate quantile regression coefficients and bootstrap errors.
-
-    Parameters
-    ----------
-    fit : QuantileFit
-        Result of :func:`quantile`.
-
-    Returns
-    -------
-    ArrowTable
-        One row per quantile and term, by increasing quantile then term. Columns
-        ``quantile`` (probability), ``term`` (``names`` label, intercept first
-        when fitted), ``estimate`` (original units) and the bootstrap
-        ``std_error``, ``lower`` and ``upper`` (coefficient units, null without
-        a bootstrap or when inference is suppressed).
-
-    Raises
-    ------
-    TypeError
-        If ``fit`` is not a dictionary or contains an unserializable value.
-    ValueError
-        If ``fit`` does not match the ``QuantileFit`` schema, or a coefficient row or
-        the bootstrap summaries do not hold one value per term and quantile.
-
-    Examples
-    --------
-    >>> import json
-    >>> from finstack_quant import econ
-    >>> fit = json.loads(econ.schema.get("quantile_fit.schema.json"))["examples"][0]
-    >>> table = econ.quantile_table(fit).to_pandas()
-    >>> list(table.columns) == ["quantile", "term", "estimate", "std_error", "lower", "upper"]
-    True
-    >>> len(table) == len(fit["quantiles"]) * len(fit["names"])
-    True
     """
     ...

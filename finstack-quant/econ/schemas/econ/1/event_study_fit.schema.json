@@ -5,7 +5,7 @@
       "description": "Market-adjusted results for one announcement, including unsupported events.",
       "properties": {
         "abnormal": {
-          "description": "Daily decimal return less fitted market-model return in event-window order.",
+          "description": "Daily decimal return less fitted market-model return, earliest event session first.\nEmpty if any required session is missing.",
           "items": {
             "format": "double",
             "type": "number"
@@ -47,7 +47,7 @@
           ]
         },
         "issuer": {
-          "description": "Issuer supplied with the announcement.",
+          "description": "Identifier shared with the source return series and used as the issuer cluster for\ninference.",
           "type": "string"
         },
         "overlaps": {
@@ -60,7 +60,7 @@
           "type": "integer"
         },
         "unavailable": {
-          "description": "Reason the event was excluded from the mean.",
+          "description": "Reason a cumulative return could not be computed, absent for complete windows. An\noverlap alone does not exclude an announcement.",
           "type": [
             "string",
             "null"
@@ -159,7 +159,7 @@
       "type": "integer"
     },
     "mean_car": {
-      "description": "Equal-event mean cumulative abnormal return, in decimal units.",
+      "description": "Arithmetic mean in decimal units over all matched announcements, absent if none have\ncomplete windows.",
       "format": "double",
       "type": [
         "number",
@@ -167,7 +167,7 @@
       ]
     },
     "p_value": {
-      "description": "Two-sided test probability for zero mean cumulative abnormal return.",
+      "description": "Two-sided p-value for a zero mean cumulative abnormal return, absent when clustered\ninference is unsupported.",
       "format": "double",
       "type": [
         "number",

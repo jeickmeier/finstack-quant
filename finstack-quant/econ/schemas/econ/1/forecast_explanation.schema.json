@@ -126,7 +126,7 @@
           "type": "integer"
         },
         "first_error": {
-          "description": "Original forecast minus first publication.",
+          "description": "Original weighted forecast less the first published outcome in target units.",
           "format": "double",
           "type": "number"
         },
@@ -210,12 +210,12 @@
           "type": "number"
         },
         "refit": {
-          "description": "Old-weight effect of refitting.",
+          "description": "Effect of refitting after guidance changes, weighted by original shares.",
           "format": "double",
           "type": "number"
         },
         "revisions": {
-          "description": "Old-weight effect of historical revisions.",
+          "description": "Effect of revised historical inputs at the original coefficients and weights.",
           "format": "double",
           "type": "number"
         },
@@ -307,7 +307,7 @@
       "type": "array"
     },
     "decision": {
-      "description": "Original decision day since 1970-01-01.",
+      "description": "Original decision date in whole days since 1970-01-01, before first publication.",
       "format": "int32",
       "type": "integer"
     },

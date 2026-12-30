@@ -1,4 +1,6 @@
-//! Reproducible simulation requests and observed samples.
+//! Simulation schemas for fixed and seeded innovations. The cross section supplies draws
+//! directly and the batch encodes its full-width integer seed as a decimal string.
+
 use super::registry::econ_schema;
 use crate::{
     CrossOutcome, GeneratorBatchFit, GeneratorBatchSpec, GeneratorDesign, GeneratorFit,

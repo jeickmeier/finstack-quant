@@ -1,4 +1,8 @@
 //! Independent component likelihoods and higher-order GMM on whitened data.
+//!
+//! Keep transformed shape parameters and whitened unmixing coefficients
+//! in optimizer order for score covariance calculations. Conversion back
+//! to the input series units is a separate step.
 use super::{
     common::{Matrix, Sample, failure, invalid},
     diagonal::Rotation,

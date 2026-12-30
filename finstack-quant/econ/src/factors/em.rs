@@ -1,4 +1,8 @@
 //! Constrained EM with fixed initialization and factor innovation scales.
+//!
+//! Keep training transformations tied to the selected observations. A trailing
+//! month with no release can extend state predictions without adding a new
+//! observation to the fitted likelihood.
 
 use super::{DynamicFactorFit, DynamicFactorSpec, FactorAggregation, Vintage, invalid};
 use crate::{

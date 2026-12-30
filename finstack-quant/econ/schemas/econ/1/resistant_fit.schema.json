@@ -76,7 +76,7 @@
       "type": "array"
     },
     "fitted": {
-      "description": "Estimated responses in training order.",
+      "description": "Fitted responses in original units and input order, including zero-weight\nobservations.",
       "items": {
         "format": "double",
         "type": "number"
@@ -103,7 +103,7 @@
       "type": "array"
     },
     "residuals": {
-      "description": "Observed minus fitted responses.",
+      "description": "Observed minus fitted values in response units, before weighting and in training\norder.",
       "items": {
         "format": "double",
         "type": "number"

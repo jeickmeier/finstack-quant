@@ -40,7 +40,7 @@
       "type": "array"
     },
     "fitted": {
-      "description": "Fitted targets in request order.",
+      "description": "Model-implied moments or responses in the units and order of the supplied\ntargets.",
       "items": {
         "format": "double",
         "type": "number"
@@ -59,7 +59,7 @@
       "type": "number"
     },
     "parameters": {
-      "description": "Parameter names in requested order.",
+      "description": "Requested names indexing estimates and columns of the sensitivity matrix.",
       "items": {
         "type": "string"
       },
@@ -72,7 +72,7 @@
       "type": "integer"
     },
     "residuals": {
-      "description": "Fitted minus empirical moments.",
+      "description": "One signed discrepancy per target, fitted minus empirical, before weighting.",
       "items": {
         "format": "double",
         "type": "number"

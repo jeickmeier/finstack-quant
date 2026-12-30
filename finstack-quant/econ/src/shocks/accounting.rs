@@ -1,4 +1,8 @@
 //! Finite-horizon frequency integrals and historical propagation.
+//!
+//! Integrate the same finite impulse sequence used for forecast variance.
+//! History instead advances through every supplied date, so event paths
+//! are independent of the requested forecast horizon.
 
 use super::{
     model::*,

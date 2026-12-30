@@ -1,4 +1,7 @@
 //! Normal-score correlations and conditional Gaussian probabilities.
+//!
+//! Each tree conditions the remaining normal scores on one more root. Only the formation
+//! rows determine the partial correlations used to transform subsequent rows.
 
 use super::margins;
 use crate::{check_work, check_workspace};
@@ -32,16 +35,45 @@ pub struct VineFit {
 ///
 /// # Arguments
 ///
-/// * `x` - Finite chronological observations flattened by row. Use aligned
-///   returns or comparable stationary measures in fixed units per column.
-/// * `names` - Unique column names in conditioning order, target last, at least two.
-/// * `training` - Number of formation rows, greater than the number of columns
-///   and strictly less than the total number of rows.
+/// * `x` - Aligned chronological observations, flattened by row with one finite value per
+///   named column. Use returns or comparable stationary measures in fixed units. Each
+///   formation margin must vary and the normal scores must support the conditional
+///   correlations.
+/// * `names` - At least two nonblank column labels, unique after trimming. List conditioning
+///   roots in their intended order and place the target last. Changing that order changes
+///   the conditional pairs.
+/// * `training` - Length of the leading sample used for empirical ranks and Gaussian
+///   dependence. It must exceed the number of columns and leave at least one later row for
+///   scoring.
+///
+/// # Returns
+///
+/// Triangular partial correlations in conditioning order and one conditional percentile in
+/// `[0, 1]` per holdout row. Row zero of the probability vector corresponds to input row
+/// `training`.
 ///
 /// # Errors
 ///
 /// Rejects missing holdout rows, constant or singular training margins,
 /// malformed inputs, excessive work and unresolved numerical operations.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::vine_scores;
+///
+/// let panel = [1., 2., 2., 4., 3., 5., 5., 2., 2., 7., 6., 8.];
+/// let fit = vine_scores(&panel, &["market".into(), "issuer".into()], 4)?;
+/// assert_eq!(fit.probabilities.len(), 2);
+/// assert_eq!(fit.correlations[0].len(), 1);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Aas, Czado, Frigessi and Bakken (2009). [Pair-Copula Constructions of Multiple
+///   Dependence](https://doi.org/10.1016/j.insmatheco.2007.02.001). This specialization uses
+///   only Gaussian pairs in the supplied root order.
 pub fn vine_scores(x: &[f64], names: &[String], training: usize) -> Result<VineFit> {
     let (n, k) = super::super::dimensions(x, names)?;
     if training <= k || training >= n {

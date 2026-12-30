@@ -1,3 +1,6 @@
+//! Two-step system GMM example for twelve entities observed for five periods. Instruments
+//! use lags two through four and the request enables the Windmeijer correction.
+
 pub(super) fn system_gmm() -> crate::SystemGmmSpec {
     crate::SystemGmmSpec {
         panel: crate::DynamicPanelSpec {

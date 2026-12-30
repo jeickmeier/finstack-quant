@@ -663,18 +663,18 @@ def test_logit_estimates_group_odds_and_scores_held_out_events() -> None:
     x = np.repeat([0.0, 1.0], 4)[:, None]
     y = [0, 0, 0, 1, 0, 1, 1, 1]
     fit = econ.logit(x, y, spec)
-    assert fit["names"] == ["intercept", "x"]
-    assert fit["ridge"] == 0.0
-    assert fit["n_obs"] == 8
+    assert fit.names == ["intercept", "x"]
+    assert fit.ridge == 0.0
+    assert fit.n_obs == 8
     # Odds 1:3 and 3:1. Diagonal inverse information 4/3 and 8/3.
-    assert fit["coefficients"] == pytest.approx([-1.0986122886681098, 2.1972245773362196])
-    assert fit["std_errors"] == pytest.approx([1.1547005383792515, 1.632993161855452])
-    assert fit["probabilities"] == pytest.approx([0.25] * 4 + [0.75] * 4)
-    assert fit["log_likelihood"] == pytest.approx(-4.498681156950466)
+    assert fit.coefficients == pytest.approx([-1.0986122886681098, 2.1972245773362196])
+    assert fit.std_errors == pytest.approx([1.1547005383792515, 1.632993161855452])
+    assert fit.probabilities == pytest.approx([0.25] * 4 + [0.75] * 4)
+    assert fit.log_likelihood == pytest.approx(-4.498681156950466)
     _check_wire("logit_spec", spec)
     _check_wire("logit_fit", fit)
 
-    stored = json.loads(json.dumps(fit))
+    stored = econ.LogitFit.from_json(fit.to_json())
     scores = econ.predict_logit(stored, [[1], [0]], ["x"])
     assert scores == pytest.approx([0.75, 0.25])
     holdout = _review_sample()
@@ -690,8 +690,9 @@ def test_logit_estimates_group_odds_and_scores_held_out_events() -> None:
         econ.predict_logit(fit, [[0, 1]], ["x"])
     with pytest.raises(ValueError, match=r"(?i)name|order|column"):
         econ.predict_logit(fit, [[1]], ["other"])
+    invalid = econ.LogitFit.from_json(json.dumps({**json.loads(fit.to_json()), "coefficients": []}))
     with pytest.raises(ValueError, match=r"(?i)coefficient|fit|dimension"):
-        econ.predict_logit({**fit, "coefficients": []}, [[1]], ["x"])
+        econ.predict_logit(invalid, [[1]], ["x"])
 
 
 def test_logit_ridge_handles_separation_and_omits_inference() -> None:
@@ -705,7 +706,7 @@ def test_logit_ridge_handles_separation_and_omits_inference() -> None:
     with pytest.raises(ValueError, match=r"(?i)binary|0|zero"):
         econ.logit(x, [0, 0.5, 1, 1], {**spec, "ridge": 1.0})
     fit = econ.logit(x, y, {**spec, "ridge": 1.0})
-    assert fit["std_errors"] is None
+    assert fit.std_errors is None
     low, high = econ.predict_logit(fit, [[0], [1]], ["x"])
     assert 0.0 < low < 0.5 < high < 1.0
     _check_wire("logit_fit", fit)
@@ -713,7 +714,7 @@ def test_logit_ridge_handles_separation_and_omits_inference() -> None:
 
 def test_logit_intercept_only_predicts_sample_event_rate() -> None:
     fit = econ.logit([], [0, 1, 1, 1], {"names": [], "intercept": True})
-    assert fit["coefficients"] == pytest.approx([1.0986122886681098])
+    assert fit.coefficients == pytest.approx([1.0986122886681098])
     assert econ.predict_logit(fit, [], []) == pytest.approx([0.75])
     with pytest.raises(ValueError, match="intercept-only"):
         econ.predict_logit(fit, [[], []], [])
@@ -728,19 +729,19 @@ def test_quantile_median_and_cluster_bootstrap_preserve_term_order() -> None:
     }
     y = [-0.1, 0.9, 2.9, 4.9, 99.9, 0, 1, 3, 5, 100, 0.1, 1.1, 3.1, 5.1, 100.1]
     fit = econ.quantile([], y, spec)
-    assert fit["names"] == ["intercept"]
-    assert fit["coefficients"][1][0] == pytest.approx(3.0)
-    boot = fit["uncertainty"]
+    assert fit.names == ["intercept"]
+    assert fit.coefficients[1][0] == pytest.approx(3.0)
+    boot = fit.uncertainty
     assert boot is not None
     assert boot["cluster_count"] == 3
     assert boot["failed"] == 0
     assert boot["lower"] is not None
     assert len(boot["lower"]) == 3
-    assert boot == econ.quantile([], y, spec)["uncertainty"]
+    assert boot == econ.quantile([], y, spec).uncertainty
     forecast = econ.predict_quantile(fit, [], [])
     assert forecast["crossings"] == 0
     # Intercept-only check loss selects observations 4, 8, and 12.
-    np.testing.assert_allclose(fit["coefficients"], [[0.9], [3.0], [5.1]])
+    np.testing.assert_allclose(fit.coefficients, [[0.9], [3.0], [5.1]])
     np.testing.assert_allclose(forecast["predictions"], [[0.9], [3.0], [5.1]])
     _check_wire("quantile_spec", spec)
     _check_wire("quantile_fit", fit)
@@ -756,9 +757,9 @@ def test_quantile_predictions_report_crossings_without_reordering() -> None:
     x = np.repeat([0.0, 1.0], 5)[:, None]
     y = [-10, -3, 0, 3, 10, -2, -1, 0, 1, 2]
     fit = econ.quantile(x, y, spec)
-    assert fit["uncertainty"] is None
-    assert fit["crossings"] == 0
-    saved = json.loads(json.dumps(fit))
+    assert fit.uncertainty is None
+    assert fit.crossings == 0
+    saved = econ.QuantileFit.from_json(fit.to_json())
     prediction = econ.predict_quantile(saved, [[0], [1], [2]], ["x"])
     np.testing.assert_allclose(prediction["predictions"], [[-3, -1, 1], [3, 1, -1]], rtol=0, atol=1e-6)
     assert prediction["crossings"] == 1
@@ -777,23 +778,24 @@ def test_robust_fit_resamples_rows_and_issuer_histories() -> None:
         "bootstrap": {"seed": 67, "replications": 20, "clusters": [i // 5 for i in range(15)]},
     }
     fit = econ.robust(x, y, spec)
-    assert fit["coefficients"] == pytest.approx([3.0, 2.0])
-    assert fit["uncertainty"] is not None
-    assert fit["uncertainty"]["cluster_count"] == 3
-    assert fit["uncertainty"]["std_errors"] is not None
-    assert len(fit["uncertainty"]["std_errors"]) == 2
-    assert econ.predict_robust(json.loads(json.dumps(fit)), [[4], [2]], ["signal"]) == pytest.approx([11, 7])
+    assert fit.coefficients == pytest.approx([3.0, 2.0])
+    assert fit.uncertainty is not None
+    assert fit.uncertainty["cluster_count"] == 3
+    assert fit.uncertainty["std_errors"] is not None
+    assert len(fit.uncertainty["std_errors"]) == 2
+    stored = econ.RobustFit.from_json(fit.to_json())
+    assert econ.predict_robust(stored, [[4], [2]], ["signal"]) == pytest.approx([11, 7])
     report = econ.report({"model": {"kind": "robust", "fit": fit, "response": "return", "predict": [4, 2]}})
     assert report.coefficient_band == "percentile"
     assert report.prediction_band == "unavailable"
     assert report.predictions[0]["estimate"] == pytest.approx(11, abs=1e-6)
     assert report.predictions[1]["estimate"] == pytest.approx(7, abs=1e-6)
     rows = econ.robust(x, y, {**spec, "bootstrap": {"seed": 67, "replications": 20}})
-    assert rows["uncertainty"] is not None
-    assert rows["uncertainty"]["cluster_count"] is None
+    assert rows.uncertainty is not None
+    assert rows.uncertainty["cluster_count"] is None
     outlier = econ.robust([], [0, 1, 2, 3, 4, 5, 100], {"names": [], "intercept": True})
-    assert outlier["weights"][-1] < 0.1
-    assert outlier["uncertainty"] is None
+    assert outlier.weights[-1] < 0.1
+    assert outlier.uncertainty is None
     _check_wire("robust_spec", spec)
     _check_wire("robust_fit", fit)
     with pytest.raises(ValueError, match="column"):
@@ -864,11 +866,14 @@ def test_published_fits_can_be_reused_after_schema_rounding() -> None:
     with pytest.raises(ValueError, match="orthonormal"):
         econ.reconstruct_pca(fit, scores)
 
-    robust = json.loads(econ.schema.get("robust_fit.schema.json"))["examples"][0]
+    record = json.loads(econ.schema.get("robust_fit.schema.json"))["examples"][0]
+    robust = econ.RobustFit.from_json(json.dumps(record))
     assert econ.predict_robust(robust, [[2]], ["x"]) == pytest.approx([8])
-    logit = json.loads(econ.schema.get("logit_fit.schema.json"))["examples"][0]
+    record = json.loads(econ.schema.get("logit_fit.schema.json"))["examples"][0]
+    logit = econ.LogitFit.from_json(json.dumps(record))
     assert econ.predict_logit(logit, [[0], [1]], ["signal"]) == pytest.approx([0.25, 0.75])
-    quantile = json.loads(econ.schema.get("quantile_fit.schema.json"))["examples"][0]
+    record = json.loads(econ.schema.get("quantile_fit.schema.json"))["examples"][0]
+    quantile = econ.QuantileFit.from_json(json.dumps(record))
     assert econ.predict_quantile(quantile, [], [])["predictions"] == [[1], [3], [5]]
     panel = json.loads(econ.schema.get("fe_fit.schema.json"))["examples"][0]
     assert econ.panel_dependence(econ.FeFit.from_json(json.dumps(panel)))["entities"] == 4

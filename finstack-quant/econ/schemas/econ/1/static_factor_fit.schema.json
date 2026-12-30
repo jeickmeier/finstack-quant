@@ -264,7 +264,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -277,7 +277,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -390,7 +390,7 @@
       "type": "array"
     },
     "common": {
-      "description": "Reconstructed observations including training means.",
+      "description": "Reconstructed observations by date then series, including training means.",
       "items": {
         "items": {
           "format": "double",
@@ -412,7 +412,7 @@
       "type": "array"
     },
     "means": {
-      "description": "Original-unit column means.",
+      "description": "One training mean per series in its original units.",
       "items": {
         "format": "double",
         "type": "number"
@@ -435,7 +435,7 @@
           "type": "null"
         }
       ],
-      "description": "Joint forecasts when requested."
+      "description": "Joint score dynamics and panel predictions, absent when `forecast` was omitted."
     },
     "rank": {
       "description": "Sum of the retained block dimensions.",
@@ -444,7 +444,7 @@
       "type": "integer"
     },
     "residuals": {
-      "description": "Observations less reconstructed values.",
+      "description": "Original observations less reconstructed levels by date then series.",
       "items": {
         "items": {
           "format": "double",

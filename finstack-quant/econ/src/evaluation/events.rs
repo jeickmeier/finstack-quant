@@ -20,11 +20,13 @@ pub struct EventEvaluationSpec {
     /// Inclusive date when outcomes must be mature and available.
     #[schemars(with = "DateWire")]
     pub as_of: Date,
-    /// Maximum number of reviews available on each decision date, across segments.
+    /// Positive limit per queue on each decision date, shared across segments.
+    /// A pending or censored review occupies a slot even when excluded from scoring.
     pub capacity: u32,
     /// Shared, nonempty name of the event being predicted, such as default.
     pub outcome: String,
-    /// One forecast per entity and decision date in original input order.
+    /// Nonempty list of forecasts, at most one per entity and decision
+    /// date. Preserve source order for the returned allocation records.
     pub rows: Vec<EventObservation>,
 }
 
@@ -45,18 +47,21 @@ pub struct EventObservation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<DateWire>")]
     pub trained_through: Option<Date>,
-    /// Segment membership known at the decision.
+    /// Nonblank segment known at the decision. Review capacity is shared
+    /// across segments, so each segment's results use the overall ranking.
     pub segment: String,
-    /// Vintage identifier known at the decision.
+    /// Nonblank vintage label known at decision time, used to group scores.
     pub vintage: String,
-    /// Optional incumbent risk grade known at the decision.
+    /// Optional nonblank incumbent grade known at decision time. An
+    /// ungraded trial remains eligible for overall, segment and vintage scores.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grade: Option<String>,
     /// Forecast event probability as a fraction in the closed interval [0, 1].
     pub probability: f64,
     /// Original policy signal before any override.
     pub policy_flag: bool,
-    /// Optional replacement policy signal, evaluated in a separate queue.
+    /// Optional replacement for `policy_flag` in the override queue only.
+    /// Omit to carry forward the original policy flag in that queue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub override_flag: Option<bool>,
     /// Nonblank contemporaneous rationale required exactly when an override is supplied.
@@ -67,11 +72,15 @@ pub struct EventObservation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<DateWire>")]
     pub event_date: Option<Date>,
-    /// Outcome release date. Defaults to maturity. A late release delays evaluation.
+    /// Earliest date the label was available, defaulting to maturity. Must
+    /// be on or after the event, or on or after maturity for a negative label.
+    /// Even an early event is held out until the whole window matures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<DateWire>")]
     pub outcome_available: Option<Date>,
-    /// True if observation ended before the event window was resolved.
+    /// Set to true when observation ended before the window was resolved.
+    /// Censored trials cannot carry an event date or enter the scores.
+    /// Defaults to false.
     #[serde(default)]
     pub censored: bool,
 }
@@ -102,7 +111,7 @@ pub struct ReviewMetrics {
 pub struct EventMetrics {
     /// Number of mature, available and uncensored entity decisions.
     pub count: usize,
-    /// Number of realized events.
+    /// Number of scored decisions followed by an event in their own window.
     pub observed: usize,
     /// Expected event count, the sum of forecast probabilities.
     pub expected: f64,
@@ -132,16 +141,18 @@ pub struct EventMetrics {
 }
 
 /// One decision's allocation and scoring status, indexed to the source row.
+/// All selection flags are false for future decisions. Pending and censored
+/// decisions retain the flags assigned before the outcome was examined.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EventDecision {
-    /// Zero-based input row.
+    /// Zero-based index into the original observations before queue ranking.
     pub row: usize,
-    /// Selected by the probability ranking.
+    /// Ranked within the daily limit by probability, breaking ties by entity.
     pub model: bool,
-    /// Selected by the original policy flags.
+    /// Originally flagged and within capacity in lexical entity order.
     pub policy: bool,
-    /// Selected after applying documented overrides.
+    /// Flagged after any override and within the independently filled review limit.
     pub overridden: bool,
     /// Calendar days to a realized event, only for scored events.
     pub lead_days: Option<u32>,
@@ -154,7 +165,7 @@ pub struct EventDecision {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EventEvaluation {
-    /// Inclusive evaluation cutoff.
+    /// Inclusive date used to check window maturity and label availability.
     #[schemars(with = "DateWire")]
     pub as_of: Date,
     /// Event definition supplied by the caller.
@@ -447,17 +458,57 @@ fn summarize(
 /// Each queue includes pending decisions before outcomes are filtered. Group
 /// reports reuse these selections. All summaries weight entity decisions equally.
 ///
+/// # References
+///
+/// Basel Committee on Banking Supervision (2005), [Studies on the Validation of Internal Rating Systems](https://www.bis.org/publications/studies-validation-internal-rating-systems-revised).
+/// The daily capacity, lexical ties and override queues are application conventions.
+///
 /// # Arguments
 ///
-/// * `spec` - One named event definition with dated forecasts, known policy
-///   signals and documented overrides. Only rows whose complete horizon and
-///   outcome release are on or before the inclusive cutoff enter the scores.
+/// * `spec` - An [`crate::EventEvaluationSpec`] for one named binary outcome.
+///   Supply at least one [`crate::EventObservation`] with a distinct entity
+///   and decision date pair, a probability in [0, 1] and the policy flags
+///   known at decision time. The event window excludes the decision and
+///   includes maturity. Set positive `capacity` per queue per day across all
+///   groups. Only uncensored rows with maturity and release on or before
+///   `as_of` contribute to scores, even when an event occurred earlier.
+///
+/// # Returns
+///
+/// A decision record per input row and equally weighted scores over mature,
+/// released, uncensored rows. Group maps contain only labels seen among
+/// scored rows. An empty scoring sample still returns all allocations and
+/// an overall count of zero.
 ///
 /// # Errors
 ///
 /// Invalid dates, probabilities, labels, overrides, duplicate keys, empty inputs,
 /// excessive workspace or zero capacity are validation errors. Unrepresentable
 /// arithmetic returns a computation error.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_core::dates::Date;
+/// use finstack_quant_econ::{EventEvaluationSpec, EventObservation, evaluate_events};
+///
+/// let decision = Date::from_ordinal_date(2025, 1)?;
+/// let maturity = Date::from_ordinal_date(2025, 91)?;
+/// let fit = evaluate_events(&EventEvaluationSpec {
+///     as_of: decision, outcome: "default".into(), capacity: 1,
+///     rows: vec![EventObservation {
+///         entity: "A".into(), decision, maturity, trained_through: None,
+///         segment: "retail".into(), vintage: "2024".into(), grade: None,
+///         probability: 0.08, policy_flag: false, override_flag: None,
+///         override_reason: None, event_date: None, outcome_available: None,
+///         censored: false,
+///     }],
+/// })?;
+/// assert!(fit.decisions[0].model);
+/// assert_eq!(fit.decisions[0].exclusion.as_deref(), Some("pending"));
+/// assert_eq!(fit.overall.count, 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn evaluate_events(spec: &EventEvaluationSpec) -> Result<EventEvaluation> {
     validate(spec)?;
     let decisions = allocate(spec);

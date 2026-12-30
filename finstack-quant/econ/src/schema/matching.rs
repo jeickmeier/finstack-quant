@@ -1,3 +1,6 @@
+//! Structural matching and DSGE-VAR examples for the shared autoregression. The matching
+//! request varies persistence against a single impulse response one step after the shock.
+
 use crate::{DsgeVarPoint, DsgeVarSpec, MatchSpec, MatchTarget};
 
 pub(super) fn spec() -> MatchSpec {

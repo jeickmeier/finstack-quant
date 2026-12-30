@@ -1,4 +1,8 @@
 //! Exact or forward continuous support search with one common lag space.
+//!
+//! The support limits the response weights while the predictor still uses all lagged legs.
+//! This keeps fitted variance shares comparable across candidate supports and against the
+//! dense lower bound.
 
 use super::{direction, project_basket};
 use crate::{check_work, cointegration::decompose};
@@ -19,13 +23,16 @@ pub enum SparseSearch {
     Forward,
 }
 
-/// Formation column order and subset search policy.
+/// Select how [`crate::sparse_basket()`] expands the candidate set of securities.
+/// The support limit constrains the response basket while all lagged columns remain predictors.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SparseSpec {
-    /// Distinct nonempty security names in panel order.
+    /// At least two nonblank security labels in panel order, unique after trimming. This order
+    /// also indexes the full weight vector.
     pub names: Vec<String>,
-    /// Maximum support size, from two through the column count.
+    /// Largest support to evaluate, from two through the column count. The path records every
+    /// size from two to this cap.
     pub max_legs: usize,
     /// Exact enumeration or greedy expansion from the best pair.
     pub search: SparseSearch,
@@ -106,23 +113,58 @@ fn counts(k: usize, max_legs: usize, search: SparseSearch) -> Result<Vec<usize>>
 
 /// Select continuous weights minimizing fitted variance share on each support.
 ///
-/// Exhaustive search refits every subset at every requested size. [Forward
-/// selection](https://arxiv.org/abs/0708.3048) starts with the best pair and
+/// Exhaustive search refits every subset at every requested size. Forward
+/// selection starts with the best pair and
 /// greedily expands it. All lagged legs remain predictors. Exact ties retain
 /// the first subset visited. Weights on selected columns may be zero.
 /// Exposure and turnover limits belong to the separate integer grid optimizer.
 ///
 /// # Arguments
 ///
-/// * `x` - Finite equally spaced formation levels, oldest row first, flattened
-///   in fixed units per leg. Supply at least 2k + 2 rows for k columns.
-/// * `spec` - Column labels, requested support size and explicit search method.
+/// * `x` - At least `2k + 2` complete, equally spaced rows of finite formation levels for
+///   `k` securities. Flatten oldest row first in `spec.names` order with consistent units
+///   per leg. All columns remain lagged predictors, even when excluded from a response
+///   basket.
+/// * `spec` - [`crate::SparseSpec`] fixes the column labels and the largest support to
+///   evaluate, from two through the column count. Choose exhaustive enumeration for an
+///   optimum at each size or forward search for a nested sequence starting from the best
+///   pair.
+///
+/// # Returns
+///
+/// The winning support and full-width signed weights at the requested cap, plus supports,
+/// candidate counts and fitted variance shares for each size from two through the cap.
+/// Forward search reports its greedy path.
 ///
 /// # Errors
 ///
 /// Rejects invalid or rank-deficient panels, unidentified winning directions,
 /// excessive search work and unresolved numerical decompositions. No partial
 /// solution or automatic change of method is returned on budget exhaustion.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{SparseSearch, SparseSpec, sparse_basket};
+///
+/// let levels = [
+///     1., 2., 4., 2., 4., 3., 3., 5., 6., 5., 2., 2., 2., 7., 8., 6., 8., 4.,
+///     9., 2., 1., 4., 8., 7., 3., 9., 6., 7., 3., 4., 8., 7., 3., 2., 8., 2.,
+/// ];
+/// let fit = sparse_basket(&levels, &SparseSpec {
+///     names: vec!["A".into(), "B".into(), "C".into()],
+///     max_legs: 2, search: SparseSearch::Exhaustive,
+/// })?;
+/// assert_eq!(fit.selected.len(), 2);
+/// assert_eq!(fit.weights.len(), 3); // Retains the zero for the excluded column.
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * d’Aspremont (2007). [Identifying Small Mean Reverting
+///   Portfolios](https://arxiv.org/abs/0708.3048). The forward method expands a sparse subset
+///   greedily. Exact enumeration is also available.
 pub fn sparse_basket(x: &[f64], spec: &SparseSpec) -> Result<SparseFit> {
     let names = &spec.names;
     let max_legs = spec.max_legs;

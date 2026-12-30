@@ -10,12 +10,12 @@
         },
         {
           "const": "maturity",
-          "description": "Scheduled payoff of a loan.",
+          "description": "Scheduled loan payoff at the contractual term, applicable only to facilities.",
           "type": "string"
         },
         {
           "const": "prepayment",
-          "description": "Early retirement without refinancing.",
+          "description": "Facility repaid before maturity without a replacement loan.",
           "type": "string"
         },
         {
@@ -30,7 +30,7 @@
       "oneOf": [
         {
           "const": "borrower",
-          "description": "One record per borrower, followed across refinancings.",
+          "description": "One history per borrower, followed across refinancings. Only default ends exposure.",
           "type": "string"
         },
         {
@@ -132,7 +132,7 @@
   ],
   "properties": {
     "as_of": {
-      "description": "Inclusive calendar quarter cutoff.",
+      "description": "Inclusive calendar quarter cutoff for released historical outcomes.",
       "format": "int32",
       "type": "integer"
     },
@@ -169,7 +169,7 @@
       "type": "array"
     },
     "pending": {
-      "description": "Number of histories without any known outcomes at the cutoff.",
+      "description": "Number of histories whose first interval is still unreleased at the cutoff.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

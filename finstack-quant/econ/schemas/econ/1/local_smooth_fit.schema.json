@@ -39,7 +39,7 @@
       "type": "array"
     },
     "fitted": {
-      "description": "Response-scale estimates in grid order.",
+      "description": "One estimate of the response level at each requested coordinate.",
       "items": {
         "format": "double",
         "type": "number"
@@ -47,7 +47,7 @@
       "type": "array"
     },
     "grid": {
-      "description": "Unmodified predictor grid.",
+      "description": "Requested evaluation coordinates in the supplied order, including repeats.",
       "items": {
         "format": "double",
         "type": "number"

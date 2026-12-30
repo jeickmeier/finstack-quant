@@ -1,3 +1,5 @@
+//! Moment estimation checks distinguish exactly identified fits from models with testable
+//! excess restrictions.
 //! External references, analytical checks and callback contracts. See golden/moments.md.
 
 use finstack_quant_core::{Error, Result};

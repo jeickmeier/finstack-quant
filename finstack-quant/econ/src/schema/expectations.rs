@@ -1,3 +1,6 @@
+//! Request and fitted example for Gaussian expectations. The two powers select a cross
+//! moment and a fourth moment of a centered bivariate normal distribution.
+
 use super::registry::econ_schema;
 use crate::{ExpectationFit, ExpectationSpec, ForecastLaw, ForecastMoment};
 use finstack_quant_core::schema::SchemaArtifact;

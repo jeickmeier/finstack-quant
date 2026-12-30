@@ -1,4 +1,9 @@
 //! Test inversion preserves both analytic infinite tails and finite-grid censoring.
+//!
+//! Scalar nulls use one retained sample throughout. Grid endpoints mark
+//! the limits of the search, whereas analytic inversion can establish
+//! unbounded tails even without a finite candidate grid.
+
 use super::k_class::{RANK, partial, svd};
 use crate::causal::iv::Sample;
 use crate::{Covariance, InstrumentTest, IvSpec, PanelSummary, ensure_finite_computation};
@@ -17,7 +22,7 @@ use serde::{Deserialize, Serialize};
 pub struct AndersonRubinSetSpec {
     /// Flat observation-major exogenous predictors in control-label order.
     pub controls: Vec<f64>,
-    /// Original outcomes, one per observation.
+    /// Finite structural outcomes aligned to treatment and instrument rows before panel pruning.
     pub y: Vec<f64>,
     /// One endogenous regressor in outcome row order.
     pub treatment: Vec<f64>,
@@ -26,7 +31,7 @@ pub struct AndersonRubinSetSpec {
     /// Reduced-form design, covariance, coverage probability and optional fixed effects.
     pub model: IvSpec,
     /// Strictly increasing finite candidate effects in outcome units per treatment unit.
-    /// Omit for analytic inversion of the classical F test.
+    /// A supplied grid must be nonempty. Omit only for analytic inversion of the classical F test.
     pub grid: Option<Vec<f64>>,
 }
 
@@ -48,7 +53,7 @@ pub struct AndersonRubinComponent {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AndersonRubinSetFit {
-    /// Nominal coverage probability.
+    /// Nominal two-sided coverage as a fraction strictly between zero and one.
     pub level: f64,
     /// Sampling covariance used for every candidate.
     pub covariance: Covariance,
@@ -58,9 +63,9 @@ pub struct AndersonRubinSetFit {
     pub accepted: Vec<bool>,
     /// Individual nulls and test results on the grid. Empty for analytic inversion.
     pub tests: Vec<InstrumentTest>,
-    /// Retained zero-based original row indices.
+    /// Zero-based original row indices retained for every tested coefficient.
     pub rows: Vec<usize>,
-    /// Fixed-effect absorption and singleton diagnostics for panels.
+    /// Fixed-effect absorption and singleton diagnostics, absent for cross sections.
     pub panel: Option<PanelSummary>,
 }
 
@@ -207,14 +212,32 @@ fn analytic(spec: &AndersonRubinSetSpec, sample: &Sample) -> Result<Vec<Anderson
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned finite observations, control and instrument labels,
-///   covariance, fractional coverage, optional panel index and candidate slopes
-///   in outcome units per treatment unit. Omit the grid only for classical errors.
+/// * `spec` - Use [`crate::AndersonRubinSetSpec`] to align finite outcomes and a
+///   single observed endogenous series with the control and excluded-instrument
+///   matrices. Flatten each matrix by observation in the corresponding
+///   [`crate::IvSpec`] label order. Set fractional confidence coverage on the model.
+///   Supply a nonempty, strictly increasing grid of finite slopes in outcome units
+///   per treatment unit. Only classical covariance permits omitting the grid for
+///   analytic inversion.
+///
+/// # Returns
+///
+/// A possibly empty or disconnected confidence set. An absent analytic
+/// endpoint indicates an infinite tail. On a grid, a truncated endpoint
+/// means the search stopped there. `accepted` and `tests` follow grid order
+/// and are empty after analytic inversion.
 ///
 /// # Errors
 ///
 /// Rejects invalid reduced forms, malformed grids, unavailable tests and
 /// singular analytic denominators. An undefined test never counts as rejection.
+///
+/// # References
+///
+/// Anderson and Rubin (1949), [Estimation of the Parameters of a Single
+/// Equation in a Complete System of Stochastic Equations](https://www.jstor.org/stable/2236803)
+/// gives the classical null test. Robust and clustered variants here use
+/// an asymptotic Wald reference instead of the classical F law.
 pub fn anderson_rubin_set(spec: &AndersonRubinSetSpec) -> Result<AndersonRubinSetFit> {
     let model = &spec.model;
     if let Some(grid) = &spec.grid {

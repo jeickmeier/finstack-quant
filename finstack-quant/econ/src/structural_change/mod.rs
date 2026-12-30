@@ -1,4 +1,8 @@
 //! Regression stability and asymmetric adjustment.
+//!
+//! [`crate::breaks()`] dates coefficient changes from first-release observations.
+//! [`crate::nardl()`] instead estimates asymmetric responses to increases and decreases of
+//! quarterly drivers within a single stable equation.
 
 pub(crate) mod asymmetric;
 mod breaks;

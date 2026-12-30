@@ -1,4 +1,7 @@
 //! Staggered treatment, clean-control projections and TWFE decompositions.
+//!
+//! Use the event path to examine timing and support. The separate static
+//! decomposition attributes a single coefficient to comparisons and rows.
 
 mod adjustment;
 mod decomposition;

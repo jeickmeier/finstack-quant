@@ -9,7 +9,7 @@
           "type": "string"
         },
         "lower": {
-          "description": "Inclusive floor in levels. Omit for no floor.",
+          "description": "Inclusive floor in variable levels. Omit for a ceiling alone. Supply at least\none finite endpoint per pair.",
           "format": "double",
           "type": [
             "number",
@@ -40,17 +40,17 @@
       "oneOf": [
         {
           "const": "perfect_foresight",
-          "description": "Solve the original equations with all announced innovations known.",
+          "description": "Solve the original nonlinear equations without bounds. At each decision use\nonly shocks announced by then.",
           "type": "string"
         },
         {
           "const": "occ_bin",
-          "description": "Iterate slack and binding equations in a first-order expansion at the steady state.",
+          "description": "Iterate slack and binding equations around a first-order expansion. Each\nsteady-state bound must be slack by more than the residual tolerance.",
           "type": "string"
         },
         {
           "const": "complementarity",
-          "description": "Solve the nonlinear projected mixed complementarity equations.",
+          "description": "Solve nonlinear projected equations with at least one variable–equation pair in\n`bounds`.",
           "type": "string"
         }
       ]
@@ -219,7 +219,7 @@
       "type": "number"
     },
     "dates": {
-      "description": "Dates numbered from zero.",
+      "description": "Consecutive solved dates from zero, excluding the initial lag and terminal\nlead.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -228,7 +228,7 @@
       "type": "array"
     },
     "equations": {
-      "description": "Equation columns in residual order.",
+      "description": "Equation labels indexing the raw and multiplier-adjusted residual columns.",
       "items": {
         "type": "string"
       },
@@ -280,7 +280,7 @@
     },
     "method": {
       "$ref": "#/$defs/TransitionMethod",
-      "description": "Solver and interpretation of residuals."
+      "description": "Chosen method. OccBin reports linearized residuals, other methods use the\noriginal equations."
     },
     "path": {
       "description": "Realized levels by date and variable.",
@@ -305,7 +305,7 @@
       "type": "array"
     },
     "shocks": {
-      "description": "Innovation columns in declaration order.",
+      "description": "Model innovation names indexing the columns of the realized shock history.",
       "items": {
         "type": "string"
       },
@@ -348,7 +348,7 @@
       "type": "array"
     },
     "vintages": {
-      "description": "Forecast origin used for each realized date.",
+      "description": "Zero-based information date of the plan governing each realized row.",
       "items": {
         "format": "uint",
         "minimum": 0,

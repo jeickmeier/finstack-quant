@@ -33,7 +33,7 @@
       "properties": {
         "kind": {
           "$ref": "#/$defs/ExhibitInterval",
-          "description": "Statistical meaning of these limits."
+          "description": "Interpretation shared by all nonmissing endpoint pairs along this path."
         },
         "level": {
           "description": "Stored central coverage in (0,1). Absent exactly for sensitivity envelopes.",
@@ -78,12 +78,12 @@
       "oneOf": [
         {
           "const": "confidence",
-          "description": "Pointwise frequentist confidence limits.",
+          "description": "Frequentist limits for individual estimates at the stored coverage.",
           "type": "string"
         },
         {
           "const": "credible",
-          "description": "Posterior credible interval.",
+          "description": "Posterior mass between the reported lower and upper quantiles.",
           "type": "string"
         },
         {
@@ -126,11 +126,11 @@
           "type": "array"
         },
         "unit": {
-          "description": "Common unit of all ordinates.",
+          "description": "Unit shared by all displayed estimates and bounds in the panel.",
           "type": "string"
         },
         "x_range": {
-          "description": "Actual horizontal extent, equal endpoints for a single coordinate.",
+          "description": "Displayed horizontal minimum and maximum, using the union for a shared axis.",
           "items": {
             "format": "double",
             "type": "number"
@@ -140,7 +140,7 @@
           "type": "array"
         },
         "y_range": {
-          "description": "Extent of estimates and limits, equal endpoints for a constant panel.",
+          "description": "Displayed extent including all nonmissing bounds and any shared vertical range.",
           "items": {
             "format": "double",
             "type": "number"
@@ -176,14 +176,14 @@
           "description": "Optional stored limits. Selection never changes coverage."
         },
         "group": {
-          "description": "Optional cohort, regime or scenario.",
+          "description": "Cohort, regime or scenario key, absent on ungrouped paths.",
           "type": [
             "string",
             "null"
           ]
         },
         "shock": {
-          "description": "Optional impulse or intervention label.",
+          "description": "Impulse or intervention label, absent when the path has no shock axis.",
           "type": [
             "string",
             "null"
@@ -194,11 +194,11 @@
           "type": "string"
         },
         "variable": {
-          "description": "Exact outcome or statistic name.",
+          "description": "Exact outcome or statistic label used for selection and grouping.",
           "type": "string"
         },
         "x": {
-          "description": "Strictly increasing horizontal coordinates in the exhibit's x unit.",
+          "description": "Nonempty, finite and strictly increasing coordinates in the common\nhorizontal unit. Keep the coordinate even when its estimate is absent.",
           "items": {
             "format": "double",
             "type": "number"
@@ -206,7 +206,7 @@
           "type": "array"
         },
         "x_labels": {
-          "description": "Optional category names aligned with x, for example industry labels.",
+          "description": "Optional distinct category names, one per coordinate. Paths sharing\na categorical axis must agree on both coordinates and labels.",
           "items": {
             "type": "string"
           },
@@ -216,7 +216,7 @@
           ]
         },
         "y": {
-          "description": "Original estimates aligned with x, preserving absent points.",
+          "description": "One finite estimate or explicit gap per coordinate. A gap requires\nboth corresponding interval endpoints to be absent.",
           "items": {
             "format": "double",
             "type": [
@@ -393,11 +393,11 @@
       "type": "string"
     },
     "x_label": {
-      "description": "Horizontal quantity.",
+      "description": "Quantity named on the horizontal axis, copied from the request.",
       "type": "string"
     },
     "x_unit": {
-      "description": "Common horizontal unit.",
+      "description": "Unit shared by every panel’s horizontal coordinates.",
       "type": "string"
     }
   },

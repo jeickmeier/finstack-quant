@@ -1,4 +1,8 @@
 //! Huber regression with a residual-based scale and optional pairs bootstrap.
+//!
+//! The scale and fitted values must converge together. Each resample repeats the
+//! complete estimation procedure so that scale and observation weights can adapt to the
+//! sampled responses.
 
 use crate::regression::bootstrap::bootstrap;
 use crate::{
@@ -25,6 +29,9 @@ fn default_iterations() -> usize {
 }
 
 /// Huber regression design, cutoff and iteration controls.
+///
+/// These controls define the Huber score and stopping rule in [`crate::robust()`]. For
+/// other score functions or high-breakdown initialization see [`crate::resistant()`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RobustSpec {
@@ -32,7 +39,8 @@ pub struct RobustSpec {
     pub names: Vec<String>,
     /// Estimate a constant before the slopes.
     pub intercept: bool,
-    /// Positive clipping threshold in residual scale units. Defaults to 1.345.
+    /// Positive cutoff in residual scale units. Residuals above this absolute threshold
+    /// receive reduced weight. Defaults to 1.345.
     #[serde(default = "default_tuning")]
     pub tuning: f64,
     /// Tolerance in (0, 1) for fitted values and scale relative to the previous scale. Defaults to 1e-8.
@@ -46,6 +54,9 @@ pub struct RobustSpec {
 }
 
 /// Fitted Huber regression and final observation weights.
+///
+/// Weights describe how the final score downweights large residuals. They refer to the
+/// training observations. Prediction uses the fitted coefficients alone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RobustFit {
@@ -67,7 +78,8 @@ pub struct RobustFit {
     pub n_obs: usize,
     /// Number of weighted least-squares updates after the initial ordinary fit.
     pub iterations: usize,
-    /// Optional bootstrap standard errors and pointwise intervals in coefficient order.
+    /// Absent unless resampling was requested. A requested run retains its draw
+    /// statuses even if too many failures suppress the coefficient-order intervals.
     pub uncertainty: Option<BootstrapFit>,
 }
 
@@ -198,16 +210,51 @@ fn estimate(x: &[f64], y: &[f64], spec: &RobustSpec) -> Result<RobustFit> {
 /// Observations with extreme predictor values can still have high leverage.
 ///
 /// # Arguments
-/// * `x` - Finite row-major predictor values, one row per response and one
-///   column per slope label. For an intercept alone, pass an empty slice.
-/// * `y` - Finite responses in observation order, with more rows than coefficients.
-/// * `spec` - Ordered labels, intercept choice, clipping and convergence controls
-///   and optional resampling of independent rows or whole clusters.
+///
+/// * `x` - Finite predictors flattened by observation in `spec.names` order, with one row
+///   per response. Exclude any constant and use an empty slice for an intercept alone. The
+///   initial least-squares design must be full rank.
+/// * `y` - One finite response per observation in the units used for residual scale. Supply
+///   more rows than terms, including any intercept, with enough residual spread for a
+///   positive median absolute residual.
+/// * `spec` - Use [`crate::RobustSpec`] to name slopes, request a constant and set a
+///   positive clipping threshold in residual scale units. The stopping tolerance controls
+///   changes in both fitted values and scale. Omit `bootstrap` to skip coefficient inference
+///   or supply a shared row or cluster resampling schedule.
+///
+/// # Returns
+///
+/// A [`crate::RobustFit`] with the converged scale, training responses fitted in row
+/// order, and final observation weights. A requested bootstrap can report failed draws
+/// and suppress uncertainty while retaining the point fit.
 ///
 /// # Errors
+///
 /// Rejects invalid controls, malformed inputs, rank deficiency, unresolved
 /// residual scale and invalid bootstrap settings. Reports a computation
 /// error if reweighting fails to converge or a result cannot be represented.
+///
+/// # References
+///
+/// * Huber (1964), [Robust Estimation of a Location
+///   Parameter](https://doi.org/10.1214/aoms/1177703732). The regression fit applies the Huber
+///   score to residuals scaled by the iterated MAD.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{RobustSpec, predict_robust, robust};
+///
+/// let spec = RobustSpec {
+///     names: vec![], intercept: true, tuning: 1.345,
+///     tolerance: 1e-8, max_iterations: 100, bootstrap: None,
+/// };
+/// let fit = robust(&[], &[-10., -1., 0., 1., 10.], &spec)?;
+/// assert!(fit.weights[0] < fit.weights[1]);
+/// let center = predict_robust(&fit, &[], &[])?;
+/// assert!(center[0].abs() < 1e-12);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn robust(x: &[f64], y: &[f64], spec: &RobustSpec) -> Result<RobustFit> {
     check_names(&spec.names, spec.intercept)?;
     if !spec.tuning.is_finite() || spec.tuning <= 0.0 {
@@ -241,12 +288,23 @@ pub fn robust(x: &[f64], y: &[f64], spec: &RobustSpec) -> Result<RobustFit> {
 /// Predict responses in the original outcome units from a fitted Huber model.
 ///
 /// # Arguments
-/// * `fit` - Result of [`robust`] with ordered coefficients and intercept choice.
-/// * `x` - Finite row-major predictors in the training units. An empty slice
-///   requests one prediction for a constant-only fit.
-/// * `names` - Predictor labels in the exact training order, excluding any constant.
+///
+/// * `fit` - A [`crate::RobustFit`] from [`crate::robust()`] preserving the original
+///   coefficient labels and intercept choice. Prediction applies those coefficients
+///   directly, without using the training weights or resampling.
+/// * `x` - One or more finite predictor rows flattened by observation, with one value per
+///   slope in training units. Exclude the constant. For a constant-only fit an empty slice
+///   requests one prediction.
+/// * `names` - Column labels for `x` in exactly the fitted slope order. Supply an empty list
+///   for an intercept-only model.
+///
+/// # Returns
+///
+/// One fitted location per supplied predictor row in input order. The result excludes
+/// resampling intervals and future response noise.
 ///
 /// # Errors
+///
 /// Rejects inconsistent fitted arrays, invalid residual scale or weights,
 /// mismatched labels, incomplete rows and unrepresentable predictions.
 pub fn predict_robust(fit: &RobustFit, x: &[f64], names: &[String]) -> Result<Vec<f64>> {

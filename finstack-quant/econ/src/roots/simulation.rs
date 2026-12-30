@@ -1,3 +1,9 @@
+//! Calibration and period alignment for finite-sample root tests.
+//!
+//! The simulated series has the original length. Each draw undergoes the same searches as
+//! the observed series, and each output statistic has its own reference column for its
+//! rejection tail.
+
 use super::{estimate::estimate, spec::*};
 use crate::{AdfRegression, check_finite, check_work, check_workspace};
 use finstack_quant_core::{Error, Result, math::random::Pcg64Rng};
@@ -166,15 +172,54 @@ impl RootSpec {
 ///
 /// # Arguments
 ///
-/// * `spec` - Consecutive finite levels, deterministic terms, test-specific
-///   lag, break or frequency settings, significance fraction and PCG simulation
-///   controls. Use enough simulations to attain the requested rejection level.
+/// * `spec` - [`crate::RootSpec`] supplies at least four finite consecutive levels, with one
+///   optional period code per row. Choose the method first, since it determines the null and
+///   compatible deterministic terms. Use a Bartlett bandwidth for Phillips–Perron and KPSS
+///   variants, a cycle length for HEGY and exactly one frequency setting for Fourier tests.
+///   Omit unrelated options. Set `level` to the marginal significance probability, for
+///   example 0.05, and choose enough seeded simulations to attain it.
+///
+/// # Returns
+///
+/// The effective sample, selected nuisance parameters and one marginal decision per
+/// statistic. Each decision has a critical value and an inclusive Monte Carlo p-value. HEGY
+/// decisions share a joint null but carry no multiplicity adjustment.
 ///
 /// # Errors
 ///
 /// Rejects incompatible options, period gaps, invalid trimming or lag orders,
 /// excessive simulations or storage, and singular or numerically unresolved
 /// regressions on the original sample or any replicate.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{AdfRegression, RootLagSearch, RootMethod, RootNull, RootSpec, unit_root};
+///
+/// let fit = unit_root(&RootSpec {
+///     y: vec![4., 4.3, 4.1, 4.8, 5., 4.9, 4.2, 4.7, 5.1, 4.6, 4.2, 4.5],
+///     periods: None, method: RootMethod::Adf, regression: AdfRegression::Constant,
+///     lags: 1, lag_search: Some(RootLagSearch::Bic), bandwidth: None,
+///     season: None, seasonal_dummies: None, breaks: None, shift: None, trim: None,
+///     frequency: None, max_frequency: None, simulations: 99, seed: 14, level: 0.05,
+/// })?;
+/// assert_eq!(fit.null, RootNull::UnitRoot);
+/// assert_eq!(fit.lag_scores.len(), 2);
+/// assert_eq!(fit.tests.len(), 1);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Dickey and Fuller (1979). [Distribution of the Estimators for Autoregressive Time Series
+///   with a Unit Root](https://doi.org/10.1080/01621459.1979.10482531). Ordinary unit-root
+///   reference.
+/// * Kwiatkowski, Phillips, Schmidt and Shin (1992). [Testing the Null Hypothesis of
+///   Stationarity Against the Alternative of a Unit
+///   Root](https://doi.org/10.1016/0304-4076(92)90104-Y). Stationarity null.
+/// * Hylleberg, Engle, Granger and Yoo (1990). [Seasonal Integration and
+///   Cointegration](https://doi.org/10.1016/0304-4076(90)90080-D). Seasonal roots. Here
+///   critical values come from repeated finite-sample simulation.
 pub fn unit_root(spec: &RootSpec) -> Result<RootFit> {
     spec.validate()?;
     let result = estimate(&spec.y, spec)?;

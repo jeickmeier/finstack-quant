@@ -1,3 +1,7 @@
+//! Limited outcome examples. Empty predictor rows preserve alignment for intercept-only
+//! fits, Poisson exposure is explicit and missing Heckman outcomes indicate unselected
+//! rows.
+
 pub(super) fn censored() -> crate::CensoredSpec {
     crate::CensoredSpec {
         y: vec![-2., -1., 0., 1., 2.],

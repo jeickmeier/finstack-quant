@@ -1,4 +1,8 @@
 //! Panel transformations over the shared k-class structural estimator.
+//!
+//! The structural design and instruments share one transformation and row map.
+//! Distinguish endogeneity to the composite error from time invariance when
+//! choosing which internal instruments are valid.
 
 use super::estimation::{Sample, columns};
 use crate::{
@@ -24,29 +28,41 @@ pub enum PanelIvMethod {
 }
 
 /// Data and regressor partitions for panel instrumental variables.
+///
+/// First differences exclude an intercept, invariant predictors and a
+/// variance ratio. Both external-instrument methods need at least one
+/// excluded column per endogenous regressor. Hausman–Taylor requires empty
+/// `z` and `instruments`, with at least one varying exogenous predictor per
+/// invariant endogenous predictor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelIvSpec {
     /// Finite outcomes in original row order.
     pub y: Vec<f64>,
-    /// Flat row-major structural predictors, excluding the constant.
+    /// Finite structural levels in a flat `y.len() × names.len()` row-major
+    /// matrix without a constant column. The transformation applies to all
+    /// predictors.
     pub x: Vec<f64>,
     /// Unique labels in predictor order, including endogenous predictors.
     pub names: Vec<String>,
-    /// Flat row-major excluded instruments, empty for Hausman–Taylor.
+    /// Finite excluded instruments in a flat `y.len() × instruments.len()`
+    /// row-major matrix aligned with `x`. Empty for Hausman–Taylor.
     pub z: Vec<f64>,
     /// Excluded instrument labels in column order, disjoint from predictor names.
     pub instruments: Vec<String>,
     /// Nonempty subset of predictor names endogenous to the error. For
     /// Hausman–Taylor these may correlate with unit effects only.
     pub endogenous: Vec<String>,
-    /// All and only the predictors constant within every unit.
+    /// Names of all predictors constant over time within every unit. This set
+    /// can overlap `endogenous` in level models. Exclude the automatic
+    /// intercept.
     pub invariant: Vec<String>,
-    /// Unique entity and period keys. No time effects are absorbed.
+    /// One unique entity–period key per outcome across at least two entities.
+    /// Set `time_effects` to false.
     pub panel: PanelIndex,
     /// Include a leading exogenous constant in level models.
     pub intercept: bool,
-    /// Identification assumptions and sample transformation.
+    /// Identification strategy determining the transformation and admissible instruments.
     pub method: PanelIvMethod,
     /// Unit-effect variance divided by idiosyncratic variance, finite and
     /// nonnegative. Omit for residual moments or first differences.
@@ -69,7 +85,7 @@ pub struct PanelIvFit {
     pub rows: Vec<usize>,
     /// All entity codes, in ascending order, including entities without adjacent dates.
     pub entities: Vec<i32>,
-    /// Available adjacent pairs per entity before transformation.
+    /// Number of adjacent observation pairs per entity in `entities` order.
     pub pair_counts: Vec<usize>,
     /// Additional instrument columns beyond exogenous controls, in projection order.
     pub instruments: Vec<String>,
@@ -81,7 +97,7 @@ pub struct PanelIvFit {
     pub first_stage: Vec<IvRelevance>,
     /// Supplied or estimated variance ratio, absent for first differences.
     pub variance_ratio: Option<f64>,
-    /// Fraction of each entity mean removed, empty for first differences.
+    /// Fraction removed from each entity mean in `entities` order, empty for first differences.
     pub theta: Vec<f64>,
 }
 
@@ -97,15 +113,31 @@ pub struct PanelIvFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Outcome, predictors, excluded instruments and panel keys in
-///   identical row order, explicit partitions, estimator and optional
-///   variance ratio. Excluded instruments are strict exogenous variables
-///   for error components and absent for Hausman–Taylor.
+/// * `spec` - [`crate::PanelIvSpec`] aligns level outcomes, flat row-major
+///   predictors and excluded instruments with unique entity–period keys.
+///   Identify endogenous and time-invariant columns separately by name. First
+///   differences need consecutive dates and exclude constants and invariant
+///   columns. Level models accept a nonnegative variance ratio or estimate it
+///   when absent. Use strictly exogenous external instruments for error
+///   components and only internal instruments for Hausman–Taylor.
+///
+/// # Returns
+///
+/// Structural slopes and entity-clustered covariance in predictor order, plus
+/// first-stage diagnostics for the endogenous columns. First differences use
+/// the later input index of each pair. Level models retain all input rows and
+/// report the variance ratio used to quasi-demean.
 ///
 /// # Errors
 ///
 /// Rejects inconsistent partitions, unsupported intercepts, insufficient
 /// consecutive pairs, unidentified coefficients or failed variance estimation.
+///
+/// # References
+///
+/// - Hausman and Taylor (1981). [Panel Data and Unobservable Individual
+///   Effects](https://doi.org/10.2307/1911406). The internal-instrument option
+///   uses the partition by time variation and correlation with unit effects.
 pub fn panel_iv(spec: &PanelIvSpec) -> Result<PanelIvFit> {
     let data = columns(&spec.x, &spec.y, &spec.panel, &spec.names, spec.intercept)?;
     let mut rows: Vec<_> = (0..spec.y.len()).collect();

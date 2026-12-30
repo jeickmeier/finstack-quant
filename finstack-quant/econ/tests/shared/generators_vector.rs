@@ -1,3 +1,5 @@
+//! Vector simulation tests distinguish latent shock histories and stationary targets from
+//! observations masked after burn-in.
 //! Fixed draws and population controls from golden/generators_vector.md.
 
 use finstack_quant_core::Result;

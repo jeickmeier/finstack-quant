@@ -1,4 +1,4 @@
-"""Track regional trade and production responses through the accounts.rs bindings.
+"""Track trade, production and physical flows across regions.
 
 >>> import json
 >>> from finstack_quant import econ
@@ -36,7 +36,8 @@ def footprint(spec: FootprintSpec) -> FootprintFit:
     spec : FootprintSpec
         Supply a balanced regional table in a single monetary unit and one or more named
         satellites. Each carries a physical unit, signed production by sector and direct
-        flows by final-use column. Inactive sectors require zero production flows.
+        flows by final-use column. Use the original sector and use order before
+        aggregation. Inactive sectors require zero production flows.
         An optional monetary demand_shock uses the supplier-by-use shape and keeps direct
         flows fixed. Optional region_map and industry_map combine labels before estimation.
         For a later table and matching satellites in current, factors default to intensity,
@@ -63,6 +64,13 @@ def footprint(spec: FootprintSpec) -> FootprintFit:
 
     Sources
     -------
+    - Stadler (2021). Pymrio – A Python Based Multi-Regional Input-Output Analysis Toolbox.
+      https://doi.org/10.5334/jors.251
+    - Pymrio. account equations.
+      https://pymrio.readthedocs.io/en/latest/math.html
+    - Dietzenbacher and Los (1998). Structural Decomposition Techniques: Sense and Sensitivity.
+      https://doi.org/10.1080/09535319800000023
+
     docs/REFERENCES.md#econ-io
 
     Examples
@@ -86,8 +94,9 @@ def incidence(spec: IncidenceSpec) -> IncidenceFit:
     spec : IncidenceSpec
         Supply network as a network_equilibrium specification. Its natural log productivity,
         endowment and markup changes define one direction. Supply a nonempty list of
-        finite scales multiplying that direction. The central check requires a positive
-        step whose square is at least double-precision machine epsilon. Central checks
+        finite scales multiplying that direction. Zero recovers the benchmark and
+        negative scales reverse every shock. The central check requires a positive
+        step whose square is finite and at least double-precision machine epsilon. Central checks
         use a clearing tolerance of at most 1e-13. Small steps amplify roundoff in
         the curvature estimate. Set full to True for all shock coordinates or False
         for directional results alone.
@@ -116,6 +125,12 @@ def incidence(spec: IncidenceSpec) -> IncidenceFit:
 
     Sources
     -------
+    - Baqaee and Farhi (2017). The Macroeconomic Impact of Microeconomic Shocks: Beyond Hulten’s
+      Theorem.
+      https://www.nber.org/papers/w23145
+    - Baqaee and Farhi (2017). Productivity and Misallocation in General Equilibrium.
+      https://www.nber.org/papers/w24007
+
     docs/REFERENCES.md#econ-io
 
     Examples
@@ -137,14 +152,17 @@ def inspect_io(spec: IoReadSpec) -> IoInspection:
     Parameters
     ----------
     spec : IoReadSpec
-        Supply the original file bytes as integers from 0 to 255, optional hexadecimal
-        sha256, source metadata including year and monetary units, and format csv, tsv,
-        text, xls or xlsx. Use member for an exact ZIP path and sheet for a worksheet
-        by name or zero-based index. For generic layout supply sectors in supplier and
+        Supply up to 128 MiB of original file bytes as integers from 0 to 255, an
+        optional 64-digit hexadecimal sha256, metadata with source, valuation, year
+        and units, and format csv, tsv, text, xls or xlsx. Use member for an exact
+        ZIP path and sheet for a workbook selector with kind "name" or "index"
+        and value giving the exact sheet name or zero-based index.
+        For generic layout supply sectors in supplier and
         purchaser order followed by final-use columns labelled by uses. Non-numeric
         cells are rejected unless zero_non_numeric is enabled for a generic workbook.
-        Provider layouts wiod2013 and oecd_icio infer labels. Set merge_subdivisions
-        to False for OECD inspection to preserve the original production axes.
+        Omit sectors and uses for provider layouts. Use "wiod2013" or an oecd_icio
+        object with release 2016, 2018, 2021 or 2023 and merge_subdivisions=False
+        to preserve the original OECD production axes.
 
     Returns
     -------
@@ -169,6 +187,10 @@ def inspect_io(spec: IoReadSpec) -> IoInspection:
 
     Sources
     -------
+    - United Nations (2018). Handbook on Supply, Use and Input-Output Tables with Extensions and
+      Applications.
+      https://unstats.un.org/unsd/nationalaccount/capdev/resources/details?resourceid=36&resourcetype=handbook
+
     docs/REFERENCES.md#econ-io
 
     Examples
@@ -212,6 +234,10 @@ def io_catalogue(spec: IoCatalogueSpec) -> IoCatalogueFit:
 
     Sources
     -------
+    - Yamano, Alsamawi, Webb, Cimper, Zürcher and Chiapin Pechansky (2023). Development of the
+      OECD Inter Country Input-Output Database 2023.
+      https://doi.org/10.1787/5a5d0665-en
+
     docs/REFERENCES.md#econ-io
 
     Examples
@@ -230,17 +256,20 @@ def network_equilibrium(spec: NetworkSpec) -> NetworkFit:
     Parameters
     ----------
     spec : NetworkSpec
-        Supply table as a balanced national account with no linear scenarios. Sector
-        elasticity and household_elasticity are nonnegative and default to one. Supply
+        Supply a balanced table with positive output in each sector and positive total
+        final expenditure. Omit linear shocks, extraction and household_consumption.
+        Sector elasticity and household_elasticity are nonnegative and default to one. Supply
         intermediate_elasticity by sector to nest intermediate inputs separately.
         Benchmark markups are gross ratios of at least one, defaulting to one. Omit factors
-        for one shared factor, use categories for common shares summing to one or payments
-        for an industry-by-factor matrix in table units excluding profits. The productivity
+        for one shared factor. Otherwise supply categories with names and common shares
+        summing to one or payments with names and an industry-by-factor values
+        matrix in table units excluding profits. The productivity
         and markup_shocks by sector and endowments by factor are natural log changes,
         zero if absent. Choose newton (default) or fixed_point for solver. The log
         tolerance lies in (0, 1e-4] and defaults to 1e-10. Each loop allows max_iterations
         steps, a positive count defaulting to 200. Set adjust_negative to True to replace
-        negative flows with zero before balance checks. The default rejects them.
+        negative transactions and final sales with zero before balance checks. The
+        default rejects them.
 
     Returns
     -------
@@ -262,6 +291,9 @@ def network_equilibrium(spec: NetworkSpec) -> NetworkFit:
 
     Sources
     -------
+    - Baqaee and Farhi (2017). Productivity and Misallocation in General Equilibrium.
+      https://www.nber.org/papers/w24007
+
     docs/REFERENCES.md#econ-io
 
     Examples
@@ -282,7 +314,8 @@ def read_io(spec: IoReadSpec) -> IoReadFit:
     spec : IoReadSpec
         Supply the complete file bytes as integers from 0 to 255, up to 128 MiB.
         Optional sha256 checks the original bytes against a 64-digit hexadecimal digest.
-        Choose csv, tsv, text (whitespace), xls or xlsx for format. Set member for an
+        Choose csv, tsv, text (whitespace), xls or xlsx for format. Text uses UTF-8.
+        Archive members and internal XLSX parts share a 256 MiB expansion budget. Set member for an
         exact ZIP path, including for a wrapped XLSX. Multiple worksheets require sheet
         with kind name or index and value set to the exact name or zero-based position.
         Supply metadata with year, source, units and valuation. For generic layout,
@@ -315,6 +348,10 @@ def read_io(spec: IoReadSpec) -> IoReadFit:
 
     Sources
     -------
+    - Yamano, Alsamawi, Webb, Cimper, Zürcher and Chiapin Pechansky (2023). Development of the
+      OECD Inter Country Input-Output Database 2023.
+      https://doi.org/10.1787/5a5d0665-en
+
     docs/REFERENCES.md#econ-io
 
     Examples
@@ -361,6 +398,9 @@ def regional(spec: RegionalSpec) -> RegionalFit:
 
     Sources
     -------
+    - Miller and Blair (2022). Input–Output Analysis: Foundations and Extensions.
+      https://doi.org/10.1017/9781108676212
+
     docs/REFERENCES.md#econ-io
 
     Examples
@@ -382,9 +422,10 @@ def sparse_io(spec: SparseIoSpec) -> SparseIoFit:
         Supply unique sector labels and distinct coefficients with zero-based supplier and
         purchaser indices and positive input per unit of purchaser output. Omitted entries
         are zero. Set transpose to False for unit-demand shocks or True for the price dual.
-        Request distinct zero-based columns or omit for all. Set a positive block_size
-        to bound simultaneous solves. Optional groups provide one label per sector and
-        default to a single group named total. Set aggregate_only to omit sector values.
+        Request one or more distinct zero-based columns or omit for all. Set block_size
+        from 1 through 4,294,967,295 to bound simultaneous solves. Optional groups
+        provide one nonblank label per sector, trimmed before grouping, and default
+        to a single group named total. Set aggregate_only to omit sector values.
 
     Returns
     -------
@@ -399,13 +440,16 @@ def sparse_io(spec: SparseIoSpec) -> SparseIoFit:
     TypeError
         The specification is not a dictionary or contains unserializable values.
     ValueError
-        Indices, labels, coefficients or settings are invalid, the system is unproductive
-        or the requested work exceeds a resource limit.
+        Indices, labels, coefficients or settings are invalid, the system is unproductive,
+        elimination is ill-conditioned or the requested work exceeds a resource limit.
     RuntimeError
-        Elimination or a response fails a numerical check.
+        The response is nonfinite or fails the residual check.
 
     Sources
     -------
+    - Berman and Plemmons (1994). Nonnegative Matrices in the Mathematical Sciences.
+      https://doi.org/10.1137/1.9781611971262
+
     docs/REFERENCES.md#econ-io
 
     Examples
@@ -452,6 +496,9 @@ def value_chain(spec: ValueChainSpec) -> ValueChainFit:
 
     Sources
     -------
+    - Koopman, Wang and Wei (2012). Tracing Value-Added and Double Counting in Gross Exports.
+      https://www.nber.org/papers/w18579
+
     docs/REFERENCES.md#econ-io
 
     Examples

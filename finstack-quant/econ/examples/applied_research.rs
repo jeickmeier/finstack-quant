@@ -1,6 +1,11 @@
 //! Three synthetic research studies shared by Rust, Python and WebAssembly.
 //! The small samples illustrate alignment and estimation. They cannot establish
 //! forecast superiority or the precision of an estimate on an actual portfolio.
+//!
+//! Run `cargo run -p finstack-quant-econ --example applied_research`.
+//! Compare credit outcomes on mature labels, cash flow forecasts at matching
+//! dates and a PCA reconstruction on a held-out panel. For resampling by
+//! issuer see Cameron and Miller's [cluster inference guide](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf).
 use finstack_quant_econ::{
     self as econ, EventEvaluationSpec, FeSpec, ForecastActual, ForecastEvaluationSpec,
     ForecastLoss, ForecastPoint, ForecastSchedule, ForecastSummary, LinearSpec, LogitSpec, PcaSpec,

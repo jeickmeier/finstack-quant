@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/accuracy_fit.schema.json",
-      "bytes": 48146,
+      "bytes": 53102,
       "kind": "output",
       "path": "schemas/econ/1/accuracy_fit.schema.json",
       "summary": "Evaluation audit and group-order MAPE and sMAPE in percent, MASE, Theil U1 and U2 relative to unchanged issue-time base, error fractions and one-sided adjusted tests. Undefined ratios and unsupported tests are absent.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/accuracy_spec.schema.json",
-      "bytes": 15013,
+      "bytes": 18814,
       "kind": "input",
       "path": "schemas/econ/1/accuracy_spec.schema.json",
       "summary": "Compare point forecasts on matched vintages with seasonal scaling and nested tests.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/adoption_fit.schema.json",
-      "bytes": 11027,
+      "bytes": 12206,
       "kind": "output",
       "path": "schemas/econ/1/adoption_fit.schema.json",
       "summary": "Effects, retained input rows for local contrasts, cluster counts and covariance, equal-horizon pooled post effect, pretrend test, optional bands and conservative sensitivity intervals in outcome units. Missing support or insufficient clusters can withhold inference.",
@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/adoption_spec.schema.json",
-      "bytes": 9989,
+      "bytes": 11422,
       "kind": "input",
       "path": "schemas/econ/1/adoption_spec.schema.json",
       "summary": "Estimate an event-time path for staggered adoption or reversible exposure.",
@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/aggregate_law_fit.schema.json",
-      "bytes": 11653,
+      "bytes": 11886,
       "kind": "output",
       "path": "schemas/econ/1/aggregate_law_fit.schema.json",
       "summary": "Density, linearized distribution dynamics and forecast errors.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/aggregate_law_spec.schema.json",
-      "bytes": 18765,
+      "bytes": 21422,
       "kind": "input",
       "path": "schemas/econ/1/aggregate_law_spec.schema.json",
       "summary": "Stationary household policies, distribution compression and aggregate forecast controls.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/anderson_rubin_set_fit.schema.json",
-      "bytes": 12829,
+      "bytes": 13899,
       "kind": "output",
       "path": "schemas/econ/1/anderson_rubin_set_fit.schema.json",
       "summary": "Accepted components in outcome units per treatment unit, retained row numbers and candidate tests. Missing endpoints denote proven infinite tails. Truncated components stop at a grid boundary. Grid runs describe only the tested points.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/anderson_rubin_set_spec.schema.json",
-      "bytes": 8972,
+      "bytes": 10446,
       "kind": "input",
       "path": "schemas/econ/1/anderson_rubin_set_spec.schema.json",
       "summary": "Invert a scalar Anderson–Rubin test on a finite grid or analytically under classical covariance.",
@@ -92,7 +92,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ar_spectrum_fit.schema.json",
-      "bytes": 4275,
+      "bytes": 4482,
       "kind": "output",
       "path": "schemas/econ/1/ar_spectrum_fit.schema.json",
       "summary": "Estimated autoregressive coefficients in lag order, optional constant, conditional maximum likelihood innovation variance, number of fitted rows and the transfer response including two-sided spectral density per cycle per observation. The constant affects the level only.",
@@ -101,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ar_spectrum_spec.schema.json",
-      "bytes": 1711,
+      "bytes": 1721,
       "kind": "input",
       "path": "schemas/econ/1/ar_spectrum_spec.schema.json",
       "summary": "Estimate the stationary spectrum of an autoregression by conditional least squares.",
@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_bounds_fit.schema.json",
-      "bytes": 28552,
+      "bytes": 30958,
       "kind": "output",
       "path": "schemas/econ/1/ardl_bounds_fit.schema.json",
       "summary": "Selected order, common-sample scores, error correction terms, level coefficients and aligned predictions, long-run slopes, standard errors, step multipliers, symmetry and bounds decisions. A restricted constant or trend precludes t bounds. An unresolved adjustment fails the fit.",
@@ -137,7 +137,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_bounds_spec.schema.json",
-      "bytes": 8884,
+      "bytes": 9682,
       "kind": "input",
       "path": "schemas/econ/1/ardl_bounds_spec.schema.json",
       "summary": "Select a linear or asymmetric ARDL and test for a conditional levels relationship.",
@@ -146,7 +146,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_fit.schema.json",
-      "bytes": 6729,
+      "bytes": 6982,
       "kind": "output",
       "path": "schemas/econ/1/ardl_fit.schema.json",
       "summary": "Selected stationary ARDL equation, common-sample scores and residual history.",
@@ -173,7 +173,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_simulation.schema.json",
-      "bytes": 5794,
+      "bytes": 5856,
       "kind": "output",
       "path": "schemas/econ/1/ardl_simulation.schema.json",
       "summary": "Simulated ARDL quantile summaries, failure diagnostics and residual dependence.",
@@ -182,7 +182,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_simulation_spec.schema.json",
-      "bytes": 18370,
+      "bytes": 18712,
       "kind": "input",
       "path": "schemas/econ/1/ardl_simulation_spec.schema.json",
       "summary": "Frozen ARDL equation, joint macro path, historical drivers and Monte Carlo settings.",
@@ -191,7 +191,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_spec.schema.json",
-      "bytes": 2089,
+      "bytes": 2122,
       "kind": "input",
       "path": "schemas/econ/1/ardl_spec.schema.json",
       "summary": "Autoregressive distributed lag candidate grid, seasonality and estimation start.",
@@ -200,7 +200,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/arfima_fit.schema.json",
-      "bytes": 5501,
+      "bytes": 5637,
       "kind": "output",
       "path": "schemas/econ/1/arfima_fit.schema.json",
       "summary": "AR and MA coefficients by increasing lag, fractional order, mean, innovation variance, Gaussian likelihood and criteria, sample innovations and fitted levels from start, and forecasts and error variances from horizon one.",
@@ -209,7 +209,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/arfima_spec.schema.json",
-      "bytes": 4410,
+      "bytes": 4602,
       "kind": "input",
       "path": "schemas/econ/1/arfima_spec.schema.json",
       "summary": "Fit a stationary fractional ARIMA and forecast in level units.",
@@ -236,7 +236,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/attention_fit.schema.json",
-      "bytes": 4538,
+      "bytes": 4576,
       "kind": "output",
       "path": "schemas/econ/1/attention_fit.schema.json",
       "summary": "Baseline policy with state probabilities, marginal shares, active choices, fixed-point diagnostics, price, information in nats and expected utility. Optional changed policy and largest absolute log-odds shift for jointly active alternatives quantify departures from IIA.",
@@ -245,7 +245,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/attention_logit_fit.schema.json",
-      "bytes": 5948,
+      "bytes": 6024,
       "kind": "output",
       "path": "schemas/econ/1/attention_logit_fit.schema.json",
       "summary": "Maximum-likelihood coefficients, local observed-information standard errors, log likelihood, iterations and one policy per environment in input order. Price fixes the utility scale.",
@@ -254,7 +254,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/attention_logit_spec.schema.json",
-      "bytes": 4146,
+      "bytes": 4320,
       "kind": "input",
       "path": "schemas/econ/1/attention_logit_spec.schema.json",
       "summary": "Estimate common linear utility slopes for rational inattention across environments.",
@@ -263,7 +263,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/attention_spec.schema.json",
-      "bytes": 1974,
+      "bytes": 2182,
       "kind": "input",
       "path": "schemas/econ/1/attention_spec.schema.json",
       "summary": "Solve finite rational inattention with Shannon costs and optional menu deletion.",
@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/autocovariance_fit.schema.json",
-      "bytes": 1493,
+      "bytes": 1528,
       "kind": "output",
       "path": "schemas/econ/1/autocovariance_fit.schema.json",
       "summary": "Mean in input units, values from lag zero through max_lag using the full sample divisor, and an observation-by-lag influence matrix. Values and influences are in squared input units for raw estimates or unitless for standardized estimates.",
@@ -281,7 +281,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/autocovariance_spec.schema.json",
-      "bytes": 1089,
+      "bytes": 1132,
       "kind": "input",
       "path": "schemas/econ/1/autocovariance_spec.schema.json",
       "summary": "Estimate consecutive autocovariances and their observation-level influence contributions.",
@@ -290,7 +290,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bacon_fit.schema.json",
-      "bytes": 3387,
+      "bytes": 3469,
       "kind": "output",
       "path": "schemas/econ/1/bacon_fit.schema.json",
       "summary": "Static effect in outcome units, pair contrasts and shares and signed observation weights for treated rows, including total negative weight.",
@@ -299,7 +299,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bacon_spec.schema.json",
-      "bytes": 2567,
+      "bytes": 2878,
       "kind": "input",
       "path": "schemas/econ/1/bacon_spec.schema.json",
       "summary": "Decompose the static two-way fixed effect into weighted two-by-two differences.",
@@ -308,7 +308,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/balance_fit.schema.json",
-      "bytes": 13162,
+      "bytes": 14095,
       "kind": "output",
       "path": "schemas/econ/1/balance_fit.schema.json",
       "summary": "Balanced flows, scaling and convergence diagnostics.",
@@ -317,7 +317,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/balance_spec.schema.json",
-      "bytes": 4462,
+      "bytes": 4583,
       "kind": "input",
       "path": "schemas/econ/1/balance_spec.schema.json",
       "summary": "Labelled transaction table, target margins and balancing method.",
@@ -326,7 +326,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/basket_fit.schema.json",
-      "bytes": 3198,
+      "bytes": 3271,
       "kind": "output",
       "path": "schemas/econ/1/basket_fit.schema.json",
       "summary": "Best feasible unit-gross grid basket with attained limits, predictability and unrestricted lower bound.",
@@ -335,7 +335,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/basket_spec.schema.json",
-      "bytes": 4825,
+      "bytes": 5213,
       "kind": "input",
       "path": "schemas/econ/1/basket_spec.schema.json",
       "summary": "Ordered legs, signed integer weight grid, gross, net, cardinality, dispersion, exposure and turnover limits.",
@@ -344,7 +344,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/baxter_king_fit.schema.json",
-      "bytes": 2306,
+      "bytes": 2355,
       "kind": "output",
       "path": "schemas/econ/1/baxter_king_fit.schema.json",
       "summary": "Zero-sum weights ordered from earliest to latest, interior periods, cycle and remaining trend in level units, and endpoint losses. This is a two-sided historical decomposition.",
@@ -362,7 +362,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bayesian_var_fit.schema.json",
-      "bytes": 37862,
+      "bytes": 41925,
       "kind": "output",
       "path": "schemas/econ/1/bayesian_var_fit.schema.json",
       "summary": "Posterior moments when conjugate, calibration results, chain settings, stability counts and pointwise median and tenth and ninetieth percentiles for parameters, predictive paths and requested structural responses, variance shares and historical contributions. Arrays use equation-major coefficients, row-major covariance, horizon then series for forecasts and time then response then shock for decompositions. Invalid or singular inputs, failed identification, excessive work or fewer than two accepted draws fail.",
@@ -371,7 +371,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bayesian_var_spec.schema.json",
-      "bytes": 30847,
+      "bytes": 34452,
       "kind": "input",
       "path": "schemas/econ/1/bayesian_var_spec.schema.json",
       "summary": "Sample a Bayesian VAR, predict future paths and optionally identify and decompose each draw.",
@@ -380,7 +380,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bekk_fit.schema.json",
-      "bytes": 6955,
+      "bytes": 7679,
       "kind": "output",
       "path": "schemas/econ/1/bekk_fit.schema.json",
       "summary": "Dated conditional covariance and correlation matrices, Cholesky-standardized innovations, initial variance matrix, fitted parameters, maximum persistence, Gaussian log likelihood, iterations and forecast covariances. Matrix axes follow name order and covariance uses squared decimal returns per period.",
@@ -389,7 +389,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bekk_spec.schema.json",
-      "bytes": 4147,
+      "bytes": 4812,
       "kind": "input",
       "path": "schemas/econ/1/bekk_spec.schema.json",
       "summary": "Filter or estimate scalar or diagonal BEKK conditional covariance for dated innovations.",
@@ -407,7 +407,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bellman_spec.schema.json",
-      "bytes": 3711,
+      "bytes": 3737,
       "kind": "input",
       "path": "schemas/econ/1/bellman_spec.schema.json",
       "summary": "State and action labels, transition probabilities, rewards and discount factor.",
@@ -416,7 +416,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/beveridge_nelson_fit.schema.json",
-      "bytes": 31577,
+      "bytes": 33444,
       "kind": "output",
       "path": "schemas/econ/1/beveridge_nelson_fit.schema.json",
       "summary": "Long-horizon trend and transitory cycle in level units from the first scored innovation, periods, leading loss, drift per period, ARIMA estimates and long-run innovation loading. Each projection uses the filtered growth state through that date.",
@@ -425,7 +425,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/beveridge_nelson_spec.schema.json",
-      "bytes": 4719,
+      "bytes": 5123,
       "kind": "input",
       "path": "schemas/econ/1/beveridge_nelson_spec.schema.json",
       "summary": "Compute a Beveridge–Nelson trend from an ARIMA growth model.",
@@ -434,7 +434,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/binscatter_fit.schema.json",
-      "bytes": 1510,
+      "bytes": 1545,
       "kind": "output",
       "path": "schemas/econ/1/binscatter_fit.schema.json",
       "summary": "Mean x and y per occupied bin in increasing adjusted x order, observations per bin and zero-based bin membership in original row order.",
@@ -443,7 +443,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/binscatter_spec.schema.json",
-      "bytes": 1731,
+      "bytes": 1766,
       "kind": "input",
       "path": "schemas/econ/1/binscatter_spec.schema.json",
       "summary": "Bin two series after optional controls and one-way fixed-effect adjustment.",
@@ -452,7 +452,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/boosted_hp_fit.schema.json",
-      "bytes": 8513,
+      "bytes": 8698,
       "kind": "output",
       "path": "schemas/econ/1/boosted_hp_fit.schema.json",
       "summary": "Chosen two-sided HP decomposition, selection rule and scores by pass. BIC searches the entire grid, preferring earlier ties. ADF stops at the first MacKinnon p-value below alpha, or retains the final pass if none qualifies. These probabilities are stopping diagnostics.",
@@ -461,7 +461,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/boosted_hp_spec.schema.json",
-      "bytes": 4199,
+      "bytes": 4345,
       "kind": "input",
       "path": "schemas/econ/1/boosted_hp_spec.schema.json",
       "summary": "Select a boosted HP pass count by modified BIC or a residual ADF rule.",
@@ -470,7 +470,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_fit.schema.json",
-      "bytes": 5547,
+      "bytes": 5876,
       "kind": "output",
       "path": "schemas/econ/1/bounded_regression_fit.schema.json",
       "summary": "Estimated exposures, transforms, projected gradients and numerical convergence.",
@@ -479,7 +479,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_spec.schema.json",
-      "bytes": 4188,
+      "bytes": 5198,
       "kind": "input",
       "path": "schemas/econ/1/bounded_regression_spec.schema.json",
       "summary": "Named exposure observations, coefficient limits, initial values and optimizer.",
@@ -488,7 +488,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/breaks_fit.schema.json",
-      "bytes": 4964,
+      "bytes": 5174,
       "kind": "output",
       "path": "schemas/econ/1/breaks_fit.schema.json",
       "summary": "Estimated change locations, segment fits and search-adjusted evidence.",
@@ -497,7 +497,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/breaks_spec.schema.json",
-      "bytes": 3968,
+      "bytes": 4269,
       "kind": "input",
       "path": "schemas/econ/1/breaks_spec.schema.json",
       "summary": "Chronological responses and design rows, minimum segment support and bootstrap settings for the trimmed scan.",
@@ -506,7 +506,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bubble_fit.schema.json",
-      "bytes": 13005,
+      "bytes": 13413,
       "kind": "output",
       "path": "schemas/econ/1/bubble_fit.schema.json",
       "summary": "Right-tail unit-root tests with simulated critical values and inclusive add-one p-values, the dated expanding and backward-supremum paths and pointwise critical sequences. Episodes are inclusive intervals on each path meeting duration, without conditioning on the global decision. Singular windows and excessive scans fail the request.",
@@ -515,7 +515,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bubble_spec.schema.json",
-      "bytes": 3306,
+      "bytes": 3533,
       "kind": "input",
       "path": "schemas/econ/1/bubble_spec.schema.json",
       "summary": "Test for explosive episodes with fixed-start SADF and moving-start GSADF and date sustained exceedances.",
@@ -524,7 +524,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/burg_spectrum_fit.schema.json",
-      "bytes": 4511,
+      "bytes": 4809,
       "kind": "output",
       "path": "schemas/econ/1/burg_spectrum_fit.schema.json",
       "summary": "Selected lag order, autoregressive coefficients, innovation variance, AIC differences and the innovation response with two-sided spectral density per cycle per observation.",
@@ -533,7 +533,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/burg_spectrum_spec.schema.json",
-      "bytes": 1775,
+      "bytes": 1790,
       "kind": "input",
       "path": "schemas/econ/1/burg_spectrum_spec.schema.json",
       "summary": "Estimate a stationary autoregressive spectrum by Burg recursion with optional AIC order selection.",
@@ -542,7 +542,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bvar_fit.schema.json",
-      "bytes": 9158,
+      "bytes": 9645,
       "kind": "output",
       "path": "schemas/econ/1/bvar_fit.schema.json",
       "summary": "Posterior estimates, predictive draws and quantiles in series units, stability counts and optional holdout scores.",
@@ -551,7 +551,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bvar_spec.schema.json",
-      "bytes": 4591,
+      "bytes": 4952,
       "kind": "input",
       "path": "schemas/econ/1/bvar_spec.schema.json",
       "summary": "Observation-major series, lag and prior settings, training scales, predictive horizon, seed and draw count.",
@@ -560,7 +560,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/calendar_fit.schema.json",
-      "bytes": 14727,
+      "bytes": 14984,
       "kind": "output",
       "path": "schemas/econ/1/calendar_fit.schema.json",
       "summary": "Selected rows, input positions and cell masks with original units plus separate counts for endpoints, interior gaps, missing values and retained cells per shift and column.",
@@ -569,7 +569,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/calendar_spec.schema.json",
-      "bytes": 5664,
+      "bytes": 6059,
       "kind": "input",
       "path": "schemas/econ/1/calendar_spec.schema.json",
       "summary": "Freeze fiscal vintages and separate edge losses from gaps on each entity calendar.",
@@ -578,7 +578,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/censored_fit.schema.json",
-      "bytes": 5433,
+      "bytes": 5692,
       "kind": "output",
       "path": "schemas/econ/1/censored_fit.schema.json",
       "summary": "Latent coefficients, error scale, observed-information coefficient covariance, log likelihood, fitted means and average McDonald–Moffitt derivatives in slope order. Truncated means condition on inclusion.",
@@ -587,7 +587,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/censored_spec.schema.json",
-      "bytes": 2660,
+      "bytes": 2758,
       "kind": "input",
       "path": "schemas/econ/1/censored_spec.schema.json",
       "summary": "Fit a censored location-scale model or a truncated normal regression.",
@@ -596,7 +596,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/choice_fit.schema.json",
-      "bytes": 9384,
+      "bytes": 9614,
       "kind": "output",
       "path": "schemas/econ/1/choice_fit.schema.json",
       "summary": "Original-unit coefficients and inverse Fisher covariance for independent choices, row probabilities and index scores, classification and confusion counts, slope odds ratios for binary or ordered logit, and category-by-predictor probability derivatives per predictor unit with conditional delta standard errors. Requested diagnostics report unavailable inference for indefinite or singular covariance differences.",
@@ -605,7 +605,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/choice_spec.schema.json",
-      "bytes": 4578,
+      "bytes": 4702,
       "kind": "input",
       "path": "schemas/econ/1/choice_spec.schema.json",
       "summary": "Fit a pooled binary, ordered or multinomial response and calculate continuous marginal effects.",
@@ -614,7 +614,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/chow_test.schema.json",
-      "bytes": 1597,
+      "bytes": 1631,
       "kind": "output",
       "path": "schemas/econ/1/chow_test.schema.json",
       "summary": "Classical test of regression stability across a specified split.",
@@ -623,7 +623,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/citation_fit.schema.json",
-      "bytes": 8270,
+      "bytes": 8530,
       "kind": "output",
       "path": "schemas/econ/1/citation_fit.schema.json",
       "summary": "Publication records, unresolved keys, statistical calibration and rendered references.",
@@ -632,7 +632,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/citation_spec.schema.json",
-      "bytes": 76003,
+      "bytes": 82932,
       "kind": "input",
       "path": "schemas/econ/1/citation_spec.schema.json",
       "summary": "Method or fitted result, publication keys, data credits and reference format.",
@@ -650,7 +650,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/cohort_fit.schema.json",
-      "bytes": 10855,
+      "bytes": 11198,
       "kind": "output",
       "path": "schemas/econ/1/cohort_fit.schema.json",
       "summary": "Savings, consumption, cohort weights and equilibrium paths.",
@@ -659,7 +659,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/cohort_spec.schema.json",
-      "bytes": 9101,
+      "bytes": 9506,
       "kind": "input",
       "path": "schemas/econ/1/cohort_spec.schema.json",
       "summary": "Cohort or perpetual youth preferences, survival, retirement and policy settings.",
@@ -668,7 +668,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/cointegrating_fit.schema.json",
-      "bytes": 5091,
+      "bytes": 5242,
       "kind": "output",
       "path": "schemas/econ/1/cointegrating_fit.schema.json",
       "summary": "Original-row indices, deterministic coefficients, slopes in input order, structural residuals in y units, long-run covariance corrections and slope covariance. The DOLS sample drops boundary rows without every requested change.",
@@ -677,7 +677,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/cointegrating_spec.schema.json",
-      "bytes": 5831,
+      "bytes": 6319,
       "kind": "input",
       "path": "schemas/econ/1/cointegrating_spec.schema.json",
       "summary": "Estimate a long-run relationship among integrated series with FMOLS, CCR or DOLS.",
@@ -686,7 +686,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/collocation_fit.schema.json",
-      "bytes": 8301,
+      "bytes": 8563,
       "kind": "output",
       "path": "schemas/econ/1/collocation_fit.schema.json",
       "summary": "Approximating policy, values, domain checks and solution residuals.",
@@ -695,7 +695,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/collocation_spec.schema.json",
-      "bytes": 7729,
+      "bytes": 8311,
       "kind": "input",
       "path": "schemas/econ/1/collocation_spec.schema.json",
       "summary": "Controlled state law, bounded control, approximation grid and quadrature settings.",
@@ -713,7 +713,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/combination_spec.schema.json",
-      "bytes": 5170,
+      "bytes": 5576,
       "kind": "input",
       "path": "schemas/econ/1/combination_spec.schema.json",
       "summary": "Combination weighting rule, matured history, current point predictions and draws.",
@@ -722,7 +722,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/comparison_fit.schema.json",
-      "bytes": 8852,
+      "bytes": 9622,
       "kind": "output",
       "path": "schemas/econ/1/comparison_fit.schema.json",
       "summary": "Test statistic, reference law, applicable degrees of freedom, p-value and original group sizes. Mean tests and Pearson (n > 3) give central confidence bounds. Rank tests report tied block sizes and discarded zeros. Exact tails apply to untied rank sums and nonzero signed ranks up to 50 observations and untied Kendall up to 30 pairs. Larger or tied samples use normal approximations with a half-unit correction for rank sums and signed ranks. Spearman uses a t approximation.",
@@ -731,7 +731,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/comparison_spec.schema.json",
-      "bytes": 6288,
+      "bytes": 7054,
       "kind": "input",
       "path": "schemas/econ/1/comparison_spec.schema.json",
       "summary": "Test differences in location or scale, or association between paired observations.",
@@ -740,7 +740,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/competing_risks_fit.schema.json",
-      "bytes": 4203,
+      "bytes": 4451,
       "kind": "output",
       "path": "schemas/econ/1/competing_risks_fit.schema.json",
       "summary": "Multinomial hazard coefficients and estimation diagnostics relative to continued exposure.",
@@ -749,7 +749,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/competing_risks_spec.schema.json",
-      "bytes": 9073,
+      "bytes": 9586,
       "kind": "input",
       "path": "schemas/econ/1/competing_risks_spec.schema.json",
       "summary": "At-risk observations, outcome causes and predictors available at the start of each period. Keep borrower and facility histories separate.",
@@ -758,7 +758,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/components_fit.schema.json",
-      "bytes": 25844,
+      "bytes": 26885,
       "kind": "output",
       "path": "schemas/econ/1/components_fit.schema.json",
       "summary": "State names, estimates and scores in parameter order, fitted state specification, Gaussian likelihood, iteration and evaluation diagnostics, and conditional state and forecast paths. Likelihood omits missing cells and honors the requested initialization. Inference conditions on the fitted parameters.",
@@ -767,7 +767,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/components_spec.schema.json",
-      "bytes": 19131,
+      "bytes": 20761,
       "kind": "input",
       "path": "schemas/econ/1/components_spec.schema.json",
       "summary": "Fit local levels, local linear trends, drifting regressions or custom linear systems by Gaussian prediction-error likelihood.",
@@ -776,7 +776,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/conditional_var_fit.schema.json",
-      "bytes": 9727,
+      "bytes": 9816,
       "kind": "output",
       "path": "schemas/econ/1/conditional_var_fit.schema.json",
       "summary": "Baseline and scenario-conditioned joint quarterly VAR moment paths.",
@@ -785,7 +785,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/conditional_var_spec.schema.json",
-      "bytes": 6525,
+      "bytes": 6782,
       "kind": "input",
       "path": "schemas/econ/1/conditional_var_spec.schema.json",
       "summary": "Released macro history, optional bridge moments and driver scenario restrictions.",
@@ -794,7 +794,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/conditional_variance_fit.schema.json",
-      "bytes": 24195,
+      "bytes": 25454,
       "kind": "output",
       "path": "schemas/econ/1/conditional_variance_fit.schema.json",
       "summary": "Dated in-sample variances, standardized residuals, fitted parameters, persistence or fractional integration index, conditional likelihood, variance forecasts by horizon and next-step news impact in squared return units. Divergent exponential forecasts are null. Hessian and robust standard errors, score stability statistics and joint sign bias are reported when identifiable, with warnings for unavailable diagnostics.",
@@ -803,7 +803,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/conditional_variance_spec.schema.json",
-      "bytes": 15816,
+      "bytes": 17248,
       "kind": "input",
       "path": "schemas/econ/1/conditional_variance_spec.schema.json",
       "summary": "Filter or estimate univariate conditional variance models and diagnose standardized shocks.",
@@ -812,7 +812,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/continuous_fit.schema.json",
-      "bytes": 8174,
+      "bytes": 8623,
       "kind": "output",
       "path": "schemas/econ/1/continuous_fit.schema.json",
       "summary": "Upwind policies, invariant masses and flow diagnostics.",
@@ -821,7 +821,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/continuous_spec.schema.json",
-      "bytes": 6853,
+      "bytes": 7283,
       "kind": "input",
       "path": "schemas/econ/1/continuous_spec.schema.json",
       "summary": "Continuous-time preferences, asset grids, transition intensities and prices.",
@@ -866,7 +866,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/count_fit.schema.json",
-      "bytes": 4789,
+      "bytes": 4985,
       "kind": "output",
       "path": "schemas/econ/1/count_fit.schema.json",
       "summary": "Coefficients, rate ratios and average count derivatives in slope order, fitted counts, robust and model covariance, log likelihood and a one-sided overdispersion test. NB2 reports quadratic variance coefficient alpha.",
@@ -875,7 +875,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/count_spec.schema.json",
-      "bytes": 2411,
+      "bytes": 2424,
       "kind": "input",
       "path": "schemas/econ/1/count_spec.schema.json",
       "summary": "Estimate a log-link Poisson quasi-likelihood or NB2 count regression.",
@@ -884,7 +884,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/counterfactual_fit.schema.json",
-      "bytes": 13571,
+      "bytes": 14694,
       "kind": "output",
       "path": "schemas/econ/1/counterfactual_fit.schema.json",
       "summary": "Policy shifts, paths, implementation errors and optional risk and model-bank results.",
@@ -893,7 +893,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/counterfactual_spec.schema.json",
-      "bytes": 71156,
+      "bytes": 78355,
       "kind": "input",
       "path": "schemas/econ/1/counterfactual_spec.schema.json",
       "summary": "Decision date, information vintage, dated response matrices, constraints and rule losses.",
@@ -902,7 +902,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/custom_covariance_fit.schema.json",
-      "bytes": 5641,
+      "bytes": 5965,
       "kind": "output",
       "path": "schemas/econ/1/custom_covariance_fit.schema.json",
       "summary": "Coefficients and residuals, callback context, validated named covariance estimate and standard errors in coefficient units.",
@@ -911,7 +911,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/custom_covariance_spec.schema.json",
-      "bytes": 1974,
+      "bytes": 2268,
       "kind": "input",
       "path": "schemas/econ/1/custom_covariance_spec.schema.json",
       "summary": "Fit weighted least squares with a synchronous coefficient covariance callback.",
@@ -929,7 +929,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dataset_fit.schema.json",
-      "bytes": 25088,
+      "bytes": 27380,
       "kind": "output",
       "path": "schemas/econ/1/dataset_fit.schema.json",
       "summary": "Source entries and verified data with ordered axes, measurements and provenance.",
@@ -938,7 +938,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dataset_spec.schema.json",
-      "bytes": 8566,
+      "bytes": 10167,
       "kind": "input",
       "path": "schemas/econ/1/dataset_spec.schema.json",
       "summary": "Offline economic data catalogue filter and optional pinned extract.",
@@ -947,7 +947,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_fit.schema.json",
-      "bytes": 26814,
+      "bytes": 27208,
       "kind": "output",
       "path": "schemas/econ/1/dcc_fit.schema.json",
       "summary": "Fitted margins, persistence, dated covariance and correlation paths and their forecasts in squared return units and correlations.",
@@ -956,7 +956,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_spec.schema.json",
-      "bytes": 8261,
+      "bytes": 9156,
       "kind": "input",
       "path": "schemas/econ/1/dcc_spec.schema.json",
       "summary": "Aligned decimal returns, marginal volatility models, constant, dynamic or corrected dynamic correlation and forecast horizon in observations.",
@@ -965,7 +965,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/decomposition_fit.schema.json",
-      "bytes": 4796,
+      "bytes": 5137,
       "kind": "output",
       "path": "schemas/econ/1/decomposition_fit.schema.json",
       "summary": "Contribution of technology and demand to the change in output.",
@@ -974,7 +974,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/decomposition_spec.schema.json",
-      "bytes": 13426,
+      "bytes": 14537,
       "kind": "input",
       "path": "schemas/econ/1/decomposition_spec.schema.json",
       "summary": "Matched sector accounts and structural decomposition choices.",
@@ -983,7 +983,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/default_fit.schema.json",
-      "bytes": 10861,
+      "bytes": 11058,
       "kind": "output",
       "path": "schemas/econ/1/default_fit.schema.json",
       "summary": "Equilibrium pricing, revenue, spreads, default and issuance policies and event diagnostics.",
@@ -992,7 +992,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/default_spec.schema.json",
-      "bytes": 8434,
+      "bytes": 8809,
       "kind": "input",
       "path": "schemas/econ/1/default_spec.schema.json",
       "summary": "Income states, debt grid, reentry and lender pricing, preferences and default decisions.",
@@ -1001,7 +1001,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/deflated_sharpe.schema.json",
-      "bytes": 3295,
+      "bytes": 3519,
       "kind": "output",
       "path": "schemas/econ/1/deflated_sharpe.schema.json",
       "summary": "Selection-adjusted evidence for a strategy’s Sharpe ratio.",
@@ -1010,7 +1010,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/deflated_sharpe_spec.schema.json",
-      "bytes": 900,
+      "bytes": 947,
       "kind": "input",
       "path": "schemas/econ/1/deflated_sharpe_spec.schema.json",
       "summary": "Effective independent trial count and dispersion of trial Sharpe ratios.",
@@ -1019,7 +1019,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/density_fit.schema.json",
-      "bytes": 2457,
+      "bytes": 2795,
       "kind": "output",
       "path": "schemas/econ/1/density_fit.schema.json",
       "summary": "Density per x unit in grid order, actual bandwidth, kernel and observation count.",
@@ -1028,7 +1028,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/density_jump_fit.schema.json",
-      "bytes": 1407,
+      "bytes": 1467,
       "kind": "output",
       "path": "schemas/econ/1/density_jump_fit.schema.json",
       "summary": "One-sided densities and right-minus-left difference per score unit with delete-one jackknife standard error and two-sided normal probability when defined.",
@@ -1037,7 +1037,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/density_jump_spec.schema.json",
-      "bytes": 2176,
+      "bytes": 2266,
       "kind": "input",
       "path": "schemas/econ/1/density_jump_spec.schema.json",
       "summary": "Screen for a discontinuity in the running-variable density separately from treatment effects.",
@@ -1046,7 +1046,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/density_spec.schema.json",
-      "bytes": 2891,
+      "bytes": 3394,
       "kind": "input",
       "path": "schemas/econ/1/density_spec.schema.json",
       "summary": "Estimate a univariate kernel density on a supplied grid.",
@@ -1055,7 +1055,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/diagnostic_fit.schema.json",
-      "bytes": 4985,
+      "bytes": 5337,
       "kind": "output",
       "path": "schemas/econ/1/diagnostic_fit.schema.json",
       "summary": "Test, effective row count, dimensionless statistic, law, applicable degrees of freedom and nominal p-value. Durbin-Watson is descriptive. Fitted degrees reduce portmanteau degrees or the ARCH multiplier.",
@@ -1064,7 +1064,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/diagnostic_spec.schema.json",
-      "bytes": 7264,
+      "bytes": 7920,
       "kind": "input",
       "path": "schemas/econ/1/diagnostic_spec.schema.json",
       "summary": "Test consecutive residuals or fit aligned mean or volatility equations and diagnose their innovations.",
@@ -1073,7 +1073,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/did_fit.schema.json",
-      "bytes": 8826,
+      "bytes": 8887,
       "kind": "output",
       "path": "schemas/econ/1/did_fit.schema.json",
       "summary": "Cohort-time and event-time difference-in-differences estimates with support.",
@@ -1091,7 +1091,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/discontinuity_fit.schema.json",
-      "bytes": 8858,
+      "bytes": 9097,
       "kind": "output",
       "path": "schemas/econ/1/discontinuity_fit.schema.json",
       "summary": "Conventional and robust bias-corrected effects, HC0 standard errors, intervals, effective rows, bandwidths and pilot settings. Fuzzy results linearize the effect ratio.",
@@ -1100,7 +1100,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/discontinuity_spec.schema.json",
-      "bytes": 3278,
+      "bytes": 3427,
       "kind": "input",
       "path": "schemas/econ/1/discontinuity_spec.schema.json",
       "summary": "Estimate sharp or fuzzy cutoff effects with local linear or quadratic bias correction.",
@@ -1109,7 +1109,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/distribution_fit.schema.json",
-      "bytes": 4530,
+      "bytes": 4733,
       "kind": "output",
       "path": "schemas/econ/1/distribution_fit.schema.json",
       "summary": "Estimated distribution, model selection criteria and fit diagnostics.",
@@ -1127,7 +1127,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/driver_splice_spec.schema.json",
-      "bytes": 9187,
+      "bytes": 9276,
       "kind": "input",
       "path": "schemas/econ/1/driver_splice_spec.schema.json",
       "summary": "Released driver rows, one macro path and the last quarter to splice through.",
@@ -1136,7 +1136,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dsge_var_fit.schema.json",
-      "bytes": 8297,
+      "bytes": 8604,
       "kind": "output",
       "path": "schemas/econ/1/dsge_var_fit.schema.json",
       "summary": "Population projection, data evidence, structural rotations and model weights.",
@@ -1145,7 +1145,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dsge_var_spec.schema.json",
-      "bytes": 21826,
+      "bytes": 24663,
       "kind": "input",
       "path": "schemas/econ/1/dsge_var_spec.schema.json",
       "summary": "Structural model, observed data, lag order and prior strength grid.",
@@ -1163,7 +1163,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_factor_spec.schema.json",
-      "bytes": 11484,
+      "bytes": 11825,
       "kind": "input",
       "path": "schemas/econ/1/dynamic_factor_spec.schema.json",
       "summary": "Series names, measurement rules, release dates, month ordinals, cutoff, factor count and convergence controls.",
@@ -1172,7 +1172,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_panel_fit.schema.json",
-      "bytes": 8016,
+      "bytes": 8437,
       "kind": "output",
       "path": "schemas/econ/1/dynamic_panel_fit.schema.json",
       "summary": "Lag and driver slopes, instrument counts, sampling covariance and specification tests.",
@@ -1181,7 +1181,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_panel_spec.schema.json",
-      "bytes": 6126,
+      "bytes": 6467,
       "kind": "input",
       "path": "schemas/econ/1/dynamic_panel_spec.schema.json",
       "summary": "Issuer and period keys, outcomes, regressors, instrument lag bounds and estimation settings. Gaps remain missing.",
@@ -1190,7 +1190,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_regression_fit.schema.json",
-      "bytes": 9911,
+      "bytes": 9953,
       "kind": "output",
       "path": "schemas/econ/1/dynamic_regression_fit.schema.json",
       "summary": "Filtered and smoothed exposure estimates and prediction uncertainty.",
@@ -1199,7 +1199,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_regression_spec.schema.json",
-      "bytes": 3562,
+      "bytes": 3629,
       "kind": "input",
       "path": "schemas/econ/1/dynamic_regression_spec.schema.json",
       "summary": "Ordered responses and observation-specific predictor rows with state and variance settings.",
@@ -1208,7 +1208,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dynamics_fit.schema.json",
-      "bytes": 4590,
+      "bytes": 4659,
       "kind": "output",
       "path": "schemas/econ/1/dynamics_fit.schema.json",
       "summary": "Level simulations, additive history, forecasts, impulse responses, forecast shares and stationary second moments.",
@@ -1217,7 +1217,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dynamics_spec.schema.json",
-      "bytes": 22731,
+      "bytes": 25970,
       "kind": "input",
       "path": "schemas/econ/1/dynamics_spec.schema.json",
       "summary": "Declared policy, observation dates, initial levels, innovation rows and horizon including impact.",
@@ -1226,7 +1226,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ecm_fit.schema.json",
-      "bytes": 8771,
+      "bytes": 8833,
       "kind": "output",
       "path": "schemas/econ/1/ecm_fit.schema.json",
       "summary": "Equilibrium residuals, adjustment speed and short-run responses with forecast evidence.",
@@ -1235,7 +1235,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ecm_spec.schema.json",
-      "bytes": 4546,
+      "bytes": 4907,
       "kind": "input",
       "path": "schemas/econ/1/ecm_spec.schema.json",
       "summary": "Aligned chronological levels, deterministic terms, lag settings and forecast inputs in original units.",
@@ -1253,7 +1253,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/encompassing_fit.schema.json",
-      "bytes": 7182,
+      "bytes": 7746,
       "kind": "output",
       "path": "schemas/econ/1/encompassing_fit.schema.json",
       "summary": "Directional regression estimates and evidence for each matched sample, including Holm step-down adjusted_p_value across each group's available tests. Unverified depths suppress inference.",
@@ -1262,7 +1262,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/encompassing_spec.schema.json",
-      "bytes": 31204,
+      "bytes": 34803,
       "kind": "input",
       "path": "schemas/econ/1/encompassing_spec.schema.json",
       "summary": "Frozen forecasts, matched release history and named models on a common fiscal ordinal schedule.",
@@ -1271,7 +1271,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/engle_granger_spec.schema.json",
-      "bytes": 1573,
+      "bytes": 1713,
       "kind": "input",
       "path": "schemas/econ/1/engle_granger_spec.schema.json",
       "summary": "Deterministic terms and lag order for a two-series residual unit-root test.",
@@ -1280,7 +1280,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/engle_granger_test.schema.json",
-      "bytes": 3963,
+      "bytes": 4025,
       "kind": "output",
       "path": "schemas/econ/1/engle_granger_test.schema.json",
       "summary": "Hedge coefficients, residuals and Engle–Granger cointegration test.",
@@ -1289,7 +1289,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/equilibrium_fit.schema.json",
-      "bytes": 3250,
+      "bytes": 3305,
       "kind": "output",
       "path": "schemas/econ/1/equilibrium_fit.schema.json",
       "summary": "Solved equilibrium values and convergence diagnostics.",
@@ -1298,7 +1298,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/estimation_fit.schema.json",
-      "bytes": 29653,
+      "bytes": 32948,
       "kind": "output",
       "path": "schemas/econ/1/estimation_fit.schema.json",
       "summary": "Estimates, likelihood, identification and state or posterior diagnostics.",
@@ -1307,7 +1307,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/estimation_spec.schema.json",
-      "bytes": 32051,
+      "bytes": 36677,
       "kind": "input",
       "path": "schemas/econ/1/estimation_spec.schema.json",
       "summary": "Structural parameters, dated measurement definitions, observations, priors and estimation settings.",
@@ -1316,7 +1316,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_migration_fit.schema.json",
-      "bytes": 3648,
+      "bytes": 3772,
       "kind": "output",
       "path": "schemas/econ/1/evaluate_migration_fit.schema.json",
       "summary": "Transition counts, probabilistic scores and calibration diagnostics.",
@@ -1325,7 +1325,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_migration_spec.schema.json",
-      "bytes": 3602,
+      "bytes": 3648,
       "kind": "input",
       "path": "schemas/econ/1/evaluate_migration_spec.schema.json",
       "summary": "Grade distributions, observed transitions and issuer identifiers on the same ordered rating scale.",
@@ -1334,7 +1334,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_signals_fit.schema.json",
-      "bytes": 34214,
+      "bytes": 35610,
       "kind": "output",
       "path": "schemas/econ/1/evaluate_signals_fit.schema.json",
       "summary": "Correlations, bucket returns and slopes by horizon. Terminal proceeds earn cash after exit. Arithmetic excess returns can fall below -1.",
@@ -1343,7 +1343,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_signals_spec.schema.json",
-      "bytes": 9535,
+      "bytes": 10405,
       "kind": "input",
       "path": "schemas/econ/1/evaluate_signals_spec.schema.json",
       "summary": "Dated security signals and decimal returns, benchmark and exit information, and holding horizons in periods.",
@@ -1352,7 +1352,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_survival_fit.schema.json",
-      "bytes": 3182,
+      "bytes": 3468,
       "kind": "output",
       "path": "schemas/econ/1/evaluate_survival_fit.schema.json",
       "summary": "Horizon-specific calibration and discrimination with censoring and support diagnostics.",
@@ -1361,7 +1361,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_survival_spec.schema.json",
-      "bytes": 6102,
+      "bytes": 6387,
       "kind": "input",
       "path": "schemas/econ/1/evaluate_survival_spec.schema.json",
       "summary": "Dated probability forecasts and follow-up through the scoring cutoff with issuer identifiers for repeated observations.",
@@ -1370,7 +1370,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/event_evaluation.schema.json",
-      "bytes": 12012,
+      "bytes": 12376,
       "kind": "output",
       "path": "schemas/econ/1/event_evaluation.schema.json",
       "summary": "Event calibration, ranking and decision outcomes on a frozen review sample.",
@@ -1379,7 +1379,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/event_evaluation_spec.schema.json",
-      "bytes": 5320,
+      "bytes": 5939,
       "kind": "input",
       "path": "schemas/econ/1/event_evaluation_spec.schema.json",
       "summary": "Dated probability forecasts, observed events, policy flags and review capacity.",
@@ -1388,7 +1388,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/event_study_fit.schema.json",
-      "bytes": 5491,
+      "bytes": 5767,
       "kind": "output",
       "path": "schemas/econ/1/event_study_fit.schema.json",
       "summary": "Event returns, cumulative abnormal returns and uncertainty with overlap diagnostics.",
@@ -1397,7 +1397,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/event_study_spec.schema.json",
-      "bytes": 4271,
+      "bytes": 4519,
       "kind": "input",
       "path": "schemas/econ/1/event_study_spec.schema.json",
       "summary": "Ordered trading sessions, aligned decimal market and issuer returns, announcement dates and estimation and event windows in sessions.",
@@ -1406,7 +1406,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/exhibit_fit.schema.json",
-      "bytes": 10998,
+      "bytes": 11500,
       "kind": "output",
       "path": "schemas/econ/1/exhibit_fit.schema.json",
       "summary": "Ordered exhibit panels with unmodified model estimates, missing values and bands.",
@@ -1415,7 +1415,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/exhibit_spec.schema.json",
-      "bytes": 374502,
+      "bytes": 398558,
       "kind": "input",
       "path": "schemas/econ/1/exhibit_spec.schema.json",
       "summary": "Labelled result coordinates, display order, scales and publication metadata.",
@@ -1433,7 +1433,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/expectation_spec.schema.json",
-      "bytes": 4699,
+      "bytes": 5337,
       "kind": "input",
       "path": "schemas/econ/1/expectation_spec.schema.json",
       "summary": "Forecast distribution and moments to integrate.",
@@ -1442,7 +1442,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/explanation_spec.schema.json",
-      "bytes": 16352,
+      "bytes": 17050,
       "kind": "input",
       "path": "schemas/econ/1/explanation_spec.schema.json",
       "summary": "Frozen component forecasts, update contributions, weights and realized releases.",
@@ -1451,7 +1451,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/facility_path_fit.schema.json",
-      "bytes": 4411,
+      "bytes": 4557,
       "kind": "output",
       "path": "schemas/econ/1/facility_path_fit.schema.json",
       "summary": "Joint facility survival and cumulative default, maturity, refinancing and prepayment probabilities.",
@@ -1460,7 +1460,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/facility_path_spec.schema.json",
-      "bytes": 7483,
+      "bytes": 7648,
       "kind": "input",
       "path": "schemas/econ/1/facility_path_spec.schema.json",
       "summary": "Opening loan and matched borrower default and survivor-only loan exit paths in quarterly probabilities.",
@@ -1469,7 +1469,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/factor_nowcast_fit.schema.json",
-      "bytes": 8797,
+      "bytes": 9021,
       "kind": "output",
       "path": "schemas/econ/1/factor_nowcast_fit.schema.json",
       "summary": "Target estimate and conditional variance in original and squared units with release evidence.",
@@ -1478,7 +1478,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/factor_nowcast_spec.schema.json",
-      "bytes": 13133,
+      "bytes": 13474,
       "kind": "input",
       "path": "schemas/econ/1/factor_nowcast_spec.schema.json",
       "summary": "Mixed-frequency factor specification, target series name and target month ordinal. Quarter ends use month three of the quarter.",
@@ -1487,7 +1487,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/factor_system_fit.schema.json",
-      "bytes": 14291,
+      "bytes": 14462,
       "kind": "output",
       "path": "schemas/econ/1/factor_system_fit.schema.json",
       "summary": "Training means and scales, selected release identifiers, filtered and smoothed factors, original-unit loadings, conditional cell estimates, innovation variances, factor transition coefficients by lag, response and predictor, innovation covariance, companion stability, latent forecasts with covariance, observation forecasts and intervals, latent and measured responses from impact. White errors enter at observation frequency and autoregressive errors aggregate from monthly states.",
@@ -1496,7 +1496,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/factor_system_spec.schema.json",
-      "bytes": 10208,
+      "bytes": 10673,
       "kind": "input",
       "path": "schemas/econ/1/factor_system_spec.schema.json",
       "summary": "Fit restricted monthly factors to a dated release archive and project identified shocks into measured series.",
@@ -1505,7 +1505,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/factor_var_fit.schema.json",
-      "bytes": 11761,
+      "bytes": 11909,
       "kind": "output",
       "path": "schemas/econ/1/factor_var_fit.schema.json",
       "summary": "System order, estimates and paths by probability or a single Gaussian path. Forecasts start at step one, responses at impact by horizon, response and shock. Latent factors precede observables in recursive shock order. Separate panel projections retain original units. Gibbs reports posterior means and draws. Quantile models report raw scenario crossings before any rearrangement.",
@@ -1514,7 +1514,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/factor_var_spec.schema.json",
-      "bytes": 8807,
+      "bytes": 9069,
       "kind": "input",
       "path": "schemas/econ/1/factor_var_spec.schema.json",
       "summary": "Estimate factor-augmented vector autoregressions and map responses to panel series.",
@@ -1523,7 +1523,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/fama_macbeth_fit.schema.json",
-      "bytes": 11053,
+      "bytes": 11607,
       "kind": "output",
       "path": "schemas/econ/1/fama_macbeth_fit.schema.json",
       "summary": "Cross-sectional coefficient histories, average risk premia and joint covariance.",
@@ -1532,7 +1532,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/fama_macbeth_spec.schema.json",
-      "bytes": 863,
+      "bytes": 909,
       "kind": "input",
       "path": "schemas/econ/1/fama_macbeth_spec.schema.json",
       "summary": "Bandwidth and confidence level for two-pass cross-sectional inference.",
@@ -1541,7 +1541,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/fe_fit.schema.json",
-      "bytes": 17722,
+      "bytes": 19430,
       "kind": "output",
       "path": "schemas/econ/1/fe_fit.schema.json",
       "summary": "Fixed-effects estimates, covariance and panel support diagnostics.",
@@ -1550,7 +1550,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/fe_spec.schema.json",
-      "bytes": 6164,
+      "bytes": 7390,
       "kind": "input",
       "path": "schemas/econ/1/fe_spec.schema.json",
       "summary": "Panel keys, fixed effects and inference choices for a within regression.",
@@ -1559,7 +1559,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/filter_response_fit.schema.json",
-      "bytes": 5599,
+      "bytes": 5800,
       "kind": "output",
       "path": "schemas/econ/1/filter_response_fit.schema.json",
       "summary": "Signed real and imaginary weights, absolute gain and phase in radians for each frequency. Phase is unavailable at transfer zeros. Symmetric negative responses carry phase pi.",
@@ -1568,7 +1568,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/filter_response_spec.schema.json",
-      "bytes": 4386,
+      "bytes": 4506,
       "kind": "input",
       "path": "schemas/econ/1/filter_response_spec.schema.json",
       "summary": "Evaluate idealized trend and cycle filter responses.",
@@ -1577,7 +1577,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/folds_fit.schema.json",
-      "bytes": 3617,
+      "bytes": 3803,
       "kind": "output",
       "path": "schemas/econ/1/folds_fit.schema.json",
       "summary": "Original training and validation row positions and exclusions for each cutoff.",
@@ -1586,7 +1586,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/folds_spec.schema.json",
-      "bytes": 3927,
+      "bytes": 4291,
       "kind": "input",
       "path": "schemas/econ/1/folds_spec.schema.json",
       "summary": "Observation periods, outcome ends and publication dates on one ordinal grid, validation origins, holdout names and gap in periods.",
@@ -1595,7 +1595,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/footprint_fit.schema.json",
-      "bytes": 17459,
+      "bytes": 18285,
       "kind": "output",
       "path": "schemas/econ/1/footprint_fit.schema.json",
       "summary": "Sector and regional footprints, shock responses and change attribution.",
@@ -1604,7 +1604,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/footprint_spec.schema.json",
-      "bytes": 11332,
+      "bytes": 12264,
       "kind": "input",
       "path": "schemas/econ/1/footprint_spec.schema.json",
       "summary": "Regional production and direct final-use extensions in account-specific units.",
@@ -1613,7 +1613,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_evaluation.schema.json",
-      "bytes": 39841,
+      "bytes": 44385,
       "kind": "output",
       "path": "schemas/econ/1/forecast_evaluation.schema.json",
       "summary": "Matched forecasts, exclusions, point and distributional scores and paired accuracy tests.",
@@ -1622,7 +1622,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_evaluation_spec.schema.json",
-      "bytes": 13496,
+      "bytes": 16723,
       "kind": "input",
       "path": "schemas/econ/1/forecast_evaluation_spec.schema.json",
       "summary": "Expected forecast schedule, submissions, releases and scoring policy.",
@@ -1631,7 +1631,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_explanation.schema.json",
-      "bytes": 10403,
+      "bytes": 10554,
       "kind": "output",
       "path": "schemas/econ/1/forecast_explanation.schema.json",
       "summary": "Reconciliation of forecast changes and errors against first and revised outcomes.",
@@ -1640,7 +1640,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/forward_returns.schema.json",
-      "bytes": 6009,
+      "bytes": 6225,
       "kind": "output",
       "path": "schemas/econ/1/forward_returns.schema.json",
       "summary": "Aligned signal observations and realized forward returns by entity, period and delay.",
@@ -1649,7 +1649,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/forward_spec.schema.json",
-      "bytes": 7836,
+      "bytes": 8234,
       "kind": "input",
       "path": "schemas/econ/1/forward_spec.schema.json",
       "summary": "Dated signal vintages, returns, execution delays and holding horizon.",
@@ -1676,7 +1676,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/fundamentalness_fit.schema.json",
-      "bytes": 3176,
+      "bytes": 3447,
       "kind": "output",
       "path": "schemas/econ/1/fundamentalness_fit.schema.json",
       "summary": "Upper-tail asymptotic normal p-value and centered spectral statistic for fundamentalness under independent non-Gaussian shocks. When factors are present, also returns one joint F test of all lagged factor coefficients per innovation, in column order. Rejection indicates remaining predictability.",
@@ -1685,7 +1685,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/fundamentalness_spec.schema.json",
-      "bytes": 1847,
+      "bytes": 1903,
       "kind": "input",
       "path": "schemas/econ/1/fundamentalness_spec.schema.json",
       "summary": "Test Wold innovation predictability and information sufficiency.",
@@ -1694,7 +1694,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/garch_fit.schema.json",
-      "bytes": 8004,
+      "bytes": 8259,
       "kind": "output",
       "path": "schemas/econ/1/garch_fit.schema.json",
       "summary": "Fitted conditional volatility model with residuals and estimation diagnostics.",
@@ -1703,7 +1703,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/garch_midas_fit.schema.json",
-      "bytes": 6921,
+      "bytes": 7129,
       "kind": "output",
       "path": "schemas/econ/1/garch_midas_fit.schema.json",
       "summary": "Periods with full driver history, lag values and publication dates newest first, normalized beta weights, long-run variance in squared return units, dimensionless short multipliers, conditional variances and standardized residuals, one-step forecast, parameters, log likelihood and iteration count. No annualization.",
@@ -1712,7 +1712,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/garch_midas_spec.schema.json",
-      "bytes": 8078,
+      "bytes": 8617,
       "kind": "input",
       "path": "schemas/econ/1/garch_midas_spec.schema.json",
       "summary": "Decompose dated innovation variance into short GARCH and slow MIDAS components.",
@@ -1721,7 +1721,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/garch_spec.schema.json",
-      "bytes": 2479,
+      "bytes": 2524,
       "kind": "input",
       "path": "schemas/econ/1/garch_spec.schema.json",
       "summary": "Conditional variance model, innovation distribution and mean specification.",
@@ -1730,7 +1730,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/generalized_factors_fit.schema.json",
-      "bytes": 22705,
+      "bytes": 23165,
       "kind": "output",
       "path": "schemas/econ/1/generalized_factors_fit.schema.json",
       "summary": "Time rows in names order give two-sided common components, one-sided common nowcasts and completed observations in original units, two-sided cycles and one-sided band_nowcasts as band-limited deviations in transformed units and a standardized coincident index. Integrated paths start from the initial row or local anchor. Final-window spectra, projectors, common covariance, optional rank decision, overlap and positive-semidefinite corrections describe the fit. Forecast rows begin one period after the final row. The fit records the resolved bandwidth and selected window. Optional cointegration gives normalized Johansen directions on common levels. Optional block_var gives block slopes, principal shock impacts and dynamic responses through the forecast horizon in input units (changes for integrated panels).",
@@ -1739,7 +1739,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/generalized_factors_spec.schema.json",
-      "bytes": 8303,
+      "bytes": 8642,
       "kind": "input",
       "path": "schemas/econ/1/generalized_factors_spec.schema.json",
       "summary": "Recover generalized dynamic factors and ragged-panel nowcasts with Bartlett spectra.",
@@ -1748,7 +1748,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/generator_batch_fit.schema.json",
-      "bytes": 6721,
+      "bytes": 7049,
       "kind": "output",
       "path": "schemas/econ/1/generator_batch_fit.schema.json",
       "summary": "Indexed results retaining numerical failures without resampling.",
@@ -1757,7 +1757,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/generator_batch_spec.schema.json",
-      "bytes": 118958,
+      "bytes": 129271,
       "kind": "input",
       "path": "schemas/econ/1/generator_batch_spec.schema.json",
       "summary": "Seeded economic design, initial path index, replicate count and chunk size.",
@@ -1775,7 +1775,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/generator_spec.schema.json",
-      "bytes": 117982,
+      "bytes": 128151,
       "kind": "input",
       "path": "schemas/econ/1/generator_spec.schema.json",
       "summary": "Economic design, retained rows, burn-in, observation mask and fixed or indexed standard-normal draws.",
@@ -1784,7 +1784,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_fit.schema.json",
-      "bytes": 4907,
+      "bytes": 4992,
       "kind": "output",
       "path": "schemas/econ/1/gmm_fit.schema.json",
       "summary": "Linear moment estimates with covariance and overidentification diagnostics.",
@@ -1802,7 +1802,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/goodness_fit.schema.json",
-      "bytes": 4664,
+      "bytes": 4942,
       "kind": "output",
       "path": "schemas/econ/1/goodness_fit.schema.json",
       "summary": "Sample size, test, distribution, fitted flag and parameters in input order, dimensionless statistic, plus-one Monte Carlo upper-tail probability, exceedances, simulations and seed. Simulation error depends on replicate count.",
@@ -1811,7 +1811,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/goodness_spec.schema.json",
-      "bytes": 4007,
+      "bytes": 4264,
       "kind": "input",
       "path": "schemas/econ/1/goodness_spec.schema.json",
       "summary": "Calibrate empirical distribution tests against a fixed or re-estimated continuous null by simulation.",
@@ -1820,7 +1820,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/grouped_news_fit.schema.json",
-      "bytes": 6069,
+      "bytes": 6107,
       "kind": "output",
       "path": "schemas/econ/1/grouped_news_fit.schema.json",
       "summary": "Individual publication weights, surprises, impacts and refitting effect, plus group totals in first appearance order, change and reconciliation residual in original target units.",
@@ -1829,7 +1829,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/grouped_news_spec.schema.json",
-      "bytes": 16016,
+      "bytes": 16357,
       "kind": "input",
       "path": "schemas/econ/1/grouped_news_spec.schema.json",
       "summary": "Reconcile publication groups against a mixed-frequency nowcast revision.",
@@ -1838,7 +1838,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/half_life_interval.schema.json",
-      "bytes": 2707,
+      "bytes": 2768,
       "kind": "output",
       "path": "schemas/econ/1/half_life_interval.schema.json",
       "summary": "Persistence confidence set and estimated bounds on shock half-life.",
@@ -1856,7 +1856,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/hamilton_fit.schema.json",
-      "bytes": 2324,
+      "bytes": 2374,
       "kind": "output",
       "path": "schemas/econ/1/hamilton_fit.schema.json",
       "summary": "Fitted trend and residual cycle in level units at retained target periods, leading count lost_start, and coefficients in intercept then newest-first lag order. The full-sample coefficients use future data.",
@@ -1865,7 +1865,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/hamilton_spec.schema.json",
-      "bytes": 1403,
+      "bytes": 1415,
       "kind": "input",
       "path": "schemas/econ/1/hamilton_spec.schema.json",
       "summary": "Separate a historical trend from Hamilton regression errors.",
@@ -1874,7 +1874,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/hank_fit.schema.json",
-      "bytes": 19378,
+      "bytes": 19806,
       "kind": "output",
       "path": "schemas/econ/1/hank_fit.schema.json",
       "summary": "Market-clearing prices, employment, consumption and rate paths.",
@@ -1883,7 +1883,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/hank_spec.schema.json",
-      "bytes": 19141,
+      "bytes": 21349,
       "kind": "input",
       "path": "schemas/econ/1/hank_spec.schema.json",
       "summary": "Household behavior, intermediary conditions, sticky prices and monetary rule.",
@@ -1892,7 +1892,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/heckman_fit.schema.json",
-      "bytes": 4121,
+      "bytes": 4339,
       "kind": "output",
       "path": "schemas/econ/1/heckman_fit.schema.json",
       "summary": "Outcome and probit coefficients with covariance matrices, outcome error scale, error correlation and number of observed outcomes. Two-step outcome covariance includes first-stage uncertainty.",
@@ -1901,7 +1901,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/heckman_spec.schema.json",
-      "bytes": 2960,
+      "bytes": 3103,
       "kind": "input",
       "path": "schemas/econ/1/heckman_spec.schema.json",
       "summary": "Estimate a normal sample-selection model with correlated outcome and selection errors.",
@@ -1910,7 +1910,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/household_choice_fit.schema.json",
-      "bytes": 6709,
+      "bytes": 7126,
       "kind": "output",
       "path": "schemas/econ/1/household_choice_fit.schema.json",
       "summary": "Choice policies, stationary masses and aggregates by population.",
@@ -1919,7 +1919,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/household_choice_spec.schema.json",
-      "bytes": 3983,
+      "bytes": 4275,
       "kind": "input",
       "path": "schemas/econ/1/household_choice_spec.schema.json",
       "summary": "Household populations, feasible discrete choices and asset positions.",
@@ -1928,7 +1928,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/household_fit.schema.json",
-      "bytes": 15899,
+      "bytes": 17063,
       "kind": "output",
       "path": "schemas/econ/1/household_fit.schema.json",
       "summary": "Optimal policies, stationary distributions, market aggregates and dated sensitivities.",
@@ -1937,7 +1937,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/household_spec.schema.json",
-      "bytes": 11692,
+      "bytes": 13319,
       "kind": "input",
       "path": "schemas/econ/1/household_spec.schema.json",
       "summary": "Income states, asset grid, preferences, search, firms and transition experiments.",
@@ -1973,7 +1973,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/identification_fit.schema.json",
-      "bytes": 27766,
+      "bytes": 30077,
       "kind": "output",
       "path": "schemas/econ/1/identification_fit.schema.json",
       "summary": "Selected row-major impact factor, admissible factors and orthogonal rotations, unit shock scales, response envelopes from zero through H in horizon, response, shock order, restriction rejection counts, structural system coefficients, maximum share or proxy relevance and confidence sets where applicable. Sampled envelopes describe the retained draws only. Only the target column is identified by a single proxy or maximum-share criterion.",
@@ -1982,7 +1982,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/identification_spec.schema.json",
-      "bytes": 22814,
+      "bytes": 25210,
       "kind": "input",
       "path": "schemas/econ/1/identification_spec.schema.json",
       "summary": "Identify structural shocks and admissible impulse responses from a reduced-form VAR.",
@@ -1991,7 +1991,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/incidence_fit.schema.json",
-      "bytes": 10825,
+      "bytes": 11120,
       "kind": "output",
       "path": "schemas/econ/1/incidence_fit.schema.json",
       "summary": "Domar weights, local responses, exact shock paths and welfare gaps.",
@@ -2000,7 +2000,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/incidence_spec.schema.json",
-      "bytes": 17104,
+      "bytes": 18731,
       "kind": "input",
       "path": "schemas/econ/1/incidence_spec.schema.json",
       "summary": "Calibrated network, log shock direction, scales and derivative options.",
@@ -2009,7 +2009,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/information_fit.schema.json",
-      "bytes": 37893,
+      "bytes": 40308,
       "kind": "output",
       "path": "schemas/econ/1/information_fit.schema.json",
       "summary": "Posterior risk, optimal attention and method-specific forecast diagnostics.",
@@ -2018,7 +2018,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/information_spec.schema.json",
-      "bytes": 23344,
+      "bytes": 24851,
       "kind": "input",
       "path": "schemas/econ/1/information_spec.schema.json",
       "summary": "Information costs or capacity, signals, loss function and updating convention.",
@@ -2036,7 +2036,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/io_catalogue_fit.schema.json",
-      "bytes": 4654,
+      "bytes": 5226,
       "kind": "output",
       "path": "schemas/econ/1/io_catalogue_fit.schema.json",
       "summary": "Matching input-output releases, verified file identities and cache reuse.",
@@ -2045,7 +2045,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/io_catalogue_spec.schema.json",
-      "bytes": 5057,
+      "bytes": 5936,
       "kind": "input",
       "path": "schemas/econ/1/io_catalogue_spec.schema.json",
       "summary": "Database filters, incoming files, digest pins and prior cache entries.",
@@ -2054,7 +2054,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/io_fit.schema.json",
-      "bytes": 15869,
+      "bytes": 16212,
       "kind": "output",
       "path": "schemas/econ/1/io_fit.schema.json",
       "summary": "Input-output quantities, prices and balance diagnostics.",
@@ -2063,7 +2063,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/io_inspection.schema.json",
-      "bytes": 10029,
+      "bytes": 10694,
       "kind": "output",
       "path": "schemas/econ/1/io_inspection.schema.json",
       "summary": "Raw signed accounts with source identity, reported purchaser totals and margin discrepancies before repair.",
@@ -2072,7 +2072,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/io_read_fit.schema.json",
-      "bytes": 17632,
+      "bytes": 18807,
       "kind": "output",
       "path": "schemas/econ/1/io_read_fit.schema.json",
       "summary": "Decoded table, sector model, source fingerprint and cell adjustments.",
@@ -2081,7 +2081,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/io_read_spec.schema.json",
-      "bytes": 8735,
+      "bytes": 9571,
       "kind": "input",
       "path": "schemas/econ/1/io_read_spec.schema.json",
       "summary": "Table bytes, optional digest, format, member, sheet, layout and units.",
@@ -2090,7 +2090,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/io_spec.schema.json",
-      "bytes": 8403,
+      "bytes": 9000,
       "kind": "input",
       "path": "schemas/econ/1/io_spec.schema.json",
       "summary": "Input-output system, final-demand and price model specification.",
@@ -2099,7 +2099,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/iv_fit.schema.json",
-      "bytes": 19807,
+      "bytes": 21515,
       "kind": "output",
       "path": "schemas/econ/1/iv_fit.schema.json",
       "summary": "Instrumental-variable estimates, covariance and first-stage diagnostics.",
@@ -2108,7 +2108,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/iv_spec.schema.json",
-      "bytes": 6565,
+      "bytes": 7641,
       "kind": "input",
       "path": "schemas/econ/1/iv_spec.schema.json",
       "summary": "Instrumental-variable specification and inference choices.",
@@ -2117,7 +2117,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/johansen_spec.schema.json",
-      "bytes": 1831,
+      "bytes": 1903,
       "kind": "input",
       "path": "schemas/econ/1/johansen_spec.schema.json",
       "summary": "Series labels, VAR order and deterministic terms for a cointegration rank test.",
@@ -2126,7 +2126,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/johansen_test.schema.json",
-      "bytes": 6826,
+      "bytes": 7237,
       "kind": "output",
       "path": "schemas/econ/1/johansen_test.schema.json",
       "summary": "Estimated cointegrating vectors and trace and maximum-eigenvalue rank tests.",
@@ -2135,7 +2135,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/joint_metric_spec.schema.json",
-      "bytes": 3943,
+      "bytes": 4272,
       "kind": "input",
       "path": "schemas/econ/1/joint_metric_spec.schema.json",
       "summary": "Resampling controls, column labels and nulls for simultaneous metric inference.",
@@ -2144,7 +2144,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/joint_metric_test.schema.json",
-      "bytes": 8890,
+      "bytes": 9581,
       "kind": "output",
       "path": "schemas/econ/1/joint_metric_test.schema.json",
       "summary": "Joint metric estimates, adjusted probabilities, intervals and bootstrap covariance.",
@@ -2153,7 +2153,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/k_class_fit.schema.json",
-      "bytes": 12206,
+      "bytes": 13267,
       "kind": "output",
       "path": "schemas/econ/1/k_class_fit.schema.json",
       "summary": "Structural coefficients in intercept, control and treatment order, covariance based on structural residuals holding kappa fixed, estimated kappa, ranks, partial strength and joint first-stage tests. Cragg–Donald and Sargan diagnostics require independent homoskedastic errors.",
@@ -2162,7 +2162,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/k_class_spec.schema.json",
-      "bytes": 8815,
+      "bytes": 9779,
       "kind": "input",
       "path": "schemas/econ/1/k_class_spec.schema.json",
       "summary": "Estimate a structural equation with one or more endogenous regressors by k-class instrumental variables.",
@@ -2171,7 +2171,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/kalman_fit.schema.json",
-      "bytes": 4102,
+      "bytes": 4144,
       "kind": "output",
       "path": "schemas/econ/1/kalman_fit.schema.json",
       "summary": "State-space filtered and smoothed estimates with likelihood diagnostics.",
@@ -2189,7 +2189,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/kpss_spec.schema.json",
-      "bytes": 1230,
+      "bytes": 1323,
       "kind": "input",
       "path": "schemas/econ/1/kpss_spec.schema.json",
       "summary": "Deterministic terms and bandwidth for the stationarity null.",
@@ -2198,7 +2198,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/kpss_test.schema.json",
-      "bytes": 3286,
+      "bytes": 3502,
       "kind": "output",
       "path": "schemas/econ/1/kpss_test.schema.json",
       "summary": "KPSS statistic and stationarity test with tabulated tail bounds.",
@@ -2207,7 +2207,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/lag_selection.schema.json",
-      "bytes": 2670,
+      "bytes": 2702,
       "kind": "output",
       "path": "schemas/econ/1/lag_selection.schema.json",
       "summary": "VAR lag scores and selected orders on a common estimation window.",
@@ -2216,7 +2216,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/linear_fit.schema.json",
-      "bytes": 12211,
+      "bytes": 13633,
       "kind": "output",
       "path": "schemas/econ/1/linear_fit.schema.json",
       "summary": "Linear regression coefficients, uncertainty, diagnostics and retained sample.",
@@ -2225,7 +2225,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/linear_spec.schema.json",
-      "bytes": 6194,
+      "bytes": 7357,
       "kind": "input",
       "path": "schemas/econ/1/linear_spec.schema.json",
       "summary": "Names, intercept, covariance estimator, confidence level and optional observation weights or clusters.",
@@ -2234,7 +2234,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/linear_state_fit.schema.json",
-      "bytes": 11638,
+      "bytes": 12001,
       "kind": "output",
       "path": "schemas/econ/1/linear_state_fit.schema.json",
       "summary": "Date-major Kalman states, observation forecasts, conditional log likelihood and counted terms, prior moments, per-date information and conditioning diagnostics. Diffuse initialization uses flat initial coordinates and reports unresolved directions separately.",
@@ -2243,7 +2243,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/linear_state_spec.schema.json",
-      "bytes": 7958,
+      "bytes": 8437,
       "kind": "input",
       "path": "schemas/econ/1/linear_state_spec.schema.json",
       "summary": "Filter, smooth and forecast a masked linear Gaussian system with correlated disturbances.",
@@ -2252,7 +2252,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/local_projection_spec.schema.json",
-      "bytes": 7909,
+      "bytes": 9422,
       "kind": "input",
       "path": "schemas/econ/1/local_projection_spec.schema.json",
       "summary": "Dated observations, shock and outcome units, lags, horizons and inference settings. Supply each current state. The estimator uses the preceding period.",
@@ -2261,7 +2261,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/local_smooth_fit.schema.json",
-      "bytes": 1722,
+      "bytes": 1795,
       "kind": "output",
       "path": "schemas/econ/1/local_smooth_fit.schema.json",
       "summary": "Estimated y values and effective positive-weight counts in grid order, with polynomial bandwidth and optional cross-validation scores.",
@@ -2270,7 +2270,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/local_smooth_spec.schema.json",
-      "bytes": 4702,
+      "bytes": 5186,
       "kind": "input",
       "path": "schemas/econ/1/local_smooth_spec.schema.json",
       "summary": "Fit local polynomials or robust LOWESS at supplied points.",
@@ -2297,7 +2297,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/long_run_fit.schema.json",
-      "bytes": 4996,
+      "bytes": 5054,
       "kind": "output",
       "path": "schemas/econ/1/long_run_fit.schema.json",
       "summary": "The symmetric covariance matrix in name order, effective row count and applied divisor, optional equation-by-lag coefficient matrix and companion radius. Prewhitening drops one leading row and restores the long-run response after weighting the residuals. Gaps otherwise use exact calendar offsets. No positive semidefinite projection is applied.",
@@ -2306,7 +2306,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/long_run_spec.schema.json",
-      "bytes": 3873,
+      "bytes": 4003,
       "kind": "input",
       "path": "schemas/econ/1/long_run_spec.schema.json",
       "summary": "Estimate a multivariate long-run covariance with optional first-order VAR prewhitening.",
@@ -2315,7 +2315,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/match_fit.schema.json",
-      "bytes": 2585,
+      "bytes": 2719,
       "kind": "output",
       "path": "schemas/econ/1/match_fit.schema.json",
       "summary": "Fitted calibration, matched targets and objective diagnostics.",
@@ -2324,7 +2324,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/match_spec.schema.json",
-      "bytes": 25392,
+      "bytes": 28412,
       "kind": "input",
       "path": "schemas/econ/1/match_spec.schema.json",
       "summary": "Equations, structural targets, weighting and shared innovation draws.",
@@ -2333,7 +2333,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/matrix_diagnostics_fit.schema.json",
-      "bytes": 7593,
+      "bytes": 8422,
       "kind": "output",
       "path": "schemas/econ/1/matrix_diagnostics_fit.schema.json",
       "summary": "Original rank and condition, checked products, factorization, shifts and residuals.",
@@ -2342,7 +2342,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/matrix_diagnostics_spec.schema.json",
-      "bytes": 3761,
+      "bytes": 4630,
       "kind": "input",
       "path": "schemas/econ/1/matrix_diagnostics_spec.schema.json",
       "summary": "Rectangular matrix, identifying equation and explicit inverse and Cholesky policies.",
@@ -2360,7 +2360,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/memory_test_fit.schema.json",
-      "bytes": 3407,
+      "bytes": 3518,
       "kind": "output",
       "path": "schemas/econ/1/memory_test_fit.schema.json",
       "summary": "Fractional estimate d, bin settings and retained count, asymptotic standard error, two-sided normal test against null and regression standard error for GPH. Local Whittle reports boundary optima at ±0.5 without a normal test.",
@@ -2369,7 +2369,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/memory_test_spec.schema.json",
-      "bytes": 2342,
+      "bytes": 2371,
       "kind": "input",
       "path": "schemas/econ/1/memory_test_spec.schema.json",
       "summary": "Estimate fractional memory by log-periodogram regression or local Whittle likelihood.",
@@ -2387,7 +2387,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/metric_test.schema.json",
-      "bytes": 3007,
+      "bytes": 3064,
       "kind": "output",
       "path": "schemas/econ/1/metric_test.schema.json",
       "summary": "One-sample or paired metric estimate with bootstrap uncertainty and a two-sided test.",
@@ -2396,7 +2396,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/midas_fit.schema.json",
-      "bytes": 8805,
+      "bytes": 9096,
       "kind": "output",
       "path": "schemas/econ/1/midas_fit.schema.json",
       "summary": "Estimated intercept, autoregressive coefficients, driver lag coefficients from newest to oldest, shape parameters, selected release days, residuals and recursive conditional forecasts in original outcome units. Unsupported lags, rank failures and gaps in the visible calendar fail the fit. Pointwise normal prediction intervals include linearized parameter and independent innovation uncertainty.",
@@ -2405,7 +2405,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/midas_spec.schema.json",
-      "bytes": 8618,
+      "bytes": 9520,
       "kind": "input",
       "path": "schemas/econ/1/midas_spec.schema.json",
       "summary": "Estimate mixed-frequency distributed lags and recursive forecasts at one dated information cutoff.",
@@ -2414,7 +2414,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/migration_fit.schema.json",
-      "bytes": 3005,
+      "bytes": 3085,
       "kind": "output",
       "path": "schemas/econ/1/migration_fit.schema.json",
       "summary": "Ordered probit slopes, grade thresholds and estimation evidence.",
@@ -2423,7 +2423,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/migration_spec.schema.json",
-      "bytes": 4445,
+      "bytes": 4506,
       "kind": "input",
       "path": "schemas/econ/1/migration_spec.schema.json",
       "summary": "Borrower observations, surviving grades ordered best to worst, starting grades, predictors and training cutoff.",
@@ -2432,7 +2432,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/minimum_fit.schema.json",
-      "bytes": 3944,
+      "bytes": 4135,
       "kind": "output",
       "path": "schemas/econ/1/minimum_fit.schema.json",
       "summary": "Optimizing levels, objective, multipliers and first-order residuals.",
@@ -2441,7 +2441,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/minimum_spec.schema.json",
-      "bytes": 8699,
+      "bytes": 9700,
       "kind": "input",
       "path": "schemas/econ/1/minimum_spec.schema.json",
       "summary": "Typed objective and constraint expressions with initial levels and bounds.",
@@ -2450,7 +2450,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_effects_fit.schema.json",
-      "bytes": 5740,
+      "bytes": 5966,
       "kind": "output",
       "path": "schemas/econ/1/mixed_effects_fit.schema.json",
       "summary": "Fixed slopes, estimated variance components and shrunken issuer effects.",
@@ -2459,7 +2459,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_effects_spec.schema.json",
-      "bytes": 2621,
+      "bytes": 2924,
       "kind": "input",
       "path": "schemas/econ/1/mixed_effects_spec.schema.json",
       "summary": "Aligned outcomes, predictor rows, issuer identities and sector labels. Keep each column in consistent units.",
@@ -2468,7 +2468,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_var_fit.schema.json",
-      "bytes": 10840,
+      "bytes": 11391,
       "kind": "output",
       "path": "schemas/econ/1/mixed_var_fit.schema.json",
       "summary": "Monthly conditional means and mapped observations from first_month through last_month plus horizon, dated source IDs, ordered Cholesky responses from impact at the first forecast month, corresponding aggregate responses, maximum absolute release error, optional target nowcast with predictive variance in squared mapped units and empirical percentiles and optional posterior paths. Numeric arrays are flat, date-major then series, with shock varying fastest for responses. Mapping returns null outside eligible dates or when the initial history is incomplete. Draws include parameter, latent and future innovation uncertainty.",
@@ -2477,7 +2477,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_var_spec.schema.json",
-      "bytes": 11554,
+      "bytes": 12649,
       "kind": "input",
       "path": "schemas/econ/1/mixed_var_spec.schema.json",
       "summary": "Fit a monthly VAR under exact mixed-frequency releases and nowcast an optional target.",
@@ -2486,7 +2486,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_vine_fit.schema.json",
-      "bytes": 5524,
+      "bytes": 6084,
       "kind": "output",
       "path": "schemas/econ/1/mixed_vine_fit.schema.json",
       "summary": "Conditional pair families, fitted parameters, edge scores and held-out target probabilities.",
@@ -2495,7 +2495,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/model_confidence_set_fit.schema.json",
-      "bytes": 4971,
+      "bytes": 5586,
       "kind": "output",
       "path": "schemas/econ/1/model_confidence_set_fit.schema.json",
       "summary": "Model elimination sequence and retained competitors on matched dates, or reasons the test is unavailable.",
@@ -2504,7 +2504,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/model_confidence_set_spec.schema.json",
-      "bytes": 31521,
+      "bytes": 35197,
       "kind": "input",
       "path": "schemas/econ/1/model_confidence_set_spec.schema.json",
       "summary": "Named forecasts, outcomes, confidence level and block bootstrap settings. Block lengths count consecutive origins.",
@@ -2513,7 +2513,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/model_search_fit.schema.json",
-      "bytes": 18720,
+      "bytes": 20747,
       "kind": "output",
       "path": "schemas/econ/1/model_search_fit.schema.json",
       "summary": "Selected linear fit, evaluated terms and acceptance history, retained forced terms, omitted aliases, slope VIFs, deleted residuals in outcome units and studentized influence measures. Undefined deletion quantities are null. Intervals after selection are unadjusted for search.",
@@ -2522,7 +2522,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/model_search_spec.schema.json",
-      "bytes": 11974,
+      "bytes": 14318,
       "kind": "input",
       "path": "schemas/econ/1/model_search_spec.schema.json",
       "summary": "Select a named least-squares model and report variance inflation and deletion diagnostics.",
@@ -2531,7 +2531,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/model_spec.schema.json",
-      "bytes": 18069,
+      "bytes": 20267,
       "kind": "input",
       "path": "schemas/econ/1/model_spec.schema.json",
       "summary": "Named economic equations, parameter limits, timed variables, agents and equilibrium controls.",
@@ -2540,7 +2540,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/moment_fit.schema.json",
-      "bytes": 9096,
+      "bytes": 10004,
       "kind": "output",
       "path": "schemas/econ/1/moment_fit.schema.json",
       "summary": "Structural coefficients, criterion, derivative, sandwich, weight diagnostics and an efficient overidentification test when applicable.",
@@ -2549,7 +2549,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/moment_spec.schema.json",
-      "bytes": 4629,
+      "bytes": 5211,
       "kind": "input",
       "path": "schemas/econ/1/moment_spec.schema.json",
       "summary": "Fit observation-level generalized moments with a deterministic model callback.",
@@ -2558,7 +2558,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/nardl_fit.schema.json",
-      "bytes": 13733,
+      "bytes": 14234,
       "kind": "output",
       "path": "schemas/econ/1/nardl_fit.schema.json",
       "summary": "Signed response paths, symmetry tests and supported long-run effects in outcome units per driver unit.",
@@ -2567,7 +2567,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/nardl_spec.schema.json",
-      "bytes": 4711,
+      "bytes": 5260,
       "kind": "input",
       "path": "schemas/econ/1/nardl_spec.schema.json",
       "summary": "Ordered outcome and predictor levels with autoregressive and distributed lag orders measured in periods.",
@@ -2576,7 +2576,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/network_fit.schema.json",
-      "bytes": 7004,
+      "bytes": 7200,
       "kind": "output",
       "path": "schemas/econ/1/network_fit.schema.json",
       "summary": "Equilibrium prices, factor payments, quantities, expenditure shares and clearing history.",
@@ -2585,7 +2585,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/network_spec.schema.json",
-      "bytes": 15506,
+      "bytes": 16783,
       "kind": "input",
       "path": "schemas/econ/1/network_spec.schema.json",
       "summary": "Sector benchmark, production and consumption elasticities, factors, log shocks and solver controls.",
@@ -2603,7 +2603,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/news_spec.schema.json",
-      "bytes": 14608,
+      "bytes": 14949,
       "kind": "input",
       "path": "schemas/econ/1/news_spec.schema.json",
       "summary": "Target nowcast request and earlier information cutoff in the same release calendar.",
@@ -2612,7 +2612,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/normality_fit.schema.json",
-      "bytes": 3492,
+      "bytes": 3532,
       "kind": "output",
       "path": "schemas/econ/1/normality_fit.schema.json",
       "summary": "Sample size, marginal Jarque-Bera tests in column order and joint Jarque-Bera, Doornik-Hansen, Mardia skewness and kurtosis and Henze-Zirkler tests. Statistics and asymptotic p-values use population divisors and symmetric whitening for joint moment tests.",
@@ -2630,7 +2630,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/nowcast_fit.schema.json",
-      "bytes": 19069,
+      "bytes": 19621,
       "kind": "output",
       "path": "schemas/econ/1/nowcast_fit.schema.json",
       "summary": "Ragged quarterly estimates, bridge equations, update attribution and error covariance.",
@@ -2639,7 +2639,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/nowcast_spec.schema.json",
-      "bytes": 16275,
+      "bytes": 17197,
       "kind": "input",
       "path": "schemas/econ/1/nowcast_spec.schema.json",
       "summary": "Vintage-aligned quarterly and monthly releases, bridge rules and estimation cutoff.",
@@ -2657,7 +2657,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ou_fit.schema.json",
-      "bytes": 1971,
+      "bytes": 2037,
       "kind": "output",
       "path": "schemas/econ/1/ou_fit.schema.json",
       "summary": "Ornstein–Uhlenbeck parameters calibrated from equally spaced observations.",
@@ -2666,7 +2666,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_ardl_fit.schema.json",
-      "bytes": 12709,
+      "bytes": 13078,
       "kind": "output",
       "path": "schemas/econ/1/panel_ardl_fit.schema.json",
       "summary": "Unit adjustments and short-run terms, long-run outcome per driver unit, covariance, likelihood and convergence diagnostics. Unidentified mean group ratios, nonconverged inference and invalid Hausman comparisons are omitted or null with warnings.",
@@ -2675,7 +2675,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_ardl_spec.schema.json",
-      "bytes": 8848,
+      "bytes": 9549,
       "kind": "input",
       "path": "schemas/econ/1/panel_ardl_spec.schema.json",
       "summary": "Fit a panel autoregressive distributed lag model in error correction form.",
@@ -2684,7 +2684,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_causality_fit.schema.json",
-      "bytes": 2308,
+      "bytes": 2404,
       "kind": "output",
       "path": "schemas/econ/1/panel_causality_fit.schema.json",
       "summary": "Issuer-specific Wald statistics in increasing ID order, their mean, the finite-time standardized statistic and two-sided normal probability. The large-time statistic is available for balanced samples.",
@@ -2693,7 +2693,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_causality_spec.schema.json",
-      "bytes": 9376,
+      "bytes": 9675,
       "kind": "input",
       "path": "schemas/econ/1/panel_causality_spec.schema.json",
       "summary": "Test heterogeneous Granger non-causality with Dumitrescu–Hurlin statistics.",
@@ -2702,7 +2702,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_choice_fit.schema.json",
-      "bytes": 3829,
+      "bytes": 3880,
       "kind": "output",
       "path": "schemas/econ/1/panel_choice_fit.schema.json",
       "summary": "Coefficient names, estimates and observed-information standard errors, log likelihood, iterations, retained row indices, excluded entity IDs and optional latent Gaussian scale. Population probabilities follow input order. Mean probability derivatives per predictor unit hold entity means fixed and include delta-method errors. Conditioning omits probabilities and effects.",
@@ -2711,7 +2711,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_choice_spec.schema.json",
-      "bytes": 4231,
+      "bytes": 4362,
       "kind": "input",
       "path": "schemas/econ/1/panel_choice_spec.schema.json",
       "summary": "Fit a binary pooled, Gaussian random-intercept, Mundlak or conditional panel likelihood.",
@@ -2720,7 +2720,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_coint_fit.schema.json",
-      "bytes": 13554,
+      "bytes": 14097,
       "kind": "output",
       "path": "schemas/econ/1/panel_coint_fit.schema.json",
       "summary": "Long-run slopes or named test statistics, individual contributions in input order, rejection tails, bootstrap settings and available probabilities. Panel bootstrap samples common time blocks. Fisher combines unit probabilities under cross-unit independence.",
@@ -2729,7 +2729,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_coint_spec.schema.json",
-      "bytes": 10031,
+      "bytes": 10639,
       "kind": "input",
       "path": "schemas/econ/1/panel_coint_spec.schema.json",
       "summary": "Estimate panel long-run slopes or test for panel cointegration on a common time axis.",
@@ -2738,7 +2738,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_dependence.schema.json",
-      "bytes": 4742,
+      "bytes": 4803,
       "kind": "output",
       "path": "schemas/econ/1/panel_dependence.schema.json",
       "summary": "Cross-sectional residual dependence with pairwise overlap and Pesaran CD diagnostics.",
@@ -2747,7 +2747,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_errors_fit.schema.json",
-      "bytes": 6977,
+      "bytes": 7121,
       "kind": "output",
       "path": "schemas/econ/1/panel_errors_fit.schema.json",
       "summary": "Coefficients in outcome units per predictor unit, sampling covariance and standard errors, transformed residuals, retained source rows, lag or overlap counts and any estimated AR coefficients. Inference is conditional on the AR estimates.",
@@ -2756,7 +2756,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_errors_spec.schema.json",
-      "bytes": 6627,
+      "bytes": 7463,
       "kind": "input",
       "path": "schemas/econ/1/panel_errors_spec.schema.json",
       "summary": "Estimate panel coefficients with Driscoll–Kraay or panel-corrected standard errors.",
@@ -2765,7 +2765,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_iv_fit.schema.json",
-      "bytes": 7974,
+      "bytes": 8041,
       "kind": "output",
       "path": "schemas/econ/1/panel_iv_fit.schema.json",
       "summary": "Structural coefficients in named order, entity-clustered CR1 covariance, transformed residuals and original source rows. Returns exact pair support and any estimated variance ratio and quasi-demeaning factors. Each difference is indexed by its later row.",
@@ -2774,7 +2774,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_iv_spec.schema.json",
-      "bytes": 5318,
+      "bytes": 5787,
       "kind": "input",
       "path": "schemas/econ/1/panel_iv_spec.schema.json",
       "summary": "Fit first-difference, error-components or Hausman–Taylor panel 2SLS.",
@@ -2783,7 +2783,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_projection_spec.schema.json",
-      "bytes": 10488,
+      "bytes": 12001,
       "kind": "input",
       "path": "schemas/econ/1/panel_projection_spec.schema.json",
       "summary": "Labelled panel observations on a common period grid, shocks, controls and projection settings.",
@@ -2792,7 +2792,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_root_fit.schema.json",
-      "bytes": 13077,
+      "bytes": 13249,
       "kind": "output",
       "path": "schemas/econ/1/panel_root_fit.schema.json",
       "summary": "Raw statistic and its components, effective dates, test direction, null, simulation calibration and upper or lower tail probability with a finite simulation floor. Hadri tests stationarity. PANIC tests idiosyncratic unit roots and reports separate factor diagnostics.",
@@ -2801,7 +2801,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_root_spec.schema.json",
-      "bytes": 5805,
+      "bytes": 5981,
       "kind": "input",
       "path": "schemas/econ/1/panel_root_spec.schema.json",
       "summary": "Test unit roots or stationarity across a balanced panel with finite-sample simulation.",
@@ -2810,7 +2810,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_test_fit.schema.json",
-      "bytes": 3870,
+      "bytes": 4051,
       "kind": "output",
       "path": "schemas/econ/1/panel_test_fit.schema.json",
       "summary": "Test statistic, reference law, degrees of freedom, upper-tail probability and original source rows. Singular comparisons and insufficient samples raise a validation error.",
@@ -2819,7 +2819,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_test_spec.schema.json",
-      "bytes": 4326,
+      "bytes": 4636,
       "kind": "input",
       "path": "schemas/econ/1/panel_test_spec.schema.json",
       "summary": "Test entity effects, slope consistency, serial dependence or unequal unit variances in a static panel.",
@@ -2828,7 +2828,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_var_fit.schema.json",
-      "bytes": 34385,
+      "bytes": 35416,
       "kind": "output",
       "path": "schemas/econ/1/panel_var_fit.schema.json",
       "summary": "Selected zero-based candidate index, scores, equation fits, instrument matrix, stability and Wald tests, Cholesky responses through the requested horizon and variance shares by step, response and shock. Bootstrap draws refit the selected model using complete issuers. Singular resamples fail the request.",
@@ -2837,7 +2837,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_var_spec.schema.json",
-      "bytes": 12747,
+      "bytes": 13491,
       "kind": "input",
       "path": "schemas/econ/1/panel_var_spec.schema.json",
       "summary": "Estimate a panel vector autoregression using equation-wise dynamic GMM.",
@@ -2855,7 +2855,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/particle_fit.schema.json",
-      "bytes": 5438,
+      "bytes": 6002,
       "kind": "output",
       "path": "schemas/econ/1/particle_fit.schema.json",
       "summary": "Sequential likelihood, effective sample sizes and calibration weights.",
@@ -2864,7 +2864,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/particle_spec.schema.json",
-      "bytes": 25766,
+      "bytes": 29275,
       "kind": "input",
       "path": "schemas/econ/1/particle_spec.schema.json",
       "summary": "Particle model, calibration probabilities, observations, sampling schedule and seed.",
@@ -2873,7 +2873,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/pca_fit.schema.json",
-      "bytes": 4857,
+      "bytes": 4880,
       "kind": "output",
       "path": "schemas/econ/1/pca_fit.schema.json",
       "summary": "Training means and scales, loadings, scores, residuals and retained variance.",
@@ -2882,7 +2882,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/pca_spec.schema.json",
-      "bytes": 1284,
+      "bytes": 1489,
       "kind": "input",
       "path": "schemas/econ/1/pca_spec.schema.json",
       "summary": "Series order, scaling and principal component selection.",
@@ -2891,7 +2891,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/penalized_fit.schema.json",
-      "bytes": 9055,
+      "bytes": 9280,
       "kind": "output",
       "path": "schemas/econ/1/penalized_fit.schema.json",
       "summary": "Validation errors and a refitted model with original-unit coefficients and training transformations.",
@@ -2900,7 +2900,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/penalized_spec.schema.json",
-      "bytes": 6668,
+      "bytes": 7478,
       "kind": "input",
       "path": "schemas/econ/1/penalized_spec.schema.json",
       "summary": "Row-aligned predictors and outcomes, fold settings, mixing fraction from zero for ridge to one for lasso, penalties and training-only imputation choice.",
@@ -2909,7 +2909,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/penalty_path_fit.schema.json",
-      "bytes": 24249,
+      "bytes": 26127,
       "kind": "output",
       "path": "schemas/econ/1/penalty_path_fit.schema.json",
       "summary": "Path, selected model and splits, sorted fold labels, adaptive L1 factors and information scores when requested. Slopes use original predictor units. Post-selection OLS intervals are unadjusted for tuning or selection.",
@@ -2918,7 +2918,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/penalty_path_spec.schema.json",
-      "bytes": 11191,
+      "bytes": 12953,
       "kind": "input",
       "path": "schemas/econ/1/penalty_path_spec.schema.json",
       "summary": "Tune a Gaussian elastic-net path with optional adaptive penalties and post-selection OLS.",
@@ -2927,7 +2927,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/periodogram_test_fit.schema.json",
-      "bytes": 3055,
+      "bytes": 3086,
       "kind": "output",
       "path": "schemas/econ/1/periodogram_test_fit.schema.json",
       "summary": "Interior frequencies in cycles per observation, normalized cumulative power, first peak, Fisher g and its finite-sample upper tail. Includes both the cumulative deviation from the uniform frequency grid and the two-sided uniform empirical CDF distance, each with its own asymptotic bridge probability.",
@@ -2945,7 +2945,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/perturbation_fit.schema.json",
-      "bytes": 7737,
+      "bytes": 8037,
       "kind": "output",
       "path": "schemas/econ/1/perturbation_fit.schema.json",
       "summary": "Symmetric policy terms, risk corrections, pruned path components and paired responses.",
@@ -2954,7 +2954,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/perturbation_spec.schema.json",
-      "bytes": 23438,
+      "bytes": 26666,
       "kind": "input",
       "path": "schemas/econ/1/perturbation_spec.schema.json",
       "summary": "Perturbation order, policy, innovation scale, common path draws and response horizon.",
@@ -2963,7 +2963,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/policy_fit.schema.json",
-      "bytes": 9095,
+      "bytes": 9517,
       "kind": "output",
       "path": "schemas/econ/1/policy_fit.schema.json",
       "summary": "Determinacy and conditioning diagnostics with transition and impact on a unique solution.",
@@ -2972,7 +2972,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/policy_spec.schema.json",
-      "bytes": 20774,
+      "bytes": 23653,
       "kind": "input",
       "path": "schemas/econ/1/policy_spec.schema.json",
       "summary": "Model, state ordering and generalized root classification and solution settings.",
@@ -2981,7 +2981,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/predict_migration_fit.schema.json",
-      "bytes": 1928,
+      "bytes": 1986,
       "kind": "output",
       "path": "schemas/econ/1/predict_migration_fit.schema.json",
       "summary": "Transition probabilities by horizon including default.",
@@ -2990,7 +2990,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/predict_migration_spec.schema.json",
-      "bytes": 8911,
+      "bytes": 9395,
       "kind": "input",
       "path": "schemas/econ/1/predict_migration_spec.schema.json",
       "summary": "Fitted grade model and future paths with matching borrower population and default probabilities in decimal units.",
@@ -2999,7 +2999,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/predict_mixed_fit.schema.json",
-      "bytes": 980,
+      "bytes": 1016,
       "kind": "output",
       "path": "schemas/econ/1/predict_mixed_fit.schema.json",
       "summary": "Predicted levels in outcome units and evidence of the issuer effect used.",
@@ -3008,7 +3008,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/predict_mixed_spec.schema.json",
-      "bytes": 7178,
+      "bytes": 7703,
       "kind": "input",
       "path": "schemas/econ/1/predict_mixed_spec.schema.json",
       "summary": "Fitted mixed model, one predictor row in training order, issuer name and represented sector.",
@@ -3026,7 +3026,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/predict_penalized_spec.schema.json",
-      "bytes": 2606,
+      "bytes": 2666,
       "kind": "input",
       "path": "schemas/econ/1/predict_penalized_spec.schema.json",
       "summary": "Saved model, matching column names and new rows in training units. Missing cells require fitted imputation.",
@@ -3035,7 +3035,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/predict_survival_fit.schema.json",
-      "bytes": 4105,
+      "bytes": 4270,
       "kind": "output",
       "path": "schemas/econ/1/predict_survival_fit.schema.json",
       "summary": "Conditional exit probabilities, survival and cumulative incidence for each cause.",
@@ -3044,7 +3044,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/predict_survival_spec.schema.json",
-      "bytes": 5891,
+      "bytes": 6199,
       "kind": "input",
       "path": "schemas/econ/1/predict_survival_spec.schema.json",
       "summary": "A fitted hazard model and ordered scenario predictors in training units for each projection period.",
@@ -3062,7 +3062,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/predictive_fit.schema.json",
-      "bytes": 10535,
+      "bytes": 10719,
       "kind": "output",
       "path": "schemas/econ/1/predictive_fit.schema.json",
       "summary": "IVX estimates and inference, rolling forecast errors and performance relative to the historical mean.",
@@ -3071,7 +3071,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/predictive_spec.schema.json",
-      "bytes": 5951,
+      "bytes": 6213,
       "kind": "input",
       "path": "schemas/econ/1/predictive_spec.schema.json",
       "summary": "N additive decimal returns, N+1 consecutive predictor rows, holding horizon in periods and zero-based first_forecast origin. Use log returns for multi-period growth.",
@@ -3080,7 +3080,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/preparation_fit.schema.json",
-      "bytes": 31653,
+      "bytes": 33216,
       "kind": "output",
       "path": "schemas/econ/1/preparation_fit.schema.json",
       "summary": "Frozen sample, group and repair diagnostics, transformed cells and dated anchors.",
@@ -3089,7 +3089,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/preparation_spec.schema.json",
-      "bytes": 10229,
+      "bytes": 11455,
       "kind": "input",
       "path": "schemas/econ/1/preparation_spec.schema.json",
       "summary": "Labelled typed release columns, vintage, missingness and transformation controls.",
@@ -3098,7 +3098,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/projection_fit.schema.json",
-      "bytes": 12068,
+      "bytes": 13542,
       "kind": "output",
       "path": "schemas/econ/1/projection_fit.schema.json",
       "summary": "Responses in outcome units per shock unit and dependence-aware inference by horizon.",
@@ -3107,7 +3107,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/projection_study_fit.schema.json",
-      "bytes": 11005,
+      "bytes": 11641,
       "kind": "output",
       "path": "schemas/econ/1/projection_study_fit.schema.json",
       "summary": "Effects per shock unit or treatment contrasts, labels, original retained rows, uncertainty, joint covariance across supported responses, grid-based Anderson–Rubin sets for IV, and reasons for unavailable horizons. Intervals use normal critical values and condition on the supplied identification assumptions.",
@@ -3116,7 +3116,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/projection_study_spec.schema.json",
-      "bytes": 12296,
+      "bytes": 14067,
       "kind": "input",
       "path": "schemas/econ/1/projection_study_spec.schema.json",
       "summary": "Estimate dated local projections with horizon-specific support and joint inference.",
@@ -3125,7 +3125,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_factors_fit.schema.json",
-      "bytes": 12444,
+      "bytes": 12824,
       "kind": "output",
       "path": "schemas/econ/1/quantile_factors_fit.schema.json",
       "summary": "Fits in probability order with normalized scores, loadings, fitted values, conditional sandwich errors, rank criteria, PCA spanning diagnostics, convergence, original crossings, optional block test and direct growth quantiles, growth at risk and expected shortfall. Nonconverged iteration limits are reported. Unordered growth forecasts without rearrangement suppress tail summaries.",
@@ -3134,7 +3134,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_factors_spec.schema.json",
-      "bytes": 8027,
+      "bytes": 8349,
       "kind": "input",
       "path": "schemas/econ/1/quantile_factors_spec.schema.json",
       "summary": "Extract quantile-specific factors and forecast growth at risk.",
@@ -3143,7 +3143,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_fit.schema.json",
-      "bytes": 7747,
+      "bytes": 8181,
       "kind": "output",
       "path": "schemas/econ/1/quantile_fit.schema.json",
       "summary": "Conditional quantile coefficients, fitted values and solver diagnostics.",
@@ -3152,7 +3152,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_inference_fit.schema.json",
-      "bytes": 7800,
+      "bytes": 8254,
       "kind": "output",
       "path": "schemas/econ/1/quantile_inference_fit.schema.json",
       "summary": "Quantile-major coefficients (constant first), fitted responses, residuals, summed check losses, iteration counts, objective gap bounds and solver feasibility diagnostics. Analytic inference includes bandwidths, covariance matrices and coefficient standard errors. Pairs inference reports flattened quantile-major bootstrap summaries, including failed draws.",
@@ -3161,7 +3161,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_inference_spec.schema.json",
-      "bytes": 6302,
+      "bytes": 7324,
       "kind": "input",
       "path": "schemas/econ/1/quantile_inference_spec.schema.json",
       "summary": "Fit multiple linear quantiles with analytic or pairs-bootstrap inference.",
@@ -3179,7 +3179,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_spec.schema.json",
-      "bytes": 2670,
+      "bytes": 3270,
       "kind": "input",
       "path": "schemas/econ/1/quantile_spec.schema.json",
       "summary": "Conditional quantiles, design labels and optional pairs bootstrap settings.",
@@ -3188,7 +3188,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_var_fit.schema.json",
-      "bytes": 13738,
+      "bytes": 14475,
       "kind": "output",
       "path": "schemas/econ/1/quantile_var_fit.schema.json",
       "summary": "Equation-wise quantile regressions, crossing diagnostics and one path per quantile. Forecasts are recursive plug-in paths in outcome units. Responses are indexed by horizon from zero, response and one-unit structural shock in supplied order.",
@@ -3197,7 +3197,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_var_spec.schema.json",
-      "bytes": 2152,
+      "bytes": 2235,
       "kind": "input",
       "path": "schemas/econ/1/quantile_var_spec.schema.json",
       "summary": "Fit recursive conditional quantile systems and trace structural unit shocks.",
@@ -3206,7 +3206,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/rd_fit.schema.json",
-      "bytes": 6192,
+      "bytes": 6316,
       "kind": "output",
       "path": "schemas/econ/1/rd_fit.schema.json",
       "summary": "Regression-discontinuity estimates, uncertainty and local sample diagnostics.",
@@ -3224,7 +3224,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/realization_fit.schema.json",
-      "bytes": 14240,
+      "bytes": 15034,
       "kind": "output",
       "path": "schemas/econ/1/realization_fit.schema.json",
       "summary": "Reduced state realization with impulse reconstruction and optional filtered estimates.",
@@ -3233,7 +3233,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/realization_spec.schema.json",
-      "bytes": 8759,
+      "bytes": 9163,
       "kind": "input",
       "path": "schemas/econ/1/realization_spec.schema.json",
       "summary": "Block response matrices or household sensitivities, rank convention and optional observations.",
@@ -3242,7 +3242,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/recalibrate_fit.schema.json",
-      "bytes": 5962,
+      "bytes": 7800,
       "kind": "output",
       "path": "schemas/econ/1/recalibrate_fit.schema.json",
       "summary": "Original and calibrated intervals in outcome units with support counts and missing-result reasons.",
@@ -3251,7 +3251,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/recalibrate_spec.schema.json",
-      "bytes": 28200,
+      "bytes": 32238,
       "kind": "input",
       "path": "schemas/econ/1/recalibrate_spec.schema.json",
       "summary": "A forecast archive for one model, current schedule identifier, comparable month masks and lags, window and minimum sample sizes.",
@@ -3260,7 +3260,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/recovery_fit.schema.json",
-      "bytes": 7646,
+      "bytes": 7801,
       "kind": "output",
       "path": "schemas/econ/1/recovery_fit.schema.json",
       "summary": "Minimal state system, transmission zeros, innovations, recoverability by lead and projected responses.",
@@ -3269,7 +3269,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/recovery_spec.schema.json",
-      "bytes": 23007,
+      "bytes": 26277,
       "kind": "input",
       "path": "schemas/econ/1/recovery_spec.schema.json",
       "summary": "Named measurements of policy variables, noise variances, difference convention, subset size and VAR order.",
@@ -3296,7 +3296,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/regional_fit.schema.json",
-      "bytes": 31489,
+      "bytes": 32108,
       "kind": "output",
       "path": "schemas/econ/1/regional_fit.schema.json",
       "summary": "Bilateral intermediate and final trade, regional blocks and sector accounts.",
@@ -3305,7 +3305,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/regional_spec.schema.json",
-      "bytes": 8996,
+      "bytes": 9567,
       "kind": "input",
       "path": "schemas/econ/1/regional_spec.schema.json",
       "summary": "Regional flow axes, optional aggregation maps and hypothetical extraction.",
@@ -3323,7 +3323,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/releases_as_of_spec.schema.json",
-      "bytes": 3328,
+      "bytes": 3401,
       "kind": "input",
       "path": "schemas/econ/1/releases_as_of_spec.schema.json",
       "summary": "Dated release archive, entity, series names, last quarter and information cutoff.",
@@ -3332,7 +3332,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/report_fit.schema.json",
-      "bytes": 17816,
+      "bytes": 19659,
       "kind": "output",
       "path": "schemas/econ/1/report_fit.schema.json",
       "summary": "Named post-estimation diagnostics, coefficient and prediction tables, CSV, text, HTML and LaTeX.",
@@ -3341,7 +3341,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/report_spec.schema.json",
-      "bytes": 119908,
+      "bytes": 130528,
       "kind": "input",
       "path": "schemas/econ/1/report_spec.schema.json",
       "summary": "Model-specific fit or estimation inputs, optional prediction rows or forecast origin and local reporting settings.",
@@ -3350,7 +3350,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/residual_coint_fit.schema.json",
-      "bytes": 5201,
+      "bytes": 5318,
       "kind": "output",
       "path": "schemas/econ/1/residual_coint_fit.schema.json",
       "summary": "Named statistics, rejection tails, fitted levels slopes and residuals, candidate break profiles and selected rows. Probabilities use the supplied bootstrap or a supported reference law and are absent for uncalibrated statistics. Hansen and Park test stability under cointegration.",
@@ -3359,7 +3359,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/residual_coint_spec.schema.json",
-      "bytes": 9320,
+      "bytes": 9966,
       "kind": "input",
       "path": "schemas/econ/1/residual_coint_spec.schema.json",
       "summary": "Test a levels relationship using residuals, an unknown regime shift or parameter stability.",
@@ -3368,7 +3368,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/resistant_fit.schema.json",
-      "bytes": 3665,
+      "bytes": 3771,
       "kind": "output",
       "path": "schemas/econ/1/resistant_fit.schema.json",
       "summary": "Coefficients in design order (constant first), scale in response units, fitted responses, residuals, final weights, refinement counts, covariance and standard errors. Sandwich errors assume independent observations with conditionally symmetric errors and a regular score derivative.",
@@ -3377,7 +3377,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/resistant_spec.schema.json",
-      "bytes": 4478,
+      "bytes": 4891,
       "kind": "input",
       "path": "schemas/econ/1/resistant_spec.schema.json",
       "summary": "Fit robust regression with empirical score sandwich uncertainty.",
@@ -3386,7 +3386,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/restoration_fit.schema.json",
-      "bytes": 1888,
+      "bytes": 2097,
       "kind": "output",
       "path": "schemas/econ/1/restoration_fit.schema.json",
       "summary": "Reconstructed levels by variable, entity and period.",
@@ -3395,7 +3395,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/restoration_spec.schema.json",
-      "bytes": 2505,
+      "bytes": 2889,
       "kind": "input",
       "path": "schemas/econ/1/restoration_spec.schema.json",
       "summary": "Consecutive transformed paths with original-unit anchors and period labels.",
@@ -3404,7 +3404,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/reversion_report.schema.json",
-      "bytes": 20051,
+      "bytes": 20685,
       "kind": "output",
       "path": "schemas/econ/1/reversion_report.schema.json",
       "summary": "Stationarity evidence, shock decay, deviation from equilibrium and stability diagnostics.",
@@ -3413,7 +3413,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/reversion_spec.schema.json",
-      "bytes": 3450,
+      "bytes": 3491,
       "kind": "input",
       "path": "schemas/econ/1/reversion_spec.schema.json",
       "summary": "Lag choices, variance-ratio horizons and interval settings for a spread.",
@@ -3422,7 +3422,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/riccati_fit.schema.json",
-      "bytes": 3181,
+      "bytes": 3217,
       "kind": "output",
       "path": "schemas/econ/1/riccati_fit.schema.json",
       "summary": "Row-major limiting prior and filtered covariances, filtered and one-step prediction gains, innovation covariance, iteration count, relative residual and closed-loop spectral radius. Failure to converge or stabilize is an error.",
@@ -3431,7 +3431,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/riccati_spec.schema.json",
-      "bytes": 5100,
+      "bytes": 5248,
       "kind": "input",
       "path": "schemas/econ/1/riccati_spec.schema.json",
       "summary": "Solve the discrete steady-state prediction covariance with a stability check.",
@@ -3449,7 +3449,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/risk_replay.schema.json",
-      "bytes": 9994,
+      "bytes": 10301,
       "kind": "output",
       "path": "schemas/econ/1/risk_replay.schema.json",
       "summary": "Dated risk forecasts, evaluation sample and coverage diagnostics.",
@@ -3458,7 +3458,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/risk_replay_spec.schema.json",
-      "bytes": 6365,
+      "bytes": 6866,
       "kind": "input",
       "path": "schemas/econ/1/risk_replay_spec.schema.json",
       "summary": "Observation periods, forecast source, estimation window and risk confidence.",
@@ -3476,7 +3476,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/robust_fit.schema.json",
-      "bytes": 5940,
+      "bytes": 6364,
       "kind": "output",
       "path": "schemas/econ/1/robust_fit.schema.json",
       "summary": "Huber coefficients, final observation weights, residual scale and optional uncertainty.",
@@ -3485,7 +3485,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/robust_spec.schema.json",
-      "bytes": 3096,
+      "bytes": 3696,
       "kind": "input",
       "path": "schemas/econ/1/robust_spec.schema.json",
       "summary": "Huber regression design, iteration controls and optional pairs bootstrap settings.",
@@ -3494,7 +3494,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/rolling_fit.schema.json",
-      "bytes": 3513,
+      "bytes": 3533,
       "kind": "output",
       "path": "schemas/econ/1/rolling_fit.schema.json",
       "summary": "Time-indexed coefficient estimates and pointwise intervals by regression window.",
@@ -3503,7 +3503,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/rolling_spec.schema.json",
-      "bytes": 2921,
+      "bytes": 3104,
       "kind": "input",
       "path": "schemas/econ/1/rolling_spec.schema.json",
       "summary": "Moving regression window, period codes and covariance options.",
@@ -3512,7 +3512,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/root_fit.schema.json",
-      "bytes": 12844,
+      "bytes": 13340,
       "kind": "output",
       "path": "schemas/econ/1/root_fit.schema.json",
       "summary": "Null, effective period range, deterministic and lag settings and common-window scores relative to the minimum, selected frequencies and break dates, ordered statistics with rejection tails, simulated critical values, plus-one probabilities and separate decisions. Fourier methods also report the joint F statistic for excluding the selected sine and cosine. Simulations replay all searches with independent Gaussian innovations under a stationary, random-walk or seasonal random-walk null. Probabilities have resolution one over simulations plus one and are marginal for multiple statistics.",
@@ -3521,7 +3521,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/root_spec.schema.json",
-      "bytes": 8575,
+      "bytes": 9722,
       "kind": "input",
       "path": "schemas/econ/1/root_spec.schema.json",
       "summary": "Test level or trend stationarity, ordinary and seasonal unit roots, or roots with unknown breaks using reproducible finite-sample simulation.",
@@ -3530,7 +3530,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sample.schema.json",
-      "bytes": 10683,
+      "bytes": 10815,
       "kind": "output",
       "path": "schemas/econ/1/sample.schema.json",
       "summary": "Selected vintage with original source rows, cell masks, changes and exclusions.",
@@ -3539,7 +3539,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sample_spec.schema.json",
-      "bytes": 4456,
+      "bytes": 4652,
       "kind": "input",
       "path": "schemas/econ/1/sample_spec.schema.json",
       "summary": "Dated panel releases, membership, cutoffs and exact-period offsets.",
@@ -3548,7 +3548,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sandwich_fit.schema.json",
-      "bytes": 2255,
+      "bytes": 2516,
       "kind": "output",
       "path": "schemas/econ/1/sandwich_fit.schema.json",
       "summary": "Coefficient labels, estimates, covariance and standard errors in original units, counts by increasing cluster intersection mask and number of clipped eigenvalues.",
@@ -3557,7 +3557,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sandwich_spec.schema.json",
-      "bytes": 6528,
+      "bytes": 7532,
       "kind": "input",
       "path": "schemas/econ/1/sandwich_spec.schema.json",
       "summary": "Estimate multiway cluster or Conley spatial and space-time covariance for least squares.",
@@ -3566,7 +3566,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sarima_fit.schema.json",
-      "bytes": 27985,
+      "bytes": 29638,
       "kind": "output",
       "path": "schemas/econ/1/sarima_fit.schema.json",
       "summary": "Selected order, coefficients and expanded polynomials, conditional regression uncertainty, aligned one-step innovations and variances starting at zero-based start, likelihood, information criteria, candidate diagnostics and forecast means, variances and Gaussian pointwise limits in original units. Intervals condition on fixed coefficients and future regressors. Invalid dimensions, unresolved innovations, inadmissible roots or no successful candidate cause failure. The seasonal_test and ordinary_tests fields report the selection statistics when requested.",
@@ -3575,7 +3575,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sarima_spec.schema.json",
-      "bytes": 10561,
+      "bytes": 11958,
       "kind": "input",
       "path": "schemas/econ/1/sarima_spec.schema.json",
       "summary": "Fit or evaluate a multiplicative seasonal ARIMA with optional level regressors and forecast restored levels.",
@@ -3584,7 +3584,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_components.schema.json",
-      "bytes": 2640,
+      "bytes": 2762,
       "kind": "output",
       "path": "schemas/econ/1/seasonal_components.schema.json",
       "summary": "Components, reconstructed original values and adjusted levels with seasonality and calendar effects removed.",
@@ -3593,7 +3593,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_fit.schema.json",
-      "bytes": 50431,
+      "bytes": 52983,
       "kind": "output",
       "path": "schemas/econ/1/seasonal_fit.schema.json",
       "summary": "Fitted SARIMA and selection details, dated effects and preadjusted series, chronological forecasts and backcasts, actual method and components on the original scale. Logs use multiplicative factors and median predictions. Calendar and seasonality are removed from adjusted values. Revision differences use full minus earlier adjusted values. Failed extraction returns a diagnostic without substituted components. X-11 diagnostics give actual spans, selection ratios and observation weights.",
@@ -3602,7 +3602,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_reconstruction_spec.schema.json",
-      "bytes": 2152,
+      "bytes": 2192,
       "kind": "input",
       "path": "schemas/econ/1/seasonal_reconstruction_spec.schema.json",
       "summary": "Recombine aligned trend, seasonal, irregular and optional calendar components.",
@@ -3611,7 +3611,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_spec.schema.json",
-      "bytes": 18087,
+      "bytes": 19665,
       "kind": "input",
       "path": "schemas/econ/1/seasonal_spec.schema.json",
       "summary": "Adjust a complete monthly or quarterly series using regression with SARIMA errors and X-11 moving averages or canonical SEATS extraction.",
@@ -3620,7 +3620,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/selection_spec.schema.json",
-      "bytes": 1329,
+      "bytes": 1379,
       "kind": "input",
       "path": "schemas/econ/1/selection_spec.schema.json",
       "summary": "Candidate names and stationary bootstrap settings for a benchmark comparison.",
@@ -3629,7 +3629,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/selection_test.schema.json",
-      "bytes": 3450,
+      "bytes": 3768,
       "kind": "output",
       "path": "schemas/econ/1/selection_test.schema.json",
       "summary": "Loss differentials and a joint test of benchmark outperformance.",
@@ -3638,7 +3638,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/separation_fit.schema.json",
-      "bytes": 23914,
+      "bytes": 25994,
       "kind": "output",
       "path": "schemas/econ/1/separation_fit.schema.json",
       "summary": "Impact matrix by variable and shock, centered structural shocks by date and component, whitening and unmixing matrices, criterion, method-specific inference and diagnostics for each start. Signs and permutations are conventional. Reject singular innovations and fits without a converged start.",
@@ -3647,7 +3647,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/separation_spec.schema.json",
-      "bytes": 10969,
+      "bytes": 11855,
       "kind": "input",
       "path": "schemas/econ/1/separation_spec.schema.json",
       "summary": "Estimate an independent-shock decomposition of fitted VAR innovations.",
@@ -3665,7 +3665,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sharpe_test.schema.json",
-      "bytes": 2825,
+      "bytes": 2894,
       "kind": "output",
       "path": "schemas/econ/1/sharpe_test.schema.json",
       "summary": "Paired Sharpe ratios, their difference, confidence interval and test of equality.",
@@ -3674,7 +3674,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/shock_fit.schema.json",
-      "bytes": 17596,
+      "bytes": 18936,
       "kind": "output",
       "path": "schemas/econ/1/shock_fit.schema.json",
       "summary": "Flat horizon by response by shock arrays from impact through H for impulse responses and one through H for variance shares. FEVD always uses standard-deviation shocks before response scaling or accumulation. Raw and row-normalized generalized shares are separate. Frequency results split H-step errors by band. History gives date-major initial, deterministic and shock components in original units. Pointwise inference reidentifies refits and cumulates within each draw.",
@@ -3683,7 +3683,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/shock_spec.schema.json",
-      "bytes": 32831,
+      "bytes": 36617,
       "kind": "input",
       "path": "schemas/econ/1/shock_spec.schema.json",
       "summary": "Compute structural and generalized VAR impulse responses, variance shares and historical contributions.",
@@ -3701,7 +3701,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/shock_summary_spec.schema.json",
-      "bytes": 2263,
+      "bytes": 2573,
       "kind": "input",
       "path": "schemas/econ/1/shock_summary_spec.schema.json",
       "summary": "Summarize equally weighted posterior rotations and robust posterior mean bounds.",
@@ -3710,7 +3710,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/shock_tests_fit.schema.json",
-      "bytes": 6525,
+      "bytes": 7064,
       "kind": "output",
       "path": "schemas/econ/1/shock_tests_fit.schema.json",
       "summary": "Joint permutation tests for distance covariance, Gaussian-kernel independence and empirical distribution discrepancies, pairwise statistics, marginal Jarque–Bera tests and number of Gaussian nulls retained by Holm correction. Diagnostics condition on the supplied shocks without refitting the identification step.",
@@ -3719,7 +3719,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/shock_tests_spec.schema.json",
-      "bytes": 1687,
+      "bytes": 1727,
       "kind": "input",
       "path": "schemas/econ/1/shock_tests_spec.schema.json",
       "summary": "Test structural shock independence and screen marginal Gaussianity.",
@@ -3728,7 +3728,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/signal_spec.schema.json",
-      "bytes": 1248,
+      "bytes": 1386,
       "kind": "input",
       "path": "schemas/econ/1/signal_spec.schema.json",
       "summary": "Signal name, quantile portfolio count and inference settings.",
@@ -3737,7 +3737,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/signal_study.schema.json",
-      "bytes": 14258,
+      "bytes": 14881,
       "kind": "output",
       "path": "schemas/econ/1/signal_study.schema.json",
       "summary": "Signal correlations, quantile performance and decay across execution delays.",
@@ -3746,7 +3746,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/simulation_smoother_fit.schema.json",
-      "bytes": 9503,
+      "bytes": 10790,
       "kind": "output",
       "path": "schemas/econ/1/simulation_smoother_fit.schema.json",
       "summary": "Exact smoothed means and same-date covariance blocks, draw moments in date then state order, lag-one covariance blocks ordered current state then previous state, chain diagnostics and optional paths in chain then draw order. Batch means give Monte Carlo errors and effective sample sizes. Undefined diagnostics are null.",
@@ -3755,7 +3755,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/simulation_smoother_spec.schema.json",
-      "bytes": 10459,
+      "bytes": 11562,
       "kind": "input",
       "path": "schemas/econ/1/simulation_smoother_spec.schema.json",
       "summary": "Draw complete conditional Gaussian state paths with the Durbin–Koopman simulation smoother.",
@@ -3764,7 +3764,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/smm_spec.schema.json",
-      "bytes": 6430,
+      "bytes": 7391,
       "kind": "input",
       "path": "schemas/econ/1/smm_spec.schema.json",
       "summary": "Fit simulated moments under common random numbers.",
@@ -3773,7 +3773,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/smooth_transition_fit.schema.json",
-      "bytes": 12530,
+      "bytes": 13142,
       "kind": "output",
       "path": "schemas/econ/1/smooth_transition_fit.schema.json",
       "summary": "Regime coefficients ordered by intercept and newest lag first, driver locations in input units, speed, weights, fitted levels, residuals, linearity and sequential tests, numerical diagnostics and optional recursive bootstrap forecast bands. Model selection uses the common fitted rows. Undefined auxiliary regressions and non-convergence fail the request.",
@@ -3782,7 +3782,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/smooth_transition_spec.schema.json",
-      "bytes": 5944,
+      "bytes": 6452,
       "kind": "input",
       "path": "schemas/econ/1/smooth_transition_spec.schema.json",
       "summary": "Fit a profiled smooth-transition autoregression and run third-order linearity and family-selection tests.",
@@ -3800,7 +3800,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_io_fit.schema.json",
-      "bytes": 3711,
+      "bytes": 3808,
       "kind": "output",
       "path": "schemas/econ/1/sparse_io_fit.schema.json",
       "summary": "Selected production requirements, residuals and workspace diagnostics.",
@@ -3809,7 +3809,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_io_spec.schema.json",
-      "bytes": 3246,
+      "bytes": 3419,
       "kind": "input",
       "path": "schemas/econ/1/sparse_io_spec.schema.json",
       "summary": "Sparse technical coefficients, requested inverse columns and optional aggregation groups.",
@@ -3818,7 +3818,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_spec.schema.json",
-      "bytes": 1513,
+      "bytes": 1648,
       "kind": "input",
       "path": "schemas/econ/1/sparse_spec.schema.json",
       "summary": "Column labels, subset size and exhaustive or forward continuous search.",
@@ -3845,7 +3845,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/spline_fit.schema.json",
-      "bytes": 1851,
+      "bytes": 1881,
       "kind": "output",
       "path": "schemas/econ/1/spline_fit.schema.json",
       "summary": "Predictor grid, fitted responses, basis rows and coefficients in increasing basis order followed by control coefficients.",
@@ -3854,7 +3854,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/spline_spec.schema.json",
-      "bytes": 3699,
+      "bytes": 3765,
       "kind": "input",
       "path": "schemas/econ/1/spline_spec.schema.json",
       "summary": "Fit a clamped B-spline with optional linear controls and smoothing penalty.",
@@ -3863,7 +3863,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/spread_study.schema.json",
-      "bytes": 40186,
+      "bytes": 41334,
       "kind": "output",
       "path": "schemas/econ/1/spread_study.schema.json",
       "summary": "Training hedge, frozen weights and out-of-sample spread diagnostics.",
@@ -3872,7 +3872,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/spread_study_spec.schema.json",
-      "bytes": 6126,
+      "bytes": 6167,
       "kind": "input",
       "path": "schemas/econ/1/spread_study_spec.schema.json",
       "summary": "Dated training boundary, leg names and holdout diagnostic settings.",
@@ -3881,7 +3881,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/stability_fit.schema.json",
-      "bytes": 24909,
+      "bytes": 25780,
       "kind": "output",
       "path": "schemas/econ/1/stability_fit.schema.json",
       "summary": "First periods of new regimes, BIC path, recursive CUSUM and squared paths, upper-tail Andrews and score scans, optional fixed-date Chow, and conservative projected date sets conditional on a fixed break count. Simulated probabilities assume independent Gaussian errors of common variance and fixed regressors. Factor estimates use the entire vintage and suppress historical alarms.",
@@ -3890,7 +3890,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/stability_spec.schema.json",
-      "bytes": 10927,
+      "bytes": 11693,
       "kind": "input",
       "path": "schemas/econ/1/stability_spec.schema.json",
       "summary": "Test regression stability and date multiple shifts with finite-sample conditional confidence sets.",
@@ -3899,7 +3899,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/static_factor_fit.schema.json",
-      "bytes": 14206,
+      "bytes": 14578,
       "kind": "output",
       "path": "schemas/econ/1/static_factor_fit.schema.json",
       "summary": "Ranks and spectra by block, scores by date, original-unit loadings by series, reconstructed levels and residuals. Optional forecasts include pointwise intervals and recursive panel responses to score innovations.",
@@ -3908,7 +3908,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/static_factor_spec.schema.json",
-      "bytes": 6702,
+      "bytes": 7036,
       "kind": "input",
       "path": "schemas/econ/1/static_factor_spec.schema.json",
       "summary": "Extract block principal components with rank diagnostics and optional panel forecasts.",
@@ -3917,7 +3917,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/static_panel_fit.schema.json",
-      "bytes": 18725,
+      "bytes": 20655,
       "kind": "output",
       "path": "schemas/econ/1/static_panel_fit.schema.json",
       "summary": "Linear fit with transformed residuals, original source rows per estimate row and applicable variance components or absorption diagnostics. First differences and absorbed regressions omit a constant.",
@@ -3926,7 +3926,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/static_panel_spec.schema.json",
-      "bytes": 8836,
+      "bytes": 10209,
       "kind": "input",
       "path": "schemas/econ/1/static_panel_spec.schema.json",
       "summary": "Estimate a static panel regression by transformation or categorical absorption.",
@@ -3935,7 +3935,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/steady_state_fit.schema.json",
-      "bytes": 6764,
+      "bytes": 7597,
       "kind": "output",
       "path": "schemas/econ/1/steady_state_fit.schema.json",
       "summary": "Checked steady levels, equation diagnostics and dated residual derivatives.",
@@ -3944,7 +3944,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/stochastic_volatility_fit.schema.json",
-      "bytes": 14889,
+      "bytes": 16492,
       "kind": "output",
       "path": "schemas/econ/1/stochastic_volatility_fit.schema.json",
       "summary": "Parameter, latent log variance, conditional variance and predictive moments, standardized residuals and lag-one diagnostics. Retained rows run by chain then draw with parameters in prior order, log variance by date and future returns by horizon. Chain summaries give proposal failures. Batch-mean Monte Carlo errors, effective sample sizes and classical between-chain diagnostics are null when unavailable.",
@@ -3953,7 +3953,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/stochastic_volatility_spec.schema.json",
-      "bytes": 4786,
+      "bytes": 5512,
       "kind": "input",
       "path": "schemas/econ/1/stochastic_volatility_spec.schema.json",
       "summary": "Fit stationary Gaussian or Student-t stochastic volatility with leverage and simulate future shocks.",
@@ -3962,7 +3962,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/structural_projection_fit.schema.json",
-      "bytes": 9205,
+      "bytes": 9811,
       "kind": "output",
       "path": "schemas/econ/1/structural_projection_fit.schema.json",
       "summary": "Horizon-major impulse matrices in response by shock order with conditional HAC uncertainty, direct forecasts in original units, historical contributions and unexplained remainder, and raw and delete-one bias-corrected forecast error variance shares. Unsupported horizons carry reasons. The correction is unconstrained.",
@@ -3971,7 +3971,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/structural_projection_spec.schema.json",
-      "bytes": 2860,
+      "bytes": 3308,
       "kind": "input",
       "path": "schemas/econ/1/structural_projection_spec.schema.json",
       "summary": "Fit a multi-shock local projection system and decompose forecasts and history.",
@@ -3980,7 +3980,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_fit.schema.json",
-      "bytes": 371859,
+      "bytes": 403289,
       "kind": "output",
       "path": "schemas/econ/1/study_archive_fit.schema.json",
       "summary": "Portable bytes, typed study records, manifests, replication recipes and differences.",
@@ -3989,7 +3989,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_spec.schema.json",
-      "bytes": 283085,
+      "bytes": 309530,
       "kind": "input",
       "path": "schemas/econ/1/study_archive_spec.schema.json",
       "summary": "Named study inputs, a host-owned archive or a pair of archives for verification.",
@@ -3998,7 +3998,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/survival_fit.schema.json",
-      "bytes": 4922,
+      "bytes": 5070,
       "kind": "output",
       "path": "schemas/econ/1/survival_fit.schema.json",
       "summary": "Risk counts, survival and cause-specific cumulative probabilities by period.",
@@ -4007,7 +4007,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/survival_spec.schema.json",
-      "bytes": 7368,
+      "bytes": 7469,
       "kind": "input",
       "path": "schemas/econ/1/survival_spec.schema.json",
       "summary": "Dated risk histories with observed exit causes and censoring. Use one time grid and one risk population.",
@@ -4016,7 +4016,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/svarma_fit.schema.json",
-      "bytes": 8776,
+      "bytes": 9321,
       "kind": "output",
       "path": "schemas/econ/1/svarma_fit.schema.json",
       "summary": "Regimes enumerate ordered real Schur blocks, preserving conjugate pairs. Each contains AR and MA matrices, impact, innovation covariance and autocovariances of the AR-filtered observations, two-sided shocks after trimming, root moduli and boundary-adjusted log likelihood. Selected is the zero-based minimum objective index. Gaussian data cannot generally identify the regime. Shocks have zero initial stable and terminal explosive states. Likelihood uses the large-sample Jacobian.",
@@ -4025,7 +4025,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/svarma_spec.schema.json",
-      "bytes": 5388,
+      "bytes": 5742,
       "kind": "input",
       "path": "schemas/econ/1/svarma_spec.schema.json",
       "summary": "Compare strong structural VARMA representations across reciprocal moving-average roots.",
@@ -4034,7 +4034,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/svec_fit.schema.json",
-      "bytes": 28143,
+      "bytes": 29916,
       "kind": "output",
       "path": "schemas/econ/1/svec_fit.schema.json",
       "summary": "The fitted system, permanent shock count, impact and long-run effects by response and shock, history with recovered shocks, initial conditions, deterministic terms, contributions by shock and reconstructed levels on row-major dates starting at zero after the lag window, level responses at horizons zero through H and variance shares at horizons one through H by response and shock. Custom identification reports one admissible seeded rotation and rejects conflicting restrictions.",
@@ -4043,7 +4043,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/svec_spec.schema.json",
-      "bytes": 9099,
+      "bytes": 10369,
       "kind": "input",
       "path": "schemas/econ/1/svec_spec.schema.json",
       "summary": "Identify permanent and transitory innovations from a fitted cointegrated system.",
@@ -4052,7 +4052,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/switching_fit.schema.json",
-      "bytes": 11543,
+      "bytes": 11920,
       "kind": "output",
       "path": "schemas/econ/1/switching_fit.schema.json",
       "summary": "Model parameters, training likelihood and diagnostics, modeled periods, predicted, filtered and smoothed probabilities by date and state, the next state prior and optional simulated forecast summaries in outcome units. The smoother conditions on all rows. Estimated labels ascend by the regression mean at training-average predictors. Fixed labels follow supplied order. Retained draws are replication by horizon.",
@@ -4061,7 +4061,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/switching_spec.schema.json",
-      "bytes": 7477,
+      "bytes": 8005,
       "kind": "input",
       "path": "schemas/econ/1/switching_spec.schema.json",
       "summary": "Filter, smooth, fit and forecast a Gaussian Markov switching regression or centered autoregression.",
@@ -4070,7 +4070,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/system_fit.schema.json",
-      "bytes": 7097,
+      "bytes": 7558,
       "kind": "output",
       "path": "schemas/econ/1/system_fit.schema.json",
       "summary": "Equation-major coefficients in supplied units, model covariance, standard errors, structural fitted values and residuals, McElroy R squared and convergence details. Error covariances divide by the row count. Gaussian log likelihood is available for SUR only.",
@@ -4079,7 +4079,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/system_gmm_fit.schema.json",
-      "bytes": 13649,
+      "bytes": 14299,
       "kind": "output",
       "path": "schemas/econ/1/system_gmm_fit.schema.json",
       "summary": "The estimate contains common slopes in original units, issuer-robust covariance, differenced residuals, serial tests and a Hansen test for overidentified two-step fits. Also returns level residuals, instrument metadata and any projection loadings.",
@@ -4088,7 +4088,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/system_gmm_spec.schema.json",
-      "bytes": 6405,
+      "bytes": 7158,
       "kind": "input",
       "path": "schemas/econ/1/system_gmm_spec.schema.json",
       "summary": "Estimate first-order dynamic panels by difference or system GMM.",
@@ -4097,7 +4097,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/system_spec.schema.json",
-      "bytes": 5716,
+      "bytes": 6585,
       "kind": "input",
       "path": "schemas/econ/1/system_spec.schema.json",
       "summary": "Fit seemingly unrelated regressions or projected-design three-stage least squares on common rows.",
@@ -4106,7 +4106,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/threshold_fit.schema.json",
-      "bytes": 2816,
+      "bytes": 2820,
       "kind": "output",
       "path": "schemas/econ/1/threshold_fit.schema.json",
       "summary": "Selected threshold, regime coefficients and fit diagnostics.",
@@ -4115,7 +4115,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/threshold_spec.schema.json",
-      "bytes": 2287,
+      "bytes": 2345,
       "kind": "input",
       "path": "schemas/econ/1/threshold_spec.schema.json",
       "summary": "Ordered outcomes and threshold design, with lag and trimming constraints to preserve regime support.",
@@ -4124,7 +4124,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/threshold_test_fit.schema.json",
-      "bytes": 10605,
+      "bytes": 11154,
       "kind": "output",
       "path": "schemas/econ/1/threshold_test_fit.schema.json",
       "summary": "Least-squares fit on the common lag and delay sample, residuals, robust supremum LM and Wald tests with Gaussian multiplier probabilities, and the inverted profile likelihood-ratio confidence set conditional on the selected delay. Low states include the cutoff. The profile preserves disconnected accepted cells. Forecasts use fixed parameters and centered regime residual draws.",
@@ -4133,7 +4133,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/threshold_test_spec.schema.json",
-      "bytes": 6124,
+      "bytes": 6916,
       "kind": "input",
       "path": "schemas/econ/1/threshold_test_spec.schema.json",
       "summary": "Fit a trimmed threshold regression or SETAR and test linearity over every admissible split.",
@@ -4142,7 +4142,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/transfer_fit.schema.json",
-      "bytes": 2546,
+      "bytes": 2576,
       "kind": "output",
       "path": "schemas/econ/1/transfer_fit.schema.json",
       "summary": "The requested frequencies, real and imaginary response, gain, phase in radians and two-sided density per cycle per observation. Phase is null at response zeros. The companion radius measures stability.",
@@ -4151,7 +4151,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/transfer_spec.schema.json",
-      "bytes": 1464,
+      "bytes": 1466,
       "kind": "input",
       "path": "schemas/econ/1/transfer_spec.schema.json",
       "summary": "Evaluate a stable linear filter and its output spectrum under white noise.",
@@ -4160,7 +4160,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/transition_fit.schema.json",
-      "bytes": 8867,
+      "bytes": 9269,
       "kind": "output",
       "path": "schemas/econ/1/transition_fit.schema.json",
       "summary": "Transition path, binding dates, equation errors and constraint multipliers.",
@@ -4169,7 +4169,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/transition_spec.schema.json",
-      "bytes": 24494,
+      "bytes": 27414,
       "kind": "input",
       "path": "schemas/econ/1/transition_spec.schema.json",
       "summary": "Dated shocks and information, terminal conditions and occasionally binding constraints.",
@@ -4178,7 +4178,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/tvp_var_fit.schema.json",
-      "bytes": 17865,
+      "bytes": 19320,
       "kind": "output",
       "path": "schemas/econ/1/tvp_var_fit.schema.json",
       "summary": "Training parameters, smoothed posterior means by date, stability frequencies, recursive responses and FEVD at requested dates, conditional forecasts with terminal parameters frozen, predictive summaries with future shocks and state variation, retention counts and optional paths. Response axes are horizon from zero, response and shock. An empty stability selection fails.",
@@ -4187,7 +4187,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/tvp_var_spec.schema.json",
-      "bytes": 7798,
+      "bytes": 8813,
       "kind": "input",
       "path": "schemas/econ/1/tvp_var_spec.schema.json",
       "summary": "Estimate a time-varying parameter VAR with optional stochastic covariance.",
@@ -4196,7 +4196,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/utility_fit.schema.json",
-      "bytes": 39327,
+      "bytes": 39470,
       "kind": "output",
       "path": "schemas/econ/1/utility_fit.schema.json",
       "summary": "Continuation values, stochastic discount factors, real and nominal prices and premia.",
@@ -4205,7 +4205,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/utility_spec.schema.json",
-      "bytes": 5939,
+      "bytes": 6152,
       "kind": "input",
       "path": "schemas/econ/1/utility_spec.schema.json",
       "summary": "Growth, inflation and risk preferences with quadrature nodes and maturity horizon.",
@@ -4214,7 +4214,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/value_chain_fit.schema.json",
-      "bytes": 8648,
+      "bytes": 9080,
       "kind": "output",
       "path": "schemas/econ/1/value_chain_fit.schema.json",
       "summary": "Nine value-chain components, sector contributions and participation shares.",
@@ -4223,7 +4223,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/value_chain_spec.schema.json",
-      "bytes": 6802,
+      "bytes": 7315,
       "kind": "input",
       "path": "schemas/econ/1/value_chain_spec.schema.json",
       "summary": "Multi-region supply and use flows and the exporter to decompose.",
@@ -4232,7 +4232,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/var_analysis_fit.schema.json",
-      "bytes": 25635,
+      "bytes": 26790,
       "kind": "output",
       "path": "schemas/econ/1/var_analysis_fit.schema.json",
       "summary": "OLS fit and common-window lag scores, Gaussian likelihood, corrected innovation covariance, companion roots, residual diagnostics and requested paths. Bootstrap uses centered joint innovations and bias-corrected refits. Conditions use fixed fitted coefficients and Gaussian shocks. Paths follow step then series order and report accepted simulations. Infeasible targets and exhausted simulation budgets raise errors.",
@@ -4241,7 +4241,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/var_analysis_spec.schema.json",
-      "bytes": 6901,
+      "bytes": 7989,
       "kind": "input",
       "path": "schemas/econ/1/var_analysis_spec.schema.json",
       "summary": "Estimate an unrestricted VAR with system diagnostics and optional predictive paths.",
@@ -4250,7 +4250,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/var_fit.schema.json",
-      "bytes": 12868,
+      "bytes": 13118,
       "kind": "output",
       "path": "schemas/econ/1/var_fit.schema.json",
       "summary": "Vector autoregression coefficients, covariance and stability diagnostics.",
@@ -4259,7 +4259,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/var_spec.schema.json",
-      "bytes": 1327,
+      "bytes": 1394,
       "kind": "input",
       "path": "schemas/econ/1/var_spec.schema.json",
       "summary": "Vector autoregression lag, deterministic terms and sample specification.",
@@ -4268,7 +4268,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/variance_ratio_test.schema.json",
-      "bytes": 2498,
+      "bytes": 2530,
       "kind": "output",
       "path": "schemas/econ/1/variance_ratio_test.schema.json",
       "summary": "Overlapping variance ratios and multiplicity-adjusted tests across horizons.",
@@ -4277,7 +4277,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/variance_shift_fit.schema.json",
-      "bytes": 6973,
+      "bytes": 7370,
       "kind": "output",
       "path": "schemas/econ/1/variance_shift_fit.schema.json",
       "summary": "Estimated proxy paths in drivers where applicable, pooled unit-variance structural shocks, impact and whitening matrices, joint diagonalization residual, per-component moment profiles, pairwise separation diagnostics and an identified flag. Equal variance profiles leave directions unresolved. Gaussian variance-ratio tests apply to external regimes only.",
@@ -4286,7 +4286,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/variance_shift_spec.schema.json",
-      "bytes": 12266,
+      "bytes": 12984,
       "kind": "input",
       "path": "schemas/econ/1/variance_shift_spec.schema.json",
       "summary": "Identify structural shock directions from changes in innovation variances.",
@@ -4295,7 +4295,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/variance_tests_fit.schema.json",
-      "bytes": 14158,
+      "bytes": 14719,
       "kind": "output",
       "path": "schemas/econ/1/variance_tests_fit.schema.json",
       "summary": "Ordered overlapping debiased variance ratios with homoskedastic and robust two-sided normal tests, both Chow–Denning maximum absolute tests with Sidak calibration, and Wright rank, normal-score and sign tests. Simulated absolute-statistic probabilities use inclusive add-one tails. Rank permutations condition on observed ties. Optional wild results include joint and horizon-specific tests.",
@@ -4304,7 +4304,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/variance_tests_spec.schema.json",
-      "bytes": 2725,
+      "bytes": 2982,
       "kind": "input",
       "path": "schemas/econ/1/variance_tests_spec.schema.json",
       "summary": "Test random-walk scaling jointly and by horizon using Lo–MacKinlay, Chow–Denning and Wright statistics.",
@@ -4313,7 +4313,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/vecm_fit.schema.json",
-      "bytes": 12721,
+      "bytes": 13132,
       "kind": "output",
       "path": "schemas/econ/1/vecm_fit.schema.json",
       "summary": "Cointegrating relations, adjustment coefficients, short-run dynamics and level forecasts.",
@@ -4322,7 +4322,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/vecm_spec.schema.json",
-      "bytes": 5783,
+      "bytes": 5946,
       "kind": "input",
       "path": "schemas/econ/1/vecm_spec.schema.json",
       "summary": "Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in periods.",
@@ -4331,7 +4331,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/vecm_system_fit.schema.json",
-      "bytes": 14036,
+      "bytes": 14799,
       "kind": "output",
       "path": "schemas/econ/1/vecm_system_fit.schema.json",
       "summary": "Rank statistics, estimated rank, adjustment and cointegration columns, invariant level product, restriction and weak-exogeneity likelihood ratios, conditional Granger tests, level coefficients and forecasts. Innovations use the maximum-likelihood divisor. Unstable transitory dynamics withhold forecasts.",
@@ -4340,7 +4340,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/vecm_system_spec.schema.json",
-      "bytes": 5716,
+      "bytes": 6284,
       "kind": "input",
       "path": "schemas/econ/1/vecm_system_spec.schema.json",
       "summary": "Fit a Gaussian Johansen system with rank selection, subspace restrictions and forecasts.",
@@ -4358,7 +4358,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/vine_spec.schema.json",
-      "bytes": 5100,
+      "bytes": 5780,
       "kind": "input",
       "path": "schemas/econ/1/vine_spec.schema.json",
       "summary": "Ordered columns, training cutoff, conditional pair families and fixed Student t degrees of freedom when requested.",
@@ -4367,7 +4367,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/vintage_bridge_fit.schema.json",
-      "bytes": 7167,
+      "bytes": 7343,
       "kind": "output",
       "path": "schemas/econ/1/vintage_bridge_fit.schema.json",
       "summary": "Monthly source IDs in row order, interpolation and carry dates, training quarters, fitted coefficients, exclusions and the median estimate in target units, null without eligible equations.",
@@ -4376,7 +4376,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/vintage_bridge_spec.schema.json",
-      "bytes": 11993,
+      "bytes": 12273,
       "kind": "input",
       "path": "schemas/econ/1/vintage_bridge_spec.schema.json",
       "summary": "Estimate a quarterly target from lagged monthly indicators visible at one publication cutoff.",
@@ -4385,7 +4385,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/volatility_forecast.schema.json",
-      "bytes": 2396,
+      "bytes": 2674,
       "kind": "output",
       "path": "schemas/econ/1/volatility_forecast.schema.json",
       "summary": "Conditional variance and volatility predictions at each forecast horizon.",
@@ -4394,7 +4394,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/volatility_spec.schema.json",
-      "bytes": 1031,
+      "bytes": 1133,
       "kind": "input",
       "path": "schemas/econ/1/volatility_spec.schema.json",
       "summary": "Variance forecast horizon, simulation count and reproducibility seed.",
@@ -4403,7 +4403,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/wald_spec.schema.json",
-      "bytes": 1048,
+      "bytes": 1126,
       "kind": "input",
       "path": "schemas/econ/1/wald_spec.schema.json",
       "summary": "Linear restrictions and their target values in coefficient order.",
@@ -4421,7 +4421,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/wild_cluster_spec.schema.json",
-      "bytes": 3894,
+      "bytes": 4146,
       "kind": "input",
       "path": "schemas/econ/1/wild_cluster_spec.schema.json",
       "summary": "One-way clustered OLS design, coefficient grid and wild multiplier schedule.",
@@ -4430,7 +4430,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/wild_cluster_test.schema.json",
-      "bytes": 4643,
+      "bytes": 4995,
       "kind": "output",
       "path": "schemas/econ/1/wild_cluster_test.schema.json",
       "summary": "CR1 wild cluster tail counts, probabilities and grid membership.",

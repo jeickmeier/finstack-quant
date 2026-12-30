@@ -57,7 +57,7 @@
       "type": "number"
     },
     "periods": {
-      "description": "Number T of simulated periods.",
+      "description": "Number of simulation dates in the returned path, independent of the response horizon.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

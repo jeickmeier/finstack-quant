@@ -5,7 +5,7 @@
       "description": "Frozen borrower prediction and its observed horizon-end state.",
       "properties": {
         "available": {
-          "description": "Quarter the mature endpoint was available, required for observed states.",
+          "description": "Release quarter at or after `origin + horizon`. Present exactly when `end` is observed.",
           "format": "int32",
           "type": [
             "integer",
@@ -39,7 +39,7 @@
           "type": "array"
         },
         "start": {
-          "description": "Zero-based starting grade, excluding default.",
+          "description": "Index of the performing grade at the decision date, zero for the best grade.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

@@ -92,7 +92,7 @@
           "type": "array"
         },
         "states": {
-          "description": "State dimension k.",
+          "description": "Number of state coordinates in each conditional mean vector.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -117,7 +117,7 @@
     },
     "LinearStateFit": {
       "additionalProperties": false,
-      "description": "Conditional state paths, Gaussian likelihood and initialization diagnostics.",
+      "description": "Conditional state paths, Gaussian likelihood and initialization diagnostics.\n\nState moments and diagnostics retain all calendar dates. Compare\n`likelihood_terms` with the observed scalar count, especially after\nintegrating flat initial effects. Only full-sample estimates use later\nmeasurements at a given date when the model parameters are fixed.",
       "properties": {
         "diffuse_rank": {
           "description": "Rank of the remaining unidentified initial effects after each update.",
@@ -246,7 +246,7 @@
       "type": "object"
     },
     "StateInitialization": {
-      "description": "Prior at the first date, before conditioning on any measurements.",
+      "description": "Prior at the first date, before conditioning on any measurements.\n\nExplicit, stationary and large-variance starts are proper distributions\nand count the first observed density. Diffuse initialization integrates\nunrestricted effects and changes the likelihood normalization.",
       "oneOf": [
         {
           "const": "explicit",
@@ -290,7 +290,7 @@
               "additionalProperties": false,
               "properties": {
                 "states": {
-                  "description": "Unique zero-based indices of initial coordinates with improper priors.",
+                  "description": "Nonempty list of unique zero-based initial coordinates with improper priors.\nTheir prior covariance rows and columns are replaced. All must be identified\nby the observed sample.",
                   "items": {
                     "format": "uint",
                     "minimum": 0,
@@ -380,7 +380,7 @@
       "type": "array"
     },
     "impact": {
-      "description": "Row-major order-by-inputs B.",
+      "description": "Row-major impact B mapping current inputs into the retained state.",
       "items": {
         "format": "double",
         "type": "number"
@@ -411,7 +411,7 @@
       "type": "number"
     },
     "observation": {
-      "description": "Row-major outputs-by-order C.",
+      "description": "Row-major observation C mapping the preceding state to current outputs.",
       "items": {
         "format": "double",
         "type": "number"
@@ -419,7 +419,7 @@
       "type": "array"
     },
     "order": {
-      "description": "Number of retained state coordinates.",
+      "description": "State dimension after any requested truncation, at most the numerical rank.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -457,7 +457,7 @@
       "type": "array"
     },
     "transition": {
-      "description": "Row-major order-by-order A.",
+      "description": "Row-major square transition A on the retained state coordinates.",
       "items": {
         "format": "double",
         "type": "number"

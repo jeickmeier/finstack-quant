@@ -1,7 +1,8 @@
 //! One endogenous regressor, excluded-instrument diagnostics and Anderson–Rubin tests.
 //!
-//! The instrument space contains all included controls. Only the projected
-//! treatment enters the second solve. Its covariance uses structural errors.
+//! The instrument space contains all included controls. The second solve replaces the
+//! treatment by its projection and retains the controls. Its covariance
+//! uses structural errors on the original treatment.
 //! See [IV estimation and covariance](https://bashtage.github.io/linearmodels/iv/mathematical-formula.html).
 
 use crate::regression::linear::{self, residual_tolerance};
@@ -16,6 +17,12 @@ use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 /// Common design for a single endogenous treatment and one or more instruments.
+///
+/// Use this design with [`crate::iv()`] for a point estimate or
+/// [`crate::anderson_rubin()`] for a test at a specified effect.
+/// Keep the included controls separate from excluded instruments.
+/// Panel keys trigger common absorption and singleton pruning across
+/// the outcome, treatment and both predictor blocks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IvSpec {
@@ -88,19 +95,63 @@ pub struct IvFit {
 ///
 /// # Arguments
 ///
-/// * `controls` - Finite exogenous predictors, observation-major with one column per
-///   control label. Supply an empty slice when no controls are included.
-/// * `y` - Finite outcomes in observation order.
-/// * `treatment` - One finite endogenous regressor per outcome in original units.
-/// * `instruments` - Finite excluded instruments in observation-major order with one
-///   column per instrument label. Do not repeat controls.
-/// * `spec` - Labels, intercept, interval coverage, optional panel absorption and covariance rule.
+/// * `controls` - Included exogenous predictors in both stages. Flatten the finite
+///   matrix by observation, one row per outcome and one column per `spec.controls`
+///   label. Use an empty slice if there are no controls and omit the automatic
+///   intercept.
+/// * `y` - One finite structural outcome in common units per original observation.
+///   Keep the same order as the designs and any panel keys, including rows that
+///   fixed-effect absorption may later drop.
+/// * `treatment` - Observed endogenous regressor in its original units, one finite
+///   value per outcome. Supply observed values directly so the estimator can project
+///   them and recover structural residuals.
+/// * `instruments` - Finite excluded instruments only, flattened by observation in
+///   `spec.instruments` order. Supply at least one instrument per row. Controls and
+///   any intercept enter the instrument space automatically.
+/// * `spec` - [`crate::IvSpec`] names each regressor and instrument and sets
+///   fractional coverage in (0, 1). For cross sections choose classical or HC1
+///   covariance. For fixed effects give one entity and period key per row, turn off
+///   the intercept and choose entity-clustered CR0 or CR1.
+///
+/// # Returns
+///
+/// The structural [`crate::LinearFit`], partial first-stage R², joint
+/// excluded-instrument test and optional panel sample provenance.
+/// A singular test covariance can leave the structural fit available.
+/// For several endogenous regressors see [`crate::k_class()`].
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{iv, Covariance, IvSpec};
+///
+/// let design = IvSpec {
+///     controls: vec![], instruments: vec!["offer".into()], treatment: "dose".into(),
+///     intercept: true, covariance: Covariance::Hc1, level: 0.95, panel: None,
+/// };
+/// let fit = iv(
+///     &[], &[5., 9., 17., 19., -6., 6., 11., 7.],
+///     &[2., 3., 5., 7., -2., 1., 4., 3.], &[1., 1., 3., 5., -3., 0., 4., 2.],
+///     &design,
+/// )?;
+/// assert_eq!(fit.first_stage.n_obs, 8);
+/// assert!(fit.panel.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects invalid or mismatched samples, rank loss in either stage and
 /// unrepresentable numerical results. A weak but identified first stage
 /// remains estimable. Use [`anderson_rubin`] for inference under weak identification.
+///
+/// # References
+///
+/// Basmann (1957), [A Generalized Classical Method of Linear Estimation
+/// of Coefficients in a Structural Equation](https://www.jstor.org/stable/i332608)
+/// describes the structural estimation problem. For the distinction between
+/// projected regressors and structural errors, see the [linear IV covariance
+/// formulas](https://bashtage.github.io/linearmodels/iv/mathematical-formula.html).
 pub fn iv(
     controls: &[f64],
     y: &[f64],
@@ -119,20 +170,43 @@ pub fn iv(
 ///
 /// # Arguments
 ///
-/// * `controls` - Finite included predictors, observation-major in control-label
-///   order. Use an empty slice for no controls.
-/// * `y` - One finite outcome per original row in input order.
-/// * `treatment` - Finite endogenous treatment values aligned with `y`.
-/// * `instruments` - Excluded finite instruments in observation-major order,
-///   with one column per instrument label.
-/// * `spec` - Design, covariance and level as for [`iv`].
-///   A panel index requests identical fixed-effect absorption on all columns.
-/// * `null` - Finite candidate slope in outcome units per treatment unit.
+/// * `controls` - Exogenous predictors in the reduced form. Flatten the finite
+///   matrix by observation, one row per outcome and one column per `spec.controls`
+///   label. Use an empty slice if there are no controls and omit the automatic
+///   intercept.
+/// * `y` - Observed structural outcomes before imposing the null. Supply one finite
+///   value per row of the common design, aligned to any original panel keys.
+/// * `treatment` - Observed endogenous regressor, one finite value per outcome. Use
+///   the same treatment unit as in `null`. The reduced-form test adjusts the outcome
+///   using this observed series even if the first stage is weak.
+/// * `instruments` - Finite excluded instruments only, flattened by observation in
+///   `spec.instruments` order. Supply at least one instrument per row. Controls and
+///   any intercept enter the instrument space automatically.
+/// * `spec` - [`crate::IvSpec`] names each regressor and instrument and sets
+///   fractional coverage in (0, 1). For cross sections choose classical or HC1
+///   covariance. For fixed effects give one entity and period key per row, turn off
+///   the intercept and choose entity-clustered CR0 or CR1.
+/// * `null` - Finite hypothesized effect in outcome units per treatment unit. The
+///   reduced form regresses `y - null * treatment` on the included and excluded
+///   instruments and tests the excluded coefficients jointly.
+///
+/// # Returns
+///
+/// An imposed-null test with sample size, reference law and degrees of
+/// freedom. Check `unavailable` when the covariance cannot support the
+/// restrictions. To invert a family of tests use [`crate::anderson_rubin_set()`].
 ///
 /// # Errors
 ///
 /// Rejects invalid inputs, rank-deficient reduced forms and numerical
 /// failures. A singular restriction covariance produces an unavailable test.
+///
+/// # References
+///
+/// Anderson and Rubin (1949), [Estimation of the Parameters of a Single
+/// Equation in a Complete System of Stochastic Equations](https://www.jstor.org/stable/2236803)
+/// gives the classical null test. Robust and clustered variants here use
+/// an asymptotic Wald reference instead of the classical F law.
 pub fn anderson_rubin(
     controls: &[f64],
     y: &[f64],

@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "two_sided",
-          "description": "Test differences of either sign.",
+          "description": "Count departures in either direction using the absolute statistic.",
           "type": "string"
         },
         {
@@ -30,12 +30,12 @@
         },
         {
           "const": "fisher_f",
-          "description": "Fisher F.",
+          "description": "Fisher F with separate numerator and denominator degrees of freedom.",
           "type": "string"
         },
         {
           "const": "chi_squared",
-          "description": "Upper tail of chi-squared.",
+          "description": "Upper-tail chi-squared probability for a nonnegative omnibus statistic.",
           "type": "string"
         },
         {
@@ -55,12 +55,12 @@
       "oneOf": [
         {
           "const": "one_sample_t",
-          "description": "Mean of one sample.",
+          "description": "Test one sample mean against the specified location using estimated variance.",
           "type": "string"
         },
         {
           "const": "paired_t",
-          "description": "Mean of aligned first-minus-second differences.",
+          "description": "Test the mean of aligned first-minus-second differences against the null.",
           "type": "string"
         },
         {
@@ -80,7 +80,7 @@
         },
         {
           "const": "welch_anova",
-          "description": "Equal means under unequal variances.",
+          "description": "Compare independent means with inverse-variance weights and Welch's F correction.",
           "type": "string"
         },
         {
@@ -135,17 +135,17 @@
         },
         {
           "const": "pearson",
-          "description": "Zero linear correlation.",
+          "description": "Test zero linear correlation between two aligned series with a t reference.",
           "type": "string"
         },
         {
           "const": "spearman",
-          "description": "Zero midrank correlation.",
+          "description": "Test zero correlation of paired midranks with a t approximation.",
           "type": "string"
         },
         {
           "const": "kendall",
-          "description": "Zero tie-adjusted Kendall tau-b.",
+          "description": "Test zero Kendall tau-b on paired observations, accounting for ties in either margin.",
           "type": "string"
         }
       ]
@@ -189,7 +189,7 @@
       "type": "boolean"
     },
     "denominator_df": {
-      "description": "Denominator degrees of freedom for F tests.",
+      "description": "Denominator degrees of freedom for F tests only, possibly fractional.",
       "format": "double",
       "type": [
         "number",
@@ -197,7 +197,7 @@
       ]
     },
     "df": {
-      "description": "t, numerator F or chi-square degrees of freedom.",
+      "description": "Student t, numerator F or chi-square degrees of freedom. Absent\nfor exact and normal reference laws. Welch t permits fractional values.",
       "format": "double",
       "type": [
         "number",
@@ -228,7 +228,7 @@
       "type": "array"
     },
     "interval": {
-      "description": "Central t bounds, or Fisher z bounds transformed back to Pearson r for n > 3.",
+      "description": "Central lower and upper bounds for a mean or mean difference,\nor back-transformed Fisher z bounds for Pearson with more than\nthree pairs. Absent otherwise. A one-sided test keeps a central interval.",
       "items": {
         "format": "double",
         "type": "number"
@@ -242,11 +242,11 @@
     },
     "law": {
       "$ref": "#/$defs/ComparisonLaw",
-      "description": "Reference distribution for inference."
+      "description": "Reference law used to compute the probability, including exact or approximate rank tails."
     },
     "method": {
       "$ref": "#/$defs/ComparisonMethod",
-      "description": "Selected comparison."
+      "description": "Method used to compute the observed statistic and select its reference law."
     },
     "p_value": {
       "description": "Null probability of an outcome at least as extreme.",
@@ -254,7 +254,7 @@
       "type": "number"
     },
     "standard_error": {
-      "description": "Standard error in sample units for a mean or mean difference.",
+      "description": "Estimated standard error in sample units, only for a mean or mean difference.",
       "format": "double",
       "type": [
         "number",

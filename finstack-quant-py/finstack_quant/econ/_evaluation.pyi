@@ -1,4 +1,14 @@
-"""Point-in-time samples, forecasts and evaluation functions from evaluation.rs."""
+"""Freeze a release vintage before fitting or evaluating a forecast.
+
+>>> from finstack_quant import econ
+>>> releases = [
+...     {"id": "v1", "entity": "A", "name": "sales", "period": 1, "period_end": 90, "available": 95, "value": 8.0},
+...     {"id": "v2", "entity": "A", "name": "sales", "period": 1, "period_end": 90, "available": 98, "value": 9.0},
+... ]
+>>> vintage = econ.releases_as_of({"entity": "A", "names": ["sales"], "last": 1, "cutoff": 97, "releases": releases})
+>>> vintage[0]["ids"]
+['v1']
+"""
 
 from __future__ import annotations
 
@@ -44,20 +54,22 @@ def sample(spec: SampleSpec) -> Sample:
     Parameters
     ----------
     spec : SampleSpec
-        Column names and units, peer IDs, and complete row revisions with unique IDs.
-        Give each row one finite value or None per column. Use signed integer days
-        since 1970-01-01 for period_end, available, data_cutoff and as_of. Include
-        only periods ending by data_cutoff and releases available by as_of.
-        Periods are integer ordinals. Lag and lead distances are positive period counts.
+        Give each distinct column name a unit and supply a nonempty fixed list of unique peer IDs.
+        Each release needs a unique ID and one finite value or None per column. For each entity and
+        period, hold period_end fixed and increase revision with publication day. Use signed days
+        since 1970-01-01 for period_end, available, the inclusive period-end limit data_cutoff and
+        inclusive publication cutoff as_of. Lag and lead distances are positive counts of integer
+        periods. Leads use information through as_of, which may postdate the row. Freeze a separate
+        vintage at each historical decision.
 
     Returns
     -------
     Sample
-        Selected rows and their zero-based source indices. Positions follow the
-        original input order; ``exclusions`` lists each left-out release, in input
-        order, as ``{"source_row", "id", "reason"}``. Presence masks, lags, leads, differences and
-        missing-value reasons follow selected row and column order. Differences use
-        current minus lagged values in the input units. Absent periods leave None cells.
+        Latest eligible whole rows in entity then period order. ``source_rows`` gives their
+        zero-based input indices. ``positions`` maps input rows back to selected positions or None,
+        and ``exclusions`` lists omitted releases in input order by source_row, id and reason.
+        Masks, shifts, differences and reasons follow selected row and column order. Differences use
+        current minus lagged values in input units. Absent periods leave None cells.
 
     Raises
     ------
@@ -71,6 +83,9 @@ def sample(spec: SampleSpec) -> Sample:
 
     Sources
     -------
+    - Croushore and Stark (2001). A real-time data set for macroeconomists.
+      https://doi.org/10.1016/S0304-4076(01)00072-0
+
     docs/REFERENCES.md#econ-evaluation
 
     Examples
@@ -134,15 +149,21 @@ def ardl(
     Parameters
     ----------
     x : MatrixInput
-        Finite driver matrix in row order, matching ``spec["names"]``.
+        Finite matrix with one row per quarter, even for missing outcomes, and one column
+        per driver in ``spec["names"]`` order. Keep units fixed and omit intercept and lags.
     y : Sequence[float | None] | npt.NDArray[Any] | pd.Series | pl.Series
-        Outcome observations aligned with ``x``; ``None`` denotes a missing quarter.
+        One finite outcome in target units per row of ``x``. Use None for missing outcomes,
+        excluding the row and any common-sample row that needs it as a lag.
     periods : Sequence[int] | npt.NDArray[Any] | pd.Series | pl.Series
-        Strictly increasing integer fiscal quarter ordinals aligned with ``x`` and ``y``.
+        Distinct signed 32-bit fiscal quarter ordinals aligned with ``x`` and ``y``. Rows may
+        arrive out of order. Calendar gaps never shorten lags.
         Periods divisible by four represent fiscal Q1 when ``seasonal`` is enabled.
     spec : ArdlSpec
-        Driver labels, candidate lag orders ``(p, q)``, optional quarterly seasonality flag,
-        and optional inclusive ``start`` quarter ordinal.
+        Supply at least one distinct driver name and a nonempty list of distinct orders.
+        Each order sets ``p`` previous outcomes and driver lags zero through ``q``, both
+        nonnegative. The maximum lags determine the common sample. Optional ``start`` bounds
+        both target and lag quarters inclusively. Set ``seasonal`` (default False) for Q2–Q4
+        indicators. The first stable candidate with the lowest BIC wins.
 
     Returns
     -------
@@ -156,13 +177,18 @@ def ardl(
     TypeError
         An argument has an incompatible container, non-numeric outcome or non-integer period.
     ValueError
-        Inputs are masked, misaligned, lack a common sample with positive residual variance, or
-        no candidate order yields stationary outcome dynamics.
+        Input masks, dimensions, dates, values or orders are invalid, a design lacks full rank
+        or positive residual variance, or no candidate has stationary outcome dynamics.
+    OverflowError
+        A quarter ordinal falls outside the signed 32-bit range.
     RuntimeError
         The regression solve or covariance computation fails.
 
     Sources
     -------
+    - Schwarz (1978). Estimating the Dimension of a Model.
+      https://doi.org/10.1214/aos/1176344136
+
     docs/REFERENCES.md#econ-forecast
 
     Examples
@@ -182,16 +208,19 @@ def predict_ardl(fit: ArdlFit, spec: ArdlPredictionSpec) -> ArdlPrediction:
     Parameters
     ----------
     fit : ArdlFit
-        Frozen ARDL fit returned by :func:`ardl`.
+        Frozen result from :func:`ardl`. Preserve the selected lag orders, coefficients
+        and original driver order. Prediction holds them fixed.
     spec : ArdlPredictionSpec
-        Observed ``(period, value)`` outcome history anchoring the recursion, historical and
-        projected ``(period, values)`` driver rows in fitted driver order, and inclusive
-        terminal quarter ordinal ``end`` strictly after the last observed outcome.
+        Supply unique fiscal quarters as (period, value) outcome history in target units and
+        (period, values) driver rows in fitted column order and original units. Anchor the recursion
+        at the latest outcome. Include required outcome lags and all drivers from the earliest
+        needed lag through inclusive ``end``, strictly after the anchor.
 
     Returns
     -------
     ArdlPrediction
-        Chronological projected quarter ordinals and conditional mean forecasts in target units.
+        Quarter ordinals and conditional means in target units from the next quarter through
+        ``end``. Forecasts supply future outcome lags while driver rows stay fixed.
 
     Raises
     ------
@@ -205,6 +234,10 @@ def predict_ardl(fit: ArdlFit, spec: ArdlPredictionSpec) -> ArdlPrediction:
 
     Sources
     -------
+    - Hyndman and Athanasopoulos (2021), *Forecasting: Principles and Practice*, 3rd ed.
+      Forecasting with regression.
+      https://otexts.com/fpptr/forecasting-regression.html
+
     docs/REFERENCES.md#econ-forecast
 
     Examples
@@ -220,16 +253,22 @@ def predict_ardl(fit: ArdlFit, spec: ArdlPredictionSpec) -> ArdlPrediction:
     ...
 
 def nowcast(spec: NowcastSpec) -> NowcastFit:
-    """Estimate quarterly bridge equations on ragged monthly indicators with vintage matching.
+    """Estimate pending quarterly targets from monthly bridges or joint dynamic factors.
 
     Parameters
     ----------
     spec : NowcastSpec
-        Target series names, quarterly and monthly release archives, bridge aggregation rules
-        (or optional ``factor`` mixed-frequency factor specification paired with empty ``rules``),
-        requested quarter range ``first``..``last``, closing day ``period_end``, inclusive
-        information ``cutoff`` in epoch days (plus optional ``previous_cutoff`` for revision
-        attribution), minimum training history (at least 4), and minimum error sample (at least 2).
+        Supply the target entity, ordered target names, quarterly releases and monthly vintages.
+        Request the last fiscal quarter alone or with its predecessor. Set first to last or last
+        minus one. Set period_end to the close of last and cutoff to the inclusive information date,
+        both in days since 1970-01-01. An earlier previous_cutoff enables revision attribution. Set
+        window in quarters or omit for expanding history. Require min_history of at least four and
+        min_errors of at least two aligned historical errors. For bridges give distinct target and
+        indicator rules with at least min_history matched outcomes per fitted equation. For joint
+        estimation supply factor with an empty rules list, all quarterly targets, more monthly
+        indicators than factors, a positive EM iteration budget and tolerance in (0, 1). Each series
+        needs at least factors + 2 distinct visible observations per vintage and each quarterly
+        driver needs min_history observations before last.
 
     Returns
     -------
@@ -237,7 +276,9 @@ def nowcast(spec: NowcastSpec) -> NowcastFit:
         Means ordered by quarter then target, optional row-major joint sample covariance, optional
         fitted dynamic factor state ``factor``, per-row equation diagnostics and update
         breakdowns, historical refit ``attempts`` with first-release IDs and statuses, matured
-        error count, included and excluded error periods, and any unavailability reason.
+        error count, included and excluded error periods, and any unavailability reason. An
+        unsupported bridge can leave a mean absent. Historical factor failures appear in attempts. A
+        numerical or convergence failure there withholds the joint covariance.
 
     Raises
     ------
@@ -245,12 +286,15 @@ def nowcast(spec: NowcastSpec) -> NowcastFit:
         ``spec`` is not a dictionary or contains an unserializable value.
     ValueError
         Labels, cutoffs, dates, rules, aggregation weights, or sample thresholds are invalid or
-        exceed workspace bounds.
+        exceed workspace bounds, or the current factor vintage lacks sufficient released history.
     RuntimeError
-        Bridge regression or covariance estimation cannot be represented finitely.
+        The current factor fit exhausts its iteration budget or required moments overflow.
 
     Sources
     -------
+    - Angelini et al. (2008). Short-term forecasts of euro area GDP growth.
+      https://www.ecb.europa.eu/pub/pdf/scpwps/ecbwp949.pdf
+
     docs/REFERENCES.md#econ-forecast
 
     Examples
@@ -325,17 +369,22 @@ def conditional_var(spec: ConditionalVarSpec) -> ConditionalVarFit:
     Parameters
     ----------
     spec : ConditionalVarSpec
-        Driver series names, consecutive released ``(period, values)`` quarterly history,
-        optional joint Gaussian prior moments covering pending quarters through ``current``,
-        decision ordinal ``current``, terminal ordinal ``end >= current``, BIC lag cap
-        ``max_lags`` (default 1), and named scenario restrictions with hard (``variance=0``)
-        or noisy guidance in driver units.
+        Give distinct names in driver order and consecutive released (period, values) rows through
+        or before decision quarter ``current``. Supply ``initial`` only when history ends early, in
+        which case it must cover every missing quarter through current. Stack means by quarter then
+        driver and flatten the joint covariance by row. Set inclusive ``end >= current`` and
+        positive BIC lag cap ``max_lags`` (default 1). Optional scenarios have unique names other
+        than "base" and distinct driver and horizon pairs within each scenario. Horizon zero means
+        current. Give a level or additive shift (``relative=True``) in driver units and guidance
+        variance in squared units, zero for a hard restriction.
 
     Returns
     -------
     ConditionalVarFit
-        Baseline ``"base"`` macro path followed by successfully conditioned scenario paths and
-        diagnostic warnings for scenario sets that could not be conditioned.
+        The unrestricted "base" path and successfully conditioned paths, with warnings for
+        individual conditioning failures. Each path starts at the first pending quarter or at
+        current if already observed. Both covariance axes use quarter then driver order.
+        Restrictions beyond end can affect earlier means without extending the reported path.
 
     Raises
     ------
@@ -345,10 +394,13 @@ def conditional_var(spec: ConditionalVarSpec) -> ConditionalVarFit:
         History has gaps or nonfinite entries, prior moments are invalid or incompatible, no
         stationary VAR order exists, or scenario keys collide.
     RuntimeError
-        Gaussian conditioning or matrix factorization fails numerically.
+        Fitting or propagating the baseline path fails numerically.
 
     Sources
     -------
+    - Waggoner and Zha (1998). Conditional forecasts in dynamic multivariate models.
+      https://fraser.stlouisfed.org/title/working-papers-federal-reserve-bank-atlanta-8586/conditional-forecasts-dynamic-multivariate-models-656664/fulltext
+
     docs/REFERENCES.md#econ-forecast
 
     Examples
@@ -426,6 +478,13 @@ def releases_as_of(spec: ReleasesAsOfSpec) -> list[ReleaseRow]:
         ends or two releases of one series and quarter on the same day. Also when
         the table of visible quarters by names exceeds the workspace limit.
 
+    Sources
+    -------
+    - Croushore and Stark (2001). A real-time data set for macroeconomists.
+      https://www.sciencedirect.com/science/article/pii/S0304407601000720
+
+    docs/REFERENCES.md#econ-forecast
+
     Examples
     --------
     >>> from finstack_quant import econ
@@ -447,7 +506,7 @@ def releases_as_of(spec: ReleasesAsOfSpec) -> list[ReleaseRow]:
     """
     ...
 
-def splice_drivers(spec: DriverSpliceSpec) -> list[tuple[int, list[float]]]:
+def splice_drivers(spec: DriverSpliceSpec) -> list[list[int | list[float]]]:
     """Append one macro path's mean driver rows to the released driver rows.
 
     The result is the ``drivers`` input of :func:`predict_ardl` for that scenario:
@@ -467,10 +526,10 @@ def splice_drivers(spec: DriverSpliceSpec) -> list[tuple[int, list[float]]]:
 
     Returns
     -------
-    list[tuple[int, list[float]]]
-        ``(period, values)`` rows in ``names`` order: the released rows, then the
-        path's means from ``path["first"]`` through ``end``. JSON round trips give
-        the pairs as two-element lists.
+    list[list[int | list[float]]]
+        Each two-element list holds the integer period followed by a list of driver
+        values in ``names`` order. Released rows precede the path means from
+        ``path["first"]`` through ``end``.
 
     Raises
     ------
@@ -488,9 +547,11 @@ def splice_drivers(spec: DriverSpliceSpec) -> list[tuple[int, list[float]]]:
     >>> history = [(t, [((3 * t + 1) % 7) * 0.01]) for t in range(1, 13)]
     >>> fit = econ.conditional_var({"names": ["orders"], "history": history, "current": 12, "end": 13, "scenarios": []})
     >>> base = fit["paths"][0]
-    >>> base["first"]  # the decision quarter, still pending
+    >>> base["first"]  # the decision quarter, already observed
     12
     >>> rows = econ.splice_drivers({"names": ["orders"], "drivers": history[:11], "path": base, "end": 13})
+    >>> rows[0]
+    [1, [0.04]]
     >>> [period for period, _ in rows[-3:]]
     [11, 12, 13]
     """
@@ -502,17 +563,22 @@ def combine_forecasts(spec: CombinationSpec) -> CombinationResult:
     Parameters
     ----------
     spec : CombinationSpec
-        Combination rule (``"equal"``, ``"inverse_mse"`` or ``"granger_ramanathan"``, window length),
-        with the last fitting nonnegative unit-sum weights by least squares without an intercept,
-        historical ``(decision, actual, forecasts)`` tuples, optional current point forecasts,
-        optional per-model predictive draws, and optional quantile levels in ``(0, 1)``
-        (defaulting to ``[0.1, 0.5, 0.9]`` when draws are supplied).
+        In ``combination`` supply at least two distinct models, a positive window of complete
+        decisions (default eight) and method "equal", "inverse_mse" or "granger_ramanathan". The
+        last fits nonnegative unit-sum weights by least squares without an intercept. Use the same
+        target, horizon, units and model order throughout. Optional history records contain a unique
+        decision day since 1970-01-01, actual and forecasts. Use None for unavailable values. For a
+        point estimate supply all current forecasts. For a mixture give a nonempty finite draw list
+        per model and optional strictly increasing probabilities in (0, 1), default [0.1, 0.5, 0.9].
 
     Returns
     -------
     CombinationResult
-        Estimated weights, model MSEs, retained and excluded decisions, combined point estimate,
-        mixture quantiles, and negative-outcome probability when available.
+        Model weights, MSEs in squared target units, retained and excluded decisions, optional point
+        and mixture quantiles in target units and probability strictly below zero. Each model
+        spreads its weight evenly across its own draws. Equal weights need no history. Other methods
+        return empty weights and a reason without a complete window, leaving point and mixture
+        absent.
 
     Raises
     ------
@@ -525,6 +591,9 @@ def combine_forecasts(spec: CombinationSpec) -> CombinationResult:
 
     Sources
     -------
+    - Granger and Ramanathan (1984). Improved methods of combining forecasts.
+      https://doi.org/10.1002/for.3980030207
+
     docs/REFERENCES.md#econ-forecast
 
     Examples
@@ -576,20 +645,22 @@ class ArdlSimulation(_FactoryOnly):
 
     @staticmethod
     def from_json(json: str) -> ArdlSimulation:
-        """Read a ArdlSimulation from its native JSON representation.
+        """Read an ArdlSimulation from its native JSON representation.
 
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from ``to_json`` for this type. Preserve the original field names and units.
 
         Returns
         -------
         ArdlSimulation
-            The restored typed value.
+            The stored result without rerunning the simulation.
 
         Raises
         ------
+        TypeError
+            If ``json`` is not a string.
         ValueError
             If the JSON is malformed or does not meet the ArdlSimulation contract.
 
@@ -754,20 +825,22 @@ class ArdlSimulationStep(_FactoryOnly):
 
     @staticmethod
     def from_json(json: str) -> ArdlSimulationStep:
-        """Read a ArdlSimulationStep from its native JSON representation.
+        """Read an ArdlSimulationStep from its native JSON representation.
 
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from ``to_json`` for this type. Preserve the original field names and units.
 
         Returns
         -------
         ArdlSimulationStep
-            The restored typed value.
+            The stored result without rerunning the simulation.
 
         Raises
         ------
+        TypeError
+            If ``json`` is not a string.
         ValueError
             If the JSON is malformed or does not meet the ArdlSimulationStep contract.
 
@@ -897,15 +970,17 @@ class PredictiveDistribution(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from ``to_json`` for this type. Preserve the original field names and units.
 
         Returns
         -------
         PredictiveDistribution
-            The restored typed value.
+            The stored result without rerunning the simulation.
 
         Raises
         ------
+        TypeError
+            If ``json`` is not a string.
         ValueError
             If the JSON is malformed or does not meet the PredictiveDistribution contract.
 
@@ -1021,7 +1096,7 @@ class PredictiveDistribution(_FactoryOnly):
         Returns
         -------
         list[float] | None
-            Unsorted values in target units, or None when unavailable.
+            Unsorted values in target units, or None if retention was disabled or any draw failed.
 
         Notes
         -----
@@ -1063,15 +1138,17 @@ class ResidualDependence(_FactoryOnly):
         Parameters
         ----------
         json : str
-            Canonical JSON with field names and types from ``to_json``.
+            JSON text from ``to_json`` for this type. Preserve the original field names and units.
 
         Returns
         -------
         ResidualDependence
-            The restored typed value.
+            The stored result without rerunning the simulation.
 
         Raises
         ------
+        TypeError
+            If ``json`` is not a string.
         ValueError
             If the JSON is malformed or does not meet the ResidualDependence contract.
 
@@ -1141,16 +1218,21 @@ def simulate_ardl(spec: ArdlSimulationSpec) -> ArdlSimulation:
     Parameters
     ----------
     spec : ArdlSimulationSpec
-        Frozen :func:`ardl` fit, observed outcome history, historical pre-scenario driver rows,
-        joint ``MacroPath`` covering pending and forecast quarters through ``end``, optional
-        historical VAR macro innovations for dependence checks, and simulation controls
-        (``seed``, ``replications >= 2``, ``retain_draws``).
+        Supply a frozen :func:`ardl` fit with at least one contiguous four-quarter residual block.
+        Gaps can separate valid blocks. Centering counts each supported date once. Pair quarter
+        ordinals with outcome levels in ``history`` and with driver rows in fitted order before
+        ``path.first`` in ``drivers``. The joint Gaussian path must include each fitted driver by
+        name and cover inclusive ``end`` after the last observed outcome. Optional dated macro
+        innovations affect only the dependence diagnostic. In ``simulation`` set an unsigned 32-bit
+        seed, at least two replications and optional retain_draws (default False). Macro and
+        residual draws use independent streams.
 
     Returns
     -------
     ArdlSimulation
-        Chronological forecast steps with ``p10``, ``p50``, ``p90``, negative outcome shares,
-        draw diagnostics, and optional residual-dependence summary.
+        Chronological simulated P10, median and P90 in target units, negative outcome shares, draw
+        diagnostics and optional historical dependence. A failed recursion counts against every step
+        and suppresses quantiles, negative frequencies and retained draws across the path.
 
     Raises
     ------
@@ -1160,10 +1242,13 @@ def simulate_ardl(spec: ArdlSimulationSpec) -> ArdlSimulation:
         The fit, history, macro path coverage, covariance, residual blocks, or simulation
         options are invalid.
     RuntimeError
-        Covariance factorization or simulated path evaluation fails numerically.
+        Path generation or covariance factorization fails numerically.
 
     Sources
     -------
+    - Künsch (1989). The Jackknife and the Bootstrap for General Stationary Observations.
+      https://doi.org/10.1214/aos/1176347265
+
     docs/REFERENCES.md#econ-forecast
 
     Examples
@@ -1234,6 +1319,10 @@ def explain_forecast(spec: ExplanationSpec) -> ForecastExplanation:
 
     Sources
     -------
+    - Hyndman and Athanasopoulos (2021), *Forecasting: Principles and Practice*, 3rd ed.
+      Forecasting with regression.
+      https://otexts.com/fpptr/forecasting-regression.html
+
     docs/REFERENCES.md#econ-explain-forecast
 
     Examples
@@ -1266,10 +1355,10 @@ def evaluate_forecasts(spec: ForecastEvaluationSpec) -> ForecastEvaluation:
         target period ordinals on a consecutive integer calendar. Use signed days since
         1970-01-01 for the required fiscal closes origin_end and period_end, cutoff,
         decision, issue and publication dates and inclusive as_of date. Each forecast
-        references its schedule ID and must be issued by the cutoff before the decision. Decisions must follow the previous known fiscal
+        references its schedule ID and must be issued by the cutoff before the decision.
+        Decisions must follow the previous known fiscal
         close, precede first publication and, for forward horizons, fall on or
-        before origin_end. Failures supply a reason
-        instead of a value. Use finite predictions, optional paired interval bounds,
+        before origin_end. Failures supply a reason instead of a value. Use finite predictions, optional paired interval bounds,
         P10/P50/P90 quantiles and actual releases in the same units. Keep crossed
         true when retaining only the median of crossed forecasts. For inference
         supply base_period before origin and base_id of the corresponding issuer
@@ -1284,7 +1373,10 @@ def evaluate_forecasts(spec: ForecastEvaluationSpec) -> ForecastEvaluation:
     -------
     ForecastEvaluation
         Scheduled and matched counts, exclusions, zero-based source indices and release
-        provenance. The counts table tracks each planned model, while matched and
+        provenance. Use ``result.to_errors_table()`` to inspect predictions, issue
+        days, actual values and release IDs by schedule and model, or
+        ``result.plot.paths()`` to compare levels without dropping missing attempts.
+        The counts table tracks each planned model, while matched and
         excluded at the top level count schedule rows. Models share a common sample
         at the latest complete cutoff within a slot. Bias is forecast minus actual.
         Quantile scores report coverage and pinball loss. Mincer-Zarnowitz calibration tests
@@ -1312,6 +1404,12 @@ def evaluate_forecasts(spec: ForecastEvaluationSpec) -> ForecastEvaluation:
 
     Sources
     -------
+    - Diebold and Mariano (1995). Comparing Predictive Accuracy.
+      https://doi.org/10.1080/07350015.1995.10524599
+    - Harvey, Leybourne and Newbold (1997). Testing the Equality of Prediction Mean Squared
+      Errors.
+      https://doi.org/10.1016/S0169-2070%2896%2900719-4
+
     docs/REFERENCES.md#econ-evaluation
     docs/REFERENCES.md#econ-forecast-tests
 
@@ -1398,6 +1496,10 @@ def evaluate_events(spec: EventEvaluationSpec) -> EventEvaluation:
 
     Sources
     -------
+    - Basel Committee on Banking Supervision (2005). Studies on the Validation of Internal Rating
+      Systems.
+      https://www.bis.org/publications/studies-validation-internal-rating-systems-revised
+
     docs/REFERENCES.md#econ-evaluation
 
     Examples
@@ -1426,7 +1528,8 @@ def nowcast_table(fit: NowcastFit) -> ArrowTable:
     Parameters
     ----------
     fit : NowcastFit
-        Result of :func:`nowcast`.
+        Complete result of :func:`nowcast`. Keep each target row with its observation status and
+        the covariance entries used for its standard error.
 
     Returns
     -------
@@ -1480,7 +1583,9 @@ def conditional_var_table(fit: ConditionalVarFit) -> ArrowTable:
     Parameters
     ----------
     fit : ConditionalVarFit
-        Result of :func:`conditional_var`.
+        Complete result of :func:`conditional_var`. Include the base path and scenario paths
+        with quarterly means in the same driver order. Each path starts at its own ``first``
+        quarter.
 
     Returns
     -------
@@ -1516,7 +1621,8 @@ def event_reviews_table(evaluation: EventEvaluation) -> ArrowTable:
     Parameters
     ----------
     evaluation : EventEvaluation
-        Result of :func:`evaluate_events`.
+        Complete result of :func:`evaluate_events`. Keep the overall, segment, vintage and grade
+        summaries together so each review rule uses the same decision cutoff.
 
     Returns
     -------

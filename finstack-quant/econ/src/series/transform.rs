@@ -1,4 +1,6 @@
 //! McCracken–Ng stationarity transformations for a single numeric series.
+//! Differencing shortens the time axis. Inversion uses saved input levels
+//! immediately preceding the first returned date to restore its scale.
 
 use finstack_quant_core::math::elementary;
 use finstack_quant_core::math::{
@@ -46,26 +48,48 @@ fn validate_output(values: Vec<f64>, name: &str) -> Result<Vec<f64>> {
 
 /// Apply one of the seven McCracken–Ng FRED stationarity transformations.
 ///
-/// Code 1 returns levels; 2 first differences; 3 second differences; 4 natural
-/// logarithms; 5 first log differences; 6 second log differences; and 7 first
-/// differences of percent changes. Codes 2 and 5 drop one leading value;
-/// codes 3, 6, and 7 drop two. Codes 4–7 require strictly positive input
-/// levels. Results preserve input chronology.
+/// Codes 1 through 3 return levels, first differences and second differences.
+/// Codes 4 through 6 apply those operations to natural logarithms.
+/// Code 7 returns the change in **decimal growth**,
+/// `(x[t] / x[t-1] - 1) - (x[t-1] / x[t-2] - 1)`, with no factor of 100.
+/// An increase from 25% to 50% growth therefore gives 0.25.
+/// Codes 4–7 require strictly positive input levels.
 ///
 /// # Arguments
 ///
-/// * `values` - Finite input levels in chronological order; codes 4–7 require
-///   strictly positive values.
-/// * `code` - FRED stationarity transformation code from 1 through 7.
+/// * `values` - Finite original levels from oldest to newest. Codes 4–7 require
+///   positive levels. Provide at least one observation for codes 1 and 4, two for 2
+///   and 5, and three for 3, 6 and 7.
+/// * `code` - FRED transformation applied to adjacent rows. Codes 1–3 retain levels
+///   or take one or two differences, respectively. Codes 4–6 do the same on natural
+///   logs. Code 7 differences consecutive decimal growth rates.
 ///
 /// # Returns
 ///
-/// The transformed series after dropping the leading values required by the code.
+/// Values in input order. Codes 1 and 4 retain all dates, codes 2 and 5
+/// drop the first date and codes 3, 6 and 7 drop the first two. Save those
+/// leading levels as anchors for [`crate::inverse_transform()`].
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::transform;
+///
+/// let changes = transform(&[8., 10., 15.], 7)?;
+/// assert_eq!(changes, [0.25]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Returns [`Error::Validation`] for an invalid code, non-finite input or result,
-/// non-positive logarithmic input, or too few observations.
+/// non-positive input for codes 4–7, or too few observations.
+///
+/// # References
+///
+/// - McCracken and Ng (2016),
+///   [FRED-MD: A Monthly Database for Macroeconomic Research](https://doi.org/10.1080/07350015.2015.1086655).
+///   The appendix defines the forward transformation codes.
 pub fn transform(values: &[f64], code: u8) -> Result<Vec<f64>> {
     validate_code(code)?;
     crate::check_workspace(values.len())?;
@@ -112,27 +136,54 @@ pub fn transform(values: &[f64], code: u8) -> Result<Vec<f64>> {
 
 /// Recursively invert one of the seven McCracken–Ng stationarity transforms.
 ///
-/// Codes 1 and 4 need no anchors; code 4 exponentiates the log values. Codes
-/// 2 and 5 need one original level anchor. Codes 3, 6, and 7 need two
-/// chronological original levels to initialize the second-order recursion.
-/// Codes 5–7 require positive anchors.
+/// Code 1 returns the input unchanged. Code 4 exponentiates natural logarithms.
+/// Differenced series are integrated from the supplied original levels.
+///
+/// For code 7 supply the two positive levels lost by [`crate::transform()`]
+/// and changes in decimal growth
+/// `(x[t] / x[t-1] - 1) - (x[t-1] / x[t-2] - 1)`.
+/// Each value adds to the preceding decimal growth rate. No division by
+/// 100 takes place. Each resulting gross growth factor must be positive.
 ///
 /// # Arguments
 ///
-/// * `values` - Finite transformed observations in chronological order.
-/// * `code` - FRED stationarity transformation code from 1 through 7.
-/// * `anchors` - Exact number of original pre-sample levels required by the
-///   code: zero for 1 and 4, one for 2 and 5, two for 3, 6, and 7.
+/// * `values` - Finite transformed observations or forecasts in chronological order.
+///   Use natural log units for codes 4–6 and changes in decimal growth for code 7.
+///   Each row advances the reconstruction by one period.
+/// * `code` - The same FRED code from 1 through 7 used by [`crate::transform()`]. It
+///   determines how to integrate differences, undo logs or compound growth and how
+///   many anchors to supply.
+/// * `anchors` - Finite original levels immediately preceding the first
+///   reconstructed date, oldest first. Pass an empty slice for codes 1 and 4, one
+///   level for 2 and 5, and two for 3, 6 and 7. Anchors for codes 5–7 must be
+///   positive.
 ///
 /// # Returns
 ///
-/// Reconstructed levels corresponding to the transformed observations.
+/// One reconstructed level per transformed observation, excluding the anchors.
+/// For forecasts the anchors are the final observed levels in time order.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::inverse_transform;
+///
+/// let levels = inverse_transform(&[0.25], 7, &[8., 10.])?;
+/// assert_eq!(levels, [15.]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Returns [`Error::Validation`] for an invalid code, non-finite input or result,
 /// incorrect anchor count, or non-positive anchors or reconstructed levels
 /// for codes 5–7. Code 4 also rejects exponentiation that underflows to zero.
+///
+/// # References
+///
+/// - McCracken and Ng (2016),
+///   [FRED-MD: A Monthly Database for Macroeconomic Research](https://doi.org/10.1080/07350015.2015.1086655).
+///   The appendix defines the forward transformation codes.
 pub fn inverse_transform(values: &[f64], code: u8, anchors: &[f64]) -> Result<Vec<f64>> {
     validate_code(code)?;
     crate::check_workspace(values.len())?;

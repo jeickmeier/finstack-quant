@@ -31,7 +31,7 @@
           "type": "integer"
         },
         "critical_value": {
-          "description": "Positive maximum-ratio cutoff from the complex edge law for this alternative width and size.",
+          "description": "Optional positive maximum-ratio cutoff for the chosen alternative width.\nSupply exactly one of `critical_value` and `size`.",
           "format": "double",
           "type": [
             "number",
@@ -51,7 +51,7 @@
           "type": "integer"
         },
         "size": {
-          "description": "Upper-tail size 0.10, 0.05 or 0.01 for one to eight alternative ranks. Supply either this or a cutoff.",
+          "description": "Optional upper-tail probability 0.10, 0.05 or 0.01. The tabulated\ncutoffs support one through eight alternative ranks.",
           "format": "double",
           "type": [
             "number",
@@ -77,7 +77,7 @@
           "type": "integer"
         },
         "names": {
-          "description": "Two to twelve unique labels, in input column and hedge order.",
+          "description": "Two through twelve nonblank labels, unique after trimming. Their order indexes both the\nseries columns and each fitted hedge vector.",
           "items": {
             "type": "string"
           },
@@ -154,7 +154,7 @@
   ],
   "properties": {
     "auto_window": {
-      "description": "At least two distinct trailing spans of three or more rows, instead of local_window.\nThe longest span plus its floored square root forms a pilot excluded from reported endpoints.",
+      "description": "Optional set of at least two distinct trailing spans of three or more\nrows, mutually exclusive with `local_window`.\nThe longest span plus its floored square root forms a pilot excluded from reported endpoints.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -166,7 +166,7 @@
       ]
     },
     "band": {
-      "description": "Inclusive frequency interval in cycles per period in [0, 0.5]. Omit for all bins.",
+      "description": "Inclusive frequency interval in cycles per period between zero and 0.5.\nInclude at least one grid frequency `k / (2 × bandwidth + 1)` for\nthe effective bandwidth. Omit for all bins.",
       "items": {
         "format": "double",
         "type": "number"
@@ -220,7 +220,7 @@
       "type": "integer"
     },
     "integrated": {
-      "description": "Estimate on first differences and accumulate fitted changes from an observed level.",
+      "description": "Estimate on first differences and accumulate fitted changes from an\nobserved level. Requires all series to have a first-row anchor.",
       "type": "boolean"
     },
     "local_window": {
@@ -272,7 +272,7 @@
       "type": "boolean"
     },
     "static_rank": {
-      "description": "Positive number of generalized directions for one-sided projection. Omit for all estimable directions.",
+      "description": "Positive number of generalized directions for one-sided projection,\nbounded by the number of series. Omit for all estimable directions.",
       "format": "uint",
       "minimum": 0,
       "type": [

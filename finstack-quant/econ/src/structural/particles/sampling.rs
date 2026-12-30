@@ -1,3 +1,9 @@
+//! Outer parameter weights and repeated state-filter runs.
+//!
+//! Chronological updates consume a date at a time. Tempering reweights the
+//! same full-sample likelihood estimates by successive power increments.
+//! Outer resampling follows each summary except at the final target.
+
 use super::{
     ParticleFit, ParticleSpec, ParticleStage,
     filter::{Cloud, Transition, normalize, resample},
@@ -18,8 +24,73 @@ use finstack_quant_core::{
 ///
 /// # Arguments
 ///
-/// * `spec` - One policy, one replica, fixed particle count and consecutive observations.
-///   Missing levels advance the pruned state without adding log density.
+/// * `spec` - A [`crate::ParticleSpec`] with one unit-mass calibration, one
+///   replica and at least two state particles. Set `max_particles` equal to
+///   `particles`, `temperatures` to `[1.0]` and `delayed_acceptance` to false.
+///   Initialize with one steady-state deviation per variable in model order.
+///   Supply one level of the named observable per period after transition
+///   and its measurement noise standard deviation in the same units. At
+///   least one level must be observed. `None` advances time without a reading.
+///
+/// # Returns
+///
+/// One stage per date, including missing dates, the accumulated log likelihood
+/// and a single calibration with unit posterior mass.
+///
+/// # Errors
+///
+/// Requires one model, one replica, equal initial and maximum counts, powers
+/// `[1]` and no delayed acceptance. Rejects all-missing observations, invalid
+/// [`crate::ParticleSpec`] controls, unknown observables, infeasible transitions,
+/// collapsed weights and excessive work or memory.
+///
+/// # Examples
+///
+/// Track a scalar autoregression through one date with no reading.
+///
+/// ```
+/// use finstack_quant_econ::{
+///     ModelEquation, ModelOp::*, ModelSpec, ModelVariable, ParticleModel,
+///     ParticleSpec, PolicySpec, particle_filter, smc_squared, tempered_smc,
+/// };
+///
+/// let law = ModelSpec::builder()
+///     .variable(ModelVariable { name: "x".into(), ..Default::default() })
+///     .shock("e")
+///     .equation(ModelEquation {
+///         label: "law".into(),
+///         residual: vec![Current("x".into()), Lag("x".into()), Constant(0.8),
+///                        Mul, Sub, Shock("e".into()), Constant(0.3), Mul, Sub],
+///         ..Default::default()
+///     })
+///     .build()?;
+/// let mut spec = ParticleSpec {
+///     models: vec![ParticleModel { policy: PolicySpec::new(law), prior: 1.0 }],
+///     order: 1, scale: 1.0, initial: vec![0.0], observable: "x".into(),
+///     observations: vec![Some(0.2), None, Some(-0.1)], measurement_std: 0.4,
+///     particles: 64, max_particles: 64, replicates: 1, resample_fraction: 0.5,
+///     delayed_acceptance: false, temperatures: vec![1.0], seed: 1729,
+/// };
+/// let filtered = particle_filter(&spec)?;
+/// assert_eq!(filtered.stages.len(), 3);
+///
+/// // Replicate the filter under the same calibration and compare stage axes.
+/// spec.replicates = 4;
+/// let nested = smc_squared(&spec)?;
+/// assert_eq!(nested.stages[1].periods, 2);
+/// spec.temperatures = vec![0.5, 1.0];
+/// let tempered = tempered_smc(&spec)?;
+/// assert_eq!(tempered.stages.len(), 2);
+/// assert_eq!(tempered.stages[0].periods, 3);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// Gordon, Salmond and Smith (1993), [Novel approach to nonlinear/non-Gaussian
+/// Bayesian state estimation](https://doi.org/10.1049/ip-f-2.1993.0015).
+/// This bootstrap filter uses pruned structural transitions and systematic
+/// resampling when state ESS falls below the configured threshold.
 pub fn particle_filter(spec: &ParticleSpec) -> Result<ParticleFit> {
     run(spec, Method::Filter)
 }
@@ -28,9 +99,33 @@ pub fn particle_filter(spec: &ParticleSpec) -> Result<ParticleFit> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Structural prior, chronological observations and inner/outer controls.
-///   When the smallest state ESS crosses the resampling threshold, the inner
-///   population can double up to the stated cap via a likelihood-ratio exchange.
+/// * `spec` - A [`crate::ParticleSpec`] with positive prior masses summing to
+///   one on calibrations sharing variable and shock order. Set `temperatures`
+///   to `[1.0]` and supply consecutive scalar levels, including `None` for gaps.
+///   Each prior point starts with `replicates` independent filters of at least
+///   two particles each. A `max_particles` cap above `particles` permits count
+///   doubling and likelihood-ratio exchange when the smallest state ESS falls
+///   below `resample_fraction` times the current state count.
+///
+/// # Returns
+///
+/// One stage per date and final probabilities aggregated over replicas in
+/// model order. Check [`crate::ParticleFit::unreliable`] alongside the stage
+/// effective sample sizes. See [`crate::particle_filter()`] for a comparison.
+///
+/// # Errors
+///
+/// Requires powers `[1]`, a positive replica count and a cap at least as large
+/// as the initial state count. Rejects invalid prior masses or incompatible
+/// axes, missing observation support, invalid controls or policy solutions,
+/// failed likelihood replays, collapsed weights and resource excess.
+///
+/// # References
+///
+/// Chopin, Jacob and Papaspiliopoulos (2013), [SMC²: an efficient algorithm
+/// for sequential analysis of state space models](https://doi.org/10.1111/j.1467-9868.2012.01046.x).
+/// Here the outer prior has finite support and each point starts with the
+/// same number of independent state filters.
 pub fn smc_squared(spec: &ParticleSpec) -> Result<ParticleFit> {
     run(spec, Method::Nested)
 }
@@ -39,9 +134,32 @@ pub fn smc_squared(spec: &ParticleSpec) -> Result<ParticleFit> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Fixed state count and positive powers ending at one. The bridge
-///   raises the bootstrap likelihood estimate to each power on the extended
-///   space of models and filter draws. Only the endpoint targets the posterior.
+/// * `spec` - A [`crate::ParticleSpec`] with a finite calibration prior,
+///   positive replica count and equal `particles` and `max_particles` of at
+///   least two. Supply the full chronological series in observation units
+///   with `None` for missing levels. Set `temperatures` to strictly increasing
+///   positive powers ending at one. Each stage reweights the full-sample
+///   bootstrap likelihood estimate on the joint space of calibrations and
+///   filter draws. Only the endpoint targets the posterior.
+///
+/// # Returns
+///
+/// One stage per power, each covering the full observation history. Predicted
+/// and filtered levels refer to the last date. Final weights are grouped by
+/// calibration. See [`crate::particle_filter()`] for a comparison of stage axes.
+///
+/// # Errors
+///
+/// Rejects adaptive counts, powers outside `(0, 1]`, repeated or decreasing
+/// powers and schedules ending below one. Also rejects incompatible models,
+/// invalid prior or controls, all-missing data, failed filter runs, collapsed
+/// weights and resource excess.
+///
+/// # References
+///
+/// Herbst and Schorfheide (2014), [Sequential Monte Carlo Sampling for
+/// DSGE Models](https://doi.org/10.1002/jae.2397). This variant uses fixed
+/// powers and stochastic likelihood estimates on a discrete prior.
 pub fn tempered_smc(spec: &ParticleSpec) -> Result<ParticleFit> {
     run(spec, Method::Tempered)
 }

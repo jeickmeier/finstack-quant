@@ -1,3 +1,5 @@
+//! Counterfactual path tests check signed intervals, binding instrument floors and period
+//! discount weights.
 //! Analytical controls for the dated projection in golden/counterfactual.md.
 use finstack_quant_econ::{
     CounterfactualSpec, ModelEquation, ModelOp::*, ModelSpec, ModelVariable, PolicySource,

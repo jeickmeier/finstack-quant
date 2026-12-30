@@ -23,6 +23,8 @@ it, or another written module does.
 
 - before: variants of a tagged union are named by their tag (`CashflowSpecFixed`), so no generated name
   depends on the order of the Rust variants;
+- during generation: reserve each Rust definition's name before naming inline models and aliases.
+  An array item inferred from `samples`, for example, must leave `Sample` for the public result type.
 - after: a definition whose wire value the bindings also accept as a host object is widened to say so
   (`Money | MoneyDict`, `datetime.date | str`). The host table is `HOST_TYPES_FILE`; a test proves every
   entry against the binding's own JSON hook.
@@ -87,6 +89,7 @@ CODEGEN_FLAGS = [
     "--use-field-description",
     "--use-schema-description",
     "--use-title-as-name",
+    "--naming-strategy", "definitions-first",
     "--no-use-closed-typed-dict",
     "--disable-timestamp",
     "--no-allow-remote-refs",
@@ -480,6 +483,7 @@ def run_codegen_in_process(document: dict, settings_dir: Path, module: str) -> s
         GenerateConfig,
         InputFileType,
         LiteralType,
+        NamingStrategy,
         PythonVersion,
         generate,
     )
@@ -501,6 +505,7 @@ def run_codegen_in_process(document: dict, settings_dir: Path, module: str) -> s
         use_field_description=True,
         use_schema_description=True,
         use_title_as_name=True,
+        naming_strategy=NamingStrategy.DefinitionsFirst,
         use_closed_typed_dict=False,
         disable_timestamp=True,
         allow_remote_refs=False,

@@ -1,4 +1,8 @@
 //! Likelihoods that need the complete observation rule at estimation.
+//!
+//! Re-estimation keeps censoring and choice sets attached to the likelihood.
+//! Only materialize sample arrays when they align with the response equations.
+
 use super::{estimates::*, types::*};
 use crate::{CensoredSpec, ChoiceSpec, CountSpec};
 use finstack_quant_core::{

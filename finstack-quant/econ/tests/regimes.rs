@@ -1,3 +1,5 @@
+//! Threshold inference tests trace ties, interval endpoints and disconnected confidence
+//! sets.
 //! D088 / D089. Fixed reference values and error budgets in golden/regimes.md.
 use finstack_quant_core::{Error, Result};
 use finstack_quant_econ::{

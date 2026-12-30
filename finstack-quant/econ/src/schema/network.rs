@@ -1,3 +1,6 @@
+//! One-sector production network example. With all output going to final demand, the
+//! productivity shock acts without intermediate purchases.
+
 pub(super) fn spec() -> crate::NetworkSpec {
     crate::NetworkSpec {
         table: crate::IoSpec {

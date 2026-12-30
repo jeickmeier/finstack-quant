@@ -4,6 +4,10 @@
 //! Engle & Granger (1987), [error correction](https://doi.org/10.2307/1913236),
 //! MacKinnon (1994, 2010), [critical values](https://ageconsearch.umn.edu/record/273723/files/qed_wp_1227.pdf),
 //! Johansen (1991), [Gaussian systems](https://doi.org/10.2307/2938278).
+//!
+//! The two-step test fixes a dependent leg and reports a spread in its units. Johansen
+//! estimates a system rank and a basis for a space of spreads. Both use levels on the
+//! original common grid and report the smaller sample used by the lagged regression.
 
 use crate::{
     AdfRegression, AdfSpec, check_names, check_workspace,
@@ -29,10 +33,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EngleGrangerSpec {
-    /// Fixed number of lagged residual changes in the second step.
+    /// Number of lagged residual changes to include after differencing. Each lag removes one
+    /// more observation from the second step. Use zero for the unaugmented test.
     pub lags: usize,
     /// First-step constant or constant and linear trend. Both are excluded
-    /// from the second step. The no-intercept case has no tabulated cutoffs here.
+    /// from the second step. The no-intercept specification is rejected because no critical
+    /// values are supplied for it.
     pub regression: AdfRegression,
 }
 
@@ -46,7 +52,8 @@ pub struct EngleGrangerTest {
     pub lags: usize,
     /// Deterministic terms of the first step and the reference distribution.
     pub regression: AdfRegression,
-    /// Fitted intercept in dependent-series units.
+    /// First-stage levels intercept in dependent-series units, evaluated at time zero when a
+    /// trend is included.
     pub intercept: f64,
     /// Slope on one-based time in dependent units per period, zero without a trend.
     pub trend: f64,
@@ -76,18 +83,50 @@ pub struct EngleGrangerTest {
 ///
 /// # Arguments
 ///
-/// * `y` - Finite observed dependent levels in a consistent unit, equally
-///   spaced and ordered from oldest to newest.
-/// * `x` - Finite hedge-leg levels on exactly the same dates, in their own
-///   consistent unit. A positive slope implies subtracting that leg.
-/// * `spec` - Deterministic terms for the levels and fixed count of lagged
-///   differences in the residual regression. Zero gives the unaugmented test.
+/// * `y` - Finite levels of the series to explain, oldest first, equally spaced and in one
+///   consistent unit. This choice fixes the orientation and units of the fitted residual
+///   spread.
+/// * `x` - One finite hedge-leg level per observation of `y`, on the same dates and in fixed
+///   units. A positive fitted slope means subtracting this leg when forming the spread.
+/// * `spec` - [`crate::EngleGrangerSpec`] selects a constant or a constant plus a linear
+///   trend in the levels fit. Set the number of lagged residual changes in the second
+///   regression independently. Zero gives the unaugmented test. Leave positive residual
+///   degrees of freedom in both steps.
+///
+/// # Returns
+///
+/// First-stage hedge coefficients and one residual per supplied pair, followed by the
+/// residual ADF test, its effective observation count, asymptotic p-value and finite-sample
+/// critical values. Use [`crate::ecm()`] to model conditional adjustment.
 ///
 /// # Errors
 ///
 /// Rejects missing or unaligned data, unsupported deterministic terms, rank
 /// loss, an exact linear relationship, insufficient observations for the
 /// requested lags, excessive work and unrepresentable results.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{AdfRegression, EngleGrangerSpec, engle_granger};
+///
+/// let y = [20., 21., 19., 23., 24., 22., 27., 29., 26., 30., 33., 32.];
+/// let x = [10., 11., 9., 12., 13., 11., 14., 15., 13., 16., 18., 17.];
+/// let fit = engle_granger(&y, &x, &EngleGrangerSpec {
+///     regression: AdfRegression::Constant, lags: 1,
+/// })?;
+/// assert_eq!(fit.residuals.len(), 12);
+/// assert_eq!(fit.n_obs, 10);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Engle and Granger (1987). [Co-Integration and Error Correction: Representation,
+///   Estimation, and Testing](https://doi.org/10.2307/1913236). Two-stage residual procedure.
+/// * MacKinnon (2010). [Critical Values for Cointegration
+///   Tests](https://ageconsearch.umn.edu/record/273723/files/qed_wp_1227.pdf). Finite-sample
+///   critical values.
 pub fn engle_granger(y: &[f64], x: &[f64], spec: &EngleGrangerSpec) -> Result<EngleGrangerTest> {
     let trend = spec.regression == AdfRegression::Trend;
     if spec.regression == AdfRegression::None
@@ -178,7 +217,8 @@ pub fn engle_granger(y: &[f64], x: &[f64], spec: &EngleGrangerSpec) -> Result<En
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JohansenSpec {
-    /// Two to twelve unique labels, in input column and hedge order.
+    /// Two through twelve nonblank labels, unique after trimming. Their order indexes both the
+    /// series columns and each fitted hedge vector.
     pub names: Vec<String>,
     /// Positive order p of the levels VAR. The test partials out p − 1 lagged changes.
     pub lags: usize,
@@ -197,17 +237,20 @@ pub struct JohansenRank {
     pub trace: f64,
     /// Largest remaining eigenvalue statistic comparing r with r + 1.
     pub max_eigen: f64,
-    /// Trace 10% critical value.
+    /// Upper-tail 10% cutoff for testing rank at most `rank` with the trace statistic.
     pub trace_critical_10pct: f64,
-    /// Trace 5% critical value.
+    /// Upper-tail 5% cutoff for testing rank at most `rank` with the trace statistic.
     pub trace_critical_5pct: f64,
-    /// Trace 1% critical value.
+    /// Upper-tail 1% cutoff for testing rank at most `rank` with the trace statistic.
     pub trace_critical_1pct: f64,
-    /// Maximum eigenvalue 10% critical value.
+    /// Upper-tail 10% cutoff for the largest remaining eigenvalue test against one additional
+    /// relation.
     pub max_eigen_critical_10pct: f64,
-    /// Maximum eigenvalue 5% critical value.
+    /// Upper-tail 5% cutoff for the largest remaining eigenvalue test against one additional
+    /// relation.
     pub max_eigen_critical_5pct: f64,
-    /// Maximum eigenvalue 1% critical value.
+    /// Upper-tail 1% cutoff for the largest remaining eigenvalue test against one additional
+    /// relation.
     pub max_eigen_critical_1pct: f64,
 }
 
@@ -286,17 +329,48 @@ pub(crate) fn normalize_columns_l2(matrix: &mut DMatrix<f64>) -> Result<Vec<f64>
 ///
 /// # Arguments
 ///
-/// * `x` - A flat observation-by-series matrix of finite levels. Consecutive
-///   rows are equally spaced, oldest first. Each column uses its own fixed
-///   units. The sample must leave at least twice the series count in residual
-///   degrees of freedom after lag trimming and nuisance projection.
-/// * `spec` - Ordered names, positive VAR lag order in levels and deterministic
-///   terms shared by the change and lagged-level regressions.
+/// * `x` - Finite level panel flattened by row in `spec.names` order. Supply consecutive
+///   equally spaced observations, oldest first, with fixed units per series. Leave at least
+///   twice the series count in residual degrees of freedom after lag trimming and nuisance
+///   projection.
+/// * `spec` - [`crate::JohansenSpec`] sets the order of two through twelve series and the
+///   deterministic terms projected from both blocks. Supply the positive VAR order `p` in
+///   levels. Order one includes the lagged levels and no lagged changes.
+///
+/// # Returns
+///
+/// Ordered eigenvalues and normalized hedge vectors, a test for each null rank from zero
+/// through one less than the series count, and separate sequential 5% decisions for trace
+/// and maximum eigenvalue. Use [`crate::vecm()`] for dynamics at a prescribed reduced rank.
 ///
 /// # Errors
 ///
 /// Rejects invalid shapes, unsupported series counts, insufficient periods,
 /// singular systems, excessive workspace or work and failed decompositions.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{AdfRegression, JohansenSpec, johansen};
+///
+/// let levels = [
+///     20., 10., 21., 11., 19., 9., 23., 12., 24., 13., 22., 11.,
+///     27., 14., 29., 15., 26., 13., 30., 16., 33., 18., 32., 17.,
+/// ];
+/// let fit = johansen(&levels, &JohansenSpec {
+///     names: vec!["issuer".into(), "index".into()], lags: 1,
+///     regression: AdfRegression::Constant,
+/// })?;
+/// assert_eq!(fit.tests.len(), 2);
+/// assert_eq!(fit.vectors[0].len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Johansen (1991). [Estimation and Hypothesis Testing of Cointegration Vectors in Gaussian
+///   Vector Autoregressive Models](https://doi.org/10.2307/2938278). Reduced-rank likelihood
+///   and sequential tests.
 pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
     let k = spec.names.len();
     if !(2..=12).contains(&k)

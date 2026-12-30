@@ -17,7 +17,7 @@
               "type": "number"
             },
             "wage": {
-              "description": "Positive wage per efficiency unit.",
+              "description": "Positive flow of real wages per labor efficiency unit per unit time.",
               "format": "double",
               "type": "number"
             }
@@ -44,12 +44,12 @@
               "type": "array"
             },
             "capital_share": {
-              "description": "Capital exponent in (0, 1).",
+              "description": "Elasticity of flow output to capital, strictly between zero and one.",
               "format": "double",
               "type": "number"
             },
             "depreciation": {
-              "description": "Nonnegative capital depreciation intensity.",
+              "description": "Nonnegative proportional capital loss rate per unit of generator time.",
               "format": "double",
               "type": "number"
             },
@@ -58,7 +58,7 @@
               "type": "string"
             },
             "productivity": {
-              "description": "Positive flow productivity.",
+              "description": "Positive flow output per unit time at unit capital and labor inputs.",
               "format": "double",
               "type": "number"
             }
@@ -160,7 +160,7 @@
   ],
   "properties": {
     "assets": {
-      "description": "Increasing liquid grid in consumption units, first node is the borrowing limit.",
+      "description": "At least two strictly increasing liquid holdings in consumption units. The\nfirst node sets the borrowing limit.",
       "items": {
         "format": "double",
         "type": "number"
@@ -173,12 +173,12 @@
       "type": "number"
     },
     "discount": {
-      "description": "Positive instantaneous subjective discount rate.",
+      "description": "Positive instantaneous discount rate in the time units of the income generator.",
       "format": "double",
       "type": "number"
     },
     "generator": {
-      "description": "Row generator with nonnegative off-diagonal intensities and zero row sums.",
+      "description": "Square generator with one row per current income state. Off-diagonal entries\nare nonnegative jump intensities to destination states. Choose diagonal entries\nso each row sums to zero within 1e-12.",
       "items": {
         "items": {
           "format": "double",
@@ -197,7 +197,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional second asset and costly transfer menu."
+      "description": "Illiquid stock and transfer menu. Omit to allow only liquid saving."
     },
     "income": {
       "description": "Positive labor efficiencies in generator order.",
@@ -227,7 +227,7 @@
       "type": "array"
     },
     "step": {
-      "description": "Positive interval length in time units.",
+      "description": "Positive length of each announced productivity interval in generator time\nunits. Required even for a stationary solve.",
       "format": "double",
       "type": "number"
     },

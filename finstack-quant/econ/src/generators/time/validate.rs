@@ -1,4 +1,7 @@
 //! Dimension, parameter and work checks before drawing innovations.
+//! The row count includes burn-in. Charge workspace for the full
+//! latent history even when a mask suppresses most reported values.
+
 use super::{Budget, Layout, TimeCycle, TimeDesign, TimeTransition, TimeWeights, invalid, pairs};
 use crate::{
     check_finite,

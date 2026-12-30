@@ -1,3 +1,5 @@
+//! Time-series simulation checks track impulse responses, spectra and the interaction of
+//! observation masks with burn-in.
 //! Independent worked paths and R controls in tests/golden/generators_time.md.
 use finstack_quant_econ::{
     GeneratorDesign, GeneratorFit, GeneratorSource, GeneratorSpec, TimeCycle, TimeDesign, TimePair,

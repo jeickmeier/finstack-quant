@@ -1,4 +1,6 @@
-//! Hand-solvable global decision examples.
+//! Discrete sovereign default and collocation examples. The first uses one income state and
+//! two debt choices. The second projects saving on a one-dimensional capital grid.
+
 use crate::{CollocationSpec, DefaultMethod, DefaultSpec, ProjectionGrid, ProjectionTerm};
 
 pub(super) fn spec() -> DefaultSpec {

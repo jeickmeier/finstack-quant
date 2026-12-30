@@ -79,7 +79,7 @@
       "type": "integer"
     },
     "levels": {
-      "description": "Candidate optimum in variable units.",
+      "description": "Locally optimal decision levels in the order of `variables`.",
       "items": {
         "format": "double",
         "type": "number"
@@ -100,7 +100,7 @@
       "type": "number"
     },
     "objective": {
-      "description": "Objective evaluated at returned levels.",
+      "description": "Value of the original objective at the reported levels, excluding multiplier\nterms.",
       "format": "double",
       "type": "number"
     },
@@ -113,7 +113,7 @@
       "type": "array"
     },
     "upper_multipliers": {
-      "description": "Upper-bound multipliers in variable order.",
+      "description": "One ceiling multiplier per decision in variable order, zero for decisions\nwithout an upper limit.",
       "items": {
         "format": "double",
         "type": "number"
@@ -121,7 +121,7 @@
       "type": "array"
     },
     "values": {
-      "description": "Original nonlinear expressions at the solution.",
+      "description": "Values of the original nonlinear expressions in the order of `constraints`.",
       "items": {
         "format": "double",
         "type": "number"
@@ -129,7 +129,7 @@
       "type": "array"
     },
     "variables": {
-      "description": "Decision names in input order.",
+      "description": "Decision names indexing levels and both variable multiplier vectors.",
       "items": {
         "type": "string"
       },

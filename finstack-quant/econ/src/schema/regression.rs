@@ -1,4 +1,5 @@
-//! Small examples of fitted estimators for the schema registry.
+//! Regression and dimension reduction examples. Penalized prediction takes explicit
+//! coefficients while mixed prediction uses a fit from the accompanying sample.
 
 use std::sync::OnceLock;
 

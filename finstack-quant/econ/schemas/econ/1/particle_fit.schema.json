@@ -2,7 +2,7 @@
   "$defs": {
     "ParticleStage": {
       "additionalProperties": false,
-      "description": "Summary at a date or likelihood power, before outer resampling and mutation.",
+      "description": "Summary at one date or likelihood power.\n\nPrediction uses the previous parameter weights. Filtered levels and\neffective sample sizes follow any adaptive state exchange and weight\nupdate. The three resampling and proposal fields describe subsequent\nouter operations. On the final stage these operations are skipped.",
       "properties": {
         "accepted": {
           "description": "Proposals accepted after the full likelihood correction.",
@@ -43,7 +43,7 @@
           "type": "number"
         },
         "resampled": {
-          "description": "Whether systematic outer resampling and one Metropolis sweep took place.",
+          "description": "Whether systematic outer resampling and one Metropolis sweep followed\nthis summary. Inner state resampling is independent of this flag.",
           "type": "boolean"
         },
         "screened": {
@@ -53,7 +53,7 @@
           "type": "integer"
         },
         "state_ess": {
-          "description": "Smallest effective state sample size across the current parameter population.",
+          "description": "Smallest effective state sample size across clouds after any count\nincrease. The pre-exchange minimum also affects [`ParticleFit::unreliable`].",
           "format": "double",
           "type": "number"
         },
@@ -141,7 +141,7 @@
       "type": "number"
     },
     "posterior": {
-      "description": "Final weighted calibration probabilities in input order before the last mutation.",
+      "description": "Final cloud weights summed by calibration in input order. The final\nstage retains its weighted population without resampling or mutation.",
       "items": {
         "format": "double",
         "type": "number"
@@ -161,7 +161,7 @@
       "type": "array"
     },
     "unreliable": {
-      "description": "True if a stage has fewer than two effective state or nontrivial outer draws.\nA false flag does not establish Monte Carlo accuracy.",
+      "description": "True if any stage has state ESS below two before or after exchange,\nor parameter ESS below two with multiple clouds. A low pre-exchange\nESS can trigger this flag even when every displayed ESS is at least two.\nA false flag does not establish Monte Carlo accuracy.",
       "type": "boolean"
     }
   },

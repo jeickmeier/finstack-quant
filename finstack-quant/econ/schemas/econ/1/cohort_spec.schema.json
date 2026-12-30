@@ -30,7 +30,7 @@
           "type": "number"
         },
         "efficiency": {
-          "description": "Positive labor efficiencies before retirement. Length is the first retired age index.",
+          "description": "Positive labor efficiencies for consecutive working ages starting at entry. The\nlength is the first retired age index. Include at least one working and one\nretired age.",
           "items": {
             "format": "double",
             "type": "number"
@@ -59,7 +59,7 @@
           "type": "number"
         },
         "survival": {
-          "description": "Conditional survival to next age, positive through the penultimate age and zero at death.",
+          "description": "One conditional probability per age, starting at entry. Use at least two ages,\nprobabilities in (0, 1] before the final age and zero at death.",
           "items": {
             "format": "double",
             "type": "number"
@@ -67,7 +67,7 @@
           "type": "array"
         },
         "taxes": {
-          "description": "Announced tax fractions in [0, 1), starting now. The last persists permanently.",
+          "description": "Nonempty payroll tax path in [0, 1), announced at date zero. The last rate\npersists permanently. Include enough dates for inherited age profiles to\napproach the terminal allocation.",
           "items": {
             "format": "double",
             "type": "number"
@@ -135,7 +135,7 @@
           "type": "number"
         },
         "discount": {
-          "description": "Positive instantaneous subjective discount rate.",
+          "description": "Positive continuous discount rate per unit of elapsed time.",
           "format": "double",
           "type": "number"
         },
@@ -166,7 +166,7 @@
           "type": "number"
         },
         "policy": {
-          "description": "Additive nominal policy shifts at observation times, in rate units.",
+          "description": "One additive nominal rate shift per observation time in the same units as the\ninflation target. Use zero at dates without intervention.",
           "items": {
             "format": "double",
             "type": "number"
@@ -174,7 +174,7 @@
           "type": "array"
         },
         "productivity": {
-          "description": "Positive total factor productivity.",
+          "description": "Positive flow output at unit capital and unit aggregate labor.",
           "format": "double",
           "type": "number"
         },
@@ -193,7 +193,7 @@
           "type": "number"
         },
         "times": {
-          "description": "Strictly increasing nonnegative times to sample the stable mode.",
+          "description": "Nonempty, strictly increasing nonnegative observation times in the time unit\nused by the mortality and discount rates.",
           "items": {
             "format": "double",
             "type": "number"

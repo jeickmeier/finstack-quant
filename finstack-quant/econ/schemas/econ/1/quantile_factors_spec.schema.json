@@ -17,7 +17,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "Deterministic PCG stream seed.",
+          "description": "PCG seed for the shared circular block starts at both probabilities.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -40,7 +40,7 @@
           "type": "number"
         },
         "horizon": {
-          "description": "Positive forecast lead in periods. The regressions pair f(t) with target(t+h).",
+          "description": "Positive lead h in sample periods. Pair factors at t with the target at\nt + h, leaving more than `rank + 1` aligned dates after shifting.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -71,7 +71,7 @@
       "description": "Common input panel for low-rank measurements.",
       "properties": {
         "names": {
-          "description": "Distinct, nonempty panel identifiers.",
+          "description": "Distinct nonblank series identifiers in measurement column order.",
           "items": {
             "type": "string"
           },
@@ -140,17 +140,17 @@
       "oneOf": [
         {
           "const": "gaussian",
-          "description": "Standard normal kernel.",
+          "description": "Gaussian convolution with standard deviation equal to the bandwidth.",
           "type": "string"
         },
         {
           "const": "logistic",
-          "description": "Standard logistic density.",
+          "description": "Logistic convolution with scale equal to the bandwidth.",
           "type": "string"
         },
         {
           "const": "epanechnikov",
-          "description": "Parabolic density on the unit interval centered at zero, from −1 to 1.",
+          "description": "Parabolic density supported within one bandwidth of zero.",
           "type": "string"
         }
       ]
@@ -237,7 +237,7 @@
       "description": "Optional test comparing the first and final loading spaces."
     },
     "covariates": {
-      "description": "Optional fixed design by date, series and regressor, with common slopes.",
+      "description": "Optional finite regressors by date then series then regressor. Match\nthe panel's first two axes. Use a common positive width smaller than\nthe number of panel cells. Slopes are shared across series and dates.",
       "items": {
         "items": {
           "items": {

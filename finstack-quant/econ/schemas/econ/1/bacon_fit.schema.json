@@ -22,7 +22,7 @@
           "type": "number"
         },
         "share": {
-          "description": "Normalized nonnegative comparison share.",
+          "description": "Nonnegative weight in the static coefficient, normalized across comparison pairs.",
           "format": "double",
           "type": "number"
         },
@@ -45,7 +45,7 @@
       "description": "Contribution weight on the treatment effect of one exposed row.",
       "properties": {
         "row": {
-          "description": "Zero-based original input row.",
+          "description": "Zero-based exposed observation index before sorting by unit and period.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

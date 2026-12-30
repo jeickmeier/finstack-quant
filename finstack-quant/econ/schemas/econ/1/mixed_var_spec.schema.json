@@ -1,7 +1,7 @@
 {
   "$defs": {
     "FactorAggregation": {
-      "description": "How a series measures the monthly common factors, newest month first.",
+      "description": "How a series measures the monthly common factors, newest month first.\n\nEvery rule except `Monthly` is eligible only in reference months `3q + 2`\nfor fiscal quarter ordinal q. The release can arrive on a later date.\nUse the same rule for all vintages of a series.",
       "oneOf": [
         {
           "const": "monthly",
@@ -15,12 +15,12 @@
         },
         {
           "const": "sum",
-          "description": "Quarterly flow, summing three months.",
+          "description": "Quarterly flow, summing the closing month and the two preceding monthly flows.",
           "type": "string"
         },
         {
           "const": "average",
-          "description": "Quarterly level, averaging three months.",
+          "description": "Quarterly level, equally weighting the closing month and the preceding two levels.",
           "type": "string"
         },
         {
@@ -88,10 +88,10 @@
     },
     "MinnesotaPrior": {
       "additionalProperties": false,
-      "description": "Minnesota shrinkage with fixed training scales and optional dummy observations.",
+      "description": "Minnesota shrinkage with fixed training scales and optional dummy observations.\n\nSet one own-lag mean and innovation scale per series. A mean of one\ncenters a level on persistence and zero centers a growth rate on\nmean reversion. Setting `cross` changes the prior family, requires\nGibbs sampling and rules out empirical calibration.",
       "properties": {
         "co_persistence": {
-          "description": "Optional positive divisor on a joint initial-level observation, including the constant.",
+          "description": "Positive divisor on the joint initial-level dummy, including any constant.\nA smaller value strengthens co-persistence shrinkage. Omit to skip this row.",
           "format": "double",
           "type": [
             "number",
@@ -128,7 +128,7 @@
           "type": "array"
         },
         "sum_of_coefficients": {
-          "description": "Optional positive divisor on k sum-of-coefficients observations. Smaller means tighter.",
+          "description": "Positive divisor on k sum-of-coefficients dummy rows. Smaller values impose\ntighter shrinkage on the lag sums. Omit to exclude this dummy block.",
           "format": "double",
           "type": [
             "number",
@@ -136,7 +136,7 @@
           ]
         },
         "tightness": {
-          "description": "Positive overall lag standard deviation multiplier.",
+          "description": "Positive multiplier on every lag coefficient prior SD. Lower values tighten shrinkage.",
           "format": "double",
           "type": "number"
         }
@@ -159,7 +159,7 @@
           "type": "integer"
         },
         "name": {
-          "description": "Exact declared series name.",
+          "description": "Exact series label whose measurement rule determines target eligibility.",
           "type": "string"
         }
       },
@@ -188,7 +188,7 @@
                   "type": "array"
                 },
                 "covariance": {
-                  "description": "Positive definite monthly innovation covariance, row-major.",
+                  "description": "Positive definite monthly innovation covariance, one row and column\nper series. Flatten by row in declared series order, using products\nof monthly innovation units.",
                   "items": {
                     "format": "double",
                     "type": "number"
@@ -317,13 +317,13 @@
       "type": "integer"
     },
     "horizon": {
-      "description": "Positive number of additional months to forecast.",
+      "description": "Positive number of additional months to forecast. Leave room in the\nmonth ordinal for the final response at `last_month + horizon + 1`.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "initial": {
-      "description": "Complete monthly values from the first month, date then series. Provide\nat least p initial rows. Rows after p also enter the parameter likelihood.",
+      "description": "Complete monthly values from the first month, date then series. Provide\nat least p initial rows within the grid. Rows after p also enter the\nparameter likelihood. Every fixed window must agree with any exact\nrelease selected for it.",
       "items": {
         "format": "double",
         "type": "number"
@@ -383,7 +383,7 @@
           "type": "null"
         }
       ],
-      "description": "Optionally summarize the predictive distribution for a mapped cell."
+      "description": "Optional target in the historical or forecast grid. Omit to skip the\nsingle-cell predictive summary while keeping the full paths of means."
     }
   },
   "required": [

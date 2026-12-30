@@ -1,4 +1,8 @@
 //! Exact marginalization on finite parameter supports and optional posterior sampling.
+//!
+//! The restricted shock loadings are fitted separately at each support point.
+//! Integrate the conditional weights within a candidate before combining model
+//! evidence. Random replay samples do not determine the policy objective.
 use super::{
     adapters::{slot, transform},
     kernel::*,

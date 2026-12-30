@@ -1,4 +1,6 @@
-//! Structural model contracts, including executable specifications and solved examples.
+//! Structural model schemas for model equations, policies and dynamic solutions. The
+//! simpler policy and response examples share one autoregressive law of motion.
+
 use super::registry::econ_schema;
 use crate::{
     AggregateLawFit, AggregateLawSpec, CohortFit, CohortSpec, CollocationFit, CollocationSpec,

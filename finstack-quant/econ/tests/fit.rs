@@ -1,3 +1,5 @@
+//! Distribution fits and conditional variance diagnostics are checked across measurement
+//! scales.
 //! Benchmarks using SciPy 1.18.1 and statsmodels 0.15.0 on synthetic data.
 
 use finstack_quant_econ::{

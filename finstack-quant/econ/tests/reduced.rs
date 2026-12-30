@@ -1,3 +1,5 @@
+//! Reduced-form VAR checks use noncommuting lag matrices to test the order of forecast
+//! propagation and joint path conditioning.
 //! Independent controls and Monte Carlo limits are declared in golden/reduced.md.
 use finstack_quant_core::Error;
 use finstack_quant_econ::{

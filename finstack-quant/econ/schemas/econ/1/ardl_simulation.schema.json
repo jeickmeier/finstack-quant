@@ -33,7 +33,7 @@
           ]
         },
         "period": {
-          "description": "Simulated fiscal quarter ordinal.",
+          "description": "Fiscal quarter ordinal shared by all paths at this step.",
           "format": "int32",
           "type": "integer"
         }
@@ -180,7 +180,7 @@
           "type": "null"
         }
       ],
-      "description": "Contemporaneous residual dependence between fitted ARDL residuals and supplied macro innovations."
+      "description": "Contemporaneous dependence of fitted ARDL residuals and macro innovations.\nAbsent when the caller omitted the macro innovation history."
     },
     "steps": {
       "description": "Simulated summaries for each forecast quarter after the last released outcome through `end`.",

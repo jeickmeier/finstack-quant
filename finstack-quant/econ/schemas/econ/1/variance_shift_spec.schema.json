@@ -22,7 +22,7 @@
     },
     "GarchSpec": {
       "additionalProperties": false,
-      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.\n\nUse a fixed zero mean for centered innovations or estimate a constant\nlocation with the variance dynamics. The shock distribution sets both\nthe likelihood and the absolute-shock centering term for EGARCH.",
       "properties": {
         "distribution": {
           "$ref": "#/$defs/VolatilityDistribution",
@@ -37,13 +37,13 @@
         "model": {
           "$ref": "#/$defs/GarchModel",
           "default": "garch",
-          "description": "Equation for the conditional variance."
+          "description": "First-order variance recursion, symmetric GARCH by default."
         }
       },
       "type": "object"
     },
     "VarianceShiftMethod": {
-      "description": "Observable or externally filtered drivers of structural variance shifts.",
+      "description": "Observable or externally filtered drivers of structural variance shifts.\n\nChoose External for known regime dates or Profiles for probabilistic\nmemberships. Proxy methods estimate an aligned driver first. Lewis uses\nlagged second moments of the innovations themselves.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -151,7 +151,7 @@
               "additionalProperties": false,
               "properties": {
                 "regimes": {
-                  "description": "One zero-based code per date, contiguous from zero across the sample.",
+                  "description": "One zero-based code per date for 2 to 32 contiguous regimes. Each code\nmust occur at least as many times as there are innovation columns.",
                   "items": {
                     "format": "uint",
                     "minimum": 0,
@@ -218,7 +218,7 @@
               "additionalProperties": false,
               "properties": {
                 "weights": {
-                  "description": "Nonnegative probabilities, dates by regime, each row summing to one.",
+                  "description": "Date rows of 2 to 32 nonnegative regime probabilities summing to one.\nEvery regime must have positive total weight over the sample.",
                   "items": {
                     "items": {
                       "format": "double",
@@ -248,7 +248,7 @@
               "additionalProperties": false,
               "properties": {
                 "paths": {
-                  "description": "Finite date-by-instrument paths, such as smoothed log volatility.",
+                  "description": "One to 32 finite log variance instruments per date. Supply a rectangular\ndate-by-instrument matrix, preserving column order across dates.",
                   "items": {
                     "items": {
                       "format": "double",
@@ -278,7 +278,7 @@
               "additionalProperties": false,
               "properties": {
                 "lags": {
-                  "description": "Distinct positive integer lags in observation periods.",
+                  "description": "Nonempty list of distinct positive lags in observation periods. Each lag\nmust leave at least two aligned pairs.",
                   "items": {
                     "format": "uint",
                     "minimum": 0,
@@ -305,7 +305,7 @@
       "oneOf": [
         {
           "const": "normal",
-          "description": "Standard Gaussian shocks.",
+          "description": "Gaussian shocks with zero mean and unit variance.",
           "type": "string"
         },
         {

@@ -1,4 +1,9 @@
 //! Model-specific selections. Adapters only index and label stored results.
+//!
+//! Selectors run on a common series representation. Each branch preserves
+//! the source's coordinate origin and units, including dimensionless influence
+//! statistics and the difference between observed rows and future leads.
+
 use super::{
     diagnostics, forecasts,
     layout::{budget, bytes, check_series, invalid},

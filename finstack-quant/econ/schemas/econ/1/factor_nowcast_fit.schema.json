@@ -2,7 +2,7 @@
   "$defs": {
     "DynamicFactorFit": {
       "additionalProperties": false,
-      "description": "Estimated AR(1) factors and loadings from one information vintage.",
+      "description": "Estimated AR(1) factors and loadings from one information vintage.\n\nUse `source_ids` to distinguish released observations from missing cells.\nBoth state paths use parameters fitted across the selected vintage.\nOnly the smoothed path also conditions earlier states on later measurements.",
       "properties": {
         "filtered": {
           "description": "Month by factor, conditioned on measurements through that month at\nthis vintage's parameters. Refit by vintage for historical decisions.",

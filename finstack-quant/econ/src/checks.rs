@@ -1,4 +1,8 @@
 //! Shared limits, column-name validation, finiteness checks and naming helpers.
+//!
+//! Estimate storage and arithmetic separately, using saturating operations on
+//! dimensions before allocation. Reject invalid input at the boundary and use
+//! computation errors when finite inputs lead to an unrepresentable result.
 
 use finstack_quant_core::{
     Error, Result,
@@ -9,6 +13,7 @@ use std::collections::BTreeSet;
 /// Upper bound on element-step work for iterative and lag-heavy econometric estimators.
 pub(crate) const MAX_WORK: usize = 1_000_000_000;
 
+/// Compare the estimated peak storage in `f64` slots to Core's byte budget.
 pub(crate) fn check_workspace(elements: usize) -> Result<()> {
     if elements > MAX_WORKSPACE_BYTES / size_of::<f64>() {
         return Err(Error::Validation(format!(
@@ -18,6 +23,7 @@ pub(crate) fn check_workspace(elements: usize) -> Result<()> {
     Ok(())
 }
 
+/// Bound element-steps across the entire labelled operation, including replicates.
 pub(crate) fn check_work(work: usize, label: &str) -> Result<()> {
     if work > MAX_WORK {
         return Err(Error::Validation(format!("{label} exceeds the work limit")));
@@ -25,9 +31,8 @@ pub(crate) fn check_work(work: usize, label: &str) -> Result<()> {
     Ok(())
 }
 
-/// Remap `core::math`'s legacy numerical `Error::Internal` failures to
-/// `Error::Computation` at the `econ` ↔ `core` boundary until `core::math`
-/// migrates off `Error::Internal`.
+/// Classify Core's internal numerical failures as computation errors with
+/// estimator context. Pass through validation and other error categories.
 pub(crate) fn map_core_numeric(context: &'static str, error: Error) -> Error {
     match error {
         Error::Internal(message) => Error::Computation(format!("{context}: {message}")),
@@ -35,6 +40,7 @@ pub(crate) fn map_core_numeric(context: &'static str, error: Error) -> Error {
     }
 }
 
+/// Reject overflow or undefined arithmetic while preserving the operation's context.
 pub(crate) fn ensure_finite_computation(value: f64, msg: &str) -> Result<f64> {
     if value.is_finite() {
         Ok(value)
@@ -43,6 +49,7 @@ pub(crate) fn ensure_finite_computation(value: f64, msg: &str) -> Result<f64> {
     }
 }
 
+/// Reject a nonfinite input. Missing observations must be represented explicitly.
 pub(crate) fn check_finite<'a>(values: impl IntoIterator<Item = &'a f64>) -> Result<()> {
     for &value in values {
         if !value.is_finite() {
@@ -65,6 +72,8 @@ pub(crate) fn with_intercept_name(names: &[String], intercept: bool) -> Vec<Stri
     out
 }
 
+/// Largest magnitude, propagating NaNs even when another entry is infinite.
+/// The empty slice has magnitude zero.
 pub(crate) fn max_abs(values: &[f64]) -> f64 {
     values.iter().copied().fold(0.0_f64, |best, value| {
         if best.is_nan() || value.is_nan() {
@@ -75,6 +84,7 @@ pub(crate) fn max_abs(values: &[f64]) -> f64 {
     })
 }
 
+/// Require fractional coverage whose lower tail is distinguishable from one half.
 pub(crate) fn check_level(level: f64) -> Result<()> {
     if !(level > 0.0 && level < 1.0 && (1.0 - level) * 0.5 < 0.5) {
         return Err(Error::Validation(
@@ -85,13 +95,14 @@ pub(crate) fn check_level(level: f64) -> Result<()> {
     Ok(())
 }
 
+/// Positive normal critical value for the central interval of the given coverage.
 pub(crate) fn normal_critical(level: f64) -> Result<f64> {
     check_level(level)?;
     Ok(-standard_normal_inv_cdf((1.0 - level) * 0.5)?)
 }
 
-/// Rejects empty, duplicate, or `"intercept"` names after trimming whitespace,
-/// while leaving the caller's original strings untrimmed for downstream storage.
+/// Reject empty or duplicate names after trimming, reserving `"intercept"`
+/// only when the design adds that column. Storage retains the original spelling.
 pub(crate) fn check_names(names: &[String], intercept: bool) -> Result<()> {
     let mut unique = BTreeSet::new();
     if intercept {

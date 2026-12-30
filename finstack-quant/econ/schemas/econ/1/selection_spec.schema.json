@@ -15,7 +15,7 @@
   ],
   "properties": {
     "block_length": {
-      "description": "Mean geometric block length in periods, from one to the number of observations.",
+      "description": "Expected length of a contiguous block in periods, from one to the sample size. A\nlength of one restarts the block at every draw.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

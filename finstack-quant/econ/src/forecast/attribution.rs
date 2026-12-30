@@ -52,7 +52,8 @@ pub struct ForecastComponent {
     /// Externally rerun forecast with realized economic drivers and the original fit
     /// and borrower history. Omit for opaque forecasts or when supplying a projection.
     pub realized: Option<f64>,
-    /// Inputs for a Rust ARDL rerun. The original level must reconcile to forecast.
+    /// Optional ARDL rerun in place of an external realized level. Its
+    /// original projection must reconcile to the supplied forecast.
     pub projection: Option<FrozenProjection>,
 }
 
@@ -60,11 +61,14 @@ pub struct ForecastComponent {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdatePaths {
-    /// Revised data on the old borrower calendar, still using the old coefficients.
+    /// Revised data on the old borrower calendar at the original coefficients.
+    /// Omit to retain the original observations.
     pub revised: Option<ProjectionPath>,
     /// New releases, including newly observed quarters, at the old coefficients.
+    /// Omit if no new observations enter after revisions.
     pub news: Option<ProjectionPath>,
     /// New assumed driver rows after the last observed quarter through the target.
+    /// Omit to keep the driver assumptions from the previous step.
     pub assumptions: Option<Vec<Vec<f64>>>,
     /// New fit using the same driver columns. Omit to retain the original fit.
     pub refit: Option<ArdlFit>,
@@ -80,13 +84,17 @@ pub struct UpdatedComponent {
     pub weight: f64,
     /// Final forecast after refitting, in original target units.
     pub forecast: f64,
-    /// External rerun after historical revisions. Omission preserves the original level.
+    /// Optional forecast level in target units after historical revisions.
+    /// Omit to keep the original level when supplying external reruns.
     pub revised: Option<f64>,
-    /// External rerun after new observations. Omission preserves the previous step.
+    /// Optional forecast level in target units after new observations.
+    /// Omit to keep the level after revisions.
     pub news: Option<f64>,
-    /// External rerun after changed assumptions or guidance, before refitting.
+    /// Optional forecast level in target units after changing assumptions
+    /// or guidance, before refitting. Omit to keep the level after news.
     pub assumptions: Option<f64>,
-    /// ARDL reruns in place of external levels. Requires the original projection.
+    /// ARDL reruns for a continuing model with an original projection. When
+    /// supplied, leave `revised`, `news` and `assumptions` absent.
     pub paths: Option<UpdatePaths>,
 }
 
@@ -110,7 +118,8 @@ pub struct ForecastOutcome {
     pub first_day: i32,
     /// Optional revised amount. Supply together with latest_day.
     pub latest: Option<f64>,
-    /// Revision day since 1970-01-01, strictly later than first_day.
+    /// Revision day since 1970-01-01, strictly later than `first_day`.
+    /// Absent when only the first print is supplied.
     pub latest_day: Option<i32>,
 }
 
@@ -179,13 +188,13 @@ pub struct ForecastUpdateBreakdown {
     pub forecast: f64,
     /// Updated less original weighted forecast.
     pub change: f64,
-    /// Old-weight effect of historical revisions.
+    /// Effect of revised historical inputs at the original coefficients and weights.
     pub revisions: f64,
     /// Old-weight effect of new observations after revisions.
     pub news: f64,
     /// Old-weight effect of changed assumptions or guidance.
     pub assumptions: f64,
-    /// Old-weight effect of refitting.
+    /// Effect of refitting after guidance changes, weighted by original shares.
     pub refit: f64,
     /// Weight changes evaluated at updated model levels for continuing members.
     pub reweight: f64,
@@ -201,7 +210,7 @@ pub struct ForecastErrorBreakdown {
     pub first_day: i32,
     /// Revision day in whole days since 1970-01-01, absent without a revision.
     pub latest_day: Option<i32>,
-    /// Original forecast minus first publication.
+    /// Original weighted forecast less the first published outcome in target units.
     pub first_error: f64,
     /// Original forecast minus revised publication, absent without a revision.
     pub latest_error: Option<f64>,
@@ -223,7 +232,7 @@ pub struct ForecastExplanation {
     pub target: String,
     /// Fiscal ordinal of the forecasted outcome.
     pub period: i32,
-    /// Original decision day since 1970-01-01.
+    /// Original decision date in whole days since 1970-01-01, before first publication.
     pub decision: i32,
     /// Original weighted forecast in target units.
     pub forecast: f64,
@@ -558,17 +567,32 @@ fn contribution(
 ///
 /// # Arguments
 ///
-/// * `spec` - One target and fiscal quarter with frozen component levels and
-///   weights, plus a later decision, first publication or both. Supply dates
-///   in days since 1970-01-01. Use the same reporting basis and units throughout.
-///   Omit realized-driver reruns for opaque components to leave their first
-///   release error unattributed. External rerun levels are caller attestations.
+/// * `spec` - [`crate::ExplanationSpec`] fixes one target, fiscal quarter and reporting
+///   basis. Give distinct model names, finite forecast levels and nonnegative weights
+///   summing to one at each decision. Supply a later decision, first publication or
+///   both in days since 1970-01-01. Both decisions must precede publication. External
+///   rerun levels are caller attestations. Omit realized-driver reruns for opaque
+///   models to leave their first-release errors unattributed.
+///
+/// # Returns
+///
+/// One contribution per model in name order, including entrants and exits.
+/// The update reconciles the new forecast less the original. The error uses
+/// original forecast less actual. Either breakdown is absent if its inputs
+/// were omitted. All contributions use the target's reporting units.
 ///
 /// # Errors
 ///
 /// Rejects malformed dates, weights, component names, nonfinite levels,
 /// invalid projection inputs or a failed reconciliation. Returns a computation
 /// error when contributions or their sums cannot be represented.
+///
+/// # References
+///
+/// Hyndman and Athanasopoulos (2021), *Forecasting: Principles and Practice*, 3rd ed.,
+/// [Forecasting with regression](https://otexts.com/fpptr/forecasting-regression.html),
+/// distinguish ex-ante and ex-post forecasts. The ordered update and the
+/// signed contribution ledger are accounting conventions of this function.
 pub fn explain_forecast(spec: &ExplanationSpec) -> Result<ForecastExplanation> {
     validate_dates(spec)?;
     let later = spec

@@ -1,3 +1,6 @@
+//! Flow adjustments retain the fitted regression even if decomposition fails.
+//! Component units depend on the selected transform. Forecasts and revision
+//! differences are always reported in original observation units.
 use crate::{
     SarimaCriterion, SarimaFit, SarimaFixed, SarimaMethod, SarimaOrder, SarimaSearch, SarimaTerm,
 };
@@ -18,7 +21,7 @@ pub enum SeasonalMethod {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SeasonalTransform {
-    /// Work in observed units.
+    /// Estimate and extract effects directly in the supplied flow units.
     Additive,
     /// Work in natural logarithms and return multiplicative factors.
     Log,
@@ -30,7 +33,7 @@ pub enum SeasonalTransform {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SeasonalScale {
-    /// Add effects in observation units.
+    /// Add trend, seasonal, irregular and calendar effects in observation units.
     Additive,
     /// Multiply positive trend levels and dimensionless factors.
     Multiplicative,
@@ -45,6 +48,7 @@ pub struct SeasonalCalendar {
     /// Include February day count less 28.25 in the period containing February.
     pub leap_year: bool,
     /// Number of days immediately preceding Easter Sunday, from one through 25.
+    /// Omit to exclude the Easter regressor.
     pub easter_days: Option<usize>,
 }
 
@@ -68,9 +72,10 @@ pub struct SeasonalIntervention {
     pub year: i32,
     /// One-based month or quarter within that year.
     pub period: usize,
-    /// Shape of the intervention.
+    /// Effect pattern beginning in the specified month or quarter.
     pub kind: SeasonalKind,
-    /// Per-period retention in (0,1), required only for temporary changes.
+    /// Per-period retention strictly between zero and one for temporary changes.
+    /// Omit for a pulse or permanent shift.
     pub decay: Option<f64>,
 }
 
@@ -80,27 +85,36 @@ pub struct SeasonalIntervention {
 pub struct SeasonalDetection {
     /// Minimum absolute standardized innovation score, strictly positive.
     pub threshold: f64,
-    /// Maximum number of newly selected intervention dates.
+    /// Maximum number of new intervention dates, from one through the sample length.
+    /// Previously supplied interventions do not count against this limit.
     pub limit: usize,
     /// Retention in (0,1) for the temporary-change candidates.
     pub decay: f64,
 }
 
 /// Specification for one consecutive flow series.
+///
+/// [`crate::seasonal_adjustment()`] treats these values as flows. The
+/// calendar describes observation periods. Extension and two-sided filters
+/// use the full supplied vintage, so endpoints may change as new data arrive.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SeasonalSpec {
-    /// At least four years of finite consecutive levels in observation units.
+    /// Finite flow levels, oldest first, covering at least four complete years of
+    /// observations or five with revision analysis. Supply at most 120,000 rows.
     pub y: Vec<f64>,
     /// Observations per Gregorian year, either four or twelve.
     pub period: usize,
-    /// Gregorian year of the first observation.
+    /// Gregorian year of the first observation, from 1600 through 9999. The entire
+    /// extended sample, including filter padding, must stay within 1583–9999.
     pub start_year: i32,
-    /// One-based quarter or month of the first observation.
+    /// First quarter from one through four or first month from one through twelve,
+    /// consistent with the number of observations per year.
     pub start_period: usize,
     /// Requested decomposition. An unsuccessful extraction reports a diagnostic.
     pub method: SeasonalMethod,
-    /// Transformation of original levels before fitting.
+    /// Observation scale for the regression. Log fitting requires positive levels.
+    /// Automatic selection compares transformations before detecting interventions.
     pub transform: SeasonalTransform,
     /// Explicit candidates. An empty list compares the four airline submodels with
     /// ordinary and seasonal differencing and zero or one MA lag in each factor.
@@ -115,17 +129,19 @@ pub struct SeasonalSpec {
     pub estimation: SarimaMethod,
     /// SARIMA constant convention on transformed data.
     pub term: SarimaTerm,
-    /// Grid search or stepwise search from the first candidate.
+    /// Grid search or stepwise search starting from the first successful candidate.
     pub search: SarimaSearch,
     /// Information criterion minimized across candidate orders.
     pub criterion: SarimaCriterion,
     /// Optional fixed model for one order and explicit transformation without detection.
     pub fixed: Option<SarimaFixed>,
-    /// Optional calendar columns before any intervention regressors.
+    /// Optional calendar columns before any intervention regressors. Omit to
+    /// exclude trading-day, leap-year and Easter effects from the regression.
     pub calendar: Option<SeasonalCalendar>,
     /// Events in coefficient order, with unique in-sample dates.
     pub interventions: Vec<SeasonalIntervention>,
     /// Optional automatic intervention search after transformation selection.
+    /// Omit to use only the interventions supplied explicitly.
     pub detect: Option<SeasonalDetection>,
     /// Number of chronological forecasts and backcasts, at least one.
     pub horizon: usize,
@@ -134,6 +150,10 @@ pub struct SeasonalSpec {
 }
 
 /// Aligned decomposition supplied for reconstruction on the original scale.
+///
+/// Every component must have the same length as the trend. Additive effects
+/// are signed deviations in observed units. On the multiplicative scale all
+/// inputs must be strictly positive, including the trend.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SeasonalReconstructionSpec {
@@ -153,7 +173,7 @@ pub struct SeasonalReconstructionSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SeasonalComponents {
-    /// Combination rule for each row.
+    /// Whether effects add to the trend or multiply it as dimensionless factors.
     pub scale: SeasonalScale,
     /// Trend in observed units, including permanent shifts.
     pub trend: Vec<f64>,
@@ -161,7 +181,7 @@ pub struct SeasonalComponents {
     pub seasonal: Vec<f64>,
     /// Residual component including pulses and temporary effects.
     pub irregular: Vec<f64>,
-    /// Trading-day, leap-year and Easter effects.
+    /// Combined calendar effect per period, zero or one when neutral according to scale.
     pub calendar: Vec<f64>,
     /// Recombined observations in original level units.
     pub original: Vec<f64>,
@@ -173,13 +193,14 @@ pub struct SeasonalComponents {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SeasonalChoice {
-    /// Candidate transformation.
+    /// Level or log transformation attempted before intervention detection.
     pub transform: SeasonalTransform,
-    /// Best SARIMA order before any automatic interventions.
+    /// Best SARIMA order before automatic detection, absent if fitting failed.
     pub order: Option<SarimaOrder>,
-    /// Maximized log likelihood including the log-transform Jacobian.
+    /// Original-scale log likelihood including the log-transform Jacobian,
+    /// absent when the transformation failed.
     pub log_likelihood: Option<f64>,
-    /// Reason for an unavailable candidate.
+    /// Reason the candidate was unavailable, absent for a scored transformation.
     pub diagnostic: Option<String>,
 }
 
@@ -200,12 +221,16 @@ pub struct SeasonalRevision {
 }
 
 /// Regression, decomposition and endpoint revision evidence.
+///
+/// Check `components` before reading adjusted observations. A diagnostic can
+/// also report a failed revision comparison while current components remain
+/// available. The underlying model may extend further than the returned paths.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SeasonalFit {
-    /// Number of original levels.
+    /// Number of original observations, including dates lost to differencing.
     pub n_obs: usize,
-    /// Observations per year.
+    /// Calendar frequency in months (12) or quarters (4) per year.
     pub period: usize,
     /// Year of the first input level.
     pub start_year: i32,
@@ -217,11 +242,14 @@ pub struct SeasonalFit {
     pub method: Option<SeasonalMethod>,
     /// Chosen transformation, always additive or log.
     pub transform: SeasonalTransform,
-    /// Candidate transformation likelihoods and failures.
+    /// Transformation trials before automatic intervention detection. `Auto`
+    /// records additive then log, including failed trials. An explicit
+    /// transform has one entry.
     pub choices: Vec<SeasonalChoice>,
     /// Underlying model on the transformed scale, including the internal filter extension.
     pub model: SarimaFit,
-    /// Regression labels in coefficient order.
+    /// Labels aligned with `model.regression`, with calendar columns before
+    /// intervention effects. Empty when there are no regressors.
     pub regressors: Vec<String>,
     /// Explicit interventions followed by detected events in selection order.
     pub interventions: Vec<SeasonalIntervention>,
@@ -233,7 +261,7 @@ pub struct SeasonalFit {
     pub backcasts: Vec<f64>,
     /// Original-scale components, absent when the selected decomposition failed.
     pub components: Option<SeasonalComponents>,
-    /// Actual X-11 filter spans, endpoint choice and irregular weights.
+    /// Actual X-11 spans, endpoint choice and weights, absent for SEATS or failed extraction.
     pub x11: Option<X11Diagnostics>,
     /// Failure of extraction or revision analysis, absent on success.
     pub diagnostic: Option<String>,

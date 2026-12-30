@@ -1,4 +1,7 @@
-// Independent synthetic accounts and provider workbook checks in golden/wiod.md.
+//! WIOD workbook checks cover signed inventory changes, output totals and the treatment of
+//! tax and transport margins in current prices.
+//! Independent synthetic accounts and provider workbook checks in golden/wiod.md.
+
 use finstack_quant_core::Error;
 use finstack_quant_econ::{IoFormat, IoLayout, IoMetadata, IoReadSpec, inspect_io, read_io};
 

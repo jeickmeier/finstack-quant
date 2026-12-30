@@ -1,4 +1,8 @@
 //! Continuous-prior sequential Monte Carlo with ESS-adaptive likelihood powers.
+//!
+//! Resample the continuous parameter population at each selected power,
+//! then propose random walks in unconstrained coordinates. The Jacobian and
+//! prior always have unit power. Only the likelihood is tempered.
 use super::{
     density::{Problem, invalid},
     types::*,

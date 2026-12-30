@@ -1,4 +1,8 @@
 //! Aligned residual, normality and distribution diagnostics.
+//!
+//! Use regression diagnostics for a particular restriction or serial
+//! pattern, normality for several variables on common rows, and goodness
+//! of fit for one continuous sample with a fixed or estimated null.
 
 mod goodness;
 mod normal;

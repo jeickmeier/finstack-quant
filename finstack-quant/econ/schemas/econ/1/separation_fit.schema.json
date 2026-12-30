@@ -2,10 +2,10 @@
   "$defs": {
     "MomentFit": {
       "additionalProperties": false,
-      "description": "Fitted structural coefficients, criterion and uncertainty on the original scale.",
+      "description": "Fitted structural coefficients, criterion and uncertainty on the original scale.\n\nStructural parameters follow `parameters`, including both coefficient covariance\naxes. The criterion weight and moment covariance use `moments` on both axes.\nSimulation fields distinguish observed and retained path lengths.",
       "properties": {
         "coefficients": {
-          "description": "Final parameters in model units.",
+          "description": "Fitted structural values in model units, one per entry in `parameters`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -41,7 +41,7 @@
           "type": "array"
         },
         "means": {
-          "description": "Mean observed minus implied contributions.",
+          "description": "One observed mean minus model-implied mean per moment, in that moment’s original\nunits.",
           "items": {
             "format": "double",
             "type": "number"
@@ -60,7 +60,7 @@
           "type": "array"
         },
         "moments": {
-          "description": "Names in discrepancy order.",
+          "description": "Discrepancy labels in callback column order, also indexing the rows of\n`jacobian`.",
           "items": {
             "type": "string"
           },
@@ -78,7 +78,7 @@
           "type": "number"
         },
         "parameters": {
-          "description": "Names in coefficient order.",
+          "description": "Parameter labels shared by both coefficient vectors and both axes of the\ncoefficient covariance.",
           "items": {
             "type": "string"
           },
@@ -123,7 +123,7 @@
               "type": "null"
             }
           ],
-          "description": "Available only for efficient weighting with more moments than coefficients."
+          "description": "Hansen J and moment selection criteria for more moments than parameters with\nestimated efficient weights. Absent for exactly identified fits and fixed\nidentity or supplied weights."
         },
         "transform_jacobian": {
           "description": "Diagonal of the derivative of coefficients with respect to optimizer coordinates.",
@@ -134,7 +134,7 @@
           "type": "array"
         },
         "unconstrained": {
-          "description": "Optimizer coordinates before imposing bounds.",
+          "description": "Final optimizer coordinates in parameter order, before applying the bound\ntransforms.",
           "items": {
             "format": "double",
             "type": "number"
@@ -149,7 +149,7 @@
           "type": "array"
         },
         "weight": {
-          "description": "Final weight in discrepancy order.",
+          "description": "Final criterion weight matrix, square with both axes in `moments` order.",
           "items": {
             "items": {
               "format": "double",
@@ -187,7 +187,7 @@
     },
     "MomentTest": {
       "additionalProperties": false,
-      "description": "Efficient overidentification test and Andrews–Lu model and moment selection criteria.",
+      "description": "Efficient overidentification test and Andrews–Lu model and moment selection criteria.\n\n# References\n\n* Andrews and Lu (2001), [Consistent Model and Moment Selection Procedures for GMM\n  Estimation with Application to Dynamic Panel Data\n  Models](https://doi.org/10.1016/S0304-4076(00)00077-4). The reported criteria use the\n  number of excess moment conditions and a coefficient of 2.01 for HQIC.",
       "properties": {
         "df": {
           "description": "Number of moments minus number of parameters.",
@@ -232,7 +232,7 @@
       "type": "object"
     },
     "MomentWeighting": {
-      "description": "Weight applied to the mean discrepancy vector.",
+      "description": "Weight applied to the mean discrepancy vector.\n\nThe identity and supplied choices fix the weight independently of the sample. The\nremaining choices estimate the inverse long-run covariance and can support the\noveridentification test.",
       "oneOf": [
         {
           "const": "identity",
@@ -267,7 +267,7 @@
       ]
     },
     "SeparationCovariance": {
-      "description": "Sampling covariance for the likelihood parameters in optimizer coordinates.",
+      "description": "Sampling covariance for the likelihood parameters in optimizer coordinates.\n\nApplies to fitted linear forms and any free marginal shape coordinates\nin [`crate::SeparationFit`]. Moment estimators report their own covariance\ninside the GMM result.",
       "oneOf": [
         {
           "const": "hessian",
@@ -287,7 +287,7 @@
       ]
     },
     "SeparationMethod": {
-      "description": "Identification objective for independent or temporally distinct structural components.",
+      "description": "Identification objective for independent or temporally distinct structural components.\n\nUse SOBI for distinct serial covariance patterns, JADE for fourth\ncumulants and a likelihood when marginal families are defensible.\nDiscrepancy minimization uses empirical dependence directly. Objective\nvalues from different criteria have different scales.",
       "oneOf": [
         {
           "const": "fast_ica",
@@ -307,7 +307,7 @@
               "additionalProperties": false,
               "properties": {
                 "lags": {
-                  "description": "Distinct positive lags in observation periods.",
+                  "description": "Nonempty list of distinct positive lags in observation periods. Each lag\nmust leave at least two aligned pairs.",
                   "items": {
                     "format": "uint",
                     "minimum": 0,
@@ -387,7 +387,7 @@
                   "type": "boolean"
                 },
                 "shapes": {
-                  "description": "Finite shape per shock, zero denotes a Gaussian.",
+                  "description": "One finite shape per shock. At most one may be zero, denoting a Gaussian.",
                   "items": {
                     "format": "double",
                     "type": "number"
@@ -467,7 +467,7 @@
                 },
                 "weighting": {
                   "$ref": "#/$defs/MomentWeighting",
-                  "description": "Identity or efficient two-step weighting."
+                  "description": "Use identity weighting or estimate an efficient second-step moment weight."
                 }
               },
               "required": [
@@ -491,7 +491,7 @@
               "properties": {
                 "weighting": {
                   "$ref": "#/$defs/MomentWeighting",
-                  "description": "Identity or efficient two-step weighting."
+                  "description": "Use identity weighting or estimate an efficient second-step moment weight."
                 }
               },
               "required": [
@@ -509,7 +509,7 @@
     },
     "SeparationStart": {
       "additionalProperties": false,
-      "description": "Outcome of one independent deterministic initialization.",
+      "description": "Outcome of one independent deterministic initialization.\n\nFailed starts retain their reason in `error` and have no objective\nor iteration count. Successful starts can still converge to different\nlocal optima.",
       "properties": {
         "converged": {
           "description": "True only when both estimation and requested inference succeeded.",
@@ -523,7 +523,7 @@
           ]
         },
         "iterations": {
-          "description": "Number of updates on a successful run.",
+          "description": "Number of updates for a converged solution, absent after failure.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -532,7 +532,7 @@
           ]
         },
         "objective": {
-          "description": "Minimized objective on a successful run, lower wins.",
+          "description": "Minimized objective for ranking successful starts, absent after failure.",
           "format": "double",
           "type": [
             "number",
@@ -540,7 +540,7 @@
           ]
         },
         "start": {
-          "description": "Zero-based start, with identity first.",
+          "description": "Zero-based starting orientation, with identity at index zero.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -717,7 +717,7 @@
           "type": "null"
         }
       ],
-      "description": "Full stage-eight moment fit including weight, sandwich and efficient Hansen test if applicable."
+      "description": "GMM fit with weight, sandwich and any efficient Hansen test, absent for other methods."
     },
     "impact": {
       "description": "Contemporaneous effects in original units, variable by structural shock.",
@@ -743,7 +743,7 @@
       "description": "Fitted method including any estimated marginal shapes."
     },
     "moment_order": {
-      "description": "Highest moment order for GMM and cumulant methods.",
+      "description": "Moment order for SOBI, JADE and GMM, absent for other criteria.",
       "format": "uint",
       "minimum": 0,
       "type": [
@@ -752,13 +752,13 @@
       ]
     },
     "n_obs": {
-      "description": "Number of input observations.",
+      "description": "Number of complete innovation dates before any lag conditioning.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "names": {
-      "description": "Variable labels in input order.",
+      "description": "Reduced-form variable labels in impact-row and innovation-column order.",
       "items": {
         "type": "string"
       },
@@ -770,7 +770,7 @@
       "type": "number"
     },
     "parameters": {
-      "description": "Likelihood parameter labels, shock-major whitened linear forms then transformed shapes.",
+      "description": "Likelihood labels for shock-major whitened forms then transformed shapes, empty otherwise.",
       "items": {
         "type": "string"
       },
@@ -794,7 +794,7 @@
       "type": "array"
     },
     "starts": {
-      "description": "Diagnostics for all initial rotations.",
+      "description": "Diagnostics for each starting rotation in evaluation order, including failures.",
       "items": {
         "$ref": "#/$defs/SeparationStart"
       },

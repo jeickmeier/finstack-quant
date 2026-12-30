@@ -2,10 +2,10 @@
   "$defs": {
     "DeflatedSharpeSpec": {
       "additionalProperties": false,
-      "description": "Search history used to estimate the Sharpe threshold under the zero-skill null.",
+      "description": "Search history used to estimate the Sharpe threshold under the zero-skill null.\n\nUse [`crate::trial_std_dev()`] on all candidate returns to estimate dispersion.\nEstimate the effective number of independent trials separately when strategies are\nrelated.",
       "properties": {
         "effective_trials": {
-          "description": "Positive number of independent trials, accounting for similarity across strategies.",
+          "description": "Positive count of independent trials after allowing for strategy similarity. A\nsingle trial sets the selection threshold to zero.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

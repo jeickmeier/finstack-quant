@@ -1,7 +1,7 @@
 {
   "$defs": {
     "Covariance": {
-      "description": "Sampling covariance of the coefficient vector.",
+      "description": "Sampling covariance of the coefficient vector.\n\nChoose the independent, serial or clustered score model before fitting. Only the\nclustered estimators accept group arrays. HAC matches observed lags using the period\nordinals supplied to [`crate::LinearSpec`].\n\n# References\n\n* White (1980), [A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct\n  Test for Heteroskedasticity](https://doi.org/10.2307/1912934). The HC0 estimator uses\n  unadjusted influence products.\n* Newey and West (1987), [A Simple, Positive Semi-Definite, Heteroskedasticity and\n  Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). Bartlett\n  HAC is one of the available kernels.\n* Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust\n  Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). For\n  cluster tests the smallest marginal cluster count determines the reference degrees of\n  freedom.",
       "oneOf": [
         {
           "const": "classical",
@@ -127,7 +127,7 @@
   "properties": {
     "clusters": {
       "default": null,
-      "description": "First grouping dimension, one code per observation for all clustered methods.",
+      "description": "One group code per observation for clustered covariance, absent otherwise. Each\nclustering dimension must contain at least two distinct groups.",
       "items": {
         "format": "int32",
         "type": "integer"
@@ -139,7 +139,7 @@
     },
     "covariance": {
       "$ref": "#/$defs/Covariance",
-      "description": "Sampling covariance used for standard errors, tests and intervals."
+      "description": "Choose the error dependence assumption for standard errors, tests and intervals.\nSee [`crate::Covariance`] for kernel and small-sample conventions."
     },
     "intercept": {
       "description": "Fit an additional constant and report it before the slopes.",
@@ -151,7 +151,7 @@
       "type": "number"
     },
     "names": {
-      "description": "Distinct slope labels in design order. Exclude the automatically named intercept.",
+      "description": "One slope label per design column. Require nonblank labels unique after trimming.\nThe fitted constant reserves `intercept`. Prediction matches the original\nspelling.",
       "items": {
         "type": "string"
       },

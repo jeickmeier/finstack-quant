@@ -1,3 +1,5 @@
+//! Cointegration tests keep the normalization and lag order explicit when comparing
+//! two-step hedges and system estimates.
 //! References use independent residual regression and reduced-rank calculations.
 
 use finstack_quant_econ::{

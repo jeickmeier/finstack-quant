@@ -1,3 +1,9 @@
+//! Cross-sectional sorts and regressions over a fixed forward-return panel.
+//!
+//! Each delay has its own time series of estimates. Portfolio assignment precedes return
+//! matching, so incomplete outcomes cannot move other names across buckets. Missing
+//! estimates leave gaps on the original decision grid when accumulating lag products.
+
 use super::forward::{ForwardReturns, ForwardRow};
 use crate::{
     HacKernel, check_workspace, normal_critical, regression::bootstrap::default_level,
@@ -19,9 +25,11 @@ use serde::{Deserialize, Serialize};
 pub struct SignalSpec {
     /// Exact name of a panel characteristic. Larger scores enter higher portfolios.
     pub signal: String,
-    /// At least two equally weighted portfolios, sorted low to high.
+    /// Number of equal-weight portfolios, at least two. Tied scores stay together, so some
+    /// buckets can be empty even when there are many names.
     pub quantiles: usize,
-    /// Largest lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.
+    /// Largest Bartlett lag for direct signal studies, in decision periods. Use at least the
+    /// holding horizon minus one. Gaps between usable dates retain their original spacing.
     pub bandwidth: usize,
     /// Two-sided pointwise confidence level in (0, 1), default 0.95.
     #[serde(default = "default_level")]
@@ -49,15 +57,17 @@ pub struct DateMean {
     pub std_dev: Option<f64>,
     /// Mean divided by sample deviation without annualization, when resolved.
     pub information_ratio: Option<f64>,
-    /// Calendar HAC standard error, adjusted for demeaning for automatic Parzen studies.
+    /// Calendar HAC standard error of the mean, absent when support or variation is
+    /// insufficient. Automatic Parzen studies adjust for demeaning.
     pub std_error: Option<f64>,
     /// Mean divided by HAC standard error, when supported.
     pub statistic: Option<f64>,
-    /// Two-sided probability under the reported reference distribution.
+    /// Two-sided p-value for a zero mean, absent when the standard error is withheld. Direct
+    /// studies use a normal reference and automatic Parzen studies use Student’s t.
     pub p_value: Option<f64>,
-    /// Lower pointwise confidence bound in mean units.
+    /// Lower pointwise confidence bound in mean units, absent without a standard error.
     pub lower: Option<f64>,
-    /// Upper pointwise confidence bound in mean units.
+    /// Upper pointwise confidence bound in mean units, absent without a standard error.
     pub upper: Option<f64>,
     /// Reason for withholding inference, absent when the test is supported.
     pub unavailable: Option<String>,
@@ -73,11 +83,14 @@ pub struct SignalDate {
     pub eligible: usize,
     /// Members with both signal and realized return.
     pub matched: usize,
-    /// Pearson correlation on matched entities.
+    /// Pearson information coefficient on matched entities, absent with too few pairs or
+    /// unresolved cross-sectional variation.
     pub ic: Option<f64>,
-    /// Spearman correlation using average ranks for ties on matched entities.
+    /// Spearman information coefficient using average ranks within matched pairs, absent when
+    /// their ranks cannot support correlation.
     pub rank_ic: Option<f64>,
-    /// Reason for missing correlations.
+    /// Reason the Pearson coefficient is absent. Portfolio results have separate coverage
+    /// requirements.
     pub unavailable: Option<String>,
     /// Number initially assigned to each quantile from low to high.
     pub counts: Vec<usize>,
@@ -95,7 +108,8 @@ pub struct SignalDelay {
     pub delay: usize,
     /// Each decision cross section, oldest first.
     pub dates: Vec<SignalDate>,
-    /// Mean information coefficient across dates.
+    /// Equally weighted mean of available Pearson coefficients, with date counts and support
+    /// for inference.
     pub ic: DateMean,
     /// Mean rank information coefficient across dates.
     pub rank_ic: DateMean,
@@ -143,6 +157,9 @@ struct Inference {
     covariance: Option<Vec<Vec<f64>>>,
 }
 
+/// Each column uses the same ordered decision dates. Equal-length windows
+/// allow the earliest available start to maximize the number of disjoint
+/// holdings. Keep all dates for covariance estimation, including overlaps.
 fn inference(
     dates: &[i64],
     columns: &[&[f64]],
@@ -407,14 +424,58 @@ fn signal_delay(
 ///
 /// # Arguments
 ///
-/// * `panel` - Output of [`crate::forward_returns()`] or prepared decision rows with
-///   one simple decimal return per entity, date and execution delay.
-/// * `spec` - Signal label, number of quantiles, maximum HAC lag and coverage.
+/// * `panel` - A [`crate::ForwardReturns`] panel from [`crate::forward_returns()`] or
+///   equivalent prepared rows. Supply each entity at most once per decision period and entry
+///   delay. Preserve missing scores and simple decimal outcomes as absent cells so portfolio
+///   membership and return coverage remain distinguishable.
+/// * `spec` - [`crate::SignalSpec`] selects one exact characteristic label and at least two
+///   equal-weight portfolios, sorted low to high. Set the Bartlett lag limit to at least
+///   `panel.horizon - 1` to cover overlap. `level` is the two-sided coverage for each date
+///   mean.
+///
+/// # Returns
+///
+/// One history per observed delay, with separate date means for each correlation, each
+/// portfolio and the high-minus-low spread. A missing statistic drops only that date from
+/// its own mean. Check [`crate::DateMean::unavailable`] before interpreting a test. See
+/// [`crate::forward_returns()`] for a complete workflow.
 ///
 /// # Errors
 ///
 /// Rejects invalid names, values, duplicate keys, insufficient overlap
 /// bandwidth, invalid coverage or quantiles, excessive work and numerical errors.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{ForwardReturns, ForwardRow, SignalSpec, signal_study};
+///
+/// let panel = ForwardReturns {
+///     names: vec!["value".into()], horizon: 1, exclusions: vec![],
+///     rows: [("A", 1., Some(-0.01)), ("B", 2., Some(0.03)), ("C", 3., None)]
+///         .into_iter().map(|(id, score, outcome)| ForwardRow {
+///             entity: id.into(), period: 5, delay: 0, values: vec![Some(score)],
+///             outcome, unavailable: None,
+///         }).collect(),
+/// };
+/// let fit = signal_study(&panel, &SignalSpec {
+///     signal: "value".into(), quantiles: 2, bandwidth: 0, level: 0.95,
+/// })?;
+/// let date = &fit.delays[0].dates[0];
+/// assert_eq!(date.eligible, 3);
+/// assert_eq!(date.matched, 2);
+/// assert!(date.spread.is_none()); // The high portfolio has a missing return.
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Spearman (1904). [The Proof and Measurement of Association Between Two
+///   Things](https://doi.org/10.2307/1412159). The rank information coefficient uses midranks
+///   for ties.
+/// * Newey and West (1987). [A Simple, Positive Semi-Definite, Heteroskedasticity and
+///   Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). Bartlett
+///   weighting is applied to date-level estimates on the decision grid.
 pub fn signal_study(panel: &ForwardReturns, spec: &SignalSpec) -> Result<SignalStudy> {
     panel.validate(spec.bandwidth)?;
     summarize_signal(
@@ -454,11 +515,12 @@ pub(crate) fn summarize_signal(
     })
 }
 
-/// Cross-sectional regression inference settings.
+/// Lag cutoff and confidence level for the time series of cross-sectional coefficients.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FamaMacBethSpec {
-    /// Maximum lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.
+    /// Maximum Bartlett lag for direct regression inference in decision periods. Use at least
+    /// the holding horizon minus one, even when some cross sections fail.
     pub bandwidth: usize,
     /// Two-sided pointwise confidence level in (0, 1), default 0.95.
     #[serde(default = "default_level")]
@@ -469,7 +531,7 @@ pub struct FamaMacBethSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FamaMacBethDate {
-    /// Historical decision period.
+    /// Decision period used as the HAC time index, before the entry delay.
     pub period: i32,
     /// Number of entities in the decision universe.
     pub eligible: usize,
@@ -477,7 +539,8 @@ pub struct FamaMacBethDate {
     pub matched: usize,
     /// Intercept followed by slopes in panel order, absent for unsupported fits.
     pub coefficients: Option<Vec<f64>>,
-    /// Reason this date was excluded from cross-date inference.
+    /// Reason a cross section could not be estimated, such as rank deficiency or too few
+    /// complete observations. Absent on successful dates.
     pub unavailable: Option<String>,
 }
 
@@ -500,13 +563,14 @@ pub struct FamaMacBethDelay {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FamaMacBethFit {
-    /// Bandwidth and interval coverage.
+    /// Calendar lag cutoff and pointwise confidence level applied to each coefficient mean.
     pub spec: FamaMacBethSpec,
     /// Labels for coefficients and both covariance axes. Intercept first.
     pub names: Vec<String>,
     /// Number of periods held after each delay.
     pub horizon: usize,
-    /// Results sorted by entry delay.
+    /// One result per delay present in the panel, sorted by waiting time. Delays are never
+    /// pooled for estimation.
     pub delays: Vec<FamaMacBethDelay>,
 }
 
@@ -581,14 +645,55 @@ fn premia_delay(
 ///
 /// # Arguments
 ///
-/// * `panel` - Output of [`crate::forward_returns()`] or prepared rows with decimal holding
-///   returns and decision-time predictors. Supply each entity once per period and delay.
-/// * `spec` - Bartlett lag choice and confidence level for normal intervals.
+/// * `panel` - A [`crate::ForwardReturns`] panel from [`crate::forward_returns()`] or
+///   matching decision rows with a unique entity, period and delay key. Put all
+///   decision-time predictors in `panel.names` order, excluding the intercept. Each
+///   regression uses only entities with complete predictors and a realized simple decimal
+///   holding return.
+/// * `spec` - [`crate::FamaMacBethSpec`] controls inference on the mean coefficients at each
+///   entry delay. Supply a maximum Bartlett lag of at least `panel.horizon - 1` decision
+///   periods and a two-sided coverage fraction for pointwise normal intervals.
+///
+/// # Returns
+///
+/// Intercept and slope series by delay, mean estimates and their joint covariance.
+/// Unsupported cross sections remain in the history with a reason. A short series may have
+/// estimates without inference. See [`crate::forward_returns()`] for an example using the
+/// same panel for sorts and regressions.
 ///
 /// # Errors
 ///
 /// Rejects malformed panels, invalid confidence, insufficient overlap
 /// bandwidth, excessive workspace or work, and unresolved numerical fits.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{FamaMacBethSpec, ForwardReturns, ForwardRow, fama_macbeth};
+///
+/// let panel = ForwardReturns {
+///     names: vec!["size".into()], horizon: 2, exclusions: vec![],
+///     rows: [("A", 1., 0.02), ("B", 2., 0.01), ("C", 4., -0.03)]
+///         .into_iter().map(|(id, size, ret)| ForwardRow {
+///             entity: id.into(), period: 5, delay: 1, values: vec![Some(size)],
+///             outcome: Some(ret), unavailable: None,
+///         }).collect(),
+/// };
+/// let fit = fama_macbeth(&panel, &FamaMacBethSpec { bandwidth: 1, level: 0.95 })?;
+/// assert_eq!(fit.delays[0].coefficients.len(), 2); // Intercept, then size.
+/// assert_eq!(fit.delays[0].coefficients[1].n_dates, 1);
+/// assert!(fit.delays[0].covariance.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Fama and MacBeth (1973). [Risk, Return, and Equilibrium: Empirical
+///   Tests](https://doi.org/10.1086/260061). Cross-sectional estimation followed by equal
+///   weighting across dates.
+/// * Newey and West (1987). [A Simple, Positive Semi-Definite, Heteroskedasticity and
+///   Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). The date
+///   averages here use calendar-lag Bartlett covariance.
 pub fn fama_macbeth(panel: &ForwardReturns, spec: &FamaMacBethSpec) -> Result<FamaMacBethFit> {
     panel.validate(spec.bandwidth)?;
     summarize_premia(

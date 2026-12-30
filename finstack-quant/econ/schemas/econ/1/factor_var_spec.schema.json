@@ -5,7 +5,7 @@
       "description": "Common input panel for low-rank measurements.",
       "properties": {
         "names": {
-          "description": "Distinct, nonempty panel identifiers.",
+          "description": "Distinct nonblank series identifiers in measurement column order.",
           "items": {
             "type": "string"
           },
@@ -52,7 +52,7 @@
               "additionalProperties": false,
               "properties": {
                 "burn": {
-                  "description": "Initial discarded sweeps.",
+                  "description": "Number of initial Gibbs sweeps discarded before retaining consecutive draws.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -64,7 +64,7 @@
                   "type": "integer"
                 },
                 "seed": {
-                  "description": "PCG stream seed.",
+                  "description": "PCG seed for reproducing the posterior sampling stream.",
                   "format": "uint32",
                   "minimum": 0,
                   "type": "integer"
@@ -97,7 +97,7 @@
               "additionalProperties": false,
               "properties": {
                 "iterations": {
-                  "description": "Maximum alternating sweeps per probability.",
+                  "description": "Positive limit on alternating sweeps for each quantile regression.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -137,7 +137,7 @@
               "additionalProperties": false,
               "properties": {
                 "iterations": {
-                  "description": "Maximum mean-field sweeps per probability.",
+                  "description": "Positive limit on mean-field updates for each probability.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -308,14 +308,14 @@
       "type": "integer"
     },
     "lags": {
-      "description": "Positive transition lag count.",
+      "description": "Positive count of equally spaced lags included for every transition variable.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "method": {
       "$ref": "#/$defs/FactorVarMethod",
-      "description": "Estimator and options."
+      "description": "Measurement estimator, including its prior or probability grid where applicable."
     },
     "observed": {
       "description": "Aligned rows of observed transition variables, oldest first.",

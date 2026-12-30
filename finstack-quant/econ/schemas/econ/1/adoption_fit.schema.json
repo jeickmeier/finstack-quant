@@ -42,17 +42,17 @@
           "type": "boolean"
         },
         "horizon": {
-          "description": "Signed target offset.",
+          "description": "Target period minus `origin` in calendar steps.",
           "format": "int32",
           "type": "integer"
         },
         "origin": {
-          "description": "Calendar period of the transition.",
+          "description": "Calendar period of the focal onset or exit.",
           "format": "int32",
           "type": "integer"
         },
         "propensity": {
-          "description": "Fixed or fitted entry probabilities in switch-row then control-row order.",
+          "description": "Entry probabilities in switch-row then control-row order, absent\nwithout a fixed or fitted propensity adjustment for this cell.",
           "items": {
             "format": "double",
             "type": "number"
@@ -120,7 +120,7 @@
               "type": "null"
             }
           ],
-          "description": "Normal pointwise interval in outcome units."
+          "description": "Normal interval at `panel.level` in outcome units, absent without a standard error."
         },
         "relative": {
           "anyOf": [
@@ -131,7 +131,7 @@
               "type": "null"
             }
           ],
-          "description": "Conservative interval allowing the requested relative trend deviations."
+          "description": "Post-treatment bound for relative deviations, absent for leads or without sensitivity analysis."
         },
         "simultaneous": {
           "anyOf": [
@@ -142,7 +142,7 @@
               "type": "null"
             }
           ],
-          "description": "Common multiplier maximum-statistic band in outcome units."
+          "description": "Multiplier band in outcome units, absent without a common critical\nvalue or a strictly positive standard error."
         },
         "smooth": {
           "anyOf": [
@@ -153,10 +153,10 @@
               "type": "null"
             }
           ],
-          "description": "Conservative interval allowing the requested changes of slope."
+          "description": "Post-treatment bound for slope changes, absent for leads or without sensitivity analysis."
         },
         "std_error": {
-          "description": "Unit-clustered standard error, absent with inadequate independent support.",
+          "description": "Unit-clustered standard error, absent with inadequate independent support.\nFor paths aggregated from comparison cells, each contributing cell\nneeds at least two switchers and two controls.",
           "format": "double",
           "type": [
             "number",
@@ -164,13 +164,13 @@
           ]
         },
         "switches": {
-          "description": "Retained transitions at this horizon.",
+          "description": "Number of retained transitions, zero without a fitted effect.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "unavailable": {
-          "description": "Reason the estimate or its uncertainty was withheld.",
+          "description": "Reason the contrast or its cluster standard error was withheld.\nAbsent when both are available, even if no simultaneous band was requested.",
           "type": [
             "string",
             "null"
@@ -185,7 +185,7 @@
       "type": "object"
     },
     "AdoptionMethod": {
-      "description": "Construction of the treatment contrast.",
+      "description": "Construction of the treatment contrast.\n\nUse `GroupTime` for explicit cohort comparisons and `SunAbraham` for\ninteractions relative to never-treated units. `DynamicTwfe` fits one\ncoefficient per event time across cohorts. `Imputation` instead learns\nthe untreated outcome model on unexposed rows. Only `Switching` and\n`LpDid` can accommodate reversals, subject to the projection rule.",
       "oneOf": [
         {
           "const": "group_time",
@@ -224,12 +224,12 @@
       "description": "Two-sided interval in outcome units per unit of shock.",
       "properties": {
         "lower": {
-          "description": "Lower bound.",
+          "description": "Lower confidence limit at the requested fractional coverage.",
           "format": "double",
           "type": "number"
         },
         "upper": {
-          "description": "Upper bound.",
+          "description": "Upper confidence limit at the same coverage as the lower limit.",
           "format": "double",
           "type": "number"
         }
@@ -311,7 +311,7 @@
       "type": "array"
     },
     "covariance": {
-      "description": "Entity-clustered influence covariance for estimable events, in squared units.",
+      "description": "Entity-clustered covariance for `supported` only, in squared outcome units.",
       "items": {
         "items": {
           "format": "double",
@@ -338,10 +338,10 @@
     },
     "method": {
       "$ref": "#/$defs/AdoptionMethod",
-      "description": "Estimator used for this path."
+      "description": "Estimator defining the comparison population for this path."
     },
     "pooled": {
-      "description": "Equal-horizon average over estimable post-entry events.",
+      "description": "Equal-weight mean of all available effects at offsets ≥ 0, including\neffects without inference. Absent when no such point estimates exist.",
       "format": "double",
       "type": [
         "number",
@@ -349,7 +349,7 @@
       ]
     },
     "pooled_std_error": {
-      "description": "Standard error of the equal-horizon average, accounting for dependence.",
+      "description": "Standard error accounting for cross-horizon dependence, absent when\nthe mean is absent or any contributing effect lacks inference.",
       "format": "double",
       "type": [
         "number",
@@ -357,7 +357,7 @@
       ]
     },
     "pretrend": {
-      "description": "Wald chi-square statistic for zero supported pre-treatment effects.",
+      "description": "Wald chi-square statistic testing whether all supported lead effects\nare zero. Absent without supported leads or with singular lead covariance.",
       "format": "double",
       "type": [
         "number",
@@ -379,7 +379,7 @@
       ]
     },
     "supported": {
-      "description": "Signed event times indexing both axes of the joint covariance.",
+      "description": "Signed event times with cluster inference in covariance row and column order.",
       "items": {
         "format": "int32",
         "type": "integer"

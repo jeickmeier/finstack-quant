@@ -1,7 +1,7 @@
 {
   "$defs": {
     "IdentificationMethod": {
-      "description": "Identification strategy for the reduced-form covariance.",
+      "description": "Identification strategy for the reduced-form covariance.\n\nCholesky and LongRun use the supplied ordering. Rotations explore a\nset of admissible factors. Proxy and share criteria identify only one\ndirection, so avoid assigning economic names to their completion columns.\n\n# References\n\n- Blanchard and Quah (1988), [The Dynamic Effects of Aggregate Demand and Supply Disturbances](https://doi.org/10.3386/w2737),\n  for exclusion restrictions on cumulative responses.\n- Uhlig (2005), [What are the effects of monetary policy on output? Results from an agnostic identification procedure](https://doi.org/10.1016/j.jmoneco.2004.05.007),\n  for sign penalties. Here the penalty ranks a finite candidate set.",
       "oneOf": [
         {
           "const": "cholesky",
@@ -92,7 +92,7 @@
               "additionalProperties": false,
               "properties": {
                 "budget": {
-                  "description": "Maximum number of candidate draws. Exhaustion returns a validation error.",
+                  "description": "Proposal cap, at least `draws`. Exhausting it before filling the requested\nnumber of admissible rotations returns a validation error.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -111,13 +111,13 @@
                   "type": "array"
                 },
                 "seed": {
-                  "description": "PCG64 stream-zero seed.",
+                  "description": "PCG64 stream-zero seed for reproducible candidate rotations.",
                   "format": "uint32",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "uhlig": {
-                  "description": "Treat signs as soft Uhlig penalties and rank candidates across the full budget.\nOther constraints remain hard. False enforces strict signs and stops once filled.",
+                  "description": "Treat response signs as soft Uhlig penalties and rank the entire budget.\nTrue requires at least one response sign restriction.\nOther constraints remain hard. False enforces strict signs and stops once filled.",
                   "type": "boolean"
                 }
               },
@@ -144,7 +144,7 @@
               "additionalProperties": false,
               "properties": {
                 "instrument": {
-                  "description": "Finite scalar instrument per innovation date, in the same order.",
+                  "description": "One finite proxy per innovation date for at least three dates. The proxy\nmust vary and have nonzero sample covariance with the target innovation.",
                   "items": {
                     "format": "double",
                     "type": "number"
@@ -157,7 +157,7 @@
                   "type": "number"
                 },
                 "target": {
-                  "description": "Series whose impact normalizes the proxy and also the identified shock column.",
+                  "description": "Zero-based target response for normalization, also the identified shock column.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -184,7 +184,7 @@
               "additionalProperties": false,
               "properties": {
                 "end": {
-                  "description": "Last forecast horizon, no greater than the specification horizon.",
+                  "description": "Last included forecast step, at least `start` and no greater than the model horizon.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -196,13 +196,13 @@
                   "type": "integer"
                 },
                 "target": {
-                  "description": "Series and identified structural column.",
+                  "description": "Zero-based target series index, also the identified structural column.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "zero_impact": {
-                  "description": "Impose a zero impact on the target before maximizing.",
+                  "description": "Impose a zero impact on the target before maximizing. True requires at least two series.",
                   "type": "boolean"
                 }
               },
@@ -239,18 +239,18 @@
                   "type": "number"
                 },
                 "target": {
-                  "description": "Series and identified structural column.",
+                  "description": "Zero-based target series index, also the identified structural column.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "upper": {
-                  "description": "Inclusive upper frequency in radians per observation, at most pi.",
+                  "description": "Inclusive upper frequency in radians per observation, above `lower` and at most π.",
                   "format": "double",
                   "type": "number"
                 },
                 "zero_impact": {
-                  "description": "Impose a zero impact on the target before maximizing.",
+                  "description": "Impose a zero impact on the target before maximizing. True requires at least two series.",
                   "type": "boolean"
                 }
               },
@@ -273,10 +273,10 @@
     },
     "ShockHistory": {
       "additionalProperties": false,
-      "description": "Chronological inputs to the historical decomposition of a specified VAR.",
+      "description": "Chronological inputs to the historical decomposition of a specified VAR.\n\nSupply one initial lag window and then complete dated innovations.\nThe dates belong only to the innovations. Omit deterministic increments\nwhen the equation intercept is the only deterministic term.",
       "properties": {
         "deterministic": {
-          "description": "Optional date-by-series deterministic increments added alongside the intercept.",
+          "description": "Flat increments in series units, one per innovation cell in the same order.\nAdded alongside the intercept. Omit for no extra deterministic inputs.",
           "items": {
             "format": "double",
             "type": "number"
@@ -319,7 +319,7 @@
       "type": "object"
     },
     "ShockInference": {
-      "description": "Pointwise sampling intervals for structural shocks in an estimated system.",
+      "description": "Pointwise sampling intervals for structural shocks in an estimated system.\n\nUse Theoretical for local Gaussian uncertainty in a stable recursive\nmodel. Bootstrap repeats the identification step, so restrictions must\nremain meaningful on simulated histories. A fixed supplied impact\ncannot identify bootstrap refits.\n\n# References\n\nKilian (1998), [Small-Sample Confidence Intervals for Impulse Response Functions](https://doi.org/10.1162/003465398557465),\nmotivates the optional residual pilot for bias correction.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -359,7 +359,7 @@
                   "type": "integer"
                 },
                 "kilian": {
-                  "description": "Optional residual pilot count for Kilian bias adjustment before resampling.",
+                  "description": "Residual pilot draw count for Kilian bias adjustment. Omit to skip correction.",
                   "format": "uint",
                   "minimum": 0,
                   "type": [
@@ -400,11 +400,11 @@
       ]
     },
     "ShockResampling": {
-      "description": "Resample full, centered innovation vectors across dates.",
+      "description": "Resample full, centered innovation vectors across dates.\n\nChoose Iid for exchangeable dates, Block to preserve within-window\nserial dependence or Wild to preserve date-specific shock magnitudes.\nDrawing all series together retains contemporaneous dependence.",
       "oneOf": [
         {
           "const": "iid",
-          "description": "Independent dates sampled with replacement.",
+          "description": "Draw complete innovation vectors independently with replacement across dates.",
           "type": "string"
         },
         {
@@ -440,7 +440,7 @@
       ]
     },
     "ShockRestriction": {
-      "description": "Conditions on structural paths with zero-based shock, series and horizon indices.",
+      "description": "Conditions on structural paths with zero-based shock, series and horizon indices.\n\nCombine conditions on one rotation. Narrative and contribution conditions\nrequire innovations. Dated contributions include propagation of earlier\ninnovations, even when the date is beyond the requested response horizon.\n\n# References\n\nAntolín-Díaz and Rubio-Ramírez (2018), [Narrative Sign Restrictions for SVARs](https://doi.org/10.1257/aer.20161852),\nmotivate conditioning on historical innovations and their contributions.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -460,13 +460,13 @@
                   "type": "boolean"
                 },
                 "response": {
-                  "description": "Row of the response matrix.",
+                  "description": "Zero-based series row in the response matrix.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -500,13 +500,13 @@
                   "type": "integer"
                 },
                 "response": {
-                  "description": "Row of the response matrix.",
+                  "description": "Zero-based series row in the response matrix.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -533,13 +533,13 @@
               "additionalProperties": false,
               "properties": {
                 "response": {
-                  "description": "Row of the long-run multiplier.",
+                  "description": "Zero-based series row of the stable long-run multiplier.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -565,7 +565,7 @@
               "additionalProperties": false,
               "properties": {
                 "horizon": {
-                  "description": "Lag from the impulse.",
+                  "description": "Response lag in observation periods, zero for impact.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -576,13 +576,13 @@
                   "type": "number"
                 },
                 "response": {
-                  "description": "Response row.",
+                  "description": "Zero-based index of the affected series.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -622,30 +622,30 @@
                   "type": "integer"
                 },
                 "horizon": {
-                  "description": "Common response lag.",
+                  "description": "Common numerator and denominator lag, zero for impact.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "lower": {
-                  "description": "Inclusive lower ratio.",
+                  "description": "Inclusive lower bound on the signed response ratio.",
                   "format": "double",
                   "type": "number"
                 },
                 "response": {
-                  "description": "Numerator response row.",
+                  "description": "Zero-based series row supplying the ratio numerator.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "upper": {
-                  "description": "Inclusive upper ratio.",
+                  "description": "Inclusive upper bound on the signed response ratio.",
                   "format": "double",
                   "type": "number"
                 }
@@ -683,7 +683,7 @@
                   "type": "boolean"
                 },
                 "shock": {
-                  "description": "Structural innovation column.",
+                  "description": "Zero-based structural innovation column at the requested date.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -726,13 +726,13 @@
                   ]
                 },
                 "response": {
-                  "description": "Affected series.",
+                  "description": "Zero-based index of the series receiving the contribution.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "shock": {
-                  "description": "Structural column.",
+                  "description": "Zero-based column of the structural impact factor.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -756,7 +756,7 @@
     },
     "ShockScale": {
       "additionalProperties": false,
-      "description": "Impact normalization applied to an entire structural impulse path.",
+      "description": "Impact normalization applied to an entire structural impulse path.\n\nA negative target can reverse the impulse direction. A zero or numerically\nunresolved impact cannot be used for normalization. This affects the\nreported structural path and leaves forecast variance shares unchanged.",
       "properties": {
         "response": {
           "description": "Zero-based series measuring that shock at impact.",
@@ -784,7 +784,7 @@
       "type": "object"
     },
     "ShockSource": {
-      "description": "Reduced-form VAR to identify and propagate.",
+      "description": "Reduced-form VAR to identify and propagate.\n\nUse Estimated when the starting data are levels or sampling intervals\nare needed. Fixed accepts externally estimated coefficients, including\na model for which no historical residuals are available.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -794,7 +794,7 @@
               "additionalProperties": false,
               "properties": {
                 "periods": {
-                  "description": "Consecutive integer ordinals for all rows, defaulting to zero-based positions.",
+                  "description": "Consecutive integer ordinals for all rows, including the initial p lags.\nOmit for zero-based positions, making p the first innovation date.",
                   "items": {
                     "format": "int32",
                     "type": "integer"
@@ -875,7 +875,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -888,7 +888,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -969,7 +969,7 @@
   "properties": {
     "bands": {
       "default": [],
-      "description": "Angular frequency ranges in radians per period, each inside [0, π].",
+      "description": "Angular frequency bands as `[lower, upper]` in radians per period, each strictly\nincreasing within [0, π]. Empty skips frequency decomposition.",
       "items": {
         "items": {
           "format": "double",
@@ -988,7 +988,7 @@
     },
     "events": {
       "default": [],
-      "description": "Innovation dates for which to isolate individual event contributions.",
+      "description": "Distinct innovation dates to isolate, in output order. Empty skips event paths.",
       "items": {
         "format": "int32",
         "type": "integer"

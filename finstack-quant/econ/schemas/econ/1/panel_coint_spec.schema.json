@@ -25,7 +25,7 @@
       "description": "Circular moving-block bootstrap of innovations under the null.",
       "properties": {
         "block_length": {
-          "description": "Number of consecutive differences per draw block, shorter than the differenced sample.",
+          "description": "Positive number of consecutive innovations per circular block, less than the number of\nlevel differences. Blocks wrap around the end of the sample.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -37,7 +37,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "PCG64 stream-zero seed.",
+          "description": "Seed used with PCG64 stream zero to reproduce circular block starting indices.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -52,10 +52,10 @@
     },
     "CointData": {
       "additionalProperties": false,
-      "description": "One complete, regular time series of aligned levels.",
+      "description": "A complete panel of integrated levels for one unit on a regular time grid.\nSupply at least one regressor and more than `k + 2` dates for `k` regressors.\nLag, lead and trend terms may require additional rows.",
       "properties": {
         "x": {
-          "description": "Finite integrated regressor rows, excluding deterministic terms.",
+          "description": "One finite row per response level, with integrated regressors in a fixed column order.\nDeterministic terms are added by the estimator.",
           "items": {
             "items": {
               "format": "double",
@@ -338,7 +338,7 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "HAC window in periods. Set zero when unused by Fisher–Johansen.",
+      "description": "HAC bandwidth in periods, smaller than the number of first differences per unit.\nFisher–Johansen requires zero.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -356,10 +356,10 @@
     },
     "kernel": {
       "$ref": "#/$defs/HacKernel",
-      "description": "Kernel for serial covariance corrections."
+      "description": "Lag weighting for within-unit long-run covariance corrections where required by the\nchosen estimator or test."
     },
     "lags": {
-      "description": "Lagged changes in ADF, ECM, DOLS or Johansen. Levels VAR order is lags plus one.",
+      "description": "Number of lagged changes in ADF, ECM, DOLS or Johansen. The levels VAR order is `lags +\n1`. Use zero for FMOLS and CCR.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -379,7 +379,7 @@
       "description": "Within-unit deterministic terms. Kao requires a constant."
     },
     "units": {
-      "description": "Two or more aligned units with the same ordered integrated regressors.",
+      "description": "Two or more [`crate::CointData`] histories with equal row counts, identical dates and\nthe same ordered regressor columns. Input order determines the rows of unit diagnostics.",
       "items": {
         "$ref": "#/$defs/CointData"
       },

@@ -1,5 +1,9 @@
 //! Gaussian regression EM starts followed by exact stationary-initialized likelihood.
 //! State means and the predictors are standardized on the training prefix only.
+//!
+//! The final likelihood uses all state histories required by the centered
+//! autoregression. Resolve label ambiguity on the training sample before
+//! publishing equations in observation units.
 
 use super::{
     filter::{Data, Smooth},

@@ -1,4 +1,8 @@
 //! Orthogonal reduction and transmission-zero computation for rectangular systems.
+//!
+//! Selection preserves the requested measurement order. Reduction removes redundant
+//! state coordinates while keeping structural innovations in policy order.
+
 use super::super::dynamics::{Linear, flat, policy_covariance};
 use crate::RecoverySpec;
 use finstack_quant_core::{Error, Result};
@@ -79,6 +83,21 @@ pub(super) struct System {
 }
 
 impl System {
+    /// Restrict a policy to measured rows and remove redundant state coordinates.
+    ///
+    /// # Arguments
+    ///
+    /// * `linear` - Solved policy in original variable order.
+    /// * `spec` - Validated measurement definitions and optional diagonal noise.
+    /// * `indices` - Positions within the observable list in desired output order.
+    ///
+    /// # Returns
+    ///
+    /// A reduced system preserving observable and structural shock order.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unknown variables and unstable numerical rank reductions.
     pub fn select(linear: &Linear, spec: &RecoverySpec, indices: &[usize]) -> Result<Self> {
         let mut h = Matrix::zeros(indices.len(), linear.a.nrows());
         let mut noise = Matrix::zeros(indices.len(), indices.len());
@@ -115,6 +134,15 @@ impl System {
         })
     }
 
+    /// Compute stationary uncertainty in reduced state coordinates.
+    ///
+    /// # Returns
+    ///
+    /// The state covariance, empty for a system with only direct effects.
+    ///
+    /// # Errors
+    ///
+    /// Propagates covariance validation and stationary Lyapunov solve failures.
     pub fn covariance(&self) -> Result<Matrix> {
         let n = self.a.nrows();
         if n == 0 {
@@ -127,8 +155,22 @@ impl System {
         ))
     }
 
-    // Eliminate u from Cx+Du=0. With tall D the residual constraint
-    // (I-DD+)Cx=0 must hold at every date, not just on impact.
+    /// Eliminate the input from `Cx + Du = 0`. With tall D the residual
+    /// constraint `(I − DD⁺)Cx = 0` must hold at every date.
+    ///
+    /// # Arguments
+    ///
+    /// * `c` - Measurement loading on the preceding reduced state.
+    /// * `d` - Direct innovation impact with matching measurement rows.
+    ///
+    /// # Returns
+    ///
+    /// Impact rank and ascending zero moduli. A missing list denotes deficient
+    /// column rank, while an empty list denotes no finite zeros.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unresolved matrix decompositions and nonfinite zero moduli.
     pub fn zeros_for(&self, c: &Matrix, d: &Matrix) -> Result<(usize, Option<Vec<f64>>)> {
         let (rank, left) = inverse(d)?;
         if rank < d.ncols() {
@@ -164,6 +206,15 @@ impl System {
         Ok((rank, Some(values)))
     }
 
+    /// Propagate each structural innovation through the measurement equation.
+    ///
+    /// # Arguments
+    ///
+    /// * `h` - Positive number of dates including impact.
+    ///
+    /// # Returns
+    ///
+    /// Exact response blocks flattened by date, measurement and structural shock.
     pub fn responses(&self, h: usize) -> Vec<f64> {
         let mut out = flat(&self.d);
         let mut g = self.b.clone();

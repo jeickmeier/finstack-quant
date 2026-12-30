@@ -58,9 +58,9 @@ pub enum PanelRootNull {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelRootTail {
-    /// Small statistics favor the alternative.
+    /// Reject for raw statistics strictly below the empirical cutoff.
     Lower,
-    /// Large statistics favor the alternative.
+    /// Reject for raw statistics strictly above the empirical cutoff.
     Upper,
 }
 
@@ -68,7 +68,7 @@ pub enum PanelRootTail {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelRootReference {
-    /// Independent standard Gaussian stationary levels.
+    /// Independent standard Gaussian stationary levels for the Hadri null.
     IndependentLevels,
     /// Independent standard Gaussian increments from zero initial levels.
     IndependentWalks,
@@ -77,6 +77,11 @@ pub enum PanelRootReference {
 }
 
 /// Balanced panel and explicit settings for a fixed-order specification test.
+///
+/// Use at least two varying units and four consecutive dates. For T dates
+/// and p lags, CIPS needs `T − 1 − p > d + 3 + 2p` to leave positive residual
+/// degrees of freedom, where d is one for a constant and two with a trend.
+/// Other regressions must also have more effective dates than fitted terms.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelRootSpec {
@@ -86,15 +91,17 @@ pub struct PanelRootSpec {
     pub periods: Vec<i32>,
     /// Finite levels by unit then period, in comparable units for averages or factor extraction.
     pub levels: Vec<Vec<f64>>,
-    /// Statistic to compute and calibrate.
+    /// Statistic determining the null, rejection direction and simulation law.
     pub method: PanelRootMethod,
     /// Individual intercepts, intercepts with trends, or no deterministic terms.
     /// Hadri and CIPS require intercepts. Factor tests require intercepts without trend.
     pub regression: AdfRegression,
     /// Fixed lagged differences. For Hadri and Moon–Perron this is instead the
-    /// maximum Bartlett lag. No data-dependent lag search is performed.
+    /// maximum Bartlett lag. Require `lags < T` for T dates. Moon–Perron
+    /// requires `lags < T − 1`, the transition count. No lag search is performed.
     pub lags: usize,
-    /// Positive retained loading rank for Moon–Perron and PANIC, zero otherwise.
+    /// For Moon–Perron and PANIC use positive rank strictly below `min(N, T − 1)`
+    /// for N units and T dates. All other tests require zero.
     pub factors: usize,
     /// Number of null panels simulated, at least 19 for a 5% rank cutoff.
     pub replications: usize,
@@ -108,7 +115,7 @@ pub struct PanelRootSpec {
 pub struct PanelRootCalibration {
     /// Gaussian innovation model used for the simulated statistics.
     pub reference: PanelRootReference,
-    /// Original PCG64 seed.
+    /// PCG64 seed used to reproduce this reference sample on stream zero.
     pub seed: u32,
     /// Number of simulated statistics, without discarding failed draws.
     pub replications: usize,
@@ -130,7 +137,7 @@ pub struct PanelRootCalibration {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelRootFit {
-    /// Statistic family and deterministic transformation.
+    /// Statistic family calibrated against the reported null.
     pub method: PanelRootMethod,
     /// Stationarity, unit roots in levels, or idiosyncratic unit roots.
     pub null: PanelRootNull,
@@ -142,7 +149,7 @@ pub struct PanelRootFit {
     pub lags: usize,
     /// Number of retained factors, zero for tests without explicit factor extraction.
     pub factors: usize,
-    /// Unit labels in input order.
+    /// Input unit labels indexing unit statistics and loading rows when available.
     pub names: Vec<String>,
     /// Effective dates in each unit after differences, lags and any forward transformation.
     pub periods: Vec<i32>,
@@ -162,7 +169,7 @@ pub struct PanelRootFit {
     /// ADF tests of recumulated common scores for PANIC only. These use an intercept
     /// and univariate MacKinnon reference laws, conditional on the estimated axes.
     pub factor_tests: Vec<AdfTest>,
-    /// Companion Moon–Perron t-a statistic. Inference applies to t-b.
+    /// Companion t-a statistic for Moon–Perron only. Inference applies to t-b.
     pub moon_perron_ta: Option<f64>,
     /// Null simulation law, rank cutoff and reproducibility metadata.
     pub calibration: PanelRootCalibration,
@@ -357,15 +364,72 @@ fn calibrate(
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete unit-by-date levels, consecutive date ordinals, method,
-///   deterministic terms, fixed lag or bandwidth, factor rank, and simulation
-///   seed and count. Use common measurement units for cross-sectional summaries.
+/// * `spec` - [`crate::PanelRootSpec`] contains at least two varying series measured
+///   on four or more consecutive dates. Supply one row of finite levels per
+///   series, in comparable units for averages and factor extraction. Match
+///   deterministic terms, fixed lag or bandwidth and factor rank to the chosen
+///   test. Supply the simulation seed and at least 19 replications to resolve a
+///   5% tail.
+///
+/// # Returns
+///
+/// A raw statistic, effective dates and a plus-one simulated probability in
+/// the reported tail. Compare the raw statistic to
+/// `calibration.critical_5pct`. At the simulation floor, more replications are
+/// needed to resolve smaller probabilities. Factor and per-unit diagnostics
+/// depend on the chosen method.
 ///
 /// # Errors
 ///
-/// Rejects gaps, unbalanced or nonfinite samples, unsupported deterministic
+/// Rejects gaps, constant units, unbalanced or nonfinite samples, unsupported deterministic
 /// terms, excessive work, unidentified ranks and insufficient regression
 /// support. Failed simulations abort the test.
+///
+/// # References
+///
+/// - Levin, Lin and Chu (2002). [Unit root tests in panel data: asymptotic and
+///   finite-sample properties](https://doi.org/10.1016/S0304-4076(01)00098-7).
+///   The pooled t statistic here uses simulated null centering and scaling.
+/// - Im, Pesaran and Shin (2003). [Testing for unit roots in heterogeneous
+///   panels](https://doi.org/10.1016/S0304-4076(03)00092-7). IPS averages
+///   the unit statistics before simulation calibration.
+/// - Breitung (2000). [The local power of some unit root tests for panel
+///   data](https://doi.org/10.1016/S0731-9053(00)15006-6). The trend case
+///   uses forward orthogonal deviations.
+/// - Maddala and Wu (1999). [A Comparative Study of Unit Root Tests with Panel
+///   Data and a New Simple Test](https://doi.org/10.1111/1468-0084.0610s1631).
+///   The Fisher combination uses individual MacKinnon probabilities.
+/// - Hadri (2000). [Testing for stationarity in heterogeneous panel
+///   data](https://doi.org/10.1111/1368-423X.00043). The null reverses the
+///   usual unit-root hypothesis.
+/// - Pesaran (2007). [A simple panel unit root test in the presence of
+///   cross-section dependence](https://doi.org/10.1002/jae.951). The CIPS option
+///   averages untruncated statistics.
+/// - Moon and Perron (2004). [Testing for a unit root in panels with dynamic
+///   factors](https://doi.org/10.1016/j.jeconom.2003.10.020). The Model B
+///   implementation calibrates t-b.
+/// - Bai and Ng (2004). [A PANIC Attack on Unit Roots and
+///   Cointegration](https://doi.org/10.1111/j.1468-0262.2004.00528.x). The PANIC
+///   option separates common and idiosyncratic variation. The Gaussian
+///   calibration here repeats factor extraction.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{AdfRegression, PanelRootMethod, PanelRootNull, PanelRootSpec, panel_roots};
+///
+/// let fit = panel_roots(&PanelRootSpec {
+///     names: vec!["A".into(), "B".into()],
+///     periods: vec![1, 2, 3, 4, 5, 6, 7, 8],
+///     levels: vec![vec![2., 3., 1., 2., 5., 4., 2., 1.],
+///                  vec![3., 4., 2., 1., 2., 3., 5., 2.]],
+///     method: PanelRootMethod::Hadri, regression: AdfRegression::Constant,
+///     lags: 0, factors: 0, replications: 99, seed: 42,
+/// })?;
+/// assert_eq!(fit.null, PanelRootNull::Stationarity);
+/// assert_eq!(fit.unit_statistics.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn panel_roots(spec: &PanelRootSpec) -> Result<PanelRootFit> {
     use PanelRootMethod::*;
     let periods = spec.dates()?;

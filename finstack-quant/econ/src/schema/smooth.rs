@@ -1,4 +1,6 @@
-//! Small examples for nonparametric fits.
+//! Nonparametric smoothing and discontinuity examples. The density request illustrates
+//! repeated observations and an explicit evaluation grid.
+
 use crate::{
     BinscatterSpec, CutoffKernel, DensityBandwidth, DensityJumpSpec, DensityKernel, DensitySpec,
     DiscontinuitySpec, LocalMethod, LocalSmoothSpec, SplinePenalty, SplineSpec,

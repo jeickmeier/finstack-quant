@@ -1,4 +1,7 @@
 //! Dated scalar releases and the values visible at an information cutoff.
+//!
+//! The ordinal limits reference periods independently of publication days.
+//! Within each selected row, values, IDs and publication days share a column axis.
 
 use crate::{check_names, check_workspace};
 use finstack_quant_core::{Error, Result};
@@ -16,7 +19,7 @@ pub struct Release {
     pub entity: String,
     /// Series name. Keep one unit and accounting basis per name.
     pub name: String,
-    /// Fiscal quarter being measured.
+    /// Fiscal quarter ordinal, increasing by one per quarter regardless of filing gaps.
     pub period: i32,
     /// Final day covered, in days since 1970-01-01.
     pub period_end: i32,
@@ -32,7 +35,7 @@ pub struct Release {
 pub struct ReleasesAsOfSpec {
     /// Unsorted releases of any entity and series. Every row is validated.
     pub releases: Vec<Release>,
-    /// Entity to select, matched exactly.
+    /// Nonblank entity key matched exactly against each release.
     pub entity: String,
     /// Distinct nonblank series names in output column order.
     pub names: Vec<String>,
@@ -65,8 +68,11 @@ pub struct ReleaseRow {
 ///
 /// # Arguments
 ///
-/// * `spec` - Release archive, exact entity key, ordered series names, inclusive
-///   last quarter ordinal and inclusive cutoff day.
+/// * `spec` - [`crate::ReleasesAsOfSpec`] selects an exact, nonblank entity and
+///   ordered, distinct series names from an unsorted archive. Use `last` to limit
+///   fiscal quarter ordinals and `cutoff` to limit publication days since 1970-01-01,
+///   both inclusive. Supply one unique source ID per version. All rows undergo
+///   validation, including those outside the selection.
 ///
 /// # Returns
 ///
@@ -78,6 +84,12 @@ pub struct ReleaseRow {
 /// blank label, a repeated source ID, a nonfinite value, inconsistent quarter
 /// ends or two releases of one series and quarter on the same day. Also rejects
 /// a request whose table of visible quarters by names exceeds the workspace limit.
+///
+/// # References
+///
+/// Croushore and Stark (2001), [A real-time data set for macroeconomists](https://www.sciencedirect.com/science/article/pii/S0304407601000720),
+/// describe the vintage principle. This selector resolves revisions at the
+/// individual series and quarter level with inclusive day precision.
 ///
 /// # Examples
 ///

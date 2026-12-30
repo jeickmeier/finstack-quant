@@ -1,4 +1,8 @@
 //! One-way wild cluster bootstrap with CR1 studentization.
+//!
+//! Draws index ascending distinct group codes. Replaying the identical multipliers
+//! across all tested values preserves their dependence and makes the discrete inversion
+//! reproducible.
 
 use super::{bootstrap::groups, linear::fit_without_diagnostics};
 use crate::{
@@ -13,6 +17,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Cluster multiplier schedule for the wild bootstrap.
+///
+/// Select `Exact` to enumerate every sign pattern or use a simulated or fixed code
+/// schedule for either of the other two laws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WildWeights {
@@ -25,6 +32,9 @@ pub enum WildWeights {
 }
 
 /// A coefficient test or discrete confidence set for one-way clustered OLS.
+///
+/// Choose exactly one schedule. For enumeration omit the seed and count and leave draws
+/// empty. Otherwise provide either a complete code matrix or a seed and count together.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WildClusterSpec {
@@ -34,18 +44,20 @@ pub struct WildClusterSpec {
     pub intercept: bool,
     /// Signed group identifier per row, with at least two distinct groups.
     pub clusters: Vec<i32>,
-    /// Exact coefficient name to test, including the constant if fitted.
+    /// Exact fitted coefficient label. Use `intercept` to test the fitted constant.
     pub term: String,
     /// Nonempty strictly increasing candidate values in coefficient units.
     pub nulls: Vec<f64>,
-    /// Confidence level strictly between zero and one.
+    /// Two-sided coverage in (0, 1). The confidence set includes grid values whose
+    /// bootstrap p-value exceeds one minus this fraction.
     pub level: f64,
     /// Impose each null in the residual fit (WCR), or reuse OLS residuals (WCU).
     pub restricted: bool,
     /// Enumerate signs, replay supplied codes or sample multipliers with replacement.
     pub weights: WildWeights,
-    /// At least two draws for fixed schedules, one code per ascending cluster ID.
-    /// Leave empty for exact or seeded schedules. Reuse the schedule across all nulls.
+    /// For a fixed schedule, supply at least two rows of codes from
+    /// [`crate::WildWeights`], with one column per distinct cluster in ascending ID
+    /// order. Leave empty for exact or seeded schedules.
     #[serde(default)]
     pub draws: Vec<Vec<i8>>,
     /// Unsigned PCG64 seed for simulated Rademacher or Webb draws. Supply only with replications.
@@ -57,30 +69,33 @@ pub struct WildClusterSpec {
 }
 
 /// Two-sided studentized wild cluster tests in candidate order.
+///
+/// All candidate arrays align with `nulls`. The accepted grid can be disconnected or
+/// empty. Values between grid points have not been tested.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WildClusterTest {
-    /// Tested coefficient label.
+    /// Exact fitted coefficient label, including `intercept` if selected.
     pub term: String,
-    /// Unrestricted OLS coefficient.
+    /// Unrestricted OLS estimate in the tested term's original units.
     pub estimate: f64,
     /// One-way CR1 standard error in coefficient units.
     pub std_error: f64,
-    /// Number of independent groups.
+    /// Number of distinct group codes represented in each multiplier draw.
     pub cluster_count: usize,
     /// Number of equally weighted draws per candidate.
     pub replications: usize,
     /// PCG64 seed for simulated schedules, absent for enumeration or fixed codes.
     pub seed: Option<u32>,
-    /// Multiplier law and enumeration policy.
+    /// Multiplier law used across the complete grid of null hypotheses.
     pub weights: WildWeights,
     /// Whether each pilot imposed the candidate restriction.
     pub restricted: bool,
-    /// Requested coverage fraction.
+    /// Coverage fraction used to invert the two-sided tests.
     pub level: f64,
-    /// Tested values in coefficient units.
+    /// Tested coefficient values in the strictly increasing input order.
     pub nulls: Vec<f64>,
-    /// Observed signed t statistics.
+    /// Signed CR1 t statistic against each corresponding null value.
     pub statistics: Vec<f64>,
     /// Counts of absolute bootstrap statistics at least as extreme, including ties.
     pub exceedances: Vec<usize>,
@@ -195,14 +210,32 @@ fn partial_term(x: &[f64], n: usize, model: &LinearSpec, j: usize) -> Result<Vec
 ///
 /// # Arguments
 ///
-/// * `x` - Finite row-major predictors in slope order, excluding the constant.
-/// * `y` - Finite unweighted outcomes aligned with predictors and cluster codes.
-/// * `spec` - Design, tested coefficient, candidate values, pilot and draw schedule.
+/// * `x` - Full-rank design of finite predictors, flattened by observation with one column
+///   per slope in `spec.names`. Exclude the constant. An intercept-only test takes an empty
+///   slice.
+/// * `y` - Finite unweighted responses, one per predictor row and cluster code. The row
+///   count must exceed the number of fitted terms, including the optional constant.
+/// * `spec` - Configure [`crate::WildClusterSpec`] with at least two distinct clusters, a
+///   fitted term name and a strictly increasing grid of null values in that term’s units.
+///   Choose restricted or unrestricted residuals and one common multiplier schedule. Use
+///   exact signs, fixed codes or a seeded simulation for all nulls.
+///
+/// # Returns
+///
+/// A [`crate::WildClusterTest`] with one statistic, exceedance count, tail fraction and
+/// acceptance flag per candidate value. The accepted values form a discrete confidence
+/// set on the supplied grid.
 ///
 /// # Errors
 ///
 /// Rejects invalid shapes, draws or settings, rank loss, unresolved standard
 /// errors, nonfinite statistics and requests exceeding work or storage limits.
+///
+/// # References
+///
+/// * MacKinnon, Nielsen and Webb (2023), [Cluster-Robust Inference: A Guide to Empirical
+///   Practice](https://pure.au.dk/ws/portalfiles/portal/391370322/1-s2.0-S0304407622000781-main.pdf).
+///   The test inverts CR1-studentized tests on the supplied grid.
 pub fn wild_cluster(x: &[f64], y: &[f64], spec: &WildClusterSpec) -> Result<WildClusterTest> {
     check_level(spec.level)?;
     check_finite(&spec.nulls)?;

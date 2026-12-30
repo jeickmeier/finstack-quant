@@ -13,6 +13,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Null hypothesis and circular block resampling choices for a metric test.
+///
+/// A longer block retains more within-block time dependence. For paired
+/// strategies the same row positions are sampled throughout both paths.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MetricSpec {
@@ -53,9 +56,9 @@ pub struct MetricTest {
     pub lower: f64,
     /// Upper bound of the symmetric confidence interval for the tested quantity.
     pub upper: f64,
-    /// Requested pointwise confidence level.
+    /// Two-sided coverage fraction used to select the absolute-error quantile.
     pub level: f64,
-    /// Number of bootstrap samples evaluated.
+    /// Number of complete bootstrap paths contributing to inference.
     pub replications: usize,
     /// Seed used for the row-index stream.
     pub seed: u32,
@@ -189,21 +192,55 @@ pub(crate) fn confidence_bounds(
 ///
 /// # Arguments
 ///
-/// * `a` - At least two finite, equally spaced observations, oldest first, in
-///   the units the metric expects, for example per-period decimal returns.
-/// * `b` - Optional second strategy aligned to the same dates as `a`. Omit
-///   for a one-sample test. Supplying it tests metric(A) minus metric(B).
-/// * `metric` - Deterministic, synchronous calculation returning one finite
-///   number for each original and resampled series. Apply any cash adjustment
-///   or annualization consistently. Errors stop the test on the first failure.
-/// * `spec` - Null value in the metric's own units, coverage, seed, number
-///   of draws and block length in observation periods.
+/// * `a` - At least two finite, consecutive observations in time order, measured in
+///   the units the callback expects, such as per-period decimal returns. Block
+///   lengths count rows at this frequency.
+/// * `b` - Optional finite observations of a second strategy in the same units and
+///   on exactly the same dates as `a`. Supply it to test the first metric minus the
+///   second with paired draws. Omit it to test the first metric alone.
+/// * `metric` - Deterministic callback mapping each full original or resampled path
+///   to one finite number. Apply any cash adjustment or annualization consistently.
+///   The first callback error aborts inference.
+/// * `spec` - Set the null value in metric units in [`crate::MetricSpec`]. Use
+///   blocks of one through half the sample length, rounded down. The seed controls
+///   paired starts. Choose at least two draws B and a positive two-sided coverage
+///   fraction no greater than `B / (B + 1)`.
+///
+/// # Returns
+///
+/// A [`crate::MetricTest`] in the callback's units. For a paired test the
+/// estimate and symmetric confidence bounds refer to A minus B. For one
+/// series the estimate is A and the second estimate is absent. Failed
+/// callback evaluations abort the entire test.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_core::{Error, math::stats::mean};
+/// use finstack_quant_econ::{MetricSpec, metric_test};
+///
+/// let returns = [0.01, -0.02, 0.03, 0.02, 0.01, -0.01];
+/// let settings = MetricSpec {
+///     seed: 7, block_length: 2, replications: 999, level: 0.95, null_value: 0.,
+/// };
+/// let test = metric_test(&returns, None, |path| {
+///     mean(path)?.ok_or_else(|| Error::Validation("Empty sample".into()))
+/// }, &settings)?;
+/// assert!(test.estimate_b.is_none());
+/// assert_eq!(test.replications, 999);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects mismatched or nonfinite samples, invalid settings, excess work or
 /// memory, undefined metric values, numerically unresolved bootstrap variation
 /// and unrepresentable results. Propagates errors from the metric.
+///
+/// # References
+///
+/// - Politis and Romano (1992),
+///   [A Circular Block-Resampling Procedure for Stationary Data](https://statistics.stanford.edu/technical-reports/circular-block-resampling-procedure-stationary-data).
 pub fn metric_test(
     a: &[f64],
     b: Option<&[f64]>,

@@ -41,7 +41,7 @@
           "type": "string"
         },
         "weights": {
-          "description": "Three positive relative monthly weights for an average, equal when absent.",
+          "description": "Three positive finite relative weights in month order, renormalized\nover visible months. Omit for equal weights or any rule except `Average`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -61,7 +61,7 @@
       "type": "object"
     },
     "FactorAggregation": {
-      "description": "How a series measures the monthly common factors, newest month first.",
+      "description": "How a series measures the monthly common factors, newest month first.\n\nEvery rule except `Monthly` is eligible only in reference months `3q + 2`\nfor fiscal quarter ordinal q. The release can arrive on a later date.\nUse the same rule for all vintages of a series.",
       "oneOf": [
         {
           "const": "monthly",
@@ -75,12 +75,12 @@
         },
         {
           "const": "sum",
-          "description": "Quarterly flow, summing three months.",
+          "description": "Quarterly flow, summing the closing month and the two preceding monthly flows.",
           "type": "string"
         },
         {
           "const": "average",
-          "description": "Quarterly level, averaging three months.",
+          "description": "Quarterly level, equally weighting the closing month and the preceding two levels.",
           "type": "string"
         },
         {
@@ -177,7 +177,7 @@
     },
     "NowcastFactors": {
       "additionalProperties": false,
-      "description": "Factor estimation settings for the quarterly replay's own release archive.",
+      "description": "Factor estimation settings for the quarterly replay's own release archive.\n\nWithin each vintage and training window, each series needs at least\n`factors + 2` visible cells, counting only the latest release per cell.\nEvery quarterly driver also needs `min_history` observations strictly\nbefore the final quarter. See [`crate::nowcast()`] for failure handling.",
       "properties": {
         "factors": {
           "description": "Positive number of factors below the monthly indicator count.",
@@ -186,7 +186,7 @@
           "type": "integer"
         },
         "max_iterations": {
-          "description": "Maximum EM iterations per vintage, including historical refits.",
+          "description": "Positive EM iteration budget for each vintage, including historical refits.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -234,7 +234,7 @@
           "type": "string"
         },
         "period": {
-          "description": "Fiscal quarter being measured.",
+          "description": "Fiscal quarter ordinal, increasing by one per quarter regardless of filing gaps.",
           "format": "int32",
           "type": "integer"
         },
@@ -522,7 +522,7 @@
       "type": "integer"
     },
     "last": {
-      "description": "Last requested fiscal quarter ordinal.",
+      "description": "Inclusive final fiscal quarter ordinal, paired with `period_end`.",
       "format": "int32",
       "type": "integer"
     },
@@ -533,7 +533,7 @@
       "type": "integer"
     },
     "min_history": {
-      "description": "Minimum eligible quarterly outcomes per equation, at least four.",
+      "description": "At least four matched outcomes per bridge equation. With factors this\nminimum applies to each quarterly driver before `last` in the window.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -582,7 +582,7 @@
     },
     "window": {
       "default": null,
-      "description": "Optional fixed training window in fiscal quarters. Omit for an expanding sample.",
+      "description": "Optional lookback in fiscal quarters. For each current or replay slot,\nthe earliest permitted quarter is its last quarter minus this value.\nOmit to use the full history available at the slot cutoff.",
       "format": "uint",
       "minimum": 0,
       "type": [

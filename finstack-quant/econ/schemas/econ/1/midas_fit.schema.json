@@ -13,7 +13,7 @@
           "type": "array"
         },
         "name": {
-          "description": "Driver label from the request.",
+          "description": "Input label associated with these high-frequency lag estimates.",
           "type": "string"
         },
         "parameters": {
@@ -25,7 +25,7 @@
           "type": "array"
         },
         "publication_days": {
-          "description": "Selected publication day by equation or forecast row, then by lag.",
+          "description": "Selected publication days for estimation rows followed by forecast rows,\nwith the anchor first and older lags following in each row.",
           "items": {
             "items": {
               "format": "int32",
@@ -53,7 +53,7 @@
         },
         "weight": {
           "$ref": "#/$defs/MidasWeight",
-          "description": "Fitted family."
+          "description": "Requested restriction defining the order and meaning of `parameters`."
         },
         "weights": {
           "description": "Unit-sum weight vector for nonlinear families, absent otherwise.",
@@ -82,7 +82,7 @@
       "oneOf": [
         {
           "const": "unrestricted",
-          "description": "One unconstrained slope per high-frequency observation.",
+          "description": "One unconstrained slope per lag position, common across target rows.",
           "type": "string"
         },
         {
@@ -243,7 +243,7 @@
       "type": "array"
     },
     "intercept": {
-      "description": "Constant in low-frequency outcome units.",
+      "description": "Fitted intercept in the original low-frequency outcome units.",
       "format": "double",
       "type": "number"
     },
@@ -254,13 +254,13 @@
       "type": "integer"
     },
     "lead": {
-      "description": "First included low-frequency outcome lag.",
+      "description": "First outcome lag in `autoregressive`, echoed even when the vector is empty.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "level": {
-      "description": "Requested pointwise prediction coverage.",
+      "description": "Coverage probability of each individual Gaussian prediction interval.",
       "format": "double",
       "type": "number"
     },
@@ -279,7 +279,7 @@
       "type": "integer"
     },
     "periods": {
-      "description": "Low-frequency estimation period ordinals.",
+      "description": "Low-frequency estimation ordinals in residual order, excluding initial history.",
       "items": {
         "format": "int32",
         "type": "integer"

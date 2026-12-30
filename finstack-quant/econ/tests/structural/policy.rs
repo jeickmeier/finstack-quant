@@ -1,3 +1,5 @@
+//! Policy solution tests cover mixed forward and backward equations and changes in state
+//! order.
 //! Independent generalized Schur and analytic benchmarks in tests/golden/policy.md.
 #[path = "../data/structural_controls.rs"]
 mod controls;

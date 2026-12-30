@@ -1,7 +1,7 @@
 {
   "$defs": {
     "ResistantMethod": {
-      "description": "Resistant regression criterion and initialization.",
+      "description": "Resistant regression criterion and initialization.\n\nHuber and bisquare start from least squares. Fast-S and MM sample elemental subsets,\nso the supplied seed and number of starts affect which local solution is found.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -129,10 +129,10 @@
     },
     "method": {
       "$ref": "#/$defs/ResistantMethod",
-      "description": "Score, scale rule and initialization controls."
+      "description": "Choose the score, residual scale and initialization in\n[`crate::ResistantMethod`]. Fast-S and MM need more than two rows per fitted\nterm."
     },
     "names": {
-      "description": "Unique labels in slope order.",
+      "description": "Unique slope labels in predictor column order, excluding the fitted constant.",
       "items": {
         "type": "string"
       },
@@ -144,7 +144,7 @@
       "type": "number"
     },
     "x": {
-      "description": "Finite row-major slopes, excluding the implicit constant.",
+      "description": "Finite predictors flattened by observation in `names` order, excluding the\nconstant. An intercept-only model takes an empty vector.",
       "items": {
         "format": "double",
         "type": "number"
@@ -152,7 +152,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Finite responses in observation order.",
+      "description": "One finite response per observation, aligned with the rows of `x`.",
       "items": {
         "format": "double",
         "type": "number"

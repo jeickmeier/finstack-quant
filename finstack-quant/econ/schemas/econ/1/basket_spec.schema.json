@@ -5,7 +5,7 @@
       "description": "Inclusive linear exposure limits on the signed, unit-gross weights.",
       "properties": {
         "loadings": {
-          "description": "Finite exposure per unit weight in security order, such as market betas.",
+          "description": "One finite loading per security in panel order, such as market beta. The exposure is the\nsigned weighted sum after gross normalization.",
           "items": {
             "format": "double",
             "type": "number"
@@ -13,12 +13,12 @@
           "type": "array"
         },
         "lower": {
-          "description": "Lowest permitted weighted exposure in the loadings' units.",
+          "description": "Finite inclusive floor on the weighted exposure, in the loadings’ units.",
           "format": "double",
           "type": "number"
         },
         "upper": {
-          "description": "Highest permitted weighted exposure in the same units.",
+          "description": "Finite inclusive ceiling in the same units, at least `lower`. Equal limits impose an\nexact exposure target.",
           "format": "double",
           "type": "number"
         }
@@ -110,7 +110,7 @@
       "type": "array"
     },
     "grid": {
-      "description": "Distinct allowed signed integer holdings for each leg, including zero.\nBoth positive and negative holdings must be available.",
+      "description": "Distinct allowed signed integer holdings for each leg, including zero.\nInclude both signs and keep each magnitude at most `gross_units`. The same grid applies\nindependently to each security.",
       "items": {
         "format": "int32",
         "type": "integer"
@@ -136,7 +136,7 @@
       "type": "integer"
     },
     "max_std": {
-      "description": "Optional inclusive upper limit on the same dispersion.",
+      "description": "Optional finite ceiling on population spread dispersion, at least `min_std`. Omit to\nimpose only the floor.",
       "format": "double",
       "type": [
         "number",
@@ -149,7 +149,7 @@
       "type": "number"
     },
     "names": {
-      "description": "Unique, nonempty security labels in matrix column order.",
+      "description": "At least two nonblank security labels in panel order, unique after trimming. This order\napplies to every loading and previous holding.",
       "items": {
         "type": "string"
       },
@@ -164,7 +164,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional two-sided turnover budget relative to a supplied portfolio."
+      "description": "Optional budget for total absolute changes from a supplied portfolio, in grid units.\nOmit to leave turnover unconstrained."
     }
   },
   "required": [

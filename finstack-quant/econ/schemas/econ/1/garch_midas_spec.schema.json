@@ -41,7 +41,7 @@
     },
     "MidasRelease": {
       "additionalProperties": false,
-      "description": "A high-frequency observation or revision.",
+      "description": "A high-frequency observation or revision.\n\nA driver may have several releases for the same period on distinct days.\nOnly the last release on or before the request cutoff enters that lag.",
       "properties": {
         "available": {
           "description": "Inclusive publication day of this vintage, in the cutoff calendar.",
@@ -67,7 +67,7 @@
       "type": "object"
     },
     "VarianceDriver": {
-      "description": "Source of the lagged variance driver. All releases must precede the target date.",
+      "description": "Source of the lagged variance driver. Each target uses only earlier releases.\n\nFor realized sums, provide one positive close per return plus its starting\nclose or omit prices to use the original squared returns. The final return\ndate in each window or completed block acts as its publication day.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -77,7 +77,7 @@
               "additionalProperties": false,
               "properties": {
                 "releases": {
-                  "description": "Slow period ordinals, publication days and finite observations.",
+                  "description": "Slow period ordinals, publication days and finite observations.\nEach pair of period and publication day must be unique.",
                   "items": {
                     "$ref": "#/$defs/MidasRelease"
                   },
@@ -114,7 +114,7 @@
                   ]
                 },
                 "window": {
-                  "description": "Number of consecutive returns per realized sum, at least one.",
+                  "description": "Number of consecutive returns per realized sum, from one through\nthe input length. Each new return advances the window by one row.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -262,7 +262,7 @@
       "type": "array"
     },
     "returns": {
-      "description": "Zero-mean decimal returns in period order.",
+      "description": "One finite decimal return per trading date, already centered on the assumed zero mean.",
       "items": {
         "format": "double",
         "type": "number"

@@ -1,4 +1,7 @@
 //! Recursions in observable units, with the entire latent history retained.
+//! Process the burn-in prefix exactly like retained dates so lagged
+//! responses and initial forecast errors survive the observation cutoff.
+
 use super::{Simulation, TimeCycle, TimeDesign, TimeTransition, TimeWeights, pairs};
 use crate::{
     TransferSpec, check_finite,

@@ -30,6 +30,10 @@ pub enum FactorMethod {
 }
 
 /// Dynamic factors with restricted loadings and diagonal or full monthly transitions.
+///
+/// `allowed` and `autoregressive` use the series order of `model`. A loading
+/// restriction affects the measurement equation. The optional rotation instead
+/// chooses shock directions for the reported impulse responses.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorSystemSpec {
@@ -37,12 +41,14 @@ pub struct FactorSystemSpec {
     pub model: DynamicFactorSpec,
     /// Two-step estimates or EM initialized at those estimates.
     pub method: FactorMethod,
-    /// Positive lag order of an unrestricted monthly factor VAR with correlated innovations.
+    /// Positive lag order of an unrestricted monthly factor VAR with correlated
+    /// innovations. It must be shorter than the panel in months.
     /// Omit for independent AR(1) factors with unit innovation variance.
     pub transition_lags: Option<usize>,
-    /// Series by factor. False fixes this coefficient at zero.
+    /// One row per series and one column per factor, with at least one true
+    /// entry per row. False fixes the corresponding loading at zero.
     pub allowed: Vec<Vec<bool>>,
-    /// Include an additional monthly AR(1) idiosyncratic state for each true entry.
+    /// One flag per series. Each true entry adds a monthly AR(1) idiosyncratic state.
     /// White measurement noise remains at the publication frequency.
     pub autoregressive: Vec<bool>,
     /// Orthogonal rotation applied on the right of the lower innovation Cholesky factor. Identity if absent.
@@ -428,13 +434,70 @@ fn maximize(
 ///
 /// # Arguments
 ///
-/// * `spec` - Dated panel, estimation method, nonempty loading masks,
-///   AR state indicators, optional orthogonal shock directions and horizons.
+/// * `spec` - [`crate::FactorSystemSpec`] combines a publication-dated model grid with
+///   a series-by-factor loading mask and one idiosyncratic AR flag per series. Allow at
+///   least one loading in every row. Choose two-step estimation or EM and optionally
+///   replace independent factors with a full monthly VAR. The rotation specifies
+///   orthogonal shock directions. The horizon counts months and the interval level is a
+///   fraction in `(0, 1)`.
+///
+/// # Returns
+///
+/// Monthly latent states, conditional measurements and future Gaussian
+/// bands in the original series units. Quarterly forecasts appear at quarter
+/// ends, whereas common components and responses use rolling monthly
+/// windows. Check `stable` before interpreting longer projections.
 ///
 /// # Errors
 ///
 /// Rejects deficient training support, invalid calendars, missing blocks,
 /// nonorthogonal rotations, oversized systems and nonconvergent EM fits.
+///
+/// # References
+///
+/// Bańbura and Modugno (2014), [Maximum likelihood estimation of factor models
+/// on datasets with arbitrary pattern of missing data](https://doi.org/10.1002/jae.2306),
+/// describe EM with incomplete panels. This system also supports restricted
+/// loading masks, explicit factor VAR lags and user-selected shock rotations.
+///
+/// # Examples
+///
+/// Keep an unobserved month on the grid to distinguish a pending
+/// measurement from the forecasts beyond the grid.
+///
+/// ```
+/// use finstack_quant_econ::{DynamicFactorSpec, FactorAggregation, FactorMethod,
+///     FactorRelease, FactorSeries, FactorSystemSpec, factor_system};
+///
+/// let mut model = DynamicFactorSpec {
+///     series: vec![], releases: vec![], first_month: 0, last_month: 6, cutoff: 190,
+///     factors: 1, max_iterations: 150, tolerance: 0.0001,
+/// };
+/// for (name, amounts) in [
+///     ("orders", [-1., 2., 0., 1., 2., -1.]),
+///     ("survey", [1., 3., 2., 4., 2., 0.]),
+/// ] {
+///     model.series.push(FactorSeries {
+///         name: name.into(), aggregation: FactorAggregation::Monthly,
+///     });
+///     for ((month, available), value) in [(0, 32), (1, 61), (2, 92),
+///         (3, 122), (4, 153), (5, 183)].into_iter().zip(amounts)
+///     {
+///         model.releases.push(FactorRelease {
+///             id: format!("{name}-{month}"), name: name.into(), month, available, value,
+///         });
+///     }
+/// }
+/// let fit = factor_system(&FactorSystemSpec {
+///     model, method: FactorMethod::TwoStep, transition_lags: None,
+///     allowed: vec![vec![true], vec![true]], autoregressive: vec![false, false],
+///     horizon: 2, level: 0.9, rotation: None,
+/// })?;
+/// assert_eq!(fit.source_ids[6][0], None);
+/// assert!(fit.nowcasts[6][0].is_some());
+/// assert_eq!(fit.forecasts.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn factor_system(spec: &FactorSystemSpec) -> Result<FactorSystemFit> {
     let v = Vintage::new(&spec.model, spec.model.cutoff)?;
     let mut sys = System::new(spec, &v)?;

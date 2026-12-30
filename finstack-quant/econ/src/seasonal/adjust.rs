@@ -1,4 +1,6 @@
 //! Regression with SARIMA errors and model-based series extension.
+//! A vintage selects its own transformation and intervention set. The revision
+//! comparison repeats that procedure after withholding the final year.
 
 use super::{
     calendar::{self, Design},
@@ -496,16 +498,33 @@ fn revision(spec: &SeasonalSpec, latest: &SeasonalComponents) -> Result<Seasonal
 ///
 /// # Arguments
 ///
-/// * `spec` - Monthly or quarterly consecutive flow levels, first Gregorian
-///   year and one-based period, transform, regression effects, SARIMA orders,
-///   estimator, decomposition and positive horizon in periods. Explicit log
-///   fits require positive levels. Supply four years, five for revision analysis.
+/// * `spec` - In [`crate::SeasonalSpec`], date the first flow by Gregorian year and
+///   one-based month or quarter. Supply at least four consecutive years, or five to
+///   measure revisions. Choose X-11 or SEATS and a positive horizon in periods.
+///   Explicit logs require positive flows. An empty order list compares four airline
+///   submodels. Fixed coefficients require one explicit order and transformation
+///   with detection disabled.
+///
+/// # Returns
+///
+/// A [`crate::SeasonalFit`] with the selected regression, original-scale
+/// extensions and, when extraction succeeds, one component row per input
+/// date. A failed extraction leaves `components` and `method` absent.
+/// A failed revision comparison retains the current components. Inspect
+/// `diagnostic` in both cases. With log transforms the extensions are medians.
 ///
 /// # Errors
 ///
 /// Rejects invalid specifications, nonfinite data, unidentified regressions,
 /// exhausted model searches and invalid predictions. After a successful fit
 /// an extraction failure is reported in the returned diagnostic.
+///
+/// # References
+///
+/// - U.S. Census Bureau (2017),
+///   [X-13ARIMA-SEATS Reference Manual](https://www.census.gov/library/working-papers/2017/adrm/docx13ashtml.html).
+///   This implementation supports selected X-11 and SEATS procedures with
+///   its own model selection and diagnostics.
 pub fn seasonal_adjustment(spec: &SeasonalSpec) -> Result<SeasonalFit> {
     let mut fit = vintage(spec)?;
     if let Some(c) = &fit.components

@@ -2,8 +2,10 @@
 //!
 //! Run `cargo run -p finstack-quant-econ --example quarterly_borrower` for the
 //! decisions from 2023 with 49 simulations. Append `-- --full` for all 35
-//! decisions with 199 simulations, or `-- --json` for the issued forecasts and
-//! their scores. Amounts are unscaled USD in JSON and USD millions otherwise.
+//! decisions with 199 simulations, or `-- --json` for the schedule, all model
+//! attempts and scores. Join `forecasts[].schedule_id` to `schedule[].id`.
+//! A non-null value marks an issued point. Failed attempts retain a reason.
+//! Amounts are unscaled USD in JSON and USD millions otherwise.
 //! All data are synthetic.
 
 use finstack_quant_econ::ReleasePolicy;

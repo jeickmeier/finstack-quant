@@ -1,11 +1,11 @@
 {
   "$defs": {
     "JohansenCase": {
-      "description": "Position of deterministic terms in a Gaussian error-correction system.",
+      "description": "Position of deterministic terms in a Gaussian error-correction system.\nThe choice sets the critical values and the row count of the relation\nbasis. Cases II and IV append one deterministic row after the series.",
       "oneOf": [
         {
           "const": "none",
-          "description": "I. No deterministic terms.",
+          "description": "I. Exclude constants and trends from both blocks.",
           "type": "string"
         },
         {
@@ -31,7 +31,7 @@
       ]
     },
     "VecmRank": {
-      "description": "Number of cointegrating relations used for conditional estimation.",
+      "description": "Number of cointegrating relations used for conditional estimation.\nThe tests start at zero. Rejecting every null selects full rank.\nA fixed rank leaves both unrestricted test decisions available.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -177,7 +177,7 @@
     },
     "case": {
       "$ref": "#/$defs/JohansenCase",
-      "description": "Deterministic terms and critical value family."
+      "description": "Placement of deterministic terms for both estimation and rank tests.\nOnly restricted terms need matching rows in `beta_basis`."
     },
     "horizon": {
       "description": "Number of future dates, zero for estimation only.",
@@ -192,7 +192,7 @@
       "type": "integer"
     },
     "levels": {
-      "description": "Complete equally spaced levels, oldest date first, one row per date.",
+      "description": "Complete equally spaced levels, oldest date first, one row per date.\nAfter trimming `lags` rows, allow at least two rows per series plus\none row per lagged change column and deterministic regressor.",
       "items": {
         "items": {
           "format": "double",
@@ -211,7 +211,7 @@
     },
     "normalization": {
       "default": [],
-      "description": "Ordered labels of the rows of beta to set to identity, empty for automatic pivoting.",
+      "description": "One distinct series label per relation, in the order that sets the corresponding\nrows of beta to identity. Leave empty for automatic pivoting.",
       "items": {
         "type": "string"
       },

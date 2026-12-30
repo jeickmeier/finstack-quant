@@ -1,3 +1,7 @@
+//! Calendar, release revision, missing-attempt and common-support controls
+//! for rolling forecast evaluation. Check source indices after sorting as
+//! well as the losses and inference on retained dates.
+
 use super::*;
 use crate::schema::evaluation::evaluation_example;
 use finstack_quant_core::ErrorKind;
@@ -233,6 +237,8 @@ fn delayed_publication_and_revisions_preserve_issued_inputs() {
     );
     assert_eq!(row.issued, [Some(19), Some(1), Some(19)]);
     assert_eq!(row.forecast_rows, [Some(2), Some(0), Some(1)]);
+    assert_eq!(row.predictions, [Some(101.), Some(110.), Some(96.)]);
+    assert_eq!(row.actual_value, Some(100.));
     assert_eq!(row.errors, [Some(1.), Some(10.), Some(-4.)]);
     assert_eq!(row.actual_row, Some(0));
     assert_eq!(row.actual_available, Some(40));
@@ -251,18 +257,29 @@ fn delayed_publication_and_revisions_preserve_issued_inputs() {
         assert_eq!(waiting.counts.pending, 3);
         assert_eq!(waiting.rows[0].exclusion, Some(expected));
         assert!(waiting.rows[0].first_actual_id.is_none());
+        assert_eq!(waiting.rows[0].actual_value, None);
+        assert_eq!(
+            waiting.rows[0].predictions,
+            [Some(101.), Some(110.), Some(96.)]
+        );
         assert!(waiting.summaries[0].scores.is_empty());
     }
     spec.as_of = 60;
     let latest = evaluate_forecasts(&spec).unwrap();
     assert_eq!(latest.rows[0].first_actual_id.as_deref(), Some("first"));
     assert_eq!(latest.rows[0].actual_id.as_deref(), Some("revision"));
+    assert_eq!(latest.rows[0].actual_value, Some(101.));
     assert_eq!(latest.summaries[0].scores["challenger"].rmse, 0.);
     spec.policy = ReleasePolicy::First;
     spec.forecasts.reverse();
     spec.actuals.reverse();
     let first = evaluate_forecasts(&spec).unwrap();
     assert_eq!(first.rows[0].actual_id, row.actual_id);
+    assert_eq!(first.rows[0].actual_value, Some(100.));
+    assert_eq!(
+        first.rows[0].predictions,
+        [Some(101.), Some(110.), Some(96.)]
+    );
     assert_eq!(first.rows[0].errors, row.errors);
     assert_eq!(first.rows[0].actual_row, Some(1));
     assert_eq!(first.rows[0].forecast_rows, [Some(0), Some(2), Some(1)]);
@@ -277,6 +294,8 @@ fn all_missing_and_failed_models_remain_in_the_schedule() {
     assert_eq!(missing.counts.planned, 3);
     assert_eq!(missing.counts.missing, 3);
     assert_eq!(missing.rows[0].forecast_rows, [None, None, None]);
+    assert_eq!(missing.rows[0].predictions, [None, None, None]);
+    assert_eq!(missing.rows[0].actual_value, Some(100.));
     assert_eq!(
         missing.rows[0].exclusion,
         Some(ForecastExclusion::Incomplete)
@@ -294,6 +313,7 @@ fn all_missing_and_failed_models_remain_in_the_schedule() {
     let failed = evaluate_forecasts(&spec).unwrap();
     assert_eq!(failed.counts.attempted, 3);
     assert_eq!(failed.counts.failed, 3);
+    assert_eq!(failed.rows[0].predictions, [None, None, None]);
     assert_eq!(
         failed.rows[0].reasons[1].as_deref(),
         Some("Insufficient history")

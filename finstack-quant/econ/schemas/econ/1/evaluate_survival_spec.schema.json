@@ -10,12 +10,12 @@
         },
         {
           "const": "maturity",
-          "description": "Scheduled payoff of a loan.",
+          "description": "Scheduled loan payoff at the contractual term, applicable only to facilities.",
           "type": "string"
         },
         {
           "const": "prepayment",
-          "description": "Early retirement without refinancing.",
+          "description": "Facility repaid before maturity without a replacement loan.",
           "type": "string"
         },
         {
@@ -30,7 +30,7 @@
       "oneOf": [
         {
           "const": "borrower",
-          "description": "One record per borrower, followed across refinancings.",
+          "description": "One history per borrower, followed across refinancings. Only default ends exposure.",
           "type": "string"
         },
         {
@@ -45,7 +45,7 @@
       "description": "One frozen prediction and first-exit follow-up through a common horizon.",
       "properties": {
         "available": {
-          "description": "First quarter when this follow-up record was known.",
+          "description": "First quarter when follow-up was known, at or after `origin + observed`.\nAn early exit may be known before the forecast window matures.",
           "format": "int32",
           "type": "integer"
         },
@@ -58,7 +58,7 @@
               "type": "null"
             }
           ],
-          "description": "First exit at the end of observed follow-up. Null means no exit was seen."
+          "description": "First exit after at least one observed quarter. Borrowers admit only\n`Default`. Null before the horizon indicates right censoring."
         },
         "facility": {
           "description": "Required loan key within issuer for facilities, absent for borrowers.",
@@ -186,7 +186,7 @@
     },
     "cause": {
       "$ref": "#/$defs/ExitCause",
-      "description": "Target exit. Other first exits are controls in the probability forecast."
+      "description": "Target exit, necessarily `Default` for borrowers. Competing first\nexits count as controls in facility forecasts."
     },
     "horizon": {
       "description": "Positive number of quarters in every forecast window.",

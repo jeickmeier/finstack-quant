@@ -1,4 +1,9 @@
 //! Forecasts and policy paths with stored dates, units and uncertainty.
+//!
+//! Forecast leads, scenario dates and scheduled replay periods come from
+//! different source axes. Missing intervals and failed attempts retain their
+//! positions for the renderer.
+
 use super::{
     adapters::{Coordinates, axis, plain, row},
     diagnostics::aligned,

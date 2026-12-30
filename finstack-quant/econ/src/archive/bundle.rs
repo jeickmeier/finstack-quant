@@ -1,3 +1,9 @@
+//! Study operations share a validated directory and replay recipes.
+//!
+//! Packing executes the requests. Reading expands only selected records.
+//! Comparison and verification inspect provenance without executing archived
+//! models, so callers must inspect the returned differences separately.
+
 use super::{
     directory::{check_keys, fingerprints},
     format::{Directory, MAX_BYTES, canonical, invalid, pack},
@@ -58,15 +64,58 @@ fn output(manifest: StudyManifest) -> Result<StudyArchiveFit> {
 /// hashes the stored bytes without expanding draws. Replay reconstructs private
 /// factors and compiled policy kernels from the original typed specifications.
 /// A SHA-256 checksum detects corruption and provides no source authentication.
+/// Bound input sizes before reading files into memory. Even inspection,
+/// comparison and verification require the exact econometrics crate version
+/// recorded at pack time. Only non-`wasm32` builds provide `StudyContainer`
+/// for HDF5 exchange and `StudyArchiveFit::stage` and `save` for native files.
 ///
 /// # Arguments
 ///
-/// * `spec` - Operation with named production inputs or host-owned archive
-///   bytes. Read keys are unique and retain request order. An empty selection
-///   inspects the directory, while omitted keys replay every member. Limits are
-///   256 entries, 64 KiB of settings per member, a 1 MiB directory and
-///   16 MiB each for the archive, expanded records, external source material,
-///   verification entries and selected JSON results.
+/// * `spec` - Choose a [`crate::StudyArchiveSpec`] operation. To pack, supply
+///   one to 256 uniquely keyed [`crate::StudyEntry`] requests in directory order.
+///   Other operations take complete FQS1 bytes. Read with distinct keys in
+///   the desired replay order, `Some(vec![])` for directory inspection or
+///   `None` for all records. Compare takes a second archive. Verify takes
+///   the inputs and external sources the caller has available. Limits are
+///   64 KiB of settings per member, a 1 MiB directory and 16 MiB each for
+///   the archive, expanded records, external source material, verification
+///   entries and selected JSON results.
+///
+/// # Returns
+///
+/// Every operation returns the reference manifest and all directory keys.
+/// Only packing fills `bytes`. Only reading fills `records`, in requested
+/// order. Comparison and verification can succeed with disagreements.
+/// Check both `missing` and `differences` before treating inputs as matched.
+///
+/// # Examples
+///
+/// Inspect the directory without expanding any member, then replay one key.
+///
+/// ```
+/// use finstack_quant_econ::{StudyArchiveSpec, StudyEntry, StudyInput, VarSpec, study_archive};
+/// # fn main() -> finstack_quant_core::Result<()> {
+/// let input = StudyInput::Series {
+///     spec: VarSpec { names: vec!["y".into()], lags: 1, intercept: false, horizon: 2 },
+///     x: vec![1., 1., 0., 0., 1.],
+/// };
+/// let packed = study_archive(&StudyArchiveSpec::Pack {
+///     name: "forecast".into(),
+///     entries: vec![StudyEntry { key: "series".into(), input, functions: vec![] }],
+///     compress: true, timestamp: None, sources: vec![], dependencies: vec![],
+/// })?;
+/// let index = study_archive(&StudyArchiveSpec::Read {
+///     bytes: packed.bytes.clone(), keys: Some(vec![]),
+/// })?;
+/// assert_eq!(index.keys, ["series"]);
+/// assert!(index.records.is_empty());
+/// let replay = study_archive(&StudyArchiveSpec::Read {
+///     bytes: packed.bytes, keys: Some(vec!["series".into()]),
+/// })?;
+/// assert_eq!(replay.records.len(), 1);
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
 ///

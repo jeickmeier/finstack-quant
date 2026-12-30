@@ -65,7 +65,7 @@
   ],
   "properties": {
     "actions": {
-      "description": "Nonempty, unique labels for the k actions in tie-breaking order.",
+      "description": "Nonempty, unique labels for the k actions. Earlier indices win ties\nin the greedy policy.",
       "items": {
         "type": "string"
       },

@@ -175,7 +175,7 @@
       "type": "array"
     },
     "iterations": {
-      "description": "Number of outer optimization steps.",
+      "description": "Number of outer utility optimization steps, excluding policy solver sweeps.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -186,7 +186,7 @@
       "type": "number"
     },
     "names": {
-      "description": "Shared utility characteristic labels.",
+      "description": "Characteristic labels indexing the shared slopes across all environments.",
       "items": {
         "type": "string"
       },

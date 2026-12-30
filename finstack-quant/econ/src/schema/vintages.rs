@@ -1,3 +1,6 @@
+//! Vintage bridge and grouped news examples based on the same release history. The bridge
+//! reorders the series and the news request assigns groups in the original series order.
+
 use crate::{GroupedNewsSpec, VintageBridgeSpec};
 pub(super) fn vintage_bridge() -> VintageBridgeSpec {
     let mut m = super::forecast::news_example().nowcast.model;

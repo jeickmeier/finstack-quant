@@ -1,4 +1,8 @@
 //! Post-estimation views of a fitted regression.
+//!
+//! Table export preserves unsupported inference as null cells. Prediction additionally
+//! needs a consistent covariance and an ordinary design so that every requested
+//! conditional mean has a resolved standard error.
 
 use crate::{LinearDesign, LinearFit, check_level, check_names, check_workspace};
 use finstack_quant_core::{
@@ -13,6 +17,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Conditional mean estimates for new rows in the supplied order.
+///
+/// All four vectors use the same observation axis. Bounds apply separately to each
+/// conditional mean under the fitted covariance and reference degrees of freedom.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Prediction {
@@ -82,11 +89,21 @@ pub(crate) fn check_terms(fit: &LinearFit) -> Result<()> {
 
 /// Export a full-precision coefficient table for a linear, within or IV fit.
 ///
+/// See [`crate::linear()`] for an example that exports the table and predicts
+/// from the same fitted model. For inference conventions see [`crate::Covariance`].
+///
 /// # Arguments
 ///
-/// * `fit` - Regression result in coefficient order. Pass the nested linear
-///   result for a panel or instrumental-variables model. Stored bounds and
-///   confidence level are exported unchanged. Unsupported tests and bounds remain null.
+/// * `fit` - Supply the [`crate::LinearFit`] containing the labelled coefficients and their
+///   uncertainty. For panel and instrumental-variables models pass the nested linear result.
+///   The table preserves the fitted term order, bounds and confidence level, with nulls for
+///   unsupported tests or bounds.
+///
+/// # Returns
+///
+/// One Core table row per term. `term` identifies the row, `estimate` and `std_error`
+/// use coefficient units, and `level` repeats the fitted coverage. `statistic`,
+/// `p_value`, `lower` and `upper` remain null when inference is unavailable.
 ///
 /// # Errors
 ///
@@ -181,12 +198,22 @@ fn mean_error(row: &mut [f64], fit: &LinearFit, correlation: &[f64]) -> Result<f
 ///
 /// # Arguments
 ///
-/// * `fit` - Ordinary or analytically weighted result from [`crate::linear()`].
-///   Fixed-effect and IV regressions do not define this prediction contract.
-/// * `x` - Finite new predictors in row-major order, one column per slope,
-///   with no constant. For an intercept-only fit an empty slice requests
-///   one estimate of the common mean.
-/// * `names` - Ordered column names of `x`, exactly matching the fitted slopes.
+/// * `fit` - An ordinary or analytically weighted [`crate::LinearFit`] from
+///   [`crate::linear()`] with resolved residual variation. Its covariance, confidence level
+///   and reference degrees of freedom determine the intervals. Fixed-effect and IV fits are
+///   unsupported.
+/// * `x` - One or more finite new rows flattened in row-major order, with one value per
+///   slope in training units. Omit the constant. For an intercept-only fit an empty slice
+///   requests one estimate of the common mean.
+/// * `names` - Labels of the supplied predictor columns, matching fitted slope names exactly
+///   in spelling and order. Exclude the intercept. The function checks these labels without
+///   reordering columns.
+///
+/// # Returns
+///
+/// A [`crate::Prediction`] with one mean, standard error and pair of bounds for each
+/// supplied row. A failure on any row rejects the batch. See [`crate::linear()`] for a
+/// worked prediction.
 ///
 /// # Errors
 ///

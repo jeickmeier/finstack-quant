@@ -1,3 +1,6 @@
+//! Panel VAR and causality examples share two series ordered by entity and period. A
+//! separate sample illustrates median quantile dynamics with one lag.
+
 use crate::{
     PanelCausalitySpec, PanelVarCriterion, PanelVarData, PanelVarModel, PanelVarSpec,
     PanelVarTransform, QuantileVarSpec,

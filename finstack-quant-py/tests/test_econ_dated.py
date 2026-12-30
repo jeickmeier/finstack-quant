@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from finstack_quant import econ
+from finstack_quant.reporting import tables
 
 # Consecutive quarters from 2019Q1 through 2024Q4, excluding the two forecast quarters.
 cycle = [
@@ -63,6 +64,43 @@ periods = list(range(76, 100))  # 2000Q1 = 0
 names = ["output", "orders"]
 
 
+def test_labelled_forecasts_share_the_dated_systems_reference() -> None:
+    """The R controls below select output two quarters ahead for each system."""
+    model: Any = {"names": names, "lags": 2, "intercept": True, "horizon": 2}
+    estimated = {"values": cycle, "periods": periods}
+    shock_spec: Any = {"spec": model, "source": {"estimated": estimated}, "method": "cholesky"}
+    accounting = econ.shocks(shock_spec)["history"]
+    assert accounting is not None
+    assert accounting["periods"][0] == 78
+    assert estimated["values"] is cycle
+    fits = [
+        econ.var(cycle, model),
+        econ.var_analysis({"x": cycle, "model": model, "diagnostic_lags": 3}),
+    ]
+    for fit in fits:
+        grid = tables.forecast_grid(fit)
+        assert grid.index.name == "horizon"
+        assert grid.index.tolist() == [1, 2]
+        assert grid.columns.tolist() == names
+        assert grid.loc[2, "output"] == pytest.approx(1.2595955155905261, abs=1e-9)
+
+    system: Any = {
+        "names": names,
+        "levels": linked,
+        "case": "constant",
+        "lags": 2,
+        "horizon": 2,
+        "rank": {"fixed": {"rank": 1}},
+        "normalization": ["output"],
+    }
+    svec = econ.svec({"system": system, "method": "gonzalo_ng"})
+    with pytest.raises(ValueError, match="original series names"):
+        tables.forecast_grid(svec)
+    with pytest.raises(ValueError, match="one value per series"):
+        tables.forecast_grid(svec, names=["output"])
+    assert tables.forecast_grid(svec, names=names).loc[2, "output"] == pytest.approx(18.960863116141898, abs=1e-9)
+
+
 def _study(rows: Any, rank_one: bool) -> Any:
     search: Any = {"names": names, "lags": 2, "intercept": True, "horizon": 2}
     order = econ.select_lags(rows, search)["bic"]
@@ -79,10 +117,10 @@ def _study(rows: Any, rank_one: bool) -> Any:
             "normalization": ["output"],
         }
         result: Any = econ.svec({"system": system, "method": "gonzalo_ng"})
-        prediction = result["system"]["forecasts"][1][0]
+        prediction = tables.forecast_grid(result, names=names).loc[2, "output"]
     else:
         fit = econ.var_analysis({"x": flat, "model": model, "diagnostic_lags": 3})
-        prediction = fit["fit"]["forecasts"][2]
+        prediction = tables.forecast_grid(fit).loc[2, "output"]
         result = econ.shocks({
             "spec": model,
             "source": {"estimated": {"values": flat, "periods": periods}},
@@ -100,7 +138,7 @@ def _study(rows: Any, rank_one: bool) -> Any:
         "bandwidth": 1,
         "level": 0.95,
     })
-    return order, result["history"], prediction, direct["forecasts"][1][0]
+    return order, result["history"], prediction, tables.forecast_grid(direct).loc[2, "output"]
 
 
 def _score(system: float, direct: float, actual: float) -> Any:

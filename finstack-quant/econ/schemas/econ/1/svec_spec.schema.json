@@ -1,11 +1,11 @@
 {
   "$defs": {
     "JohansenCase": {
-      "description": "Position of deterministic terms in a Gaussian error-correction system.",
+      "description": "Position of deterministic terms in a Gaussian error-correction system.\nThe choice sets the critical values and the row count of the relation\nbasis. Cases II and IV append one deterministic row after the series.",
       "oneOf": [
         {
           "const": "none",
-          "description": "I. No deterministic terms.",
+          "description": "I. Exclude constants and trends from both blocks.",
           "type": "string"
         },
         {
@@ -31,7 +31,7 @@
       ]
     },
     "SvecMethod": {
-      "description": "Identification inside the permanent and transitory shock spaces.",
+      "description": "Identification inside the permanent and transitory shock spaces.\nSelect a recursive convention or supply simultaneous exclusions.\nA seeded rotation may be one of several admissible solutions.",
       "oneOf": [
         {
           "const": "kpsw",
@@ -51,13 +51,13 @@
               "additionalProperties": false,
               "properties": {
                 "seed": {
-                  "description": "Unsigned seed for drawing otherwise unidentified directions.",
+                  "description": "Seed for selecting free rotation directions. Reuse the seed and\nrestriction order to reproduce a partially identified solution.",
                   "format": "uint32",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "zeros": {
-                  "description": "Nonempty list of simultaneous short-run and long-run exclusions.",
+                  "description": "Distinct (equation, shock, horizon) exclusions applied simultaneously.\nProvide at least one. Both indices are zero-based and below the series count.",
                   "items": {
                     "$ref": "#/$defs/SvecZero"
                   },
@@ -80,10 +80,10 @@
     },
     "SvecZero": {
       "additionalProperties": false,
-      "description": "A structural zero on impact or in the long-run level response.",
+      "description": "A structural zero on impact or in the long-run level response.\nUse response indices on the data axis and shock indices on the\npermanent-first axis of [`SvecFit`].",
       "properties": {
         "equation": {
-          "description": "Zero-based response index.",
+          "description": "Zero-based response row in the declared series order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -107,7 +107,7 @@
       "type": "object"
     },
     "VecmRank": {
-      "description": "Number of cointegrating relations used for conditional estimation.",
+      "description": "Number of cointegrating relations used for conditional estimation.\nThe tests start at zero. Rejecting every null selects full rank.\nA fixed rank leaves both unrestricted test decisions available.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -148,7 +148,7 @@
     },
     "VecmSystemSpec": {
       "additionalProperties": false,
-      "description": "Gaussian system with optional joint column-space restrictions.",
+      "description": "Gaussian system with optional joint column-space restrictions.\nFor [`crate::vecm_system()`], supply complete levels in the desired\nseries order. Each supplied basis must have at least as many independent\ncolumns as the selected rank. Omit both bases at rank zero.",
       "properties": {
         "alpha_basis": {
           "description": "Full-column-rank basis A in alpha = A phi, one row per equation.\nOmit for unrestricted adjustment. A zero row imposes weak exogeneity.",
@@ -180,7 +180,7 @@
         },
         "case": {
           "$ref": "#/$defs/JohansenCase",
-          "description": "Deterministic terms and critical value family."
+          "description": "Placement of deterministic terms for both estimation and rank tests.\nOnly restricted terms need matching rows in `beta_basis`."
         },
         "horizon": {
           "description": "Number of future dates, zero for estimation only.",
@@ -195,7 +195,7 @@
           "type": "integer"
         },
         "levels": {
-          "description": "Complete equally spaced levels, oldest date first, one row per date.",
+          "description": "Complete equally spaced levels, oldest date first, one row per date.\nAfter trimming `lags` rows, allow at least two rows per series plus\none row per lagged change column and deterministic regressor.",
           "items": {
             "items": {
               "format": "double",
@@ -214,7 +214,7 @@
         },
         "normalization": {
           "default": [],
-          "description": "Ordered labels of the rows of beta to set to identity, empty for automatic pivoting.",
+          "description": "One distinct series label per relation, in the order that sets the corresponding\nrows of beta to identity. Leave empty for automatic pivoting.",
           "items": {
             "type": "string"
           },
@@ -317,7 +317,7 @@
   "properties": {
     "method": {
       "$ref": "#/$defs/SvecMethod",
-      "description": "Structural identification rule inside the shock spaces."
+      "description": "Rule for separating shocks within each block. Custom exclusions\nrotate the recursive solution without mixing permanent and transitory shocks."
     },
     "system": {
       "$ref": "#/$defs/VecmSystemSpec",

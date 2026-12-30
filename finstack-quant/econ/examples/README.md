@@ -5,6 +5,8 @@ Start with the quantity you want to estimate. The
 
 | Research question | Starting point | What the data need to support |
 | --- | --- | --- |
+| Which model predicts downgrades better, and how uncertain is a spread exposure? | [Applied research](applied_research.rs) and [expected results](../README.md#applied-research) | Match outcome maturity across models. For panel uncertainty, retain the issuer and period cluster keys. |
+| Could forecasts support a credit review or a selection signal? | [Investment replay](investment.rs) and its [timing and verification guide](investment/README.md) | Freeze releases, grades and membership at the cutoff. Compare scenarios separately from realized exits and returns. |
 | What is the fitted mean at a new value of x? | `linear` and `predict` | A full-rank design and observations left to estimate noise. New columns must have the original order and units. |
 | What is the probability of a binary event? | [`logit` and `predict_logit`](../README.md#estimate-an-event-probability) | A common outcome horizon and both classes in training. Keep held-out outcomes separate for `evaluate_events`. |
 | How do changes within a unit relate to its outcome? | `fixed_effects` | Within-unit variation after the selected effects have been removed. |
@@ -13,6 +15,20 @@ Start with the quantity you want to estimate. The
 | Is there a jump at an eligibility threshold? | `rd` | Continuity at the cutoff and enough distinct scores in both windows. Supply receipt for a fuzzy design. |
 | What can I forecast from the releases available today? | [Vintage forecast](vintage_forecast.rs) | Use the observations available by the forecast date. Compare ARIMA, VAR and a fixed Kalman system under the same information set. |
 | How does a quarterly borrower forecast compare with management guidance? | [Quarterly borrower replay](quarterly_borrower.rs) and its [guide](../README.md#quarterly-borrower-forecasts) | Supply a fiscal calendar, dated filings, indicators and guidance. Keep each decision frozen when actuals change. |
+
+Run a self-contained study from the workspace root with
+`cargo run -p finstack-quant-econ --example NAME`, replacing `NAME`
+with `applied_research`, `investment`, `policy_studies`, `quarterly_borrower`
+or `vintage_forecast`. For other examples, choose the input or output
+you need.
+
+| Native target | Input and output |
+| --- | --- |
+| [`publication`](publication.rs) | Emits the bundled exhibits and summary as JSON for the offline publication consumer. |
+| [`study`](study.rs) | Reads one JSON archive request from stdin and writes its JSON result. |
+| [`regression_exchange`](regression_exchange.rs) | Exchanges TOML with Julia, or raw bytes in native `encode` and `decode` modes. |
+| [`io_fetch`](io_fetch.rs) | [Fetch or reuse a pinned file](#acquire-a-pinned-input-output-file) and retain the manifest. |
+| [`io_import`](io_import.rs) | [Inspect or import a table](#inspect-and-import-a-table) using an independent file digest. |
 
 For a dated forecast, follow the [replication notebook](../../../finstack-quant-py/examples/notebooks/08_econometrics/replication.ipynb).
 Save the original inputs and model options. A [study](study.rs) accepts a
@@ -198,8 +214,8 @@ writeFileSync('prediction.json', codec('prediction').stringify(forecast));
 ### 3. Check the saved predictions in Rust
 
 Replace `src/main.rs` with the following and run `cargo run` in the same
-directory. The check recomputes both rows using the Python fit. It also
-tests the second variance independently. With covariance matrix V in
+directory. The check recomputes both rows using the Python fit and compares
+the second standard error with an [independent control](../tests/regression/linear.rs). With covariance matrix V in
 intercept-first order, the variance at x = 2 is
 `V₀₀ + 4 V₀₁ + 4 V₁₁ = 0.044 − 0.064 + 0.1064 = 0.0864`.
 
@@ -224,7 +240,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert!((a - b).abs() < 1e-11);
         }
     }
-    assert!((saved.std_errors[1].powi(2) - 0.0864).abs() < 1e-12);
+    assert!((saved.std_errors[1] - 0.29393876913398137).abs() < 1e-12);
     println!("Fitted means at 0 and 2 = {:?}", saved.mean);
     Ok(())
 }
@@ -249,8 +265,9 @@ requires `replace` for a changed entry. Cached files use the digest as
 their name. A failed digest check leaves the index and original file alone.
 
 Here is an offline run with three synthetic bytes. The optional final
-argument supplies local data on a cache miss. The second run can read
-the verified object even without that argument.
+argument supplies local data on a cache miss. The second run reuses the
+object by digest. Its request also carries the previous manifest so the
+catalogue can detect a changed entry. Run from the workspace root.
 
 ```sh
 work=$(mktemp -d)
@@ -266,12 +283,58 @@ cat > "$work/request.json" <<'JSON'
   "cache": [], "replace": false
 }
 JSON
-cargo run -q -p finstack-quant-econ --example io_fetch -- "$work/request.json" "$work/cache" "$work/sample"
-cargo run -q -p finstack-quant-econ --example io_fetch -- "$work/request.json" "$work/cache"
+cargo run -q -p finstack-quant-econ --example io_fetch -- "$work/request.json" "$work/cache" "$work/sample" > "$work/result.json"
+uv run --no-sync python - "$work" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+request = json.loads((root / "request.json").read_text())
+request["cache"] = json.loads((root / "result.json").read_text())["manifest"]
+(root / "replay.json").write_text(json.dumps(request))
+PY
+cargo run -q -p finstack-quant-econ --example io_fetch -- "$work/replay.json" "$work/cache"
 ```
 
 A transfer is limited to 1,000,000,000 bytes and 600 seconds. The
 [provider catalogue](../tests/golden/providers.md) lists acquisition-only
-EXIOBASE and GLORIA editions. For supported table formats, pass the
-verified object and a matching read request to [io_import](io_import.rs).
-The [reader](../tests/golden/io_reader.md) has smaller decoding limits.
+EXIOBASE and GLORIA editions. Acquisition verifies bytes and provenance.
+The three demonstration bytes above contain no accounting data.
+
+## Inspect and import a table
+
+Run [io_import](io_import.rs) with `REQUEST.json FILE_OR_DIRECTORY [--inspect]`.
+Supply an `IoReadSpec` with empty `bytes` and the expected SHA-256 of the file
+or outer ZIP. The second operand may be a verified object in the private cache.
+Directory selection is for annual OECD CSV files. The [reader](../tests/golden/io_reader.md)
+limits the original file to 128 MiB and applies separate decoding limits.
+
+This [two-economy control](../tests/macro_econ/io_reader.rs) uses a generic
+rectangle in USD. The first two columns record sales to producers A and B,
+the last two sales to final users in A and B. Inspect signed flows and
+discrepancies before accepting a table. Omit `--inspect` for the strict
+accounting checks and the national view.
+
+```sh
+work=$(mktemp -d)
+printf '20,5,70,5\n20,0,10,20\n' > "$work/table.csv"
+cat > "$work/read.json" <<'JSON'
+{
+  "bytes": [],
+  "sha256": "ef76a79f7d8ff3cd7f053a92ec0438e38f78a5a02e837e0e9846fa042b1d7c25",
+  "format": "csv", "layout": "generic",
+  "sectors": [{"region": "A", "industry": "s"}, {"region": "B", "industry": "s"}],
+  "uses": [{"region": "A", "category": "f"}, {"region": "B", "category": "f"}],
+  "metadata": {
+    "region": "A+B", "year": 2020, "unit": "USD", "valuation": "basic",
+    "source": "control", "final_demand_label": "f", "primary_input_label": "v"
+  }
+}
+JSON
+cargo run -q -p finstack-quant-econ --example io_import -- "$work/read.json" "$work/table.csv" --inspect
+cargo run -q -p finstack-quant-econ --example io_import -- "$work/read.json" "$work/table.csv"
+```
+
+The strict result gives `national.final_demand` of `[75, 30]` in producer
+order. Both purchase and sales rounding residuals are zero.

@@ -13,6 +13,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Observation keys and interval coverage for an unadjusted adoption study.
+///
+/// Both key vectors must have the same length as the observation vectors.
+/// Use the same calendar scale across entities. For [`crate::did()`], gaps
+/// preserve calendar distance and each cohort needs the date immediately
+/// before onset. [`crate::adoption()`] and [`crate::bacon()`] require a
+/// consecutive calendar.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DidSpec {
@@ -36,7 +42,7 @@ pub struct DidEstimate {
     pub lower: Option<f64>,
     /// Upper pointwise confidence limit, absent with the standard error.
     pub upper: Option<f64>,
-    /// Reason uncertainty is withheld. The normalized reference has known zero bounds.
+    /// Reason uncertainty is withheld, absent when available. The reference has known zero bounds.
     pub unavailable: Option<String>,
 }
 
@@ -44,7 +50,7 @@ pub struct DidEstimate {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DidCell {
-    /// Calendar period of first exposure.
+    /// First calendar period in which this cohort receives treatment.
     pub cohort: i32,
     /// Calendar period compared with the cohort's baseline.
     pub period: i32,
@@ -70,7 +76,7 @@ pub struct DidEvent {
     pub event_time: i32,
     /// Total number of entities in cohorts observed at this event time.
     pub units: usize,
-    /// Number of contributing adoption cohorts.
+    /// Count of adoption cohorts observed at this signed event time.
     pub cohorts: usize,
     /// Weighted contrast. The reference at −1 is identically zero.
     pub effect: DidEstimate,
@@ -114,17 +120,55 @@ pub struct DidFit {
 ///
 /// # Arguments
 ///
-/// * `y` - Finite outcomes, one per entity-period key in any common row order.
-/// * `treated` - Exposure at each outcome row. Once true for an entity, it
-///   must remain true for every later observation of that entity.
-/// * `spec` - Balanced panel keys and confidence level. The calendar period
-///   immediately preceding each first exposure must be observed.
+/// * `y` - Finite observed outcomes in consistent units. Supply one value per
+///   entity-period pair, aligned with `treated` and the keys in `spec`. Input rows
+///   may be in any common order.
+/// * `treated` - Boolean exposure flag for each outcome. Each adopting entity needs
+///   an untreated baseline immediately before first exposure and remains exposed
+///   thereafter. Keep at least one never-treated entity for comparisons.
+/// * `spec` - Use [`crate::DidSpec`] to identify units and integer calendar periods
+///   on a common balanced panel, with each key appearing once. One period unit is one
+///   event step. Set the two-sided pointwise coverage as a fraction strictly between
+///   zero and one.
+///
+/// # Returns
+///
+/// Cohort-date and event-time contrasts, an average over treated rows,
+/// and their joint influence covariance. Singleton groups can leave a
+/// point estimate with no interval. For equal weighting across supported
+/// post-entry point estimates see [`crate::adoption()`].
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{did, DidSpec};
+///
+/// let design = DidSpec {
+///     entities: vec![0, 0, 1, 1, 2, 2, 3, 3],
+///     periods: vec![0, 1, 0, 1, 0, 1, 0, 1], level: 0.95,
+/// };
+/// let fit = did(
+///     &[2., 6., 3., 5., 1., 1., 2., 4.],
+///     &[false, true, false, true, false, false, false, false],
+///     &design,
+/// )?;
+/// assert_eq!(fit.controls, 2);
+/// assert_eq!(fit.events[0].event_time, -1);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Returns a validation error for malformed data, missing comparisons or
 /// unsupported timing, and a computation error for an excessive workspace,
 /// excessive covariance work or unrepresentable arithmetic.
+///
+/// # References
+///
+/// Callaway and Sant’Anna (2021), [Difference-in-Differences with Multiple
+/// Time Periods](https://doi.org/10.1016/j.jeconom.2020.12.001) develops
+/// group-time effects and their aggregation. This implementation uses never-treated
+/// controls and a last-untreated reference period.
 pub fn did(y: &[f64], treated: &[bool], spec: &DidSpec) -> Result<DidFit> {
     let critical = normal_critical(spec.level)?;
     let panel = Panel::new(y, treated, spec)?;

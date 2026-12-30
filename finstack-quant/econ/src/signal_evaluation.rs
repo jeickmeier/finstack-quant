@@ -1,5 +1,11 @@
 //! Compare dated security selections or asset-class signals against a common
 //! benchmark across holding periods. Fama and MacBeth (1973), JPE 81, 607–636.
+//!
+//! Predictors use the vintage known at the decision. Returns and exits
+//! use information available through the scoring date. The first return
+//! after a delay of `d` at decision `t` ends at `t + d + 1`. A horizon of
+//! `h` ends at `t + d + h` and must mature before scoring. A complete loss
+//! leaves zero wealth even if later cash returns are missing.
 
 use crate::{
     FamaMacBethFit, FamaMacBethSpec, HacKernel, ReturnRelease, SignalExclusion, SignalRelease,
@@ -28,9 +34,12 @@ pub enum SignalExitKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SignalExit {
-    /// Security identifier. Use a new identifier following any relisting.
+    /// Nonblank security identifier distinct from the benchmark and cash
+    /// labels. Use a new identifier following any relisting.
     pub entity: String,
-    /// Last period earning a security return, inclusive.
+    /// Last period earning a security return, inclusive. A delayed entry
+    /// after this period has no security outcome. Otherwise cash accrues
+    /// on any remaining proceeds from the next period onward.
     pub period: i32,
     /// First observable period of the event, at or after the exit.
     pub available: i32,
@@ -39,30 +48,48 @@ pub struct SignalExit {
 }
 
 /// Frozen signals, tradable universe, benchmark and terminal proceeds on one period grid.
+///
+/// Use the same period frequency and exact security identifiers across
+/// the signal, return and exit archives. A holding window with decision
+/// `t`, delay `d` and horizon `h` earns returns ending in periods
+/// `t + d + 1` through `t + d + h`, inclusive.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EvaluateSignalsSpec {
-    /// Column names for all predictors and controls in the cross-sectional regression.
+    /// One or more nonblank names, unique after trimming, in signal-value
+    /// order. The regression uses every column and reserves `intercept`.
     pub names: Vec<String>,
-    /// Membership and characteristics available at each decision, including revisions.
+    /// Nonempty [`crate::SignalRelease`] history with one value or explicit
+    /// missing entry per name. Each entity and decision period uses the
+    /// latest release known then, including its membership flag. Revisions
+    /// must have distinct availability periods.
     pub signals: Vec<SignalRelease>,
-    /// Single-period simple decimal total returns for securities, benchmark and cash.
-    /// A terminal return must include the value of exit proceeds.
+    /// One-period [`crate::ReturnRelease`] history for securities, benchmark
+    /// and cash. Use simple decimal returns of at least −1, including exit
+    /// proceeds in the terminal return. The latest vintage available by
+    /// `as_of` wins for each entity and period. An explicit missing value
+    /// does not fall back to a previous vintage.
     pub returns: Vec<ReturnRelease>,
-    /// At most one terminal event per security. Missing returns never imply an exit.
+    /// At most one terminal event per security. Defaults to no exits.
+    /// Only events observable by `as_of` affect the outcome. Missing
+    /// returns never imply an exit.
     #[serde(default)]
     pub exits: Vec<SignalExit>,
     /// Identifier of the common benchmark in returns, for example an index or cash.
     pub benchmark: String,
     /// Identifier of the reinvestment series after an exit. May equal benchmark.
     pub cash: String,
-    /// Last inclusive scoring period for returns and events.
+    /// Inclusive cutoff for observing returns, revisions and exits. A later
+    /// cutoff can change outcomes while leaving a past decision fixed.
     pub as_of: i32,
-    /// Exact name in names for correlations and sorted portfolios.
+    /// Exact column name from `names` for correlations and portfolio sorting.
     pub signal: String,
-    /// Distinct positive holding lengths, for example 1, 3, 6 and 12 on a monthly grid.
+    /// Nonempty list of distinct positive holding lengths in output order,
+    /// for example 1, 3, 6 and 12 on a monthly grid.
     pub horizons: Vec<usize>,
-    /// Distinct waiting periods after each decision before investing. Zero enters immediately.
+    /// Nonempty list of distinct nonnegative waiting periods. Use `[0]`
+    /// for immediate entry after the decision. Each window end must fit
+    /// the signed 32-bit period grid.
     pub delays: Vec<usize>,
     /// Count of equally weighted portfolios sorted low to high, at least two.
     pub quantiles: usize,
@@ -80,15 +107,21 @@ pub struct SignalOutcome {
     pub period: i32,
     /// Number of waiting periods before entry.
     pub delay: usize,
-    /// Terminal event known at scoring through the end of this window, if any.
+    /// Terminal event published by the cutoff with exit period no later
+    /// than the window end. Can include an exit before delayed entry.
     pub exit: Option<SignalExitKind>,
     /// Security total return in decimals, including cash reinvestment after exit.
+    /// Absent before maturity, after an exit before entry, or if a required
+    /// security, terminal or reinvestment return is missing.
     pub total: Option<f64>,
-    /// Compounded simple decimal return of the benchmark.
+    /// Compounded decimal return over the same window, absent for an
+    /// immature or incomplete benchmark path. Computed even if `total` is missing.
     pub benchmark: Option<f64>,
     /// Total minus benchmark, in decimal units. This can be below −1.
+    /// Absent whenever either component is unavailable.
     pub excess: Option<f64>,
-    /// Explanation for a missing excess return.
+    /// Reason for a missing excess return, absent on success. Security
+    /// problems take precedence when both paths are unavailable.
     pub unavailable: Option<String>,
 }
 
@@ -110,7 +143,7 @@ pub struct SignalHorizon {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EvaluateSignalsFit {
-    /// Benchmark series used throughout.
+    /// Identifier of the benchmark compounded separately for each holding window.
     pub benchmark: String,
     /// Cash series used after terminal proceeds are received.
     pub cash: String,
@@ -182,16 +215,66 @@ fn validate(spec: &EvaluateSignalsSpec) -> Result<BTreeMap<&str, &SignalExit>> {
 /// and Parzen HAC with a Student approximation. Inference requires 16
 /// disjoint holding windows and six effective date blocks per statistic.
 ///
+/// # References
+///
+/// Fama and MacBeth (1973), [Risk, Return, and Equilibrium: Empirical Tests](https://doi.org/10.1086/260061).
+/// The multi-horizon alignment, cash treatment and overlap controls here
+/// specify how the cross-sectional regressions are applied to dated signals.
+///
 /// # Arguments
 ///
-/// * `spec` - Signal snapshots, holding lengths and entry delays in integer periods,
-///   benchmark and cash identifiers, decimal returns, terminal events, inclusive
-///   scoring cutoff, regression controls, portfolio count and confidence level.
+/// * `spec` - An [`crate::EvaluateSignalsSpec`] on one integer period grid.
+///   List characteristic names in snapshot column order and select one by
+///   exact name for sorting. Include one or more dated signal releases and
+///   identify the benchmark and post-exit cash series in the return archive.
+///   Use simple decimal returns, including terminal proceeds. Specify one
+///   or more distinct positive holding lengths and distinct nonnegative
+///   entry delays in periods. `as_of` limits outcome revisions. Each decision
+///   freezes its own membership and predictors. Choose at least two portfolios
+///   and a two-sided confidence level strictly between zero and one.
+///
+/// # Returns
+///
+/// Common snapshot exclusions and one set of outcomes, portfolio
+/// statistics and regression summaries per requested horizon, in order.
+/// Missing paths remain visible with reasons. Short histories can support
+/// descriptive estimates even when uncertainty cannot be reported.
+/// Check the contributing dates before comparing different horizons.
 ///
 /// # Errors
 ///
 /// Rejects duplicate releases, invalid labels, malformed returns, inconsistent
 /// exit dates, invalid settings, excessive work and nonfinite calculations.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{EvaluateSignalsSpec, ReturnRelease, SignalRelease, evaluate_signals};
+///
+/// let signals = [("A", 1.), ("B", 2.), ("C", 3.), ("D", 4.)]
+///     .into_iter()
+///     .map(|(entity, score)| SignalRelease {
+///         entity: entity.into(), period: 0, available: 0,
+///         member: true, values: vec![Some(score)],
+///     })
+///     .collect();
+/// let returns = [("A", -0.04), ("B", 0.02), ("C", 0.01), ("D", 0.03), ("index", 0.01)]
+///     .into_iter()
+///     .map(|(entity, value)| ReturnRelease {
+///         entity: entity.into(), period: 1, available: 1, value: Some(value),
+///     })
+///     .collect();
+/// let fit = evaluate_signals(&EvaluateSignalsSpec {
+///     names: vec!["value".into()], signals, returns, exits: vec![],
+///     benchmark: "index".into(), cash: "cash".into(), as_of: 1,
+///     signal: "value".into(), horizons: vec![1, 2], delays: vec![0],
+///     quantiles: 2, level: 0.95,
+/// })?;
+/// assert_eq!(fit.horizons[0].outcomes.len(), 4);
+/// assert!(fit.horizons[0].outcomes[0].excess.is_some());
+/// assert!(fit.horizons[1].outcomes[0].unavailable.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn evaluate_signals(spec: &EvaluateSignalsSpec) -> Result<EvaluateSignalsFit> {
     let exits = validate(spec)?;
     let (mut panel, history) = prepare(

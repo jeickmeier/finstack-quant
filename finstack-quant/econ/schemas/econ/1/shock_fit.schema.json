@@ -37,10 +37,10 @@
     },
     "ProxyDiagnostics": {
       "additionalProperties": false,
-      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.",
+      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.\n\nCheck the sets even when the relevance statistic is large. One\ncoordinate can have a disconnected or unbounded confidence set.\nInstrument exclusion remains an assumption of the analysis.",
       "properties": {
         "level": {
-          "description": "Pointwise coverage used for inversion.",
+          "description": "Pointwise coverage probability used for Fieller confidence set inversion.",
           "format": "double",
           "type": "number"
         },
@@ -91,7 +91,7 @@
     },
     "ShockAccounting": {
       "additionalProperties": false,
-      "description": "Historical paths after conditioning on the initial lag window.",
+      "description": "Historical paths after conditioning on the initial lag window.\n\nThe reconstructed levels combine initial conditions, deterministic\nterms and cumulative effects of successive innovation dates. Event\npaths isolate parts of those effects and must not be added a second time.",
       "properties": {
         "contributions": {
           "description": "Contributions of all past and current shocks, date by response by shock.",
@@ -133,7 +133,7 @@
           "type": "array"
         },
         "periods": {
-          "description": "Response dates in chronological order.",
+          "description": "Consecutive innovation period ordinals after the initial lag window.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -171,7 +171,7 @@
     },
     "ShockEvent": {
       "additionalProperties": false,
-      "description": "Contributions at all response dates from one date's structural innovations.",
+      "description": "Contributions at all response dates from one date's structural innovations.\n\nA single event isolates the propagation of one innovation row. Its\ncontributions span the full history even if the impulse report uses\na shorter horizon.",
       "properties": {
         "contributions": {
           "description": "Date by response by shock, zero before the event.",
@@ -195,7 +195,7 @@
     },
     "ShockFrequency": {
       "additionalProperties": false,
-      "description": "Structural and generalized finite-horizon variance shares for one frequency range.",
+      "description": "Structural and generalized finite-horizon variance shares for one frequency range.\n\nAll share vectors contain one square response-by-shock block. Compare\nfull-spectrum contributions across bands or within-band weights across\nshocks. Overlapping requested bands count their overlap repeatedly.",
       "properties": {
         "band": {
           "description": "Lower and upper angular frequencies in radians per period.",
@@ -260,7 +260,7 @@
     },
     "ShockIntervals": {
       "additionalProperties": false,
-      "description": "Pointwise structural IRF and variance share confidence bounds.",
+      "description": "Pointwise structural IRF and variance share confidence bounds.\n\nResponse bounds include impact. Forecast variance bounds start at\none step. Bootstrap refit counts and path counts can differ when\nseveral admissible rotations are retained per refit.",
       "properties": {
         "attempts": {
           "description": "Number of synthetic samples attempted, including rejected fits.",
@@ -346,7 +346,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -359,7 +359,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -562,7 +562,7 @@
           "type": "null"
         }
       ],
-      "description": "Historical accounting in original units for the selected identification."
+      "description": "Historical accounting in original units, absent for a fixed model without history."
     },
     "impact": {
       "description": "Standard-deviation impact matrix, response by shock before normalization.",
@@ -581,7 +581,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional structural confidence bands."
+      "description": "Structural confidence bands in reported units, absent unless inference was requested."
     },
     "multipliers": {
       "description": "Applied structural shock sizes in standard-deviation units.",

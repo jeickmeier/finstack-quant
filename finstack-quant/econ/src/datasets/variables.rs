@@ -1,4 +1,9 @@
 //! Column conventions for normalized extracts.
+//!
+//! The fixed codebooks determine the exact CSV column order after the axes.
+//! An empty catalogue codebook delegates selection to the caller, with the
+//! release-specific restrictions enforced during validation.
+
 use super::types::{DatasetKey, DatasetVariable};
 
 pub(super) fn variables(key: DatasetKey) -> Vec<DatasetVariable> {

@@ -1,7 +1,7 @@
 {
   "$defs": {
     "Covariance": {
-      "description": "Sampling covariance of the coefficient vector.",
+      "description": "Sampling covariance of the coefficient vector.\n\nChoose the independent, serial or clustered score model before fitting. Only the\nclustered estimators accept group arrays. HAC matches observed lags using the period\nordinals supplied to [`crate::LinearSpec`].\n\n# References\n\n* White (1980), [A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct\n  Test for Heteroskedasticity](https://doi.org/10.2307/1912934). The HC0 estimator uses\n  unadjusted influence products.\n* Newey and West (1987), [A Simple, Positive Semi-Definite, Heteroskedasticity and\n  Autocorrelation Consistent Covariance Matrix](https://doi.org/10.2307/1913610). Bartlett\n  HAC is one of the available kernels.\n* Cameron and Miller (2015), [A Practitioner’s Guide to Cluster-Robust\n  Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf). For\n  cluster tests the smallest marginal cluster count determines the reference degrees of\n  freedom.",
       "oneOf": [
         {
           "const": "classical",
@@ -107,11 +107,11 @@
     },
     "LinearSpec": {
       "additionalProperties": false,
-      "description": "Named columns, optional analytic weights and pointwise inference choices.",
+      "description": "Named columns, optional analytic weights and pointwise inference choices.\n\nAll observation-level arrays follow the rows of the response. Weights change the\npoint estimates. Covariance and coverage settings govern inference on those\nestimates. See [`crate::linear()`] for an end-to-end example.",
       "properties": {
         "clusters": {
           "default": null,
-          "description": "First grouping dimension, one code per observation for all clustered methods.",
+          "description": "One group code per observation for clustered covariance, absent otherwise. Each\nclustering dimension must contain at least two distinct groups.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -123,7 +123,7 @@
         },
         "covariance": {
           "$ref": "#/$defs/Covariance",
-          "description": "Sampling covariance used for standard errors, tests and intervals."
+          "description": "Choose the error dependence assumption for standard errors, tests and intervals.\nSee [`crate::Covariance`] for kernel and small-sample conventions."
         },
         "intercept": {
           "description": "Fit an additional constant and report it before the slopes.",
@@ -135,7 +135,7 @@
           "type": "number"
         },
         "names": {
-          "description": "Distinct slope labels in design order. Exclude the automatically named intercept.",
+          "description": "One slope label per design column. Require nonblank labels unique after trimming.\nThe fitted constant reserves `intercept`. Prediction matches the original\nspelling.",
           "items": {
             "type": "string"
           },
@@ -187,7 +187,7 @@
       "type": "object"
     },
     "SearchCriterion": {
-      "description": "Gaussian information score using n log(RSS/n) plus a penalty for k fitted\ncoefficients including the intercept. Common likelihood terms are omitted.",
+      "description": "Gaussian information score using n log(RSS/n) plus a penalty for k fitted\ncoefficients including the intercept. Common likelihood terms are omitted.\n\nCompare lower scores only on the same response and estimation sample. For subset\nsearch the extra EBIC penalty counts choices among optional slopes.\n\n# References\n\n* Akaike (1974), [A New Look at the Statistical Model\n  Identification](https://doi.org/10.1109/TAC.1974.1100705).\n* Schwarz (1978), [Estimating the Dimension of a\n  Model](https://doi.org/10.1214/aos/1176344136).\n* Hannan and Quinn (1979), [The Determination of the Order of an\n  Autoregression](https://doi.org/10.1111/j.2517-6161.1979.tb01072.x). The penalty is\n  applied here to the fitted coefficient count.",
       "oneOf": [
         {
           "const": "aic",
@@ -231,7 +231,7 @@
       ]
     },
     "SearchMethod": {
-      "description": "Search on a common sample. Break tied moves in original column order.",
+      "description": "Search on a common sample. Break tied moves in original column order.\n\nInformation-based methods minimize `SearchCriterion`. General-to-specific elimination\nuses the optional slopes’ tests under the specified covariance policy.",
       "oneOf": [
         {
           "const": "fixed",
@@ -266,7 +266,7 @@
               "additionalProperties": false,
               "properties": {
                 "cutoff": {
-                  "description": "Stop when all removable terms have two-sided p-values at or below this probability.",
+                  "description": "Stop when all removable terms have two-sided p-values at or below this cutoff in (0, 1).",
                   "format": "double",
                   "type": "number"
                 }
@@ -364,7 +364,7 @@
     },
     "forced": {
       "default": [],
-      "description": "Terms present throughout the search. Defaults to no forced slopes.",
+      "description": "Distinct slope labels from `linear.names` retained in every model. Defaults to\nnone. Through-origin searches require at least one forced slope.",
       "items": {
         "type": "string"
       },
@@ -384,7 +384,7 @@
       "type": "boolean"
     },
     "x": {
-      "description": "Observation-major predictors in the order of linear.names.",
+      "description": "One complete finite row per outcome in `linear.names` order. Omit the intercept\ncolumn, which `linear.intercept` controls.",
       "items": {
         "items": {
           "format": "double",
@@ -395,7 +395,7 @@
       "type": "array"
     },
     "y": {
-      "description": "Finite outcomes in row order.",
+      "description": "Finite outcome for each row of `x`. All candidate subsets use these same\nresponses.",
       "items": {
         "format": "double",
         "type": "number"

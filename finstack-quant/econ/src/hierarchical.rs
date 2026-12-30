@@ -18,6 +18,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One released observation of an issuer in a frozen sector classification.
+///
+/// Only supply information available at estimation time. The model groups rows
+/// by issuer without inferring a calendar or selecting revisions.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MixedObservation {
@@ -32,12 +35,20 @@ pub struct MixedObservation {
 }
 
 /// Linear mixed model of repeated observations with independent issuer effects.
+///
+/// Include at least one repeated issuer, more issuers than sectors and more
+/// observations than fixed terms. Interactions require multiple sectors and
+/// must identify predictors in `names`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MixedEffectsSpec {
-    /// Distinct predictor labels. Empty fits sector means with issuer offsets.
+    /// Nonblank predictor names in the order of each `x`, unique after
+    /// trimming and excluding `intercept`. Empty fits sector means with issuer
+    /// offsets.
     pub names: Vec<String>,
-    /// Predictors given separate slopes per sector. Omit for common slopes.
+    /// Distinct labels drawn from `names` whose slopes may differ by sector.
+    /// Omitted or empty gives common slopes. Requires two or more sectors when
+    /// nonempty.
     #[serde(default)]
     pub interactions: Vec<String>,
     /// Complete observations, with one frozen sector classification per issuer.
@@ -48,11 +59,11 @@ pub struct MixedEffectsSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IssuerEffect {
-    /// Training issuer identifier.
+    /// Training identifier used to retrieve this offset at prediction time.
     pub issuer: String,
     /// Sector used when estimating the effect.
     pub sector: String,
-    /// Number of retained issuer observations.
+    /// Number of training observations contributing to the issuer mean residual.
     pub count: usize,
     /// Weight on the issuer's mean residual. Zero means complete pooling.
     pub weight: f64,
@@ -92,32 +103,42 @@ pub struct RandomIntercepts {
 }
 
 /// REML estimates conditional on a fixed set of exogenous predictors.
+///
+/// The first sector supplies the reference intercept and slopes. Each
+/// subsequent sector contributes an intercept contrast followed by slope
+/// contrasts for the interaction predictors in their requested order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MixedEffectsFit {
     /// Input predictor labels in training order.
     pub names: Vec<String>,
-    /// Predictors with sector-specific slopes.
+    /// Training labels of predictors with sector-specific slopes, empty for common slopes.
     pub interactions: Vec<String>,
     /// Ordered training sectors. The first is the reference level.
     pub sectors: Vec<String>,
     /// Intercept, slopes and sector contrasts in coefficient order.
     pub terms: Vec<String>,
-    /// Fixed effects in original units.
+    /// One coefficient per entry of `terms`, in outcome units for intercepts and
+    /// outcome units per predictor unit for slopes and their contrasts.
     pub coefficients: Vec<f64>,
     /// Variance components and issuer-level shrinkage estimates.
     pub random: RandomIntercepts,
 }
 
-/// Conditional estimate for an existing issuer or population mean for a new issuer.
+/// Prediction request for one known issuer or a new issuer in a trained
+/// sector.
+///
+/// Provide only original predictors. The training design determines the
+/// reference sector and reconstructs sector indicators and interactions.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PredictMixedSpec {
-    /// Frozen fit, estimated before the prediction date.
+    /// Frozen output of [`crate::mixed_effects()`], estimated before
+    /// prediction. Retain its term order and all issuer offsets.
     pub fit: MixedEffectsFit,
     /// Predictor names matching the training order.
     pub names: Vec<String>,
-    /// Stable borrower ID. Unseen borrowers receive zero offset.
+    /// Stable borrower ID. Unseen borrowers use the population mean with no offset.
     pub issuer: String,
     /// A represented sector, matching the fitted one for known borrowers.
     pub sector: String,
@@ -133,7 +154,7 @@ pub struct PredictMixedFit {
     pub population: f64,
     /// Estimated issuer offset, absent for an unseen issuer.
     pub offset: Option<f64>,
-    /// Conditional mean in the training outcome units.
+    /// Conditional mean in training outcome units, equal to `population` for a new issuer.
     pub mean: f64,
 }
 
@@ -373,9 +394,19 @@ impl Profile {
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete issuer observations, fixed sector membership and exogenous
-///   predictors. Assume independent Gaussian issuer intercepts and independent,
-///   homoskedastic Gaussian row errors. Report variances in squared outcome units.
+/// * `spec` - [`crate::MixedEffectsSpec`] groups complete rows by stable issuer
+///   ID, with a single sector per issuer. Supply finite exogenous predictors in
+///   name order and identify any slopes that vary by sector in `interactions`.
+///   At least one issuer must repeat and issuers must outnumber sectors. The
+///   model assumes independent Gaussian issuer intercepts and independent,
+///   homoskedastic Gaussian row errors.
+///
+/// # Returns
+///
+/// Fixed coefficients in `terms` order, variance components and a shrunken
+/// offset per training issuer. A zero issuer variance implies complete
+/// pooling. Inspect `random.competitors` for nearby minima that materially
+/// change an offset.
 ///
 /// # Errors
 ///
@@ -383,8 +414,37 @@ impl Profile {
 /// without separately estimable between-issuer and idiosyncratic variances.
 /// The profiled REML search scans variance ratios `sigma_u^2 / sigma^2` on the
 /// log-spaced grid `expm1(0..=32)` (upper bound `expm1(32) ≈ 7.90e13`) plus
-/// issuer-count knots `0.25/n .. 4/n`; true ratios above `expm1(32)` fail as
+/// issuer-count knots `0.25/n .. 4/n`. Ratios above `expm1(32)` fail as
 /// unresolved.
+///
+/// # References
+///
+/// - Bates, Mächler, Bolker and Walker (2015). [Fitting Linear Mixed-Effects
+///   Models Using lme4](https://doi.org/10.18637/jss.v067.i01). This
+///   implementation profiles a single issuer-to-residual variance ratio.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{
+///     MixedEffectsSpec, MixedObservation, PredictMixedSpec, mixed_effects, predict_mixed,
+/// };
+///
+/// let rows = [("A", 1.), ("A", 3.), ("B", 5.), ("B", 7.)]
+///     .into_iter()
+///     .map(|(issuer, y)| MixedObservation {
+///         issuer: issuer.into(), sector: "Food".into(), x: vec![], y,
+///     })
+///     .collect();
+/// let fit = mixed_effects(&MixedEffectsSpec {
+///     names: vec![], interactions: vec![], rows,
+/// })?;
+/// let prediction = predict_mixed(&PredictMixedSpec {
+///     fit, names: vec![], issuer: "C".into(), sector: "Food".into(), x: vec![],
+/// })?;
+/// assert!(prediction.offset.is_none());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn mixed_effects(spec: &MixedEffectsSpec) -> Result<MixedEffectsFit> {
     let n = spec.rows.len();
     check_workspace(n.saturating_mul(24))?;
@@ -560,12 +620,29 @@ fn consistent_weight(weight: f64, ratio: f64) -> bool {
 ///
 /// # Arguments
 ///
-/// * `spec` - Frozen mixed fit, one issuer and represented sector, and one complete
-///   predictor row with the original ordering, units and names.
+/// * `spec` - [`crate::PredictMixedSpec`] pairs a frozen
+///   [`crate::MixedEffectsFit`] with one complete predictor row in the original
+///   order and units. Repeat the training names exactly, omitting the intercept
+///   and derived contrasts. Supply a known sector and a nonblank issuer ID. A
+///   training issuer must retain its sector. An unseen issuer receives the
+///   sector prediction.
+///
+/// # Returns
+///
+/// Population and conditional means for this row in the training outcome
+/// units. A known issuer has a finite `offset`, possibly zero. For a new
+/// issuer the offset is absent and the conditional mean equals the population
+/// prediction.
 ///
 /// # Errors
 ///
 /// Rejects unknown sectors, issuer reclassification, inconsistent fits and nonfinite predictors.
+///
+/// # References
+///
+/// - Bates, Mächler, Bolker and Walker (2015). [Fitting Linear Mixed-Effects
+///   Models Using lme4](https://doi.org/10.18637/jss.v067.i01). Known issuers use
+///   the fitted conditional random effect.
 pub fn predict_mixed(spec: &PredictMixedSpec) -> Result<PredictMixedFit> {
     let f = &spec.fit;
     let d = sector_design(&f.sectors, &f.names, &f.interactions)?;

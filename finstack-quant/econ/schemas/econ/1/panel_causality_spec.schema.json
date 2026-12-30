@@ -2,10 +2,10 @@
   "$defs": {
     "PanelVarData": {
       "additionalProperties": false,
-      "description": "A panel of jointly endogenous series, with gaps represented by absent dates.",
+      "description": "A panel of jointly endogenous series, with gaps represented by absent\ndates.\n\nInput row order is arbitrary. [`crate::panel_var()`] restarts history at\neach gap, while [`crate::panel_causality()`] needs uninterrupted\nobservations within every entity.",
       "properties": {
         "entities": {
-          "description": "Entity identifiers aligned with observations.",
+          "description": "One entity identifier per row of `values`, in the same input order.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -13,7 +13,7 @@
           "type": "array"
         },
         "names": {
-          "description": "Distinct series labels in equation and shock order.",
+          "description": "At least two distinct series labels in equation and shock order.",
           "items": {
             "type": "string"
           },
@@ -28,7 +28,7 @@
           "type": "array"
         },
         "values": {
-          "description": "Observation by series, in finite original units.",
+          "description": "One row per entity–period pair and one finite level per label in\n`names`. Keep each series in consistent units across observations.",
           "items": {
             "items": {
               "format": "double",

@@ -7,7 +7,7 @@
     },
     "EventDecision": {
       "additionalProperties": false,
-      "description": "One decision's allocation and scoring status, indexed to the source row.",
+      "description": "One decision's allocation and scoring status, indexed to the source row.\nAll selection flags are false for future decisions. Pending and censored\ndecisions retain the flags assigned before the outcome was examined.",
       "properties": {
         "exclusion": {
           "description": "Reason for exclusion from scoring: future, pending or censored.\nAbsent for a mature observed outcome.",
@@ -26,19 +26,19 @@
           ]
         },
         "model": {
-          "description": "Selected by the probability ranking.",
+          "description": "Ranked within the daily limit by probability, breaking ties by entity.",
           "type": "boolean"
         },
         "overridden": {
-          "description": "Selected after applying documented overrides.",
+          "description": "Flagged after any override and within the independently filled review limit.",
           "type": "boolean"
         },
         "policy": {
-          "description": "Selected by the original policy flags.",
+          "description": "Originally flagged and within capacity in lexical entity order.",
           "type": "boolean"
         },
         "row": {
-          "description": "Zero-based input row.",
+          "description": "Zero-based index into the original observations before queue ranking.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -110,7 +110,7 @@
           "description": "Highest predicted probabilities up to the per-date limit."
         },
         "observed": {
-          "description": "Number of realized events.",
+          "description": "Number of scored decisions followed by an event in their own window.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -377,7 +377,7 @@
   "properties": {
     "as_of": {
       "$ref": "#/$defs/DateWire",
-      "description": "Inclusive evaluation cutoff."
+      "description": "Inclusive date used to check window maturity and label availability."
     },
     "capacity": {
       "description": "Review limit applied independently on each decision date.",

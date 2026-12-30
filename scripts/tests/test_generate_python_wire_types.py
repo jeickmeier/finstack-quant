@@ -1,11 +1,47 @@
-"""Preserve user-defined keys when stripping annotations from the published contracts."""
+"""Preserve Rust type names and property keys in the generated Python wire contracts."""
 
+import ast
+import json
 from pathlib import Path
 import runpy
+import tomllib
 
 import pytest
 
 wire = runpy.run_path(str(Path(__file__).parents[1] / "codegen" / "generate_python_wire_types.py"))
+
+
+def test_econ_record_roots_keep_their_published_fields() -> None:
+    """An inline alias must never take a published record name, as BankFit.samples did for Sample."""
+    repo = Path(__file__).resolve().parents[2]
+    crate = repo / "finstack-quant/econ"
+    index = json.loads((crate / "schemas/index.json").read_text())
+    host_types = tomllib.loads((repo / wire["HOST_TYPES_FILE"]).read_text())["host_types"]
+    stub = ast.parse((repo / wire["OUT_DIR"] / "econ.pyi").read_text())
+    records: dict[str, set[str]] = {}
+    for node in stub.body:
+        match node:
+            case ast.ClassDef(name=name, bases=[ast.Name(id="TypedDict")], body=body):
+                records[name] = {
+                    field.target.id
+                    for field in body
+                    if isinstance(field, ast.AnnAssign) and isinstance(field.target, ast.Name)
+                }
+            # Fields such as HpSpec.lambda require the functional form of TypedDict.
+            case ast.Assign(
+                targets=[ast.Name(id=name)],
+                value=ast.Call(func=ast.Name(id="TypedDict"), args=[_, ast.Dict(keys=keys)]),
+            ):
+                records[name] = {key.value for key in keys if isinstance(key, ast.Constant)}
+    for artifact in index["artifacts"]:
+        schema = json.loads((crate / artifact["path"]).read_text())
+        if "properties" not in schema:
+            continue
+        name = artifact["type_name"]
+        # A host-backed root also accepts the corresponding Python class.
+        record = f"{name}Dict" if name in host_types else name
+        assert record in records, name
+        assert records[record] == set(schema["properties"]), name
 
 
 def test_annotation_names_are_valid_property_names() -> None:

@@ -57,12 +57,12 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Estimation half-width in score units.",
+      "description": "Local-linear estimation half-width in the original running-variable units.",
       "format": "double",
       "type": "number"
     },
     "bias_bandwidth": {
-      "description": "Pilot half-width in score units.",
+      "description": "Local-quadratic bias estimation half-width in the original running-variable units.",
       "format": "double",
       "type": "number"
     },
@@ -72,7 +72,7 @@
       "type": "number"
     },
     "cutoff": {
-      "description": "Score at the discontinuity.",
+      "description": "Running-variable cutoff, assigned to the right side on equality.",
       "format": "double",
       "type": "number"
     },

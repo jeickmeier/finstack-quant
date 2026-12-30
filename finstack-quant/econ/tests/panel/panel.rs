@@ -1,3 +1,6 @@
+//! Fixed effects checks against indicator regressions. Cases track original row order
+//! through singleton pruning and cover repeated cells and disconnected panels.
+
 use finstack_quant_econ::{Covariance, FeSpec, LinearSpec, PanelIndex, fixed_effects, linear};
 use finstack_quant_test_utils::golden::load_suite_from_str;
 use serde::Deserialize;

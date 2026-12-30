@@ -1,3 +1,6 @@
+//! Replay controls for dated bridge and factor nowcasts. Revisions beyond the
+//! cutoff must leave current estimates and historical error selection unchanged.
+
 use super::bridge::{Archive, Slot, aggregate, update, validate};
 use super::*;
 use finstack_quant_core::Result;

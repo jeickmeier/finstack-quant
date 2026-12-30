@@ -1,4 +1,9 @@
 //! Damped Newton solution of a stochastic scalar-control Bellman equation.
+//!
+//! State nodes identify coefficients. Independent probes evaluate approximation error
+//! between nodes, so a converged solve may still require a higher order or further
+//! refinement.
+
 use super::{
     grid::{Grid, MAX_LEVEL, MAX_NODES, ProjectionGrid, Quadrature},
     polynomial::{self, DEGREE, Envelope},
@@ -13,7 +18,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionTerm {
-    /// Finite multiplier of the monomial.
+    /// Finite signed weight applied to the product of powers in physical units.
     pub coefficient: f64,
     /// Integer powers in state, scalar control, then standard normal shock order.
     /// Each entry is between zero and twelve inclusive.
@@ -24,39 +29,51 @@ pub struct ProjectionTerm {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CollocationImpulse {
-    /// Initial state within the approximation domain.
+    /// One starting level per declared state within its approximation bounds, shared
+    /// across all path pairs.
     pub initial: Vec<f64>,
     /// Additive shock increment at the first transition, one entry per innovation.
     pub shock: Vec<f64>,
-    /// Common innovations by path, transition date and shock, with equal horizons.
+    /// One or more paths of standardized innovations, each with the same positive date
+    /// count and one entry per declared shock per date. Both branches reuse these
+    /// draws.
     pub paths: Vec<Vec<Vec<f64>>>,
 }
 
 /// A discounted stochastic optimization problem on a rectangular state domain.
+///
+/// Supply reward and transition monomials in physical units. [`crate::collocation()`]
+/// returns Chebyshev coefficients on the transformed domain. Use probes away from the
+/// fitting nodes to check whether refinement is needed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CollocationSpec {
-    /// Unique state labels shared by bounds, transition laws and query points.
+    /// One to eight state labels in the order of bounds, transition laws and probes.
+    /// All state, control and innovation names must be distinct.
     pub states: Vec<String>,
     /// Bounded scalar control chosen before the new innovations arrive.
     pub control: String,
-    /// Independent standard normal innovation labels, empty for deterministic laws.
+    /// At most four independent standard normal innovations, in polynomial and impulse
+    /// order. Leave empty for deterministic laws.
     pub shocks: Vec<String>,
     /// Finite increasing lower and upper state levels, one pair per state.
     pub bounds: Vec<[f64; 2]>,
     /// Finite increasing lower and upper control levels.
     pub control_bounds: [f64; 2],
-    /// Terms summed into the one-period reward before taking expectations.
+    /// Nonempty list of monomials summed into the one-period reward before taking
+    /// expectations.
     pub reward: Vec<ProjectionTerm>,
     /// One list of polynomial terms for each next state, in label order.
     pub transition: Vec<Vec<ProjectionTerm>>,
-    /// Discount factor in [0,1).
+    /// Per-period continuation weight in [0,1). Zero selects the current reward alone.
     pub discount: f64,
     /// Chebyshev extrema or a downward-closed anisotropic Smolyak grid.
     pub grid: ProjectionGrid,
-    /// Tensor degrees (1–12) or Smolyak directional levels (1–5).
+    /// One tensor degree (1–12) or Smolyak directional level (1–5) per state. The
+    /// constructed grid may contain at most 256 nodes.
     pub orders: Vec<usize>,
-    /// Normal quadrature order per shock, one of 5, 7, 10, 15 or 20.
+    /// Normal quadrature order per shock, one of 5, 7, 10, 15 or 20. The joint rule
+    /// may contain at most 1,024 nodes.
     pub quadrature: usize,
     /// Positive absolute nodal Bellman tolerance and off-grid refinement target.
     pub tolerance: f64,
@@ -64,10 +81,12 @@ pub struct CollocationSpec {
     pub max_iterations: usize,
     /// Nonempty validation sample in physical state order, one point per row.
     pub probes: Vec<Vec<f64>>,
-    /// Maximum extra Smolyak index blocks, zero by default. At most sixteen.
+    /// Maximum extra Smolyak index blocks, zero by default and at most sixteen. Use
+    /// zero on tensor grids.
     #[serde(default)]
     pub adaptive_refinements: usize,
-    /// Optional common-path responses to a specified innovation.
+    /// Optional paired experiment requiring at least one shock. Omit to return just
+    /// the fitted policy and approximation diagnostics.
     pub impulse: Option<CollocationImpulse>,
 }
 
@@ -77,9 +96,9 @@ pub struct CollocationSpec {
 pub struct Refinement {
     /// Smolyak index admitted this round. Absent on the initial grid.
     pub added: Option<Vec<usize>>,
-    /// Total number of basis functions.
+    /// Total basis size after adding the reported block, including previous blocks.
     pub nodes: usize,
-    /// Accepted damped Newton steps.
+    /// Number of accepted damped Newton steps on this grid.
     pub iterations: usize,
     /// Maximum nodal Bellman equation error.
     pub residual: f64,
@@ -102,26 +121,31 @@ pub struct CollocationResponse {
 }
 
 /// Global value and control interpolants with equation diagnostics.
+///
+/// Pair each coefficient with the corresponding row of `powers`. The validation arrays
+/// follow the original probe order. The separate `domain_escapes` count records
+/// extrapolation even if the reported probe residuals are small.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CollocationFit {
     /// State labels shared by nodes and polynomial powers.
     pub states: Vec<String>,
-    /// Policy variable name.
+    /// Label of the scalar control evaluated by the policy interpolant.
     pub control: String,
-    /// Independent innovation labels.
+    /// Independent standard normal innovations in the order used for impulse paths.
     pub shocks: Vec<String>,
     /// Physical support used to map each state to the unit Chebyshev interval.
     pub bounds: Vec<[f64; 2]>,
     /// Physical collocation nodes in evaluation order.
     pub nodes: Vec<Vec<f64>>,
-    /// Chebyshev multi-indices in coefficient order.
+    /// One row of Chebyshev degrees per coefficient, one column per state.
     pub powers: Vec<Vec<usize>>,
     /// Value function coefficients on the tensor-product Chebyshev basis.
     pub value_coefficients: Vec<f64>,
     /// Control interpolant coefficients in the same order.
     pub policy_coefficients: Vec<f64>,
-    /// Interpolated values at caller-supplied probes.
+    /// One interpolated value per validation point in the order of the supplied
+    /// probes.
     pub probe_values: Vec<f64>,
     /// Raw interpolated controls at the probes, before any clipping.
     pub probe_policy: Vec<f64>,
@@ -140,7 +164,8 @@ pub struct CollocationFit {
     /// Final-grid and probe quadrature transitions outside the approximation domain.
     /// The next-state value polynomial was extrapolated at these points.
     pub domain_escapes: usize,
-    /// Per-grid refinement and convergence history.
+    /// Convergence diagnostics for the initial grid followed by one record per
+    /// accepted refinement.
     pub history: Vec<Refinement>,
     /// Common-path impulse averages if requested.
     pub impulse: Option<CollocationResponse>,
@@ -527,15 +552,57 @@ fn responses(
 ///
 /// # Arguments
 ///
-/// * `spec` - State bounds, scalar control bounds, independent normal shocks,
-///   polynomial reward and transition lists, approximation orders, quadrature,
-///   probe locations, iteration limits and optional paired shock histories.
+/// * `spec` - [`crate::CollocationSpec`]. Declare one to eight bounded states, one
+///   bounded control and up to four independent standard normal innovations. Write each
+///   reward and transition term with powers in state, control, then innovation order.
+///   Supply one transition polynomial and approximation order per state. Tensor orders
+///   are degrees 1–12 and Smolyak orders are levels 1–5. Include at least one in-domain
+///   probe. Only Smolyak accepts adaptive refinement, and impulse experiments require
+///   innovations.
+///
+/// # Returns
+///
+/// A [`crate::CollocationFit`] with basis coefficients, node and probe diagnostics,
+/// refinement history and any requested paired impulse. Check `accurate` and
+/// `domain_escapes` before using the approximation away from its nodes.
 ///
 /// # Errors
 ///
 /// Rejects invalid dimensions, singular or oversized bases, nonfinite
 /// evaluations, unresolved Newton steps and failure of nodal convergence.
 /// Probe accuracy is reported separately and can remain outside tolerance.
+///
+/// # References
+///
+/// - Judd, Maliar, Maliar and Valero (2013), [Smolyak Method for Solving Dynamic
+///   Economic Models: Lagrange Interpolation, Anisotropic Grid and Adaptive
+///   Domain](https://doi.org/10.3386/w19326). Motivates the sparse grid option. This
+///   implementation fits Chebyshev coefficients on fixed physical bounds and can add
+///   index blocks.
+///
+/// # Examples
+///
+/// Approximate a quadratic reward and evaluate the policy at an interior probe. Each
+/// exponent vector follows capital, saving, then innovation.
+///
+/// ```
+/// use finstack_quant_econ::{CollocationSpec, ProjectionGrid, ProjectionTerm, collocation};
+///
+/// let term = |coefficient, powers| ProjectionTerm { coefficient, powers };
+/// let fit = collocation(&CollocationSpec {
+///     states: vec!["capital".into()], control: "saving".into(),
+///     shocks: vec!["innovation".into()], bounds: vec![[-2.0, 2.0]], control_bounds: [-2.0, 2.0],
+///     reward: vec![term(0.75, vec![2, 0, 0]), term(1.0, vec![1, 1, 0]),
+///                  term(-1.0, vec![0, 2, 0])],
+///     transition: vec![vec![term(0.5, vec![1, 0, 0]), term(0.25, vec![0, 0, 1])]],
+///     discount: 0.5, grid: ProjectionGrid::Tensor, orders: vec![2], quadrature: 5,
+///     tolerance: 1e-9, max_iterations: 20, probes: vec![vec![0.5]],
+///     adaptive_refinements: 0, impulse: None,
+/// })?;
+/// assert_eq!(fit.probe_policy.len(), 1);
+/// assert_eq!(fit.history.len(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn collocation(spec: &CollocationSpec) -> Result<CollocationFit> {
     spec.validate()?;
     let quad = Quadrature::new(spec)?;

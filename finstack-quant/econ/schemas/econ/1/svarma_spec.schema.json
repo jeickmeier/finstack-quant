@@ -1,7 +1,7 @@
 {
   "$defs": {
     "SvarmaMethod": {
-      "description": "Strong structural vector ARMA estimation method.",
+      "description": "Strong structural vector ARMA estimation method.\n\nUse Filter to score fixed coefficients, TwoStageGmm for moment-based\nestimation or the likelihood methods to optimize a marginal density.\nAll methods evaluate alternatives obtained by flipping MA roots.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -22,7 +22,7 @@
           "description": "Long autoregression, 2SLS pilot and higher-order independent shock moments.",
           "properties": {
             "first_stage_lags": {
-              "description": "Positive pilot lag order at least as large as the sum of the AR and MA orders.",
+              "description": "Pilot lag order L at least the sum of the AR and MA orders. With k series\nand MA order q, leave more than k × L rows after the first L + q dates.",
               "format": "uint",
               "minimum": 0,
               "type": "integer"
@@ -54,7 +54,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Independent unit-variance logistic pseudo-likelihood.",
+          "description": "Optimize a logistic pseudo-likelihood with independent unit-variance marginals.",
           "properties": {
             "kind": {
               "const": "pseudo_likelihood",
@@ -169,7 +169,7 @@
       "type": "array"
     },
     "max_regimes": {
-      "description": "Positive upper bound on the number of root subsets, counting conjugate pairs once.",
+      "description": "Positive cap on the full enumeration. Each real block or conjugate pair\ndoubles the subset count. A smaller cap rejects the request.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

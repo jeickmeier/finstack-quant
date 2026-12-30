@@ -1,4 +1,8 @@
 //! Common panel sample, fixed-effect absorption and within regression.
+//!
+//! The retained entity–period graph determines the effect rank. All columns
+//! share its pruning mask, so the same input indices label transformed rows
+//! and downstream residual diagnostics.
 
 use crate::regression::linear;
 use crate::{Covariance, LinearFit, LinearSpec};
@@ -16,6 +20,9 @@ const MAX_ITERATIONS: usize = 10_000;
 const GRAPH_ELEMENTS_PER_ROW: usize = 32;
 
 /// Aligned unit and date codes for an unweighted panel.
+///
+/// Supply keys in observation order. Absorption groups identical codes even
+/// if their rows are interleaved. No rows are inserted for missing dates.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelIndex {
@@ -29,14 +36,20 @@ pub struct PanelIndex {
 }
 
 /// Regression specification for entity or entity-plus-date effects.
+///
+/// The panel determines which effects to remove. The covariance choice
+/// independently determines which retained keys define clusters.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FeSpec {
-    /// Unique slope labels in predictor order. The effects absorb the constant.
+    /// One nonblank slope label per predictor, unique after trimming. Reserve
+    /// `intercept` because the effects absorb the constant.
     pub names: Vec<String>,
-    /// Entity and date keys for the rows of the response and predictors.
+    /// One entity and date per outcome. Enable `time_effects` to absorb date
+    /// indicators alongside entity intercepts.
     pub panel: PanelIndex,
-    /// Classical, entity-clustered or entity-period-clustered CR0 or CR1 inference.
+    /// Classical inference or CR0 or CR1 clustering by entity alone or jointly
+    /// by entity and period. Clusters are formed after pruning.
     pub covariance: Covariance,
     /// Coverage probability of each coefficient interval, strictly between zero and one.
     pub level: f64,
@@ -52,11 +65,11 @@ pub struct PanelSummary {
     pub singleton_rows: Vec<usize>,
     /// Rank of the retained dummy design, including the constant.
     pub absorbed_rank: usize,
-    /// Number of retained entities.
+    /// Distinct entity count after recursive singleton removal.
     pub entities: usize,
     /// Number of distinct retained dates, including when only entities are absorbed.
     pub periods: usize,
-    /// Whether date indicators were absorbed.
+    /// True if date indicators contributed to the within transformation.
     pub time_effects: bool,
     /// Connected components of the retained two-way design, or one per entity
     /// when absorbing entities alone.
@@ -69,6 +82,9 @@ pub struct PanelSummary {
 }
 
 /// Estimated within slopes and a record of the absorbed effects.
+///
+/// All row-level vectors follow `panel.rows`. Use those indices to rejoin
+/// the input, or pass the intact fit to [`crate::panel_dependence()`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FeFit {
@@ -98,12 +114,25 @@ pub struct FeFit {
 ///
 /// # Arguments
 ///
-/// * `x` - Finite, row-major predictors, one row per outcome and one column
-///   per name in `spec`. Omit the intercept and all absorbed regressors.
-/// * `y` - Finite outcomes in the same row order and units as the desired residuals.
-/// * `spec` - Predictor names, panel keys, effects, covariance and interval level.
-///   One-way clustering uses entity codes. Two-way clustering uses both
-///   entities and periods after singleton pruning, even without time effects.
+/// * `x` - Finite row-major predictors. The flat input must have exactly
+///   `y.len() × spec.names.len()` entries. Order columns by name. Omit the
+///   intercept and regressors absorbed by the specified effects. Retained within
+///   columns must be linearly independent.
+/// * `y` - One finite outcome per predictor row, in the same order as both panel
+///   key vectors. Use common outcome units across entities. The retained sample
+///   must have more rows than the combined slope and effect rank.
+/// * `spec` - [`crate::FeSpec`] assigns one unique entity–period key per input
+///   row and chooses entity or two-way absorption. Choose classical,
+///   entity-clustered or entity–period-clustered CR0 or CR1 inference and an
+///   interval coverage in (0, 1). Two-way clustering uses both retained keys
+///   even without date effects.
+///
+/// # Returns
+///
+/// A within regression with one slope per name. Residuals, keys and tolerances
+/// follow `panel.rows`, the zero-based retained input indices. The
+/// complementary `panel.singleton_rows` identifies exclusions. Absorbed
+/// intercepts have no separate coefficient entries.
 ///
 /// # Errors
 ///
@@ -112,6 +141,39 @@ pub struct FeFit {
 /// samples, or invalid values.
 /// Returns a computation error when projections fail to converge or numerical
 /// results cannot be represented.
+///
+/// # References
+///
+/// - Gaure (2013). [OLS with multiple high dimensional category
+///   variables](https://doi.org/10.1016/j.csda.2013.03.024). The alternating
+///   projection method underlies the two-way transformation.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{Covariance, FeSpec, PanelIndex, fixed_effects, panel_dependence};
+///
+/// // Entity 9 contributes a single observation at input index 1.
+/// let spec = FeSpec {
+///     names: vec!["volume".into()],
+///     panel: PanelIndex {
+///         entities: vec![2, 9, 1, 2, 1, 2, 1],
+///         periods: vec![1, 1, 1, 2, 2, 3, 3],
+///         time_effects: false,
+///     },
+///     covariance: Covariance::Classical,
+///     level: 0.95,
+/// };
+/// let x = [1., 4., 3., 2., 4., 4., 1.];
+/// let y = [2., 7., 2., 3., 5., 3., 1.];
+/// let fit = fixed_effects(&x, &y, &spec)?;
+/// assert_eq!(fit.panel.rows, [0, 2, 3, 4, 5, 6]);
+/// assert_eq!(fit.panel.singleton_rows, [1]);
+/// assert_eq!(fit.entities, [2, 1, 2, 1, 2, 1]);
+/// let dependence = panel_dependence(&fit)?;
+/// assert_eq!(dependence.pairs[0].overlap, 3);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn fixed_effects(x: &[f64], y: &[f64], spec: &FeSpec) -> Result<FeFit> {
     let width = spec.names.len();
     if width == 0

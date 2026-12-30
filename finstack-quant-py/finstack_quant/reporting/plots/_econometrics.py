@@ -60,14 +60,16 @@ class KalmanFitPlots(_ObjectPlots):
         """Compare a latent state before and after each Kalman measurement update.
 
         Args:
-            state: Zero-based component index in the engine's state vector.
-            smoothed: Include the retrospective state estimate using all
-                observations, including those after the period shown.
+            state: Integer index from zero through ``fit.states - 1`` in the model's
+                state vector. Defaults to the first state. Boolean indices are invalid.
+            smoothed: Set to True to add the retrospective state estimate using
+                all observations, including later dates. Defaults to False.
             ax: Existing axes for the chart. Omit to create a new figure.
 
         Returns:
-            Axes: State estimates by one-based observation number. The filtered
-                series includes measurements from the current period.
+            Axes: Means in the selected state's units by one-based period. The
+                prediction uses earlier data and the filter adds current measurements.
+                A date with no measurements retains its place and the two means agree.
 
         Raises:
             ModuleNotFoundError: If Matplotlib is unavailable.
@@ -138,10 +140,11 @@ class ArimaFitPlots(_ObjectPlots):
         """Compare a conditional mean forecast with optional observed history.
 
         Args:
-            history: Optional nonempty observations for the selected series in
-                chronological order through the fit date. Supply any trailing
-                window in the original series units. The default shows only the
-                forecast.
+            history: Optional nonempty trailing window ending at the forecast
+                origin, oldest observation first. Supply original levels even
+                when the model uses differencing. Omit to show forecasts alone.
+                The plot assumes one observation per period and does not check
+                the supplied values against the estimation sample.
             ax: Existing axes for the chart. Omit to create a new figure.
 
         Returns:
@@ -168,7 +171,11 @@ class ArimaFitPlots(_ObjectPlots):
 
 
 class VarFitPlots(_ObjectPlots):
-    """Compare a conditional mean forecast with optional observed history.
+    """Plot a VAR forecast, impulse response or forecast error variance decomposition.
+
+    Responses and variance shares use the fitted Cholesky ordering in
+    ``fit.spec["names"]``. Reordering the input columns can change both.
+    The default title flags unstable fits even when finite forecasts exist.
 
     Examples:
     --------
@@ -189,8 +196,8 @@ class VarFitPlots(_ObjectPlots):
         """Compare a conditional mean forecast with optional observed history.
 
         Args:
-            series: Exact series name for a multivariate VAR. A univariate VAR
-                defaults to its only series.
+            series: Exact entry in ``fit.spec["names"]``. Required for a multivariate
+                VAR. A univariate VAR defaults to its only series.
             history: Optional nonempty observations for the selected series in
                 chronological order through the fit date. Supply any trailing
                 window in the original series units. The default shows only the
@@ -233,6 +240,7 @@ class VarFitPlots(_ObjectPlots):
         Args:
             response: Exact fitted series name of the response equation.
             shock: Exact fitted series name identifying the Cholesky innovation.
+                The fitted column order determines which series respond on impact.
             ax: Existing axes for the chart. Omit to create a new figure.
 
         Returns:
@@ -275,7 +283,9 @@ class VarFitPlots(_ObjectPlots):
             ax: Existing axes for the chart. Omit to create a new figure.
 
         Returns:
-            Axes: Stacked bars with a percentage scale for the selected equation.
+            Axes: Stacked shares in fitted shock order with percentage ticks.
+                Step one uses the impact responses. Each later step includes
+                responses through the preceding lag.
 
         Raises:
             ModuleNotFoundError: If Matplotlib is unavailable.
@@ -336,9 +346,10 @@ class ForecastSummaryPlots(_ObjectPlots):
             ax: Existing axes for the chart. Omit to create a new figure.
 
         Returns:
-            Axes: Grouped error bars in target units for each model. The axis
-                label reports the matched sample size and the title identifies
-                the release policy.
+            Axes: Three bars per model in target units. Bias is mean forecast
+                minus actual, so a positive bar indicates overprediction. MAE
+                and RMSE measure error magnitude. The axis label gives the common
+                sample size and the title identifies the release policy.
 
         Raises:
             ModuleNotFoundError: If Matplotlib is unavailable.
@@ -385,9 +396,10 @@ class ForecastSummaryPlots(_ObjectPlots):
             ax: Existing axes for the chart. Omit to create a new figure.
 
         Returns:
-            Axes: Calibration diagram with both axes formatted as percentages.
-                Points on the diagonal have observed coverage equal to the nominal
-                level.
+            Axes: Nominal probability against the fraction of actuals at or
+                below each forecast quantile, including ties. Both axes use
+                percentage ticks. Each level uses its own scored observations.
+                Models without scored quantiles are omitted.
 
         Raises:
             ModuleNotFoundError: If Matplotlib is unavailable.
@@ -452,8 +464,9 @@ class ForecastExplanationPlots(_ObjectPlots):
             ax: Existing axes for the chart. Omit to create a new figure.
 
         Returns:
-            Axes: Waterfall with independent original and updated totals. Nonzero
-                components show the effect of each step on the forecast.
+            Axes: Original and updated totals in target units with signed changes
+                for revisions, news, assumptions, refitting, reweighting and
+                membership, in that order. Zero contributions are omitted.
 
         Raises:
             ModuleNotFoundError: If Matplotlib is unavailable.
@@ -545,8 +558,9 @@ class DecompositionFitPlots(_ObjectPlots):
             ax: Existing axes for the chart. Omit to create a new figure.
 
         Returns:
-            Axes: Paired sector bars with diamonds for the reported overall
-                changes.
+            Axes: Paired effects in sector order with diamonds for the overall
+                change. Additive effects start at zero in table units.
+                Multiplicative effects start at one, the unchanged output ratio.
 
         Raises:
             ModuleNotFoundError: If Matplotlib is unavailable.

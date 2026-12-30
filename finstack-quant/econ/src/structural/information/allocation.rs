@@ -1,4 +1,9 @@
 //! Gaussian water filling and coupled information decisions.
+//!
+//! The budget can fix capacity in bits or the price of information per nat. Compare
+//! the reported rank with the state dimension to see which problems leave directions
+//! unobserved.
+
 use super::{
     InformationAllocation, InformationBudget, InformationFit, InformationHousehold,
     InformationRegime, KalmanSpec, LIMIT, Mat, TOL, check_finite, check_work, check_workspace,

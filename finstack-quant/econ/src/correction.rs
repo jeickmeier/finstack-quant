@@ -1,6 +1,10 @@
 //! Error correction for a conditional pair or a jointly estimated system.
 //! See [Engle and Granger (1987)](https://doi.org/10.2307/1913236) and
 //! [Johansen (1991)](https://doi.org/10.2307/2938278).
+//!
+//! The conditional equation uses a supplied scenario for the hedge. The vector model
+//! evolves all legs jointly at a declared rank. In both cases the fitted dynamics remain
+//! available when the evidence or stability conditions preclude a forecast.
 
 use crate::{
     AdfRegression, EngleGrangerSpec, EngleGrangerTest, JohansenSpec, JohansenTest, check_workspace,
@@ -24,13 +28,16 @@ use serde::{Deserialize, Serialize};
 pub struct EcmSpec {
     /// Dependent levels on consecutive equally spaced dates, oldest first.
     pub y: Vec<f64>,
-    /// Weakly exogenous hedge levels on the same dates, in one consistent unit.
+    /// One finite hedge level per dependent level, in fixed units on the same dates.
+    /// Conditional projections assume this leg is weakly exogenous.
     pub x: Vec<f64>,
     /// First-step deterministic terms and residual unit-root test lags.
     pub relation: EngleGrangerSpec,
-    /// Number of lagged changes of each series in the second step. Zero is allowed.
+    /// Number `q` of lagged changes of each series. Supply more than `3q + 4` level pairs to
+    /// fit the change equation. Zero retains the current hedge change and previous spread.
     pub lags: usize,
-    /// Assumed future hedge levels starting one step after training. Empty for estimation only.
+    /// Finite hedge scenario in the same units as `x`, one level per forecast period starting
+    /// immediately after training. Leave empty for estimation only.
     pub future_x: Vec<f64>,
 }
 
@@ -69,13 +76,47 @@ pub struct EcmFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete level pairs in original units, separate residual-test
-///   and short-run lag orders, and any future levels of the conditioning series.
+/// * `spec` - [`crate::EcmSpec`] pairs finite consecutive dependent and weakly exogenous
+///   hedge levels on the same dates. Set the residual-test lag count in `relation`
+///   separately from the short-run change order `lags`. To project conditional levels,
+///   supply `future_x` in hedge units beginning immediately after training. Its length sets
+///   the forecast horizon.
+///
+/// # Returns
+///
+/// The fitted relation, adjustment and short-run coefficients, innovation series and
+/// stability diagnostic. Supported forecasts contain one level per scenario row, possibly
+/// empty. Otherwise `forecasts` is absent and `unavailable` explains the failed check.
 ///
 /// # Errors
 ///
 /// Rejects invalid histories, nonfinite scenarios, deficient designs,
 /// excessive workspace and unrepresentable projections.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{AdfRegression, EcmSpec, EngleGrangerSpec, ecm};
+///
+/// let fit = ecm(&EcmSpec {
+///     y: vec![20., 21., 19., 23., 24., 22., 27., 29., 26., 30., 33., 32.],
+///     x: vec![10., 11., 9., 12., 13., 11., 14., 15., 13., 16., 18., 17.],
+///     relation: EngleGrangerSpec { regression: AdfRegression::Constant, lags: 0 },
+///     lags: 1, future_x: vec![18., 19.],
+/// })?;
+/// assert_eq!(fit.short_run.len(), 2);
+/// match fit.forecasts {
+///     Some(levels) => assert_eq!(levels.len(), 2),
+///     None => assert!(fit.unavailable.is_some()),
+/// }
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Engle and Granger (1987). [Co-Integration and Error Correction: Representation,
+///   Estimation, and Testing](https://doi.org/10.2307/1913236). The conditional equation here
+///   treats the future hedge path as given.
 pub fn ecm(spec: &EcmSpec) -> Result<EcmFit> {
     let n = spec.y.len();
     let q = spec.lags;
@@ -190,7 +231,8 @@ pub struct VecmSpec {
     /// Consecutive equally spaced levels, one row per date (oldest first) with
     /// one value per series in `system.names` order.
     pub levels: Vec<Vec<f64>>,
-    /// Column names, positive levels order p and unrestricted deterministic terms.
+    /// [`crate::JohansenSpec`] supplies the column order and unrestricted deterministic terms.
+    /// Its positive levels order `p` determines `p − 1` lagged changes per series.
     pub system: JohansenSpec,
     /// Prespecified number of cointegrating relations, strictly between zero and the series count.
     pub rank: usize,
@@ -522,13 +564,52 @@ fn adjust_vecm_intercepts(
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete levels in column order, a Johansen system with p − 1
-///   lagged changes, a prespecified reduced rank and a forecast length.
+/// * `spec` - [`crate::VecmSpec`] supplies a rectangular matrix of finite level rows in
+///   chronological order, with columns matching `system.names`. Choose a positive levels VAR
+///   order `p` for `p − 1` lagged changes and impose a rank strictly between zero and the
+///   number of series. `horizon` counts future observation periods, with zero requesting
+///   estimation alone.
+///
+/// # Returns
+///
+/// Estimates at the imposed rank, including the Johansen tests and a row-major innovation
+/// covariance. A supported forecast contains `horizon` rows flattened in series order. When
+/// rank or stability checks fail, the fit retains the estimates and gives a reason in
+/// `unavailable`.
 ///
 /// # Errors
 ///
 /// Rejects invalid systems, zero or full rank, ties across the rank boundary,
 /// singular innovation covariance, excessive work and numerical failure.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{AdfRegression, JohansenSpec, VecmSpec, vecm};
+///
+/// let levels = [
+///     [20., 10.], [21., 11.], [19., 9.], [23., 12.], [24., 13.], [22., 11.],
+///     [27., 14.], [29., 15.], [26., 13.], [30., 16.], [33., 18.], [32., 17.],
+/// ];
+/// let fit = vecm(&VecmSpec {
+///     levels: levels.into_iter().map(Vec::from).collect(),
+///     system: JohansenSpec {
+///         names: vec!["issuer".into(), "index".into()],
+///         lags: 1, regression: AdfRegression::Constant,
+///     },
+///     rank: 1, horizon: 2,
+/// })?;
+/// assert_eq!(fit.adjustment.len(), 2);
+/// assert_eq!(fit.covariance.len(), 4);
+/// assert!(fit.short_run.is_empty()); // A levels VAR of order one has no lagged changes.
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// * Johansen (1991). [Estimation and Hypothesis Testing of Cointegration Vectors in Gaussian
+///   Vector Autoregressive Models](https://doi.org/10.2307/2938278). The imposed rank fixes the
+///   dimension of the error-correction space.
 pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
     let state = prepare_vecm(spec)?;
     let beta = &state.relation.vectors[..state.r];

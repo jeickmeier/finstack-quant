@@ -2,10 +2,10 @@
   "$defs": {
     "SerialMomentTest": {
       "additionalProperties": false,
-      "description": "Arellano–Bond serial dependence test on fitted first-difference residuals.",
+      "description": "Arellano–Bond serial dependence test on fitted first-difference residuals.\n\nThe pair count survives even when inference fails. A statistic needs\npairs from at least two issuers, residual variation and a resolved\nvariance after allowing for coefficient estimation.",
       "properties": {
         "p_value": {
-          "description": "Asymptotic two-sided normal probability.",
+          "description": "Two-sided normal probability, available exactly when `statistic` is present.",
           "format": "double",
           "type": [
             "number",
@@ -19,7 +19,7 @@
           "type": "integer"
         },
         "statistic": {
-          "description": "Signed normal statistic for zero autocorrelation.",
+          "description": "Signed normal statistic for zero autocorrelation, absent if support or variance fails.",
           "format": "double",
           "type": [
             "number",
@@ -230,7 +230,7 @@
       "type": "array"
     },
     "df": {
-      "description": "Instrument count minus parameter count.",
+      "description": "Hansen degrees of freedom after reduction, equal to retained instruments minus slopes.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -242,7 +242,7 @@
       "type": "integer"
     },
     "hansen_j": {
-      "description": "Efficient quadratic form of summed issuer moments for overidentified two-step fits.",
+      "description": "Efficient quadratic form of summed issuer moments. Absent for\none-step fits or when the retained instruments exactly identify the slopes.",
       "format": "double",
       "type": [
         "number",
@@ -273,7 +273,7 @@
       "type": "array"
     },
     "p_value": {
-      "description": "Upper-tail chi-square probability for Hansen's test.",
+      "description": "Upper-tail chi-square probability, present only when `hansen_j` is available.",
       "format": "double",
       "type": [
         "number",
@@ -313,7 +313,7 @@
       "type": "boolean"
     },
     "unavailable": {
-      "description": "Reason for withholding the overidentification test.",
+      "description": "Reason Hansen inference is absent for one-step or exactly identified estimates.",
       "type": [
         "string",
         "null"

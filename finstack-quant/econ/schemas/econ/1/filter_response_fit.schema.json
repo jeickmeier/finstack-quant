@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Infinite-history HP trend.",
+          "description": "Infinite-history HP trend, retaining the constant component.",
           "properties": {
             "hp_trend": {
               "additionalProperties": false,
@@ -29,7 +29,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Infinite-history HP cycle.",
+          "description": "Infinite-history HP cycle, removing the constant component.",
           "properties": {
             "hp_cycle": {
               "additionalProperties": false,
@@ -157,10 +157,10 @@
   "properties": {
     "filter": {
       "$ref": "#/$defs/ResponseFilter",
-      "description": "Filter and supplied parameters."
+      "description": "Filter definition and parameter settings used at every frequency."
     },
     "frequency": {
-      "description": "Frequencies in cycles per observation.",
+      "description": "Evaluation grid in cycles per observation, preserving request order.",
       "items": {
         "format": "double",
         "type": "number"
@@ -168,7 +168,7 @@
       "type": "array"
     },
     "gain": {
-      "description": "Dimensionless amplitude response.",
+      "description": "Absolute amplitude ratio of output to input for each frequency.",
       "items": {
         "format": "double",
         "type": "number"
@@ -195,7 +195,7 @@
       "type": "array"
     },
     "real": {
-      "description": "Signed in-phase weights.",
+      "description": "Real part of the response at each frequency, retaining its sign.",
       "items": {
         "format": "double",
         "type": "number"

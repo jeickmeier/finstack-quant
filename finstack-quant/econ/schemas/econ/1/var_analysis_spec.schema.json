@@ -30,7 +30,7 @@
     },
     "VarBootstrapSpec": {
       "additionalProperties": false,
-      "description": "Controls for two-stage predictive residual resampling.",
+      "description": "Controls for two-stage predictive residual resampling.\n\nRequires a stable starting system and at least two usable results in each stage. A\nrequested path count is a budget of attempts.",
       "properties": {
         "level": {
           "description": "Central interval coverage as a fraction strictly between zero and one.",
@@ -57,7 +57,7 @@
     },
     "VarConditions": {
       "additionalProperties": false,
-      "description": "Joint fixed-parameter guidance on the stacked future observations.",
+      "description": "Joint fixed-parameter guidance on the stacked future observations.\n\nApply every restriction to the same path. Range constraints need at least two\naccepted proposals to estimate the joint covariance.",
       "properties": {
         "restrictions": {
           "description": "Nonempty list of equalities or intervals in original forecast units.",
@@ -75,7 +75,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional Gaussian proposal budget, seed and draw retention. Required with any range."
+          "description": "Gaussian proposal budget, seed and retention policy. Required for a range. For\nequalities alone, omitting this returns analytic moments without draws."
         }
       },
       "required": [
@@ -85,7 +85,7 @@
     },
     "VarRestriction": {
       "additionalProperties": false,
-      "description": "One linear forecast restriction in weighted series units.",
+      "description": "One linear forecast restriction in weighted series units.\n\nSupply at least one finite endpoint. Equal endpoints impose a hard equality. A single\nnonzero weight selects a series and horizon while several weights can constrain a\nspread or cumulative quantity.",
       "properties": {
         "lower": {
           "description": "Inclusive lower bound, absent for no lower limit.",
@@ -104,7 +104,7 @@
           ]
         },
         "weights": {
-          "description": "Finite nonzero loading vector over steps one through H, then series.",
+          "description": "Exactly one finite weight per horizon and series, flattened by step from one\nthrough H then series in model order. At least one weight must be nonzero.",
           "items": {
             "format": "double",
             "type": "number"
@@ -119,7 +119,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -132,7 +132,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -202,7 +202,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional bias-corrected prediction intervals from refitting the VAR."
+      "description": "Supply [`crate::VarBootstrapSpec`] for bias-corrected prediction intervals from a\nstable system. Omit to skip residual resampling."
     },
     "conditions": {
       "anyOf": [
@@ -213,7 +213,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional restrictions on the fixed-parameter Gaussian forecast, separate from the bootstrap."
+      "description": "Supply [`crate::VarConditions`] to constrain the joint forecast under fixed\nparameters. Omit for unrestricted forecasts only. The restrictions leave the\nbootstrap paths unchanged."
     },
     "diagnostic_lags": {
       "description": "Last portmanteau lag, greater than the fitted lag order and below the innovation count.",
@@ -223,7 +223,7 @@
     },
     "model": {
       "$ref": "#/$defs/VarSpec",
-      "description": "Column labels, lag order, intercept choice and forecast horizon."
+      "description": "Use [`crate::VarSpec`] to set column order, a positive lag count, equation\nconstants and the forecast horizon in grid periods."
     },
     "x": {
       "description": "Complete equally spaced rows, oldest first, flattened by date then series.",

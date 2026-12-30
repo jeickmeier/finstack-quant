@@ -643,15 +643,65 @@ impl Problem<'_> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Model, positive horizon, boundary levels in model order, decision
-///   and impact dates of innovations, and optional lower and upper bounds
-///   in levels. Dates start at zero. All accepted information sets must
-///   satisfy the stated residual tolerance and terminal slack requirement.
+/// * `spec` - [`crate::TransitionSpec`]. Specify a positive number of solved dates and
+///   supply any boundary vectors in model variable order, in levels. Date zero is the
+///   first decision. Each shock is known from its announcement through impact, with
+///   announcement no later than impact. Choose perfect foresight for an unbounded
+///   nonlinear path or complementarity to pair variables with bounded equations. OccBin
+///   instead linearizes around a strictly slack steady state and requires at least one
+///   final slack date.
+///
+/// # Returns
+///
+/// A [`crate::TransitionFit`] with one realized row per date, the leads expected at
+/// each decision and multipliers by bound. A later surprise can make the next realized
+/// level differ from its earlier forecast.
 ///
 /// # Errors
 ///
 /// Rejects invalid axes, dates, bounds, infeasible levels, nonunique implicit
 /// terminal policies, singular steps, cycling regimes and truncated paths.
+///
+/// # References
+///
+/// - Guerrieri and Iacoviello (2014), [OccBin: A Toolkit for Solving Dynamic Models
+///   With Occasionally Binding Constraints
+///   Easily](https://www.federalreserve.gov/econres/feds/occbin-a-toolkit-for-solving-dynamic-models-with-occasionally-binding-constraints-easily.htm).
+///   The piecewise first-order method applies to
+///   [`crate::TransitionMethod::OccBin`]. The complementarity option uses nonlinear
+///   projected equations.
+///
+/// # Examples
+///
+/// Impose a floor on a persistent variable hit by a negative surprise. The last dates
+/// allow the economy to return to the slack regime.
+///
+/// ```
+/// use finstack_quant_econ::{ModelEquation, ModelOp::*, ModelSpec, ModelVariable,
+///     TransitionBound, TransitionMethod, TransitionShock, TransitionSpec, transition_path};
+///
+/// let model = ModelSpec::builder()
+///     .variable(ModelVariable { name: "x".into(), ..Default::default() })
+///     .shock("e")
+///     .equation(ModelEquation {
+///         label: "law".into(),
+///         residual: vec![Current("x".into()), Lag("x".into()), Constant(0.5),
+///                        Mul, Sub, Shock("e".into()), Sub],
+///         ..Default::default()
+///     });
+/// let fit = transition_path(&TransitionSpec {
+///     model, method: TransitionMethod::OccBin, horizon: 3,
+///     shocks: vec![TransitionShock {
+///         shock: "e".into(), date: 0, announced: 0, value: -2.0,
+///     }],
+///     bounds: vec![TransitionBound {
+///         variable: "x".into(), equation: "law".into(), lower: Some(-1.0), upper: None,
+///     }],
+///     ..Default::default()
+/// })?;
+/// assert_eq!(fit.active_dates, vec![vec![0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn transition_path(spec: &TransitionSpec) -> Result<TransitionFit> {
     let problem = Problem::new(spec)?;
     let mut releases = BTreeMap::<usize, Vec<(usize, usize, f64)>>::new();

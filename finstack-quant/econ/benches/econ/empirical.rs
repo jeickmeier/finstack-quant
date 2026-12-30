@@ -1,4 +1,6 @@
-//! Paired with benchmarks/econ.mjs. Parse the independent suites outside the timed calls.
+//! Empirical benchmarks paired with `benchmarks/econ.mjs`. Parse the independent suites and
+//! check one result before timing each estimator.
+
 use criterion::Criterion;
 use finstack_quant_econ as econ;
 use finstack_quant_test_utils::golden::load_suite_from_str;

@@ -2,7 +2,7 @@
   "$defs": {
     "FinalUse": {
       "additionalProperties": false,
-      "description": "A final-use column, distinct from intermediate purchases.",
+      "description": "A final-use column keyed by destination and category. Categories can recur across regions.",
       "properties": {
         "category": {
           "description": "Use within that destination, such as household consumption.",
@@ -29,7 +29,7 @@
         },
         {
           "const": "tsv",
-          "description": "UTF-8 tab-delimited text.",
+          "description": "UTF-8 text with a tab separating successive fields on each line.",
           "type": "string"
         },
         {
@@ -39,12 +39,12 @@
         },
         {
           "const": "xlsx",
-          "description": "Office Open XML workbook.",
+          "description": "Excel Open XML workbook. Select a sheet explicitly when several exist.",
           "type": "string"
         },
         {
           "const": "xls",
-          "description": "Legacy Excel compound document, BIFF8.",
+          "description": "Legacy BIFF8 Excel workbook with the same sheet selectors as Open XML.",
           "type": "string"
         }
       ]
@@ -65,7 +65,7 @@
               "additionalProperties": false,
               "properties": {
                 "merge_subdivisions": {
-                  "description": "Combine Chinese and Mexican subdivisions across all three axes.",
+                  "description": "Combine Chinese and Mexican subdivisions on both production axes\nand the final-use axis. Inspection requires this flag to be false.",
                   "type": "boolean"
                 },
                 "release": {
@@ -97,22 +97,22 @@
     },
     "IoMetadata": {
       "additionalProperties": false,
-      "description": "Descriptive information about one national table.",
+      "description": "Provenance and valuation of national or multi-region accounts.\nEvery text field must contain at least one non-whitespace character.",
       "properties": {
         "final_demand_label": {
-          "description": "Name of the final-use aggregate.",
+          "description": "Source label for the total sales to final users.",
           "type": "string"
         },
         "primary_input_label": {
-          "description": "Name of the value-added aggregate.",
+          "description": "Source label for the primary costs outside the intermediate matrix.",
           "type": "string"
         },
         "region": {
-          "description": "Economy or geographical area covered.",
+          "description": "Geographical coverage, matched exactly when comparing periods.",
           "type": "string"
         },
         "source": {
-          "description": "Provider and vintage identifier.",
+          "description": "Source and release of the accounts, retained for provenance.",
           "type": "string"
         },
         "unit": {
@@ -124,7 +124,7 @@
           "type": "string"
         },
         "year": {
-          "description": "Reference calendar year.",
+          "description": "Calendar year of the reported transactions, independent of publication date.",
           "format": "int32",
           "type": "integer"
         }
@@ -149,7 +149,7 @@
           "type": "string"
         },
         "region": {
-          "description": "Producing economy or subnational area.",
+          "description": "Producing region. The pair of region and industry must be unique.",
           "type": "string"
         }
       },
@@ -164,7 +164,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Exact case-sensitive sheet name.",
+          "description": "Match this name exactly, including case, in the selected workbook.",
           "properties": {
             "kind": {
               "const": "name",
@@ -246,7 +246,7 @@
   ],
   "properties": {
     "bytes": {
-      "description": "Raw bytes of the entire file or outer ZIP, up to 128 MiB.",
+      "description": "Nonempty original file or outer ZIP, at most 128 MiB before extraction.",
       "items": {
         "format": "uint8",
         "maximum": 255,
@@ -272,7 +272,7 @@
     },
     "metadata": {
       "$ref": "#/$defs/IoMetadata",
-      "description": "Source, year, units, valuation and aggregate labels."
+      "description": "Original year, scale, valuation and source labels. The year helps select\namong dated archive members. Provider layouts require a year within the release."
     },
     "sectors": {
       "default": [],
@@ -283,7 +283,7 @@
       "type": "array"
     },
     "sha256": {
-      "description": "Optional expected SHA-256 of those bytes, 64 hexadecimal digits.",
+      "description": "Expected SHA-256 of the original bytes in 64 case-insensitive hex digits.\nOmit to compute and report the digest without comparing it to a pin.",
       "type": [
         "string",
         "null"
@@ -298,7 +298,7 @@
           "type": "null"
         }
       ],
-      "description": "Required for multiple worksheets and invalid for text."
+      "description": "Select a worksheet by exact name or zero-based index. Omit for the\nonly worksheet. Text files reject worksheet selection."
     },
     "uses": {
       "default": [],
@@ -310,7 +310,7 @@
     },
     "zero_non_numeric": {
       "default": false,
-      "description": "Replace nonnumeric generic worksheet cells with zero and report them. Default false.",
+      "description": "Replace nonnumeric generic worksheet cells with zero and report them.\nDefaults to false. Text files and provider layouts reject this option.",
       "type": "boolean"
     }
   },

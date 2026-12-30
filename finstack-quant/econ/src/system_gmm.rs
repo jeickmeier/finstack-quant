@@ -1,5 +1,9 @@
 //! [Blundell–Bond](https://doi.org/10.1016/S0304-4076(98)00009-8) system GMM.
 //! The collapsed difference estimator uses this same calendar and moment builder.
+//!
+//! Build the raw instrument columns before any component reduction. Equation
+//! rows remain grouped by issuer, with the differenced block first so
+//! diagnostics can isolate it after fitting the common slopes.
 
 use crate::{
     DynamicPanelFit, DynamicPanelSpec, check_names, check_work, check_workspace,
@@ -16,17 +20,25 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Dynamic panel design, moment pooling, reduction and covariance choices.
+///
+/// Set `system` to false to retain only differenced equations. Unlike
+/// [`crate::dynamic_panel()`], a two-step request can omit the correction
+/// and either weighting step can use date-specific moments.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SystemGmmSpec {
     /// Level observations, lag window and one- or two-step estimation choice.
     pub panel: DynamicPanelSpec,
-    /// Add levels instrumented by the lagged first difference on each retained date.
+    /// Add one level equation per retained date, instrumented by the previous
+    /// outcome change. Requires mean stationarity and level instruments
+    /// orthogonal to issuer effects.
     pub system: bool,
-    /// Pool dates by lag within each equation instead of using date-specific moments.
+    /// Pool dates by lag separately for the difference and level blocks. False
+    /// allocates separate moments per eligible date. Controls remain pooled.
     pub collapse: bool,
     /// Number of leading uncentered principal components of unit-norm lag columns
-    /// to retain after pooling. Null keeps every moment. Controls remain separate.
+    /// to retain after pooling. If supplied, use one through the raw lag column
+    /// count. Null keeps every moment. Controls remain separate.
     pub components: Option<usize>,
     /// Apply Windmeijer's covariance correction. Requires two-step estimation.
     pub windmeijer: bool,
@@ -49,6 +61,9 @@ pub struct PanelInstrument {
 }
 
 /// Common dynamic slopes and diagnostics with a traceable moment design.
+///
+/// Compare `raw_instruments` before reduction with `estimate.instruments`
+/// after reduction. The latter determines overidentification degrees of freedom.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SystemGmmFit {
@@ -60,6 +75,7 @@ pub struct SystemGmmFit {
     pub raw_instruments: Vec<PanelInstrument>,
     /// Raw lag columns by retained components, including column normalization.
     /// Multiply the original lag matrix by this matrix to reproduce the scores.
+    /// Absent when `components` was omitted. Control columns have no loadings.
     pub loadings: Option<Vec<Vec<f64>>>,
     /// Whether the reported two-step covariance includes the finite-sample correction.
     pub windmeijer: bool,
@@ -79,15 +95,33 @@ pub struct SystemGmmFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Issuer and integer calendar keys, finite level outcomes and row-major
-///   strictly exogenous controls in original units, inclusive lag window, choice
-///   of equations, instrument reduction, weighting step and covariance correction.
-///   Gaps restart lag history. Keep fewer instruments than contributing issuers.
+/// * `spec` - [`crate::SystemGmmSpec`] combines [`crate::DynamicPanelSpec`]
+///   level observations and inclusive instrument lags with equation and
+///   covariance choices. Enable `system` only if the level moment restrictions
+///   hold. Choose pooled or date-specific columns with `collapse`, then
+///   optionally reduce lag columns with `components`. Keep the total instrument
+///   count below the contributing issuer count. Enable `windmeijer` only with
+///   `panel.two_step`.
+///
+/// # Returns
+///
+/// The common slope fit, original instrument descriptions and any reduction
+/// loadings. With `system` enabled, one level residual accompanies each
+/// differenced residual in `estimate.rows` order. Otherwise `level_residuals`
+/// is empty. Check `estimate` for unavailable diagnostics.
 ///
 /// # Errors
 ///
-/// Rejects duplicate or invalid observations, unsupported lags, unresolved
+/// Rejects a correction without two-step weighting, too few contributing
+/// issuers, duplicate or invalid observations, unsupported lags, unresolved
 /// component boundaries, unidentified models and singular moment weights.
+///
+/// # References
+///
+/// - Blundell and Bond (1998). [Initial conditions and moment restrictions in
+///   dynamic panel data models](https://doi.org/10.1016/S0304-4076(98)00009-8).
+///   The additional level restrictions apply only when `system` is true.
+///   Component reduction is optional here.
 pub fn system_gmm(spec: &SystemGmmSpec) -> Result<SystemGmmFit> {
     fit(
         &spec.panel,

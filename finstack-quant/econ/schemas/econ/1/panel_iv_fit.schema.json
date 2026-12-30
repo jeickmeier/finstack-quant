@@ -82,7 +82,7 @@
           "description": "Joint test of excluded instruments with the requested sampling covariance."
         },
         "treatment": {
-          "description": "Endogenous variable label.",
+          "description": "Treatment column whose first-stage relevance is being tested.",
           "type": "string"
         }
       },
@@ -233,7 +233,7 @@
       "type": "array"
     },
     "pair_counts": {
-      "description": "Available adjacent pairs per entity before transformation.",
+      "description": "Number of adjacent observation pairs per entity in `entities` order.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -259,7 +259,7 @@
       "type": "array"
     },
     "theta": {
-      "description": "Fraction of each entity mean removed, empty for first differences.",
+      "description": "Fraction removed from each entity mean in `entities` order, empty for first differences.",
       "items": {
         "format": "double",
         "type": "number"

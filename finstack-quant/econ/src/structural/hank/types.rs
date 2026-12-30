@@ -1,3 +1,7 @@
+//! Inputs and paths for [`crate::hank()`]. Rates are per-period net decimals. Balance
+//! sheets report end-of-date stocks while household state shares refer to the start of
+//! the date.
+
 use crate::HouseholdSpec;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -44,9 +48,11 @@ pub struct HankShock {
     pub purchases: f64,
     /// Fraction of inherited loan principal written off and credited to the firm, in `[0, 1]`.
     pub default: f64,
-    /// Addition to the probability of moving from state zero to one, for two states only.
+    /// Additive change to the transition probability from state zero to one. Use zero
+    /// unless there are exactly two income states.
     pub finding: f64,
-    /// Addition to the probability of moving from state one to zero, for two states only.
+    /// Additive change to the transition probability from state one to zero. Use zero
+    /// unless there are exactly two income states.
     pub separation: f64,
 }
 
@@ -58,39 +64,50 @@ fn iterations() -> usize {
 }
 
 /// Joint perfect-foresight path with a one-asset Markov household sector.
+///
+/// [`crate::hank()`] treats the entire shock path as known before the first decision.
+/// Include zero-shock periods to observe adjustment after the disturbances. Each rule
+/// starts with the same household distribution and bank equity.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HankSpec {
     /// Stationary income process and household preferences. Supply a fixed real
     /// rate yielding positive aggregate savings. Omit household market, search,
-    /// sequence inputs and shocks. The household step controls the central
-    /// log-output differences used here, default 1e-5.
+    /// sequence inputs, curvature step and shocks. Set the household horizon to zero.
+    /// The household step controls central log-output differences, default 1e-5.
     pub household: HouseholdSpec,
     /// Positive coefficient on the log output gap in the forward Phillips curve.
     pub slope: f64,
-    /// Intermediation and loan demand parameters.
+    /// Stationary leverage, pricing, payout and firm demand parameters shared by both
+    /// policy paths.
     pub bank: HankBank,
-    /// Baseline policy rule.
+    /// Monetary rule applied to every date of the baseline experiment.
     pub rule: HankRule,
     /// Optional alternative rule, solved again with the identical stationary economy and news.
     pub counterfactual: Option<HankRule>,
-    /// One or more consecutive dates, including any desired recovery periods.
+    /// One row per period starting at date zero. Supply at least one row and
+    /// include any desired recovery periods with zero disturbances.
     pub shocks: Vec<HankShock>,
-    /// Maximum absolute equilibrium residual, default 1e-9.
+    /// Absolute equilibrium residual tolerance in (0, 1), applied separately to each
+    /// rule. Defaults to 1e-9.
     #[serde(default = "tolerance")]
     pub tolerance: f64,
-    /// Maximum Newton updates for each rule, default 40.
+    /// Positive Newton update limit for each rule independently. Defaults to 40.
     #[serde(default = "iterations")]
     pub max_iterations: usize,
 }
 
 /// Equilibrium levels and flows at one date. All rates are net decimal rates.
+///
+/// The current default applies to inherited principal. New deposit and loan quotes
+/// apply between this date and the next. Compare the shadow and nominal rates to see
+/// the effect of the policy floor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HankPeriod {
-    /// Date index starting at zero.
+    /// Zero-based position in the announced sequence of shock rows.
     pub date: usize,
-    /// Current real output per person.
+    /// Real production per person at this date, in consumption goods.
     pub output: f64,
     /// Log deviation of output from steady production.
     pub gap: f64,
@@ -114,7 +131,8 @@ pub struct HankPeriod {
     pub dividends: f64,
     /// Per-person net distribution after government purchases.
     pub transfer: f64,
-    /// End-of-period loans funding productive capital.
+    /// Real loan balance per person after new financing, also the end-of-date capital
+    /// stock.
     pub loans: f64,
     /// Current capital formation, equal to the change in the stock of financed capital.
     pub investment: f64,
@@ -170,14 +188,16 @@ pub struct HankFit {
     pub distribution: Vec<Vec<f64>>,
     /// Real output and consumption in the stationary economy.
     pub steady_output: f64,
-    /// Stationary household savings.
+    /// Stationary household deposits per person before the first shock.
     pub steady_deposits: f64,
     /// Stationary loans and corresponding productive capital.
     pub steady_loans: f64,
-    /// Stationary bank equity.
+    /// Equity per person available to finance the initial loan book alongside
+    /// deposits.
     pub steady_net_worth: f64,
     /// Baseline equilibrium with the supplied news.
     pub baseline: HankPath,
-    /// Independent solution with the same news under the requested alternative rule.
+    /// Second equilibrium under identical news and the alternative rule. Absent when
+    /// no comparison rule was supplied.
     pub counterfactual: Option<HankPath>,
 }

@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "two_sided",
-          "description": "Test differences of either sign.",
+          "description": "Count departures in either direction using the absolute statistic.",
           "type": "string"
         },
         {
@@ -77,7 +77,7 @@
     "adjustment": {
       "$ref": "#/$defs/PValueAdjustment",
       "default": "romano_wolf",
-      "description": "Correction for the p-values. Defaults to Romano–Wolf."
+      "description": "Correction for the p-values. Defaults to Romano–Wolf. Simultaneous\nintervals always use a single-step maximum, independent of this choice."
     },
     "alternative": {
       "$ref": "#/$defs/Alternative",
@@ -85,7 +85,7 @@
       "description": "Common alternative for all metrics. Defaults to two-sided."
     },
     "block_length": {
-      "description": "Consecutive observations per block, from one to half the row count.",
+      "description": "Consecutive observations per block, from one to half the row count.\nBlocks wrap at the sample end. A length of one resamples individual dates.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -97,7 +97,7 @@
       "type": "number"
     },
     "names": {
-      "description": "Unique nonblank input names in matrix column order.",
+      "description": "One nonblank name per input column, unique after trimming.\nInclude at least one column in the exact order used by the callback.",
       "items": {
         "type": "string"
       },
@@ -109,7 +109,7 @@
         "type": "number"
       },
       "default": {},
-      "description": "Finite nulls in metric units keyed by every output label, or empty for all zeros.",
+      "description": "Finite nulls in metric units keyed by every output label, or empty\nfor all zeros. A scalar requires the single key `value` if specified.",
       "type": "object"
     },
     "replications": {

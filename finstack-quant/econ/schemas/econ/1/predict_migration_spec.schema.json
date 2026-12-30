@@ -10,12 +10,12 @@
         },
         {
           "const": "maturity",
-          "description": "Scheduled payoff of a loan.",
+          "description": "Scheduled loan payoff at the contractual term, applicable only to facilities.",
           "type": "string"
         },
         {
           "const": "prepayment",
-          "description": "Early retirement without refinancing.",
+          "description": "Facility repaid before maturity without a replacement loan.",
           "type": "string"
         },
         {
@@ -27,7 +27,7 @@
     },
     "MigrationFit": {
       "additionalProperties": false,
-      "description": "Ordered-probit estimate for survivors at the next quarterly close.",
+      "description": "Ordered-probit estimate for survivors at the next quarterly close.\n\nUse this equation for changes among surviving performing grades.\nThe likelihood excludes defaults. Supply a separate conditional\ndefault path to [`crate::predict_migration()`] for unconditional grade\nprobabilities including default.",
       "properties": {
         "as_of": {
           "description": "Last quarter whose released outcomes could enter the fit.",
@@ -64,7 +64,7 @@
           "type": "array"
         },
         "iterations": {
-          "description": "Accepted quasi-Newton updates.",
+          "description": "Number of accepted quasi-Newton updates before the fit converged.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -82,7 +82,7 @@
           "type": "array"
         },
         "ridge": {
-          "description": "Applied penalty on standardized slopes.",
+          "description": "Ridge multiplier applied to half the squared standardized slope norm on summed loss.",
           "format": "double",
           "type": "number"
         },
@@ -127,7 +127,7 @@
           "type": "integer"
         },
         "causes": {
-          "description": "Cause order for probabilities.",
+          "description": "Column order shared by conditional hazards and cumulative incidence.",
           "items": {
             "$ref": "#/$defs/ExitCause"
           },
@@ -142,7 +142,7 @@
         },
         "population": {
           "$ref": "#/$defs/RiskPopulation",
-          "description": "Original risk population."
+          "description": "Risk population copied from the training histories."
         },
         "scenario": {
           "description": "Scenario label copied from the request.",
@@ -163,7 +163,7 @@
       "oneOf": [
         {
           "const": "borrower",
-          "description": "One record per borrower, followed across refinancings.",
+          "description": "One history per borrower, followed across refinancings. Only default ends exposure.",
           "type": "string"
         },
         {

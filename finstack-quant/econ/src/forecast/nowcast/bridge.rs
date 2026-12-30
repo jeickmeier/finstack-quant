@@ -69,14 +69,19 @@ pub struct BridgeRule {
     pub indicator: String,
     /// Level aggregation over the visible months in each vintage.
     pub aggregation: Aggregation,
-    /// Three positive relative monthly weights for an average, equal when absent.
+    /// Three positive finite relative weights in month order, renormalized
+    /// over visible months. Omit for equal weights or any rule except `Average`.
     pub weights: Option<Vec<f64>>,
     /// Compute decimal growth after aggregating the same months of both quarters.
     /// Requires a positive prior aggregate. Leave false for an indicator in rates.
     pub growth: bool,
 }
 
-/// Point-in-time bridge inputs for nowcasting one entity across one or two quarters.
+/// Point-in-time inputs for [`crate::nowcast()`] across one or two fiscal quarters.
+///
+/// Choose a nonempty set of bridge rules or a joint factor model. The fiscal
+/// ordinal identifies the observation. Its closing day sets the offset used
+/// to replay earlier quarters, while `cutoff` determines release visibility.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NowcastSpec {
@@ -98,7 +103,7 @@ pub struct NowcastSpec {
     pub calendar: Vec<FiscalPeriod>,
     /// First requested fiscal quarter ordinal (`last` or `last - 1`).
     pub first: i32,
-    /// Last requested fiscal quarter ordinal.
+    /// Inclusive final fiscal quarter ordinal, paired with `period_end`.
     pub last: i32,
     /// Closing day of `last` in whole days since 1970-01-01.
     pub period_end: i32,
@@ -107,10 +112,13 @@ pub struct NowcastSpec {
     /// Optional earlier cutoff strictly before `cutoff` for revision attribution.
     #[serde(default)]
     pub previous_cutoff: Option<i32>,
-    /// Optional fixed training window in fiscal quarters. Omit for an expanding sample.
+    /// Optional lookback in fiscal quarters. For each current or replay slot,
+    /// the earliest permitted quarter is its last quarter minus this value.
+    /// Omit to use the full history available at the slot cutoff.
     #[serde(default)]
     pub window: Option<usize>,
-    /// Minimum eligible quarterly outcomes per equation, at least four.
+    /// At least four matched outcomes per bridge equation. With factors this
+    /// minimum applies to each quarterly driver before `last` in the window.
     pub min_history: usize,
     /// Minimum aligned prior forecast errors for sample covariance, at least two.
     pub min_errors: usize,
@@ -120,7 +128,7 @@ pub struct NowcastSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BridgeEquation {
-    /// Monthly series supplying the predictor.
+    /// Monthly series whose visible positions define the matched predictor.
     pub indicator: String,
     /// Visibility of months one through three of the target quarter.
     pub mask: Vec<bool>,
@@ -138,7 +146,7 @@ pub struct BridgeEquation {
     pub coefficients: Vec<f64>,
     /// Point estimate in quarterly target units, absent for unavailable equations.
     pub value: Option<f64>,
-    /// Explanation of an unavailable estimate.
+    /// Explanation of an unavailable estimate, absent for an eligible bridge equation.
     pub reason: Option<String>,
 }
 
@@ -164,19 +172,20 @@ pub struct BridgeUpdate {
     pub refit: f64,
 }
 
-/// A released component or the median of its eligible bridge equations.
+/// One target in the pending block, with its source or estimation diagnostics.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BridgeEstimate {
-    /// Target quarter ordinal.
+    /// Fiscal quarter ordinal shared by the target and its mapped indicators.
     pub period: i32,
     /// Name of the quarterly economic series.
     pub target: String,
-    /// Latest visible outcome or median estimate in quarterly series units.
+    /// Latest visible outcome, median eligible bridge estimate or joint factor
+    /// estimate in quarterly units. Absent if no bridge can supply a value.
     pub value: Option<f64>,
     /// ID of the released quarterly outcome, absent for estimates.
     pub observed_id: Option<String>,
-    /// Individual bridge results, empty when the outcome is known.
+    /// Individual bridge results, empty for released outcomes and factor fits.
     pub equations: Vec<BridgeEquation>,
     /// Update when both cutoffs and all intermediate estimates are supported.
     pub update: Option<BridgeUpdate>,
@@ -235,7 +244,9 @@ pub struct NowcastFit {
     pub means: Vec<Option<f64>>,
     /// Row-major joint sample covariance in products of series units, conditional
     /// on each current contributing equation's month positions and target lag.
-    /// Known components have zero variance. Absent for inadequate aligned history.
+    /// Known components have zero variance. Absent if a mean is unavailable,
+    /// fewer than `min_errors` blocks qualify, or a comparable historical
+    /// refit fails numerically or exceeds its iteration budget.
     pub covariance: Option<Vec<f64>>,
     /// Source and equation diagnostics in the order of the means.
     pub rows: Vec<BridgeEstimate>,
@@ -895,19 +906,82 @@ impl<'a> Archive<'a> {
     }
 }
 
-/// Estimate a vintage-aligned bridge nowcast and joint covariance block.
+/// Nowcast quarterly targets from monthly bridges or joint dynamic factors.
+///
+/// A release on the cutoff day is visible. Bridge equations match the current
+/// month positions and the nearest available target lag of one or two quarters.
+/// With no visible indicator months, the equation can still use the lag alone.
+/// Replay uses the same day offset from each historical fiscal close. A pending
+/// target must first be published after that replay cutoff and by the decision cutoff.
 ///
 /// # Arguments
 ///
-/// * `spec` - Target entity key, requested quarterly targets, dated quarterly and
-///   monthly releases, bridge rules, optional fiscal calendar, block quarters (`first`
-///   and `last`), `period_end`, information `cutoff`, optional `previous_cutoff`
-///   for revision attribution, optional training `window`, and minimum history/error counts.
+/// * `spec` - [`crate::NowcastSpec`] selects one entity and distinct target names in
+///   output order for one or two adjacent fiscal quarters. Supply `period_end` for
+///   `last` and the inclusive `cutoff` in days since 1970-01-01. Provide dated
+///   quarterly and monthly releases plus either bridge rules or factor settings. Use
+///   `previous_cutoff` for attribution and `window` to limit training. Set minimum
+///   history to at least four outcomes and the covariance threshold to at least two
+///   matched errors.
+///
+/// # Returns
+///
+/// One row per quarter then target in request order. Unsupported bridge
+/// estimates remain absent with a row diagnostic. All-observed blocks have
+/// zero covariance. Otherwise inspect `reason` and `attempts` before using
+/// the joint covariance. Historical factor failures have individual statuses
+/// and a numerical or convergence failure withholds the covariance even
+/// when enough other historical blocks succeeded.
 ///
 /// # Errors
 ///
 /// Rejects malformed rules, duplicate release IDs or timestamps, invalid dates or
 /// quarter windows, inconsistent period ends, nonfinite values or excessive workspace.
+/// For the current factor vintage, insufficient released history is a validation
+/// error and exhausting the EM iteration budget is a computation error.
+///
+/// # References
+///
+/// Angelini et al. (2008), [Short-term forecasts of euro area GDP growth](https://www.ecb.europa.eu/pub/pdf/scpwps/ecbwp949.pdf),
+/// section 2, describe bridging monthly indicators to quarterly outcomes.
+/// Matching month masks and requiring matured first releases are Econ
+/// replay conventions. For the alternative factor model see
+/// [`crate::dynamic_factor()`].
+///
+/// # Examples
+///
+/// The first print for the June quarter arrives on day 20292. On day
+/// 20291 there is no released lag to support a bridge. Moving the cutoff
+/// one day admits the print without requiring a historical fit.
+///
+/// ```
+/// use finstack_quant_econ::{Aggregation, BridgeRule, NowcastSpec, Release, nowcast};
+///
+/// let mut request = NowcastSpec {
+///     entity: "macro".into(), targets: vec!["output".into()],
+///     first: 8101, last: 8101, period_end: 20269, cutoff: 20291,
+///     previous_cutoff: None, window: None, min_history: 4, min_errors: 2,
+///     releases: vec![Release {
+///         id: "first".into(), entity: "macro".into(), name: "output".into(),
+///         period: 8101, period_end: 20269, available: 20292, value: 0.010,
+///     }],
+///     rules: vec![BridgeRule {
+///         target: "output".into(), indicator: "orders".into(),
+///         aggregation: Aggregation::Sum, weights: None, growth: false,
+///     }],
+///     factor: None, monthly: vec![], calendar: vec![],
+/// };
+/// let pending = nowcast(&request)?;
+/// assert_eq!(pending.means, [None]);
+/// assert!(pending.rows[0].reason.is_some());
+/// assert!(pending.covariance.is_none());
+///
+/// request.cutoff = 20292;
+/// let published = nowcast(&request)?;
+/// assert_eq!(published.means, [Some(0.010)]);
+/// assert_eq!(published.rows[0].observed_id.as_deref(), Some("first"));
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn nowcast(spec: &NowcastSpec) -> Result<NowcastFit> {
     validate(spec)?;
     let quarters = usize::from(spec.first != spec.last) + 1;

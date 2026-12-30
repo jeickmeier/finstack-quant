@@ -129,6 +129,11 @@ _EXPOSURE_FACTOR = (
     "five `curve_kind` labels"
 )
 
+_ECON_MATRIX = (
+    "Python accepts labelled DataFrames and nested rows for these VAR inputs. The generated Rust wire "
+    "types require flat JSON arrays and are also used where the Python matrix conversion does not apply."
+)
+
 # TypedDicts written by hand in a stub: (stub path under the package, class name).
 HAND_WRITTEN_TYPED_DICTS: dict[tuple[str, str], str] = {
     ("calibration/_report.pyi", "_DependencyGraph"): _RETURNED,
@@ -146,6 +151,11 @@ HAND_WRITTEN_TYPED_DICTS: dict[tuple[str, str], str] = {
     (_STEP_PARAMS, "_SwaptionVolParamsFields"): _RETURNED,
     (_STEP_PARAMS, "_VolSurfaceParamsFields"): _RETURNED,
     (_STEP_PARAMS, "_XccyBasisParamsFields"): _RETURNED,
+    ("econ/_dynamics.pyi", "_BvarRows"): _ECON_MATRIX,
+    ("econ/_time_series.pyi", "_EstimatedRows"): _ECON_MATRIX,
+    ("econ/_time_series.pyi", "_EstimatedSource"): _ECON_MATRIX,
+    ("econ/_time_series.pyi", "_ShockRows"): _ECON_MATRIX,
+    ("econ/_time_series.pyi", "_VarAnalysisRows"): _ECON_MATRIX,
     ("margin/_regulatory/frtb.pyi", "_DrcPositionFields"): _RETURNED,
     (_XVA, "_ExposureDiagnosticsFields"): _EXPOSURE_KWARGS,
     (_XVA, "_ExposureProfileFields"): _EXPOSURE_KWARGS,

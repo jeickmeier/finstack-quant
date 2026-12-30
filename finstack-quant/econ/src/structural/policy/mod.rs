@@ -1,4 +1,8 @@
 //! First-order rational expectations policy functions.
+//!
+//! Construct a [`crate::PolicySpec`] from dated equations and inspect
+//! [`crate::PolicyFit::status`] after [`crate::solve_policy()`]. Several equilibrium
+//! classifications have no unique transition matrix.
 
 mod schur;
 mod solve;

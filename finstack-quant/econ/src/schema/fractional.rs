@@ -1,4 +1,6 @@
-//! Regular-grid examples for fractional memory.
+//! Fractional memory examples on a regular grid. A unit impulse illustrates conditional
+//! ARFIMA with fixed order one quarter and a separate series supplies the GPH test.
+
 use crate::{ArfimaFixed, ArfimaMethod, ArfimaSpec, MemoryMethod, MemoryTestSpec};
 
 pub(super) fn arfima() -> ArfimaSpec {

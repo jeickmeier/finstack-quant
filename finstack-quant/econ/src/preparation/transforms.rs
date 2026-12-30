@@ -1,4 +1,9 @@
 //! Stationarity transformations restart on every unit, missing cell and calendar gap.
+//!
+//! An output cell inherits the latest release day in its difference window.
+//! The two-sided HP decomposition has a separate availability grid because
+//! every fitted component can depend on the entire uninterrupted spell.
+
 use super::{
     prepare::{invalid, summary},
     types::*,
@@ -124,10 +129,21 @@ pub(super) fn analyze(
 ///
 /// # Arguments
 ///
-/// * `spec` - Nonempty list of regular paths, one per entity, variable and contiguous spell.
-///   Use original level anchors immediately before each first transformed period. Codes 1
-///   and 4 take no anchors, 2 and 5 one, and 3, 6 and 7 two. Append consecutive transformed
-///   forecasts to recover levels beyond the training vintage.
+/// * `spec` - Supply a [`crate::RestorationSpec`] with one nonempty path per
+///   entity, variable and uninterrupted spell. Reuse [`crate::PreparationFit::paths`]
+///   or supply the original level anchors immediately before each first
+///   transformed period, oldest first. Codes 1 and 4 take no anchors,
+///   2 and 5 take one, and 3, 6 and 7 take two. Keep each variable's unit
+///   and code fixed across entities. To extend the series, append consecutive
+///   forecasts in transformed units. Paths for the same entity and variable
+///   must have disjoint output periods.
+///
+/// # Returns
+///
+/// A separate path in original units for each input, in request order.
+/// The first period is the first transformed observation. Each output
+/// period has one level, including any appended forecasts. The anchor
+/// levels initialize inversion and are excluded from the returned series.
 ///
 /// # Errors
 ///

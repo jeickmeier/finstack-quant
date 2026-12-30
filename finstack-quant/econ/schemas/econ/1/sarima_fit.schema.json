@@ -40,7 +40,7 @@
       "oneOf": [
         {
           "const": "constant",
-          "description": "Fluctuations about a constant level.",
+          "description": "Remove the fitted mean and test stationarity around a fixed level.",
           "type": "string"
         },
         {
@@ -55,28 +55,28 @@
       "description": "KPSS right-tailed test. Reject stationarity above the selected critical value.",
       "properties": {
         "bandwidth": {
-          "description": "Largest included Bartlett lag.",
+          "description": "Largest residual lag included in the Bartlett long-run variance, in observation periods.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "critical_10pct": {
-          "description": "Critical value at 10% significance.",
+          "description": "Right-tail 10% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_1pct": {
-          "description": "Critical value at 1% significance.",
+          "description": "Right-tail 1% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_2_5pct": {
-          "description": "Critical value at 2.5% significance.",
+          "description": "Right-tail 2.5% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
         "critical_5pct": {
-          "description": "Critical value at 5% significance.",
+          "description": "Right-tail 5% cutoff for the selected deterministic specification.",
           "format": "double",
           "type": "number"
         },
@@ -156,7 +156,7 @@
           "type": "integer"
         },
         "frequency": {
-          "description": "Selected or fixed Fourier frequency in cycles per sample.",
+          "description": "Selected or fixed cycles per sample for the fitted sine–cosine pair, absent for\nnon-Fourier methods.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -210,7 +210,7 @@
         },
         "method": {
           "$ref": "#/$defs/RootMethod",
-          "description": "Selected test family."
+          "description": "Test family determining the reported statistics and the reference null."
         },
         "n_obs": {
           "description": "Number of effective rows in the final estimating regression.",
@@ -240,7 +240,7 @@
           "type": "boolean"
         },
         "seed": {
-          "description": "PCG seed, stream zero.",
+          "description": "PCG64 seed used on stream zero to reproduce the null paths.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -302,12 +302,12 @@
       "oneOf": [
         {
           "const": "aic",
-          "description": "Akaike information criterion.",
+          "description": "Akaike information criterion, with a penalty of two per additional lag.",
           "type": "string"
         },
         {
           "const": "bic",
-          "description": "Schwarz information criterion.",
+          "description": "Schwarz information criterion, penalizing each additional lag by the log of the common\nsample size.",
           "type": "string"
         }
       ]
@@ -402,7 +402,7 @@
       "oneOf": [
         {
           "const": "level",
-          "description": "A step in the intercept.",
+          "description": "An intercept shift from the reported break period onward, keeping the trend slope\nunchanged.",
           "type": "string"
         },
         {
@@ -452,7 +452,7 @@
         },
         "tail": {
           "$ref": "#/$defs/RootTail",
-          "description": "Rejection direction."
+          "description": "Direction of evidence against the simulated null, used to count exceedances and choose\nthe critical value."
         }
       },
       "required": [
@@ -471,12 +471,12 @@
       "oneOf": [
         {
           "const": "left",
-          "description": "Smaller statistics reject.",
+          "description": "Reject for a statistic strictly below the simulated lower critical value.",
           "type": "string"
         },
         {
           "const": "right",
-          "description": "Larger statistics reject.",
+          "description": "Reject for a statistic strictly above the simulated upper critical value.",
           "type": "string"
         }
       ]
@@ -500,10 +500,10 @@
         },
         "order": {
           "$ref": "#/$defs/SarimaOrder",
-          "description": "Fitted or attempted lag structure."
+          "description": "Attempted order after common differencing selection."
         },
         "score": {
-          "description": "Requested criterion if successfully scored.",
+          "description": "Value minimized by the search, absent if the candidate was rejected.",
           "format": "double",
           "type": [
             "number",
@@ -532,14 +532,14 @@
         },
         {
           "const": "css_exact",
-          "description": "Start exact maximum likelihood at the conditional estimate.",
+          "description": "Initialize with CSS on the common trimmed sample, then score by exact likelihood.",
           "type": "string"
         }
       ]
     },
     "SarimaOrder": {
       "additionalProperties": false,
-      "description": "Multiplicative (p,d,q) × (P,D,Q) orders.",
+      "description": "Multiplicative (p,d,q) × (P,D,Q) orders.\n\nThe sum of the four AR and MA degrees may not exceed 32. A seasonal\ncoefficient at index zero acts at lag `period`. Multiplication generates\nadditional cross-lags without adding free parameters.",
       "properties": {
         "d": {
           "description": "Ordinary differences, zero through two.",
@@ -548,13 +548,13 @@
           "type": "integer"
         },
         "p": {
-          "description": "Ordinary AR factor degree.",
+          "description": "Number of consecutive ordinary AR coefficients, starting at lag one.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "q": {
-          "description": "Ordinary MA factor degree.",
+          "description": "Number of consecutive ordinary MA coefficients, starting at lag one.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -693,7 +693,7 @@
       "type": "number"
     },
     "aicc": {
-      "description": "Corrected Akaike criterion when its denominator is positive.",
+      "description": "Corrected Akaike criterion, absent when the scored sample has at most\none more observation than the parameter count including variance.",
       "format": "double",
       "type": [
         "number",
@@ -727,7 +727,7 @@
       "type": "number"
     },
     "candidates": {
-      "description": "Visited candidates in evaluation order.",
+      "description": "Visited candidates in evaluation order, including failures. Stepwise\nsearch omits unvisited orders. Use each `index` to recover request order.",
       "items": {
         "$ref": "#/$defs/SarimaCandidate"
       },
@@ -739,7 +739,7 @@
       "type": "number"
     },
     "expanded_ar": {
-      "description": "Stationary AR recursion including multiplicative cross-lags.",
+      "description": "Stationary AR recursion by lag starting at one, including zero entries\nfor skipped lags and the multiplicative cross-lag coefficients.",
       "items": {
         "format": "double",
         "type": "number"
@@ -747,7 +747,7 @@
       "type": "array"
     },
     "expanded_ma": {
-      "description": "MA recursion including multiplicative cross-lags.",
+      "description": "Positive-sign MA coefficients for lags one through `q + period × seasonal_q`,\nincluding zero entries for skipped lags and multiplicative cross-lags.",
       "items": {
         "format": "double",
         "type": "number"
@@ -755,7 +755,7 @@
       "type": "array"
     },
     "fitted": {
-      "description": "One-step level predictions from start.",
+      "description": "One-step predictions in original level units. Entry `i` predicts input\nrow `start + i` and shares its position with `innovations[i]`.",
       "items": {
         "format": "double",
         "type": "number"
@@ -853,7 +853,7 @@
     },
     "order": {
       "$ref": "#/$defs/SarimaOrder",
-      "description": "Winning multiplicative order."
+      "description": "Winning order with the actual differences used for estimation."
     },
     "ordinary_tests": {
       "description": "KPSS results starting after seasonal differencing, in increasing d order.\nStop at the first non-rejection or once the maximum d is reached.",
@@ -888,7 +888,7 @@
       "type": "array"
     },
     "regression_std_errors": {
-      "description": "Square roots of conditional slope variances.",
+      "description": "Conditional slope standard errors in regressor order, empty at fixed parameters.",
       "items": {
         "format": "double",
         "type": "number"
@@ -896,7 +896,7 @@
       "type": "array"
     },
     "seasonal_ar": {
-      "description": "Seasonal AR factor coefficients.",
+      "description": "AR coefficients at consecutive multiples of the seasonal period.",
       "items": {
         "format": "double",
         "type": "number"
@@ -904,7 +904,7 @@
       "type": "array"
     },
     "seasonal_ma": {
-      "description": "Seasonal MA factor coefficients with positive signs.",
+      "description": "Positive-sign MA coefficients at consecutive multiples of the seasonal period.",
       "items": {
         "format": "double",
         "type": "number"
@@ -920,7 +920,7 @@
           "type": "null"
         }
       ],
-      "description": "HEGY diagnostics before ordinary differencing. The seasonal difference\nis used when the joint f_seasonal test does not reject seasonal roots."
+      "description": "HEGY diagnostics, absent when seasonal testing was skipped. The seasonal difference\nis used when the joint f_seasonal test does not reject seasonal roots."
     },
     "start": {
       "description": "Zero-based input row of the first scored observation.",

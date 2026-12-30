@@ -1,3 +1,5 @@
+//! Utility and claim valuation tests compare deterministic discounting with the limit as
+//! risk vanishes.
 //! Closed-form Gaussian controls and fixed offline quadrature in golden/utility.md.
 use finstack_quant_core::Error;
 use finstack_quant_econ::{UtilitySpec, UtilityVolatility, recursive_utility};

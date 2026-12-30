@@ -1,4 +1,8 @@
 //! Innovations representation with contemporaneously correlated state and observation noise.
+//!
+//! [`crate::recoverability()`] tests the noiseless transfer system and separately
+//! tracks variance explained with the requested observation noise and look-ahead.
+
 use super::{
     RecoveryFit, RecoverySpec, RecoverySubset,
     projection::project,
@@ -122,16 +126,52 @@ fn combinations(n: usize, k: usize) -> Result<usize> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Stationary policy, ordered measured variables, level or first
-///   difference convention, optional independent noise variances, VAR lags,
-///   lead count including zero and optional subset search size. Singular
-///   observation covariance is restricted to its numerical support.
+/// * `spec` - [`crate::RecoverySpec`]. Use a unique stationary policy with unit
+///   structural innovations and list distinct measured variables in observation order.
+///   Optional independent noise variances follow that order in squared measurement units
+///   and default to zero. Noise enters after any first differencing. Choose a positive
+///   VAR lag count and a positive information horizon including lead zero. Specify a
+///   subset size only for ranking. Singular observation covariance is restricted to its
+///   numerical support.
+///
+/// # Returns
+///
+/// A [`crate::RecoveryFit`] with reduced dynamics, noiseless invertibility diagnostics
+/// and shock variance shares by lead. A rank deficiency can leave the finite VAR
+/// comparison unavailable. Requested subsets are ranked by their last-lead scores.
 ///
 /// # Errors
 ///
 /// Returns a validation error for unknown or repeated names, invalid noise,
 /// unsupported dynamics or work budgets. Returns a computation error if
 /// the covariance iteration or transmission-zero calculation is unresolved.
+///
+/// # References
+///
+/// - Fernández-Villaverde, Rubio-Ramírez, Sargent and Watson (2007), [ABCs (and Ds)
+///   of Understanding VARs](https://doi.org/10.1257/aer.97.3.1021). Motivates
+///   comparing structural and observation innovations. This implementation also
+///   handles rectangular measurements and computes delayed information shares.
+///
+/// # Examples
+///
+/// Observe the published autoregression directly, with no measurement error. Examine
+/// the explained shock variance at impact and at two additional leads.
+///
+/// ```
+/// use finstack_quant_core::schema::find_schema_artifact;
+/// use finstack_quant_econ::{RecoverySpec, recoverability, schema::ARTIFACTS};
+///
+/// let document = find_schema_artifact(ARTIFACTS, "policy_spec.schema.json")?.generate()?;
+/// let fit = recoverability(&RecoverySpec {
+///     policy: serde_json::from_value(document["examples"][0].clone())?,
+///     observables: vec!["x".into()], differences: false,
+///     measurement_variance: None, subset_size: None, horizon: 3, lags: 1,
+/// })?;
+/// assert!(fit.recoverable);
+/// assert_eq!(fit.explained.len(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn recoverability(spec: &RecoverySpec) -> Result<RecoveryFit> {
     let m = spec.observables.len();
     let h = spec.horizon;

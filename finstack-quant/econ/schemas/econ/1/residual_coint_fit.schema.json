@@ -5,7 +5,7 @@
       "description": "Circular moving-block bootstrap of innovations under the null.",
       "properties": {
         "block_length": {
-          "description": "Number of consecutive differences per draw block, shorter than the differenced sample.",
+          "description": "Positive number of consecutive innovations per circular block, less than the number of\nlevel differences. Blocks wrap around the end of the sample.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -17,7 +17,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "PCG64 stream-zero seed.",
+          "description": "Seed used with PCG64 stream zero to reproduce circular block starting indices.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"

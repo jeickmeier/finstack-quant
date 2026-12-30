@@ -2,7 +2,7 @@
   "$defs": {
     "BvarDraw": {
       "additionalProperties": false,
-      "description": "One independent posterior parameter draw and a trajectory conditional on it.",
+      "description": "One independent posterior parameter draw and a trajectory conditional on it.\n\nAll paths have H rows and k columns, with H and k taken from\nthe model in [`crate::BvarFit`]. Pair forecasts and innovations from the same\ndraw to retain their dependence on the simulated coefficients.",
       "properties": {
         "coefficients": {
           "description": "Coefficients by equation, then optional intercept and lag blocks in series order.",
@@ -53,7 +53,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -66,7 +66,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -192,7 +192,7 @@
       "type": "array"
     },
     "coverage": {
-      "description": "Fraction of supplied future cells inside their inclusive simulated P10 to P90 interval.",
+      "description": "Fraction of future cells inside their inclusive simulated P10 to P90 interval. Absent without actuals.",
       "format": "double",
       "type": [
         "number",
@@ -242,7 +242,7 @@
       "type": "array"
     },
     "log_score": {
-      "description": "Joint log predictive density of the entire supplied holdout conditional on training. Higher is better.",
+      "description": "Joint log predictive density of the entire holdout conditional on training. Higher is better. Absent without actuals.",
       "format": "double",
       "type": [
         "number",

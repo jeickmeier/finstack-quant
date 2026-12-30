@@ -1,4 +1,7 @@
 //! Local, synchronous user covariance estimators for least squares.
+//!
+//! The estimator receives influence rows in coefficient units after least-squares
+//! weighting. For built-in cluster and spatial kernels, use [`crate::sandwich()`].
 
 use crate::{
     check_names, check_work, check_workspace, map_core_numeric,
@@ -13,6 +16,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Complete observation rows for a single least-squares covariance callback.
+///
+/// Supply more rows than fitted terms and keep each grouping dimension in the same
+/// observation order as `y`. Grouping labels travel to the callback unchanged.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CustomCovarianceSpec {
@@ -20,18 +26,26 @@ pub struct CustomCovarianceSpec {
     pub names: Vec<String>,
     /// Estimate a constant before the slopes.
     pub intercept: bool,
-    /// One finite row per observation, excluding the constant.
+    /// One finite predictor row per outcome, with one column per label in `names` order.
+    /// For an intercept alone, supply one empty row per outcome.
     pub x: Vec<Vec<f64>>,
-    /// Finite outcomes in row order.
+    /// One finite outcome per row of `x`, aligned with weights and all grouping
+    /// dimensions.
     pub y: Vec<f64>,
-    /// Positive finite analytic inverse-variance weights. Omit for unit weights.
+    /// Positive finite inverse-variance weights, one per response. Omit for unit
+    /// weights. The callback receives influence scores with these weights already
+    /// applied.
     pub weights: Option<Vec<f64>>,
-    /// Optional grouping dimensions, each containing one nonblank string ID per observation.
+    /// Group labels by dimension then observation. Each dimension requires one nonblank
+    /// label per row. An empty outer vector requests no grouping information.
     #[serde(default)]
     pub groups: Vec<Vec<String>>,
 }
 
 /// Information passed by reference to a fit-local covariance estimator.
+///
+/// The score rows already incorporate the inverse normal matrix. A covariance routine
+/// expecting raw regressors times residuals needs a different input.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovarianceInput {
@@ -47,7 +61,8 @@ pub struct CovarianceInput {
     /// Each row already includes analytic weights and the inverse normal matrix.
     /// Sum outer products directly to recover HC0 without any further scaling.
     pub scores: Vec<Vec<f64>>,
-    /// Absolute numerical resolution bounds on the matching score entries.
+    /// Absolute numerical resolution bounds in the same observation-by-coefficient
+    /// layout and units as `scores`.
     pub score_bounds: Vec<Vec<f64>>,
     /// Original inverse-variance weights, explicitly one per row for OLS.
     pub weights: Vec<f64>,
@@ -56,6 +71,9 @@ pub struct CovarianceInput {
 }
 
 /// Sampling covariance returned by a custom estimator.
+///
+/// Return one square matrix indexed by `names`. The estimator supplies all corrections
+/// and scaling before the matrix is validated.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovarianceOutput {
@@ -158,16 +176,49 @@ fn prepare(spec: &CustomCovarianceSpec) -> Result<(LeastSquares, CovarianceInput
 ///
 /// # Arguments
 ///
-/// * `spec` - Complete design, responses, intercept choice, optional inverse-variance
-///   weights and grouping dimensions in the same observation order.
-/// * `estimator` - Called once with the fitted influence rows and their labels.
-///   Return the covariance in the supplied coefficient order. The callback owns
-///   finite-sample corrections and is never retained or registered globally.
+/// * `spec` - Use [`crate::CustomCovarianceSpec`] with one finite predictor row per outcome,
+///   in named slope order and excluding any intercept. Supply more rows than fitted terms.
+///   Optional positive inverse-variance weights change the fit. Each grouping dimension
+///   supplies one label per observation to the callback.
+/// * `estimator` - Invoked once after a successful fit with a borrowed
+///   [`crate::CovarianceInput`]. Its influence rows already incorporate weights and the
+///   inverse normal matrix. Return a [`crate::CovarianceOutput`] with both axes in the
+///   supplied label order and all desired finite-sample corrections applied. The covariance
+///   must be finite, symmetric and positive semidefinite. The callback is never retained.
+///
+/// # Returns
+///
+/// A [`crate::CustomCovarianceFit`] retaining the complete callback input and its
+/// validated covariance. Standard errors follow the same coefficient order, including a
+/// leading constant if fitted.
 ///
 /// # Errors
 ///
 /// Propagates callback failures and rejects malformed designs, nonpositive residual
 /// degrees of freedom, rank deficiency, mislabeled, asymmetric or indefinite returns.
+///
+/// # References
+///
+/// * White (1980), [A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct
+///   Test for Heteroskedasticity](https://doi.org/10.2307/1912934). The built-in influence
+///   scaling permits HC0 by summing outer products. A custom callback owns any corrections.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{CovarianceOutput, CustomCovarianceSpec, custom_covariance};
+///
+/// let sample = CustomCovarianceSpec {
+///     names: vec![], intercept: true, x: vec![vec![], vec![], vec![], vec![]],
+///     y: vec![1., 1., 3., 3.], weights: None, groups: vec![],
+/// };
+/// // Supply an external variance estimate for this intercept-only sample.
+/// let external = CovarianceOutput { names: vec!["intercept".into()], matrix: vec![vec![0.25]] };
+/// let fit = custom_covariance(&sample, |_| Ok(external))?;
+/// assert_eq!(fit.context.n_obs, 4);
+/// assert_eq!(fit.std_errors, [0.5]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn custom_covariance(
     spec: &CustomCovarianceSpec,
     estimator: impl FnOnce(&CovarianceInput) -> Result<CovarianceOutput>,

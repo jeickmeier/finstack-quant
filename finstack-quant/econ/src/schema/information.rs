@@ -1,4 +1,6 @@
-//! A scalar prior and a one-bit Gaussian signal.
+//! Gaussian information example with a scalar prior of variance four. The one-bit budget
+//! constrains the signal under unit quadratic loss.
+
 pub(super) fn spec() -> crate::InformationSpec {
     crate::InformationSpec::Gaussian {
         prior: vec![vec![4.]],

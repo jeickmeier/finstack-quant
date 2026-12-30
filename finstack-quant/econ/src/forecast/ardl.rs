@@ -24,6 +24,10 @@ pub struct ArdlOrder {
 }
 
 /// A common set of drivers and a predeclared grid of lag orders.
+///
+/// [`crate::ardl()`] requires the lags of the largest candidate orders
+/// even when fitting a shorter equation. A missing quarter can therefore
+/// exclude several target dates from every score.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArdlSpec {
@@ -34,7 +38,8 @@ pub struct ArdlSpec {
     /// Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.
     #[serde(default)]
     pub seasonal: bool,
-    /// Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.
+    /// Earliest fiscal quarter for outcomes and their lagged inputs, inclusive.
+    /// Omit to allow the entire supplied history.
     #[serde(default)]
     pub start: Option<i32>,
 }
@@ -65,7 +70,7 @@ pub struct ArdlPrediction {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArdlScore {
-    /// Outcome and driver lag counts.
+    /// Candidate outcome lag count and largest included driver lag.
     pub order: ArdlOrder,
     /// Gaussian BIC, including the estimated innovation variance in the penalty.
     pub bic: f64,
@@ -392,18 +397,70 @@ pub(crate) fn project(
 
 /// Fit an autoregressive distributed lag model by BIC across stable order candidates.
 ///
+/// All equations include an intercept and contemporaneous drivers. Calendar
+/// gaps never shorten a lag. Supply only versions known at the decision day,
+/// for example by first selecting them with [`crate::releases_as_of()`].
+///
 /// # Arguments
 ///
-/// * `x` - Finite row-major driver matrix with columns in `spec.names` order aligned with `periods`.
-/// * `y` - Outcome values aligned with `periods`, using `None` for missing outcome quarters.
-/// * `periods` - Distinct integer fiscal quarter ordinals, one per row of `x` and entry of `y`.
-/// * `spec` - Driver column names, candidate `(p, q)` grid, quarterly seasonality flag and
-///   optional inclusive earliest estimation quarter `start`.
+/// * `x` - Flatten the finite driver matrix by quarter, then by driver in `spec.names`
+///   order. Supply `periods.len()` rows with one value per named series, including
+///   quarters where the outcome is missing. Keep each driver's units consistent across
+///   dates and omit the intercept and lag columns, which are constructed internally.
+/// * `y` - One outcome per entry of `periods`, in the units to forecast. Use `Some` for
+///   a finite observed value, including a genuine zero. A `None` removes that date and
+///   any candidate training row that needs it as an outcome lag.
+/// * `periods` - Distinct fiscal quarter ordinals aligned with `x` and `y`. Input rows
+///   can arrive out of order. Consecutive quarters differ by one and gaps stay missing.
+///   With seasonal indicators, ordinals divisible by four denote fiscal Q1.
+/// * `spec` - [`crate::ArdlSpec`] defines the driver columns and a nonempty ordered
+///   grid of distinct lag pairs. Each `p` counts previous outcomes and `q` includes
+///   driver lags zero through `q`. Optional `start` also bounds the earliest eligible
+///   lag. The grid determines the common sample and breaks BIC ties.
+///
+/// # Returns
+///
+/// The first stable minimizer in request order, with named coefficients,
+/// chronological innovations, excluded quarters and a common-sample score
+/// for every candidate including unstable alternatives. Pass the frozen
+/// fit to [`crate::predict_ardl()`] or [`crate::simulate_ardl()`].
 ///
 /// # Errors
 ///
 /// Rejects invalid grids, mismatched dimensions, duplicate periods, nonfinite inputs,
 /// rank-deficient designs or lag grids where every candidate has unstable dynamics.
+///
+/// # References
+///
+/// Schwarz (1978), [Estimating the Dimension of a Model](https://doi.org/10.1214/aos/1176344136),
+/// gives the information criterion. Here the candidates share the same
+/// complete calendar rows and selection excludes unstable autoregressions.
+///
+/// # Examples
+///
+/// Fit a contemporaneous driver and project two quarters without refitting.
+///
+/// ```
+/// use finstack_quant_econ::{ardl, predict_ardl, ArdlOrder, ArdlSpec, ArdlPredictionSpec};
+///
+/// let fit = ardl(
+///     &[10., 13., 12., 15., 18., 16.],
+///     &[Some(4.), Some(5.), Some(6.), Some(5.), Some(8.), Some(7.)],
+///     &[1, 2, 3, 4, 5, 6],
+///     &ArdlSpec {
+///         names: vec!["orders".into()], orders: vec![ArdlOrder { p: 0, q: 0 }],
+///         seasonal: false, start: None,
+///     },
+/// )?;
+/// let forecast = predict_ardl(&fit, &ArdlPredictionSpec {
+///     history: vec![(6, 7.)],
+///     drivers: vec![(7, vec![17.]), (8, vec![18.])],
+///     end: 8,
+/// })?;
+/// assert_eq!(forecast.periods, [7, 8]);
+/// assert_eq!(forecast.mean.len(), 2);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn ardl(x: &[f64], y: &[Option<f64>], periods: &[i32], spec: &ArdlSpec) -> Result<ArdlFit> {
     select_rows(x, y, periods, spec).map(Selection::into_fit)
 }
@@ -453,14 +510,32 @@ pub(crate) fn select_rows(
 ///
 /// # Arguments
 ///
-/// * `fit` - Frozen ARDL fit providing lag orders, ordered coefficients and driver labels.
-/// * `spec` - Released outcome `(period, value)` history anchoring the recursion,
-///   historical and projected driver `(period, values)` rows, and inclusive final quarter `end`.
+/// * `fit` - Pass the complete [`crate::ArdlFit`] returned by [`crate::ardl()`]. Its
+///   selected order, term sequence and coefficients fix the recursion. Preserve the
+///   original driver names, scales and fiscal season convention.
+/// * `spec` - [`crate::ArdlPredictionSpec`] supplies unique fiscal ordinals paired with
+///   released outcomes and driver rows. The latest outcome anchors step zero. Include
+///   the required outcome lags and every driver row needed from the earliest lag
+///   through the inclusive `end`, strictly after that anchor. Order each driver vector
+///   as in `fit.spec.names`.
+///
+/// # Returns
+///
+/// A conditional mean in target units for every quarter from the successor
+/// of the last observed outcome through `end`. Forecasts replace missing
+/// future outcome lags as the recursion advances. Driver rows stay fixed.
 ///
 /// # Errors
 ///
 /// Rejects invalid or unstable equations, duplicate or nonfinite inputs, missing
 /// required driver or outcome lags, or projections that fail to advance past `history`.
+///
+/// # References
+///
+/// Hyndman and Athanasopoulos (2021), *Forecasting: Principles and Practice*, 3rd ed.,
+/// [Forecasting with regression](https://otexts.com/fpptr/forecasting-regression.html),
+/// distinguish forecasts with assumed drivers from retrospective reruns
+/// using realized values. This recursion takes the supplied path as given.
 pub fn predict_ardl(fit: &ArdlFit, spec: &ArdlPredictionSpec) -> Result<ArdlPrediction> {
     fit.spec.validate()?;
     let k = fit.spec.names.len();

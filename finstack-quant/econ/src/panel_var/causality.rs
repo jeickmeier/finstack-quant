@@ -1,4 +1,9 @@
 //! Dumitrescu–Hurlin averages of individual bivariate lag exclusion Wald statistics.
+//!
+//! Keep the heterogeneous test distinct from the exclusion tests on pooled GMM
+//! slopes. Unequal run lengths change the null moments by issuer and preclude
+//! the equal-length standardization.
+
 use super::{
     design::order,
     types::{PanelVarData, PanelVarWald},
@@ -16,6 +21,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Heterogeneous bivariate panel Granger test with a common lag order.
+///
+/// Select two columns of a complete panel by label. Other series are validated
+/// but excluded from each issuer’s lag design.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelCausalitySpec {
@@ -33,7 +41,7 @@ pub struct PanelCausalitySpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelCausalityFit {
-    /// Entity IDs in ascending order.
+    /// Entity identifiers indexing individual Wald statistics in ascending order.
     pub entities: Vec<i32>,
     /// Issuer Wald statistics with classical covariance in entity order.
     pub wald: Vec<f64>,
@@ -41,11 +49,11 @@ pub struct PanelCausalityFit {
     pub w_bar: f64,
     /// Large-time standardization, only reported for equal sample lengths.
     pub z_bar: Option<f64>,
-    /// Two-sided asymptotic normal probability for z_bar.
+    /// Two-sided normal probability for `z_bar`, absent for unequal run lengths.
     pub z_bar_p: Option<f64>,
     /// Standardized average using issuer-specific finite-time null moments.
     pub z_tilde: f64,
-    /// Two-sided normal probability for z_tilde.
+    /// Two-sided normal probability for the finite-time adjustment `z_tilde`.
     pub p_value: f64,
 }
 
@@ -98,14 +106,28 @@ pub(super) fn exclusions(
 ///
 /// # Arguments
 ///
-/// * `spec` - Panel levels, predictor and response labels, and positive lag
-///   order. Each issuer needs more than five plus three times the lag order
-///   consecutive observations for the finite-time variance to exist.
+/// * `spec` - [`crate::PanelCausalitySpec`] identifies a distinct predictor and
+///   response by exact label in [`crate::PanelVarData`]. The bivariate
+///   regressions use those two columns only. Choose a common positive lag order
+///   p. Each of at least two issuers needs more than `5 + 3p` consecutive dates
+///   for the finite-time variance to exist. Run lengths may differ.
+///
+/// # Returns
+///
+/// One Wald statistic per entity, their unweighted mean and a finite-time
+/// standardized statistic with a two-sided normal probability. The large-time
+/// `z_bar` and `z_bar_p` are present only for equal run lengths.
 ///
 /// # Errors
 ///
 /// Rejects duplicate keys, gaps, fewer than two issuers, unresolved Wald
 /// variances, invalid names, insufficient observations and rank loss.
+///
+/// # References
+///
+/// - Dumitrescu and Hurlin (2012). [Testing for Granger non-causality in
+///   heterogeneous panels](https://doi.org/10.1016/j.econmod.2012.02.014). The
+///   finite-time correction uses the actual sample length of each issuer.
 pub fn panel_causality(spec: &PanelCausalitySpec) -> Result<PanelCausalityFit> {
     let p = &spec.panel;
     let sorted = order(p)?;

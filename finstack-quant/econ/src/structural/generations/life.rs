@@ -1,3 +1,7 @@
+//! Finite-age annuity income, pension budgets and anticipated tax reforms. Each date
+//! describes a cross section. Following one cohort forward requires advancing both
+//! calendar date and age.
+
 use super::cohorts::{CohortFit, bracket, controls, failed, invalid};
 use crate::{check_finite, check_work, check_workspace};
 use finstack_quant_core::math::elementary::pow;
@@ -13,9 +17,12 @@ pub struct LifeCycleSpec {
     pub discount: f64,
     /// Positive coefficient of relative risk aversion.
     pub risk_aversion: f64,
-    /// Conditional survival to next age, positive through the penultimate age and zero at death.
+    /// One conditional probability per age, starting at entry. Use at least two ages,
+    /// probabilities in (0, 1] before the final age and zero at death.
     pub survival: Vec<f64>,
-    /// Positive labor efficiencies before retirement. Length is the first retired age index.
+    /// Positive labor efficiencies for consecutive working ages starting at entry. The
+    /// length is the first retired age index. Include at least one working and one
+    /// retired age.
     pub efficiency: Vec<f64>,
     /// Positive output productivity in units of the consumption good.
     pub productivity: f64,
@@ -25,7 +32,9 @@ pub struct LifeCycleSpec {
     pub depreciation: f64,
     /// Payroll tax before reform in [0, 1).
     pub initial_tax: f64,
-    /// Announced tax fractions in [0, 1), starting now. The last persists permanently.
+    /// Nonempty payroll tax path in [0, 1), announced at date zero. The last rate
+    /// persists permanently. Include enough dates for inherited age profiles to
+    /// approach the terminal allocation.
     pub taxes: Vec<f64>,
     /// Positive lower and upper per-capita capital bracket for both steady states.
     pub capital_bounds: [f64; 2],
@@ -46,11 +55,11 @@ pub struct CohortDate {
     pub capital: f64,
     /// Gross one-period capital return before annuity credits.
     pub gross_return: f64,
-    /// Wage per efficiency unit.
+    /// Gross real wage per efficiency unit before payroll deductions.
     pub wage: f64,
-    /// Payroll tax fraction.
+    /// Fraction of labor earnings paid into the pension system this date.
     pub tax: f64,
-    /// Pension per retiree.
+    /// Benefit in goods per retired household at this date.
     pub pension: f64,
     /// Total payroll contributions per capita.
     pub contributions: f64,
@@ -62,9 +71,10 @@ pub struct CohortDate {
     pub income: Vec<f64>,
     /// Gross wealth plus disposable income at each age.
     pub resources: Vec<f64>,
-    /// Consumption at each age.
+    /// Consumption in real goods from entry through the final age.
     pub consumption: Vec<f64>,
-    /// End-of-period assets before mortality redistribution.
+    /// End-of-period assets by age from entry through the final age, before mortality
+    /// redistribution.
     pub saving: Vec<f64>,
     /// Capital supplied at the start of the date minus production demand.
     pub clearing_error: f64,

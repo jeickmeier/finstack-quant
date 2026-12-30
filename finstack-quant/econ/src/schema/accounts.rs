@@ -1,4 +1,5 @@
-//! Regional accounts and production network examples.
+//! Regional accounts and production network schemas. The shared table records synthetic
+//! 2020 flows between two regions in millions of Canadian dollars at basic prices.
 
 use super::{
     footprint, incidence, io_reader, network, providers, regional, registry::econ_schema,

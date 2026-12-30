@@ -5,7 +5,7 @@
       "description": "Circular moving-block bootstrap of innovations under the null.",
       "properties": {
         "block_length": {
-          "description": "Number of consecutive differences per draw block, shorter than the differenced sample.",
+          "description": "Positive number of consecutive innovations per circular block, less than the number of\nlevel differences. Blocks wrap around the end of the sample.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -17,7 +17,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "PCG64 stream-zero seed.",
+          "description": "Seed used with PCG64 stream zero to reproduce circular block starting indices.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -82,7 +82,7 @@
           "type": "array"
         },
         "dynamics": {
-          "description": "DOLS difference coefficients from furthest lag to furthest lead, in regressor order.",
+          "description": "DOLS difference coefficients from furthest lag through current change to furthest lead,\nin regressor order within each block. Empty for FMOLS and CCR.",
           "items": {
             "format": "double",
             "type": "number"
@@ -105,7 +105,7 @@
           "description": "Estimator applied after aligning the sample."
         },
         "n_obs": {
-          "description": "Number of response rows retained.",
+          "description": "Number of original response levels used in the final fit, after trimming for differences\nand any DOLS lags or leads.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -382,10 +382,10 @@
           "type": "null"
         }
       ],
-      "description": "Simulation settings when applied."
+      "description": "Seed, draw count and circular block length, absent for methods run without bootstrap\ncalibration."
     },
     "calibration": {
-      "description": "Reference distribution and cross-unit assumptions.",
+      "description": "Reference law or resampling convention and associated assumptions about dependence\nacross units.",
       "type": "string"
     },
     "covariance": {
@@ -415,10 +415,10 @@
     },
     "method": {
       "$ref": "#/$defs/PanelCointMethod",
-      "description": "Selected aggregation or diagnostic."
+      "description": "Estimator or diagnostic determining which slope, test and unit-level output vectors are\npopulated."
     },
     "n_units": {
-      "description": "Number of contributing units.",
+      "description": "Number of aligned input units sharing the same period count and regressor layout.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -464,7 +464,7 @@
       "type": "array"
     },
     "unit_names": {
-      "description": "Columns of unit_statistics in order.",
+      "description": "Names of the diagnostic columns in `unit_statistics`. Unit rows follow input order.",
       "items": {
         "type": "string"
       },

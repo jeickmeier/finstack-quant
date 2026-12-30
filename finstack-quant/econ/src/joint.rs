@@ -1,5 +1,9 @@
 //! Simultaneous inference for statistics sharing the same dated observations.
-//! See [Romano and Wolf (2005)](https://doi.org/10.1111/j.1468-0262.2005.00615.x).
+//!
+//! Use [`crate::adjust_p_values()`] for a family of marginal probabilities.
+//! With access to the original series, [`crate::joint_metric_test()`] resamples
+//! complete rows so each statistic sees the same dates and contemporaneous
+//! dependence enters the maximum test. See [Romano and Wolf (2005)](https://doi.org/10.1111/j.1468-0262.2005.00615.x).
 
 use crate::{
     check_names, check_workspace,
@@ -25,7 +29,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Alternative {
-    /// Test differences of either sign.
+    /// Count departures in either direction using the absolute statistic.
     #[default]
     TwoSided,
     /// Test whether the metric exceeds the null value.
@@ -63,17 +67,44 @@ pub enum PValueAdjustment {
 
 /// Adjust the p-values of a family of hypotheses and restore their input order.
 ///
+/// # References
+///
+/// * Holm (1979), [A Simple Sequentially Rejective Multiple Test Procedure](https://www.jstor.org/stable/4615733).
+/// * Benjamini and Hochberg (1995), [Controlling the False Discovery Rate](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x).
+/// * Benjamini and Yekutieli (2001), [The Control of the False Discovery Rate in Multiple Testing under Dependency](https://doi.org/10.1214/aos/1013699998).
+///
 /// # Arguments
 ///
-/// * `p_values` - Nonempty set of finite, unadjusted probabilities in [0, 1],
-///   including every hypothesis in the family.
-/// * `adjustment` - Holm or Bonferroni for family-wise error, Benjamini–Hochberg
-///   or Benjamini–Yekutieli for false discovery rate.
+/// * `p_values` - One finite, unadjusted probability in [0, 1] per hypothesis
+///   in the prespecified family. Include all hypotheses, even those above
+///   the intended significance threshold. The slice must be nonempty and
+///   need not be sorted. Ties count as separate hypotheses.
+/// * `adjustment` - Choose a [`crate::PValueAdjustment`] for the desired error
+///   criterion. Holm and Bonferroni control family-wise error under arbitrary
+///   dependence. For false discovery rate control, use Benjamini–Hochberg
+///   under independence or appropriate positive dependence, or
+///   Benjamini–Yekutieli under arbitrary dependence. Romano–Wolf requires
+///   joint resamples from [`crate::joint_metric_test()`].
+///
+/// # Returns
+///
+/// One adjusted probability in [0, 1] for every original hypothesis, in
+/// input order. Compare these values directly to the desired error rate.
 ///
 /// # Errors
 ///
 /// Rejects invalid probabilities, excessive workspace and Romano–Wolf, which
-/// requires the original observations supplied to [`joint_metric_test`].
+/// requires the original observations supplied to [`crate::joint_metric_test()`].
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{PValueAdjustment, adjust_p_values};
+///
+/// let adjusted = adjust_p_values(&[0.25, 0.125], PValueAdjustment::Bonferroni)?;
+/// assert_eq!(adjusted, [0.5, 0.25]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn adjust_p_values(p_values: &[f64], adjustment: PValueAdjustment) -> Result<Vec<f64>> {
     let n = p_values.len();
     if n == 0 || p_values.iter().any(|p| !(0.0..=1.0).contains(p)) {
@@ -128,14 +159,20 @@ pub enum MetricValues {
 }
 
 /// Hypotheses and circular resampling settings for aligned, consecutive observations.
+///
+/// Input labels determine the matrix width. Metric labels come from the
+/// callback and may be entirely different. Draws resample whole rows to
+/// preserve dependence among input columns and all derived statistics.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JointMetricSpec {
-    /// Unique nonblank input names in matrix column order.
+    /// One nonblank name per input column, unique after trimming.
+    /// Include at least one column in the exact order used by the callback.
     pub names: Vec<String>,
     /// PCG seed for the common draw stream.
     pub seed: u32,
     /// Consecutive observations per block, from one to half the row count.
+    /// Blocks wrap at the sample end. A length of one resamples individual dates.
     pub block_length: usize,
     /// Number of bootstrap replications B, at least two. Defaults to 999.
     #[serde(default = "default_replications")]
@@ -143,13 +180,15 @@ pub struct JointMetricSpec {
     /// Pointwise and simultaneous confidence level in (0, B/(B+1)]. Defaults to 0.95.
     #[serde(default = "default_level")]
     pub level: f64,
-    /// Finite nulls in metric units keyed by every output label, or empty for all zeros.
+    /// Finite nulls in metric units keyed by every output label, or empty
+    /// for all zeros. A scalar requires the single key `value` if specified.
     #[serde(default)]
     pub null_values: BTreeMap<String, f64>,
     /// Common alternative for all metrics. Defaults to two-sided.
     #[serde(default)]
     pub alternative: Alternative,
-    /// Correction for the p-values. Defaults to Romano–Wolf.
+    /// Correction for the p-values. Defaults to Romano–Wolf. Simultaneous
+    /// intervals always use a single-step maximum, independent of this choice.
     #[serde(default)]
     pub adjustment: PValueAdjustment,
 }
@@ -162,7 +201,7 @@ pub struct JointMetric {
     pub name: String,
     /// Estimate on the full original sample.
     pub estimate: f64,
-    /// Hypothesized value in metric units.
+    /// Hypothesized value in output units, zero when the null map is empty.
     pub null_value: f64,
     /// Sample standard deviation across bootstrap estimates.
     pub std_error: f64,
@@ -186,13 +225,14 @@ pub struct JointMetric {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JointMetricTest {
-    /// Number of aligned dates.
+    /// Number of complete input rows, each representing one observation date.
     pub n_obs: usize,
     /// Input labels, resampling settings and requested hypotheses.
     pub spec: JointMetricSpec,
     /// Tests in lexicographic order of output labels.
     pub metrics: Vec<JointMetric>,
-    /// Bootstrap sample covariance matrix in the same order on both axes.
+    /// Square sample covariance of the bootstrap estimates, in products
+    /// of output units. Both axes follow `metrics`, independent of input names.
     pub covariance: Vec<Vec<f64>>,
 }
 
@@ -365,22 +405,69 @@ fn infer(
 /// small denominators, extremes, path-dependent metrics and changing regimes
 /// can invalidate bootstrap inference. Include the full prespecified family.
 ///
+/// # References
+///
+/// * Politis and Romano (1992), [A Circular Block-Resampling Procedure for Stationary Data](https://statistics.stanford.edu/technical-reports/circular-block-resampling-procedure-stationary-data).
+/// * Romano and Wolf (2005), [Stepwise Multiple Testing as Formalized Data Snooping](https://doi.org/10.1111/j.1468-0262.2005.00615.x).
+///   The stepdown procedure applies to adjusted probabilities. Simultaneous
+///   limits use the single-step maximum.
+///
 /// # Arguments
 ///
 /// * `data` - Flat row-major matrix of at least two consecutive, equally spaced
-///   dates, oldest first, with one finite value per named input series per date.
+///   dates, oldest first. Each row must contain exactly one finite value per
+///   name in `spec.names`, in that order. Align all columns before calling.
 ///   Use the units the metric expects, for example per-period decimal returns.
-/// * `metric` - Synchronous deterministic callback on a full matrix in the same
-///   layout as `data`. Return a scalar or the same named set each time. Carry
-///   out any benchmark adjustment or annualization inside this calculation.
-/// * `spec` - Ordered series labels, nulls in output units, test direction,
-///   adjustment, seed, coverage, number of draws and block length in periods.
+/// * `metric` - Deterministic callback run once on the original matrix and
+///   once per common draw with the same layout and length. Return a finite
+///   [`crate::MetricValues`] scalar or a nonempty set of finite named values.
+///   Keep the variant and labels identical across calls. Apply benchmark
+///   adjustments or annualization inside the callback. Errors stop resampling.
+/// * `spec` - A [`crate::JointMetricSpec`] defining the ordered columns, seed
+///   and circular block length from one through half the date count. Choose
+///   at least two draws B and confidence in (0, B/(B+1)]. Key finite nulls
+///   in output units by metric label (`value` for a scalar), or leave the
+///   map empty for all zeros. Direction and adjustment apply to the entire
+///   family. Defaults on deserialization are 999 draws, 0.95 confidence,
+///   two-sided tests and Romano–Wolf adjustment.
+///
+/// # Returns
+///
+/// Full-sample estimates, tests and confidence bounds in metric units,
+/// with the covariance of the resampled estimates. A scalar callback gives
+/// one row named `value`. Named outputs are sorted by their keys. Only the
+/// endpoint in the unbounded direction is absent for a one-sided interval.
 ///
 /// # Errors
 ///
 /// Rejects invalid data or settings, changing or nonfinite callback outputs,
 /// mismatched nulls, unresolved variation, unrepresentable arithmetic and
 /// excess work or memory. A callback failure stops the test without retries.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_core::{Error, math::stats::mean};
+/// use finstack_quant_econ::{
+///     Alternative, JointMetricSpec, MetricValues, PValueAdjustment, joint_metric_test,
+/// };
+///
+/// let spec = JointMetricSpec {
+///     names: vec!["sales".into()], seed: 7, replications: 99, block_length: 1,
+///     null_values: Default::default(), level: 0.9,
+///     adjustment: PValueAdjustment::RomanoWolf, alternative: Alternative::TwoSided,
+/// };
+/// let fit = joint_metric_test(
+///     &[1., 3., 2., 7., 5., 4., 6., 9.],
+///     |sample| mean(sample)?.map(MetricValues::Scalar)
+///         .ok_or_else(|| Error::Validation("empty sample".into())),
+///     &spec,
+/// )?;
+/// assert_eq!(fit.n_obs, 8);
+/// assert_eq!(fit.metrics[0].name, "value");
+/// assert!(fit.metrics[0].simultaneous_lower.is_some());
+/// # Ok::<(), Error>(())
+/// ```
 pub fn joint_metric_test(
     data: &[f64],
     mut metric: impl FnMut(&[f64]) -> Result<MetricValues>,

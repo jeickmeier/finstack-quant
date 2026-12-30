@@ -5,13 +5,13 @@
       "description": "Partial pooling of one issuer's deviation from the fitted population.",
       "properties": {
         "count": {
-          "description": "Number of retained issuer observations.",
+          "description": "Number of training observations contributing to the issuer mean residual.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "issuer": {
-          "description": "Training issuer identifier.",
+          "description": "Training identifier used to retrieve this offset at prediction time.",
           "type": "string"
         },
         "offset": {
@@ -156,7 +156,7 @@
   ],
   "properties": {
     "coefficients": {
-      "description": "Fixed effects in original units.",
+      "description": "One coefficient per entry of `terms`, in outcome units for intercepts and\noutcome units per predictor unit for slopes and their contrasts.",
       "items": {
         "format": "double",
         "type": "number"
@@ -164,7 +164,7 @@
       "type": "array"
     },
     "interactions": {
-      "description": "Predictors with sector-specific slopes.",
+      "description": "Training labels of predictors with sector-specific slopes, empty for common slopes.",
       "items": {
         "type": "string"
       },

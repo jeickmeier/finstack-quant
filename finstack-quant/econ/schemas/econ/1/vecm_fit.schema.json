@@ -30,17 +30,17 @@
           "type": "number"
         },
         "max_eigen_critical_10pct": {
-          "description": "Maximum eigenvalue 10% critical value.",
+          "description": "Upper-tail 10% cutoff for the largest remaining eigenvalue test against one additional\nrelation.",
           "format": "double",
           "type": "number"
         },
         "max_eigen_critical_1pct": {
-          "description": "Maximum eigenvalue 1% critical value.",
+          "description": "Upper-tail 1% cutoff for the largest remaining eigenvalue test against one additional\nrelation.",
           "format": "double",
           "type": "number"
         },
         "max_eigen_critical_5pct": {
-          "description": "Maximum eigenvalue 5% critical value.",
+          "description": "Upper-tail 5% cutoff for the largest remaining eigenvalue test against one additional\nrelation.",
           "format": "double",
           "type": "number"
         },
@@ -56,17 +56,17 @@
           "type": "number"
         },
         "trace_critical_10pct": {
-          "description": "Trace 10% critical value.",
+          "description": "Upper-tail 10% cutoff for testing rank at most `rank` with the trace statistic.",
           "format": "double",
           "type": "number"
         },
         "trace_critical_1pct": {
-          "description": "Trace 1% critical value.",
+          "description": "Upper-tail 1% cutoff for testing rank at most `rank` with the trace statistic.",
           "format": "double",
           "type": "number"
         },
         "trace_critical_5pct": {
-          "description": "Trace 5% critical value.",
+          "description": "Upper-tail 5% cutoff for testing rank at most `rank` with the trace statistic.",
           "format": "double",
           "type": "number"
         }
@@ -95,7 +95,7 @@
           "type": "integer"
         },
         "names": {
-          "description": "Two to twelve unique labels, in input column and hedge order.",
+          "description": "Two through twelve nonblank labels, unique after trimming. Their order indexes both the\nseries columns and each fitted hedge vector.",
           "items": {
             "type": "string"
           },

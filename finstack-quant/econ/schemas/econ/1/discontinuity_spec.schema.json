@@ -10,7 +10,7 @@
         },
         {
           "const": "uniform",
-          "description": "Constant weights, including both endpoints.",
+          "description": "Equal weight through both bandwidth endpoints and zero outside.",
           "type": "string"
         },
         {
@@ -106,7 +106,7 @@
       "type": "array"
     },
     "treatment": {
-      "description": "Optional aligned treatment receipts for a fuzzy design.",
+      "description": "One finite treatment receipt per score for a fuzzy design. The effect\nis measured per unit of treatment. Omit to estimate a sharp outcome jump.",
       "items": {
         "format": "double",
         "type": "number"
@@ -117,7 +117,7 @@
       ]
     },
     "y": {
-      "description": "Finite outcomes in score order.",
+      "description": "Finite outcomes aligned row by row with the supplied assignment scores.",
       "items": {
         "format": "double",
         "type": "number"

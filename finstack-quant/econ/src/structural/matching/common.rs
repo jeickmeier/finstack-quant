@@ -1,3 +1,7 @@
+//! Shared name resolution and stationary policy checks for structural estimation.
+//! Population covariance calculations require stable dynamics at the candidate
+//! parameter values.
+
 use crate::{ModelSpec, PolicySpec, structural::dynamics::Linear};
 use finstack_quant_core::{Error, Result};
 use nalgebra::DMatrix;

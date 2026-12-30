@@ -5,7 +5,7 @@
       "description": "Quasi-posterior integration and replay diagnostics.",
       "properties": {
         "covariance": {
-          "description": "Tapered and regularized target covariance.",
+          "description": "Square target covariance after horizon tapering and diagonal regularization.",
           "items": {
             "items": {
               "format": "double",
@@ -16,19 +16,19 @@
           "type": "array"
         },
         "models": {
-          "description": "Model probabilities, loadings and evidence.",
+          "description": "Model probabilities, loadings and evidence in candidate order.",
           "items": {
             "$ref": "#/$defs/BankWeight"
           },
           "type": "array"
         },
         "ridge": {
-          "description": "Applied diagonal regularization.",
+          "description": "Diagonal addition applied in squared response units.",
           "format": "double",
           "type": "number"
         },
         "samples": {
-          "description": "Sampled zero-based (model,parameter) pairs.",
+          "description": "Zero-based model and within-model draw indices, empty when no replay samples are requested.",
           "items": {
             "items": {
               "format": "uint",
@@ -83,7 +83,7 @@
           "type": "array"
         },
         "probability": {
-          "description": "Posterior probability across economies.",
+          "description": "Normalized probability of this economy after integrating its parameter support.",
           "format": "double",
           "type": "number"
         }
@@ -168,7 +168,7 @@
           "description": "Posterior-mean historical and conditional deviations, if supplied."
         },
         "sufficiency_error": {
-          "description": "Maximum residual when projecting required shifts on available forecast signals.",
+          "description": "Largest projection residual across draws, absent without forecast signals.",
           "format": "double",
           "type": [
             "number",
@@ -191,12 +191,12 @@
           "type": "boolean"
         },
         "decision": {
-          "description": "Reoptimization period.",
+          "description": "Later decision date at which unimplemented choices are reconsidered.",
           "format": "int32",
           "type": "integer"
         },
         "path": {
-          "description": "Updated path including realized outcomes.",
+          "description": "Updated outcomes in original date-block order, including the fixed elapsed rows.",
           "items": {
             "format": "double",
             "type": "number"
@@ -251,7 +251,7 @@
           "type": "array"
         },
         "model_variance": {
-          "description": "Between-economy variance of the conditional mean outcome path.",
+          "description": "Between-economy variance of conditional means, by date then outcome in squared\noutcome units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -259,7 +259,7 @@
           "type": "array"
         },
         "parameter_variance": {
-          "description": "Expected within-economy variance of outcomes.",
+          "description": "Posterior average of the within-economy variance at the common shifts, by date\nthen outcome in squared outcome units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -338,7 +338,7 @@
   ],
   "properties": {
     "active_lower": {
-      "description": "Zero-based binding floor indices.",
+      "description": "Zero-based positions in `instruments` where the chosen shift meets its floor.\nEmpty if no floor binds.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -347,7 +347,7 @@
       "type": "array"
     },
     "active_upper": {
-      "description": "Zero-based binding cap indices.",
+      "description": "Zero-based positions in `instruments` where the chosen shift meets its cap. A\nfixed shift can appear in both active sets.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -364,7 +364,7 @@
           "type": "null"
         }
       ],
-      "description": "Model-selection diagnostics."
+      "description": "Candidate weights and conditional diagnostics only for a supplied model bank."
     },
     "baseline_loss": {
       "description": "Expected loss without the intervention.",
@@ -385,7 +385,7 @@
       "type": "integer"
     },
     "errors": {
-      "description": "Signed equation discrepancies, stacked by posterior support point.",
+      "description": "Signed equation discrepancies stacked by support point. Rule residuals\nuse equation units. In the absence of a rule the entries are weighted\ndeviations from target. Neither includes the support probability factor.",
       "items": {
         "format": "double",
         "type": "number"
@@ -397,7 +397,7 @@
       "type": "boolean"
     },
     "instruments": {
-      "description": "Column order.",
+      "description": "Instrument labels in response-column and shift-vector order.",
       "items": {
         "type": "string"
       },
@@ -409,7 +409,7 @@
       "type": "number"
     },
     "lower": {
-      "description": "Lower endpoint of the conditional path for the signed response box.",
+      "description": "Lower endpoints in date then outcome order at the chosen shifts. Absent without\na response interval.",
       "items": {
         "format": "double",
         "type": "number"
@@ -428,17 +428,17 @@
           "type": "null"
         }
       ],
-      "description": "Wold second moments and forecast information diagnostics."
+      "description": "Wold second moments and forecast information diagnostics. Absent when the\nrequest omits `wold`."
     },
     "outcomes": {
-      "description": "Outcome order per date.",
+      "description": "Outcome labels repeated in this order within each date block of the path and\nresponse rows.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "path": {
-      "description": "Probability-weighted counterfactual path.",
+      "description": "Mean outcome path across support points, stacked by caller date then outcome.",
       "items": {
         "format": "double",
         "type": "number"
@@ -446,7 +446,7 @@
       "type": "array"
     },
     "plans": {
-      "description": "Subsequent policy decisions.",
+      "description": "One plan per requested revision in chronological order, empty without revisions.",
       "items": {
         "$ref": "#/$defs/PolicyPlan"
       },
@@ -478,7 +478,7 @@
       "type": "array"
     },
     "spanning_error": {
-      "description": "Maximum residual of the supplied direction menu against the reference span.",
+      "description": "Maximum projection residual against the reference span, absent without comparison directions.",
       "format": "double",
       "type": [
         "number",
@@ -494,17 +494,17 @@
           "type": "null"
         }
       ],
-      "description": "Parameter and model uncertainty, if evaluated."
+      "description": "Dispersion and regret when ordinary draws or a model bank were supplied."
     },
     "units": {
-      "description": "Shift units per column.",
+      "description": "Physical unit of each shift in the same order as the instrument names.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "upper": {
-      "description": "Corresponding upper endpoint.",
+      "description": "Upper endpoint in the same path order, absent together with the lower endpoint.",
       "items": {
         "format": "double",
         "type": "number"

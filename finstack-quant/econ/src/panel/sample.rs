@@ -1,4 +1,8 @@
 //! Point-in-time panel selection and exact-period changes.
+//!
+//! Release dates and period ends use separate daily cutoffs. Shift operations
+//! use period ordinals only after selecting one release per eligible key,
+//! preserving both missing dates and explicit nulls.
 
 use crate::{check_names, check_workspace};
 use finstack_quant_core::{Error, Result};
@@ -17,7 +21,8 @@ pub struct SampleRow {
     pub entity: String,
     /// Signed period ordinal. Adjacent periods differ by one, including across years.
     pub period: i32,
-    /// Last day covered by this period, in whole days since 1970-01-01.
+    /// Last day covered, in whole days since 1970-01-01. Keep it fixed across
+    /// revisions and strictly increasing with period within each entity.
     pub period_end: i32,
     /// First day on which this release is observable, in whole days since 1970-01-01.
     pub available: i32,
@@ -28,6 +33,10 @@ pub struct SampleRow {
 }
 
 /// Point-in-time data window, fixed membership and transformations.
+///
+/// Provide at least one labelled column. The two cutoffs can differ when
+/// release dates lag period ends or a budget precedes its target period. Lag
+/// and lead distances count periods, including gaps.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SampleSpec {
@@ -43,9 +52,11 @@ pub struct SampleSpec {
     pub as_of: i32,
     /// Positive number of periods back for both lags and differences.
     pub lag: u32,
-    /// Positive number of periods ahead for leads within the frozen sample.
+    /// Positive shift in calendar periods. Leads use only rows visible at
+    /// `as_of`, including observations that postdate the row being shifted.
     pub lead: u32,
-    /// Unsorted releases. At least one is required. Every row is validated.
+    /// One or more releases in any order. Every row is validated, including
+    /// releases outside the peer set or after either cutoff.
     pub rows: Vec<SampleRow>,
 }
 
@@ -77,7 +88,7 @@ pub enum SampleReason {
 pub struct SampleExclusion {
     /// Zero-based index of the release in the input rows.
     pub source_row: usize,
-    /// Source identifier of the release.
+    /// Stable release identifier copied from the excluded input row.
     pub id: String,
     /// Why the release is not in the sample.
     pub reason: SampleReason,
@@ -100,7 +111,7 @@ pub struct Sample {
     pub as_of: i32,
     /// Periods back for lags and changes.
     pub lag: u32,
-    /// Periods ahead for leads.
+    /// Distance in period ordinals used for every lead lookup.
     pub lead: u32,
     /// Latest eligible releases sorted by entity string then numeric period.
     pub rows: Vec<SampleRow>,
@@ -139,9 +150,18 @@ pub struct Sample {
 ///
 /// # Arguments
 ///
-/// * `spec` - Labelled, equally spaced period ordinals with independent
-///   inclusive data and availability cutoffs, a fixed peer list and positive
-///   shift distances. Use a common frequency and column units throughout.
+/// * `spec` - [`crate::SampleSpec`] defines the peer set and one release archive
+///   in a common column order and frequency. Use integer period ordinals for the
+///   positive lag and lead distances. Give the inclusive period-end and release
+///   cutoffs independently as days since 1970-01-01. Include revision rows in
+///   full, using explicit nulls where the release lacks values.
+///
+/// # Returns
+///
+/// The latest eligible rows sorted by entity and period, possibly empty. Use
+/// `source_rows` to recover input indices and `positions` for the reverse
+/// lookup. Missing shifts and changes remain null with cell-level reasons,
+/// separate from whole-release exclusions.
 ///
 /// # Errors
 ///
@@ -149,7 +169,33 @@ pub struct Sample {
 /// identifiers, nonfinite observations or excessive workspace. Two releases
 /// of one entity-period on the same day have ambiguous intraday order and
 /// are rejected. Returns a computation error for an unrepresentable change.
-/// A valid sample can be empty when every row is excluded.
+///
+/// # References
+///
+/// - Croushore and Stark (2001). [A real-time data set for
+///   macroeconomists](https://doi.org/10.1016/S0304-4076(01)00072-0). The vintage
+///   principle motivates separating publication days from reference periods.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{SampleRow, SampleSpec, sample};
+///
+/// let sample = sample(&SampleSpec {
+///     names: vec!["sales".into()],
+///     units: vec!["USD".into()],
+///     peers: vec!["A".into()],
+///     data_cutoff: 30, as_of: 35, lag: 1, lead: 1,
+///     rows: vec![SampleRow {
+///         id: "first".into(), entity: "A".into(), period: 1,
+///         period_end: 30, available: 35, revision: 1,
+///         values: vec![Some(80.)],
+///     }],
+/// })?;
+/// assert_eq!(sample.source_rows, [0]);
+/// assert_eq!(sample.lags[0], [None]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn sample(spec: &SampleSpec) -> Result<Sample> {
     sample_through(spec, i32::MAX)
 }

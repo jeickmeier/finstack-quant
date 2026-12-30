@@ -1,4 +1,8 @@
 //! Evaluate frozen borrower grade outcomes.
+//!
+//! Grade codes increase with deterioration. A downgrade pools every worse
+//! grade, including default. Brier and log losses use the entire probability
+//! vector, while clustered uncertainty groups all origins of an issuer.
 
 use super::{check_history, check_scale, probability_mass};
 use crate::{check_workspace, checks::map_core_numeric};
@@ -19,17 +23,22 @@ pub struct MigrationOutcome {
     pub issuer: String,
     /// Decision quarter ordinal. Training and predictors must be frozen by then.
     pub origin: i32,
-    /// Zero-based starting grade, excluding default.
+    /// Index of the performing grade at the decision date, zero for the best grade.
     pub start: usize,
     /// Predicted probabilities for every grade including default, summing to one.
     pub probabilities: Vec<f64>,
     /// Realized grade including default, absent for incomplete follow-up.
     pub end: Option<usize>,
-    /// Quarter the mature endpoint was available, required for observed states.
+    /// Release quarter at or after `origin + horizon`. Present exactly when `end` is observed.
     pub available: Option<i32>,
 }
 
 /// Single-horizon evaluation using the same ordered scale on all dates.
+///
+/// Use two to 32 performing grades and append the default probability to
+/// each prediction. Validate each origin against any already released grade
+/// for the same borrower and quarter. Only outcomes released by `as_of`
+/// contribute to scores.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EvaluateMigrationSpec {
@@ -61,9 +70,10 @@ pub struct EvaluateMigrationFit {
     pub expected: Vec<Vec<f64>>,
     /// Mean sum of squared errors over grades, absent without mature observations.
     pub brier: Option<f64>,
-    /// Issuer-clustered CR1 standard error of mean Brier loss.
+    /// Issuer-clustered CR1 standard error of mean Brier loss. Absent with
+    /// fewer than two scored issuers or unresolved between-issuer variation.
     pub brier_se: Option<f64>,
-    /// Reason for missing clustered uncertainty.
+    /// Reason for withholding `brier_se`, absent when clustered uncertainty is available.
     pub uncertainty_unavailable: Option<String>,
     /// Mean negative log probability in nats, absent with no rows or any impossible outcome.
     pub log_loss: Option<f64>,
@@ -81,13 +91,49 @@ pub struct EvaluateMigrationFit {
 ///
 /// # Arguments
 ///
-/// * `spec` - Ordered performing grades, common positive horizon, inclusive
-///   publication cutoff and frozen probability rows including default last.
+/// * `spec` - Use [`crate::EvaluateMigrationSpec`] with two to 32 best-to-worst
+///   performing grades, a common positive forecast horizon in quarters and one frozen
+///   row per issuer and origin. Give the starting grade as a zero-based performing
+///   index and a probability vector summing to one with default last. Supply the
+///   realized grade and release quarter together, or omit both for incomplete
+///   follow-up. The `as_of` publication cutoff is inclusive.
+///
+/// # Returns
+///
+/// Observed counts and predicted mass by starting and ending state,
+/// plus scores on `scored_rows`. An impossible outcome suppresses log loss
+/// but leaves Brier loss available. Downgrade AUC requires both a downgrade
+/// and a nondowngrade. See [`crate::EvaluateMigrationFit`] for uncertainty.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{evaluate_migration, EvaluateMigrationSpec, MigrationOutcome};
+///
+/// let report = evaluate_migration(&EvaluateMigrationSpec {
+///     grades: vec!["A".into(), "B".into()], horizon: 1, as_of: 12,
+///     rows: vec![MigrationOutcome {
+///         issuer: "Apex".into(), origin: 11, start: 0,
+///         probabilities: vec![0.8, 0.15, 0.05], end: Some(1), available: Some(12),
+///     }],
+/// })?;
+/// assert_eq!(report.scored_rows, [0]);
+/// assert!(report.brier.is_some());
+/// assert!(report.brier_se.is_none()); // Only one issuer.
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects duplicate issuer decisions, invalid dates, conflicting borrower states
 /// and probability vectors outside the simplex.
+///
+/// # References
+///
+/// Brier (1950), [Verification of Forecasts Expressed in Terms of
+/// Probability](https://journals.ametsoc.org/view/journals/mwre/78/1/1520-0493_1950_078_0001_vofeit_2_0_co_2.xml).
+/// The loss sums squared errors across every destination including default
+/// before averaging over mature decisions.
 pub fn evaluate_migration(spec: &EvaluateMigrationSpec) -> Result<EvaluateMigrationFit> {
     check_scale(&spec.grades)?;
     let k = spec.grades.len();

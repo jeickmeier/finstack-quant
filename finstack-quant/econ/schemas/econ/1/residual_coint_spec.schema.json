@@ -25,7 +25,7 @@
       "description": "Circular moving-block bootstrap of innovations under the null.",
       "properties": {
         "block_length": {
-          "description": "Number of consecutive differences per draw block, shorter than the differenced sample.",
+          "description": "Positive number of consecutive innovations per circular block, less than the number of\nlevel differences. Blocks wrap around the end of the sample.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -37,7 +37,7 @@
           "type": "integer"
         },
         "seed": {
-          "description": "PCG64 stream-zero seed.",
+          "description": "Seed used with PCG64 stream zero to reproduce circular block starting indices.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -52,10 +52,10 @@
     },
     "CointData": {
       "additionalProperties": false,
-      "description": "One complete, regular time series of aligned levels.",
+      "description": "A complete panel of integrated levels for one unit on a regular time grid.\nSupply at least one regressor and more than `k + 2` dates for `k` regressors.\nLag, lead and trend terms may require additional rows.",
       "properties": {
         "x": {
-          "description": "Finite integrated regressor rows, excluding deterministic terms.",
+          "description": "One finite row per response level, with integrated regressors in a fixed column order.\nDeterministic terms are added by the estimator.",
           "items": {
             "items": {
               "format": "double",
@@ -135,7 +135,7 @@
               "additionalProperties": false,
               "properties": {
                 "degree": {
-                  "description": "Highest time power after augmentation, at most four.",
+                  "description": "Highest time power after augmentation, at most four. Use at least\none with a constant or two with a constant and trend.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -159,7 +159,7 @@
       "oneOf": [
         {
           "const": "level",
-          "description": "Intercept shift alone.",
+          "description": "Allow a new intercept from the break row, retaining common slopes and excluding a trend.",
           "type": "string"
         },
         {
@@ -305,11 +305,11 @@
           "type": "null"
         }
       ],
-      "description": "Optional block calibration under no cointegration, or stable residuals for Hansen."
+      "description": "Optional calibration using joint difference blocks under no cointegration or conditional\nresidual blocks for Hansen. Omit for Park, which uses a chi-squared reference."
     },
     "data": {
       "$ref": "#/$defs/CointData",
-      "description": "Matched integrated levels, oldest first."
+      "description": "Complete consecutive response and regressor levels, oldest first. The response fixes the\ndirection of the fitted spread."
     },
     "kernel": {
       "$ref": "#/$defs/HacKernel",

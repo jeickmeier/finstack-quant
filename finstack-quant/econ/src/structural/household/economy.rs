@@ -1,4 +1,8 @@
 //! Endowment and production economies with optional asset clearing.
+//!
+//! [`crate::household()`] solves the stationary policy and invariant population before
+//! evaluating any sequence derivatives or anticipated transition path.
+
 use super::{
     grid::{Policy, Stationary},
     matching::{Job, Search},
@@ -382,14 +386,55 @@ impl<'a> Model<'a> {
 ///
 /// # Arguments
 ///
-/// - `spec` — Ordered asset nodes, Markov income states, preferences, and optional
-///   search, price clearing, sequence-space and deterministic path requests. Assets are
-///   real goods and the net return accrues to holdings brought into the current date.
+/// * `spec` - [`crate::HouseholdSpec`]. Specify at least two increasing asset nodes in
+///   goods, positive state incomes and a square current-to-next transition matrix with
+///   unit row sums. The net decimal rate applies to inherited wealth. To solve for it,
+///   supply a market bracket containing the trial rate. Search requires two states
+///   ordered unemployed then employed. Request derivatives with distinct inputs and a
+///   positive horizon. Supply announced shocks separately, one row per period, for a
+///   transition from the stationary population.
+///
+/// # Returns
+///
+/// A [`crate::HouseholdFit`] with savings, consumption and population by income and
+/// asset node on the final grid. Refinement diagnostics include the initial grid.
+/// Requested Jacobians and dated transitions appear separately.
 ///
 /// # Errors
 ///
 /// Rejects invalid or infeasible inputs, ambiguous invariant measures, excessive work,
 /// singular market closures, failed Euler checks and nonconvergent iterations.
+///
+/// # References
+///
+/// - Carroll (2005), [The Method of Endogenous Gridpoints for Solving Dynamic
+///   Stochastic Optimization Problems](https://doi.org/10.3386/t0309). The Euler
+///   inversion supplies the stationary saving policy.
+/// - Auclert, Bardóczy, Rognlie and Straub (2019), [Using the Sequence-Space
+///   Jacobian to Solve and Estimate Heterogeneous-Agent
+///   Models](https://doi.org/10.3386/w26123). The fake-news calculation propagates
+///   household policy and population effects into dated derivatives.
+///
+/// # Examples
+///
+/// Solve a stationary endowment economy with two income states and four asset nodes.
+/// Set the Jacobian horizon to zero for a stationary request.
+///
+/// ```
+/// use finstack_quant_econ::{HouseholdSpec, household};
+///
+/// let fit = household(&HouseholdSpec {
+///     grid: vec![0.0, 1.0, 2.0, 4.0], income: vec![1.0, 1.0],
+///     transition: vec![vec![0.82, 0.18], vec![0.02, 0.98]],
+///     beta: 0.9, risk_aversion: 1.0, rate: 0.0,
+///     initial: None, market: None, search: None, refinements: 0,
+///     horizon: 0, inputs: vec![], shocks: vec![], step: None, curvature_step: None,
+/// })?;
+/// assert_eq!(fit.distribution.len(), 2);
+/// assert_eq!(fit.distribution[0].len(), 4);
+/// assert!(fit.jacobians.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn household(spec: &HouseholdSpec) -> Result<HouseholdFit> {
     let mut model = Model::new(spec)?;
     let mut refinement = vec![];

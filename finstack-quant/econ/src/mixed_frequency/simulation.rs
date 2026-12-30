@@ -1,4 +1,7 @@
 //! Durbin & Koopman (2002) simulation smoothing with zero-mean auxiliaries.
+//!
+//! Conditional draws must respect exact observations, including quarterly
+//! constraints spanning several latent monthly rows.
 
 use super::{
     model::{Grid, invalid},

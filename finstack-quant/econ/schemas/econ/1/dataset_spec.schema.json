@@ -2,10 +2,10 @@
   "$defs": {
     "DatasetFile": {
       "additionalProperties": false,
-      "description": "Caller-owned CSV and independent pin for one normalized release.",
+      "description": "Caller-owned CSV and independent pin for one normalized release.\n\nSupply source, licence and permitted-use statements separately from\nthe CSV. Each must contain 1–1024 UTF-8 bytes without surrounding\nwhitespace or control characters. The file digest excludes these\nstatements and the variable codebook.",
       "properties": {
         "bytes": {
-          "description": "Complete unquoted UTF-8 CSV bytes, up to 16 MiB. Each row starts\nwith key and vintage followed by axis labels and numeric fields.",
+          "description": "Unquoted UTF-8 CSV, 1 byte to 16 MiB, without a byte order mark.\nRecords use LF or CRLF, at most 64 KiB per line with no empty lines.\nThe header begins `key,vintage`, then axis and measurement headings.\nRepeat the release key and vintage on each observation row.",
           "items": {
             "format": "uint8",
             "maximum": 255,
@@ -58,32 +58,32 @@
       "oneOf": [
         {
           "const": "ddcg",
-          "description": "Democracy and economic growth.",
+          "description": "Annual country panel of democracy indicators and log income per person.",
           "type": "string"
         },
         {
           "const": "denmark",
-          "description": "Money demand in Denmark.",
+          "description": "Quarterly Danish money demand and interest rate series.",
           "type": "string"
         },
         {
           "const": "fred_md",
-          "description": "Monthly US macroeconomic indicators.",
+          "description": "Monthly FRED-MD indicators with a caller-supplied federal series codebook.",
           "type": "string"
         },
         {
           "const": "fred_qd",
-          "description": "Quarterly US macroeconomic indicators.",
+          "description": "Quarterly FRED-QD indicators with a caller-supplied federal series codebook.",
           "type": "string"
         },
         {
           "const": "gnp_hamilton",
-          "description": "Hamilton's real GNP growth sample.",
+          "description": "Hamilton's quarterly US real GNP growth sample in historical vintages.",
           "type": "string"
         },
         {
           "const": "grunfeld",
-          "description": "US corporate investment, ten firms.",
+          "description": "Annual US investment panel with ten firms and three numeric fields.",
           "type": "string"
         },
         {
@@ -98,12 +98,12 @@
         },
         {
           "const": "mroz",
-          "description": "Married women's labour market participation.",
+          "description": "Cross-sectional labour participation and earnings observations for married women.",
           "type": "string"
         },
         {
           "const": "nile",
-          "description": "Nile flows at Aswan.",
+          "description": "Annual Nile flow observations at Aswan, indexed by year.",
           "type": "string"
         },
         {
@@ -113,7 +113,7 @@
         },
         {
           "const": "stackloss",
-          "description": "Industrial process measurements.",
+          "description": "Cross-sectional nitric-acid plant inputs and stack loss.",
           "type": "string"
         },
         {
@@ -125,17 +125,17 @@
     },
     "DatasetVariable": {
       "additionalProperties": false,
-      "description": "Description of one numeric column in normalized file order.",
+      "description": "Description of one numeric column in normalized file order.\n\n# FRED eligibility\n\nThe loader excludes headings beginning with `S&P` and the following\nlabels, compared without regard to ASCII case, regardless of the\nsupplied agency. Check the rights for every remaining series as well.\n\n`HWI`, `HWIX`, `HWIURATIO`, `HWIURATIOX`, `VIXCLSX`, `UMCSENTX`, `OILPRICEX`,\n`AAA`, `BAA`, `AAAFFM`, `BAAFFM`, `AAA10YM`, `BAA10YM`, `MORTGAGE30US`,\n`MORTG10YRX`, `SPCS20RSA`, `SPCS10RSA`, `USEPUINDXM`, `NIKKEI225`, `NASDAQCOM`.",
       "properties": {
         "agency": {
-          "description": "FRED originating agency identifier. Omit for other sources.",
+          "description": "Required for FRED. Use exactly `BEA`, `BLS`, `Census`, `DOL`, `FRB`,\n`Treasury` or `FHFA`. Omit for PWT and all other sources.\nSee [the eligibility exclusions](#fred-eligibility) on this type.",
           "type": [
             "string",
             "null"
           ]
         },
         "label": {
-          "description": "Exact case-sensitive CSV heading.",
+          "description": "Exact case-sensitive CSV heading, distinct from the other headings\nand axis keys. Caller labels are nonempty, at most 128 UTF-8 bytes\nwith no surrounding whitespace, control characters, commas or double quotes.",
           "type": "string"
         },
         "transformation": {
@@ -367,7 +367,7 @@
       "description": "Omit to list all thirteen examples in inventory order."
     },
     "vintage": {
-      "description": "Exact release identifier. Requires a key.",
+      "description": "Exact release identifier from [`crate::DatasetEntry::vintage`].\nRequires a key even for metadata queries. Omit to inspect the\ncatalogue edition before supplying a file.",
       "type": [
         "string",
         "null"

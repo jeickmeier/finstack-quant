@@ -1,4 +1,8 @@
 //! Backward elimination for cohort equations and conditional projections for private signals.
+//!
+//! Responses start on impact. A small equilibrium residual qualifies the finite system
+//! while a separate tail diagnostic measures the remaining boundary effect.
+
 use super::{
     InformationCohort, InformationFit, InformationMovingAverage, KalmanSpec, LIMIT, Mat, Rows, TOL,
     check_work, check_workspace, covariance, discrepancy, failed, flat, invalid, matrix, rows,

@@ -1,4 +1,8 @@
 //! A weighted linear projection. The constrained path uses the same design as the SVD.
+//!
+//! Stack one design per support point with square-root probability weights.
+//! Solve once for a common policy, then evaluate rule feasibility separately
+//! at every point so averaging cannot conceal an unattainable restriction.
 use super::types::*;
 use crate::{check_finite, check_names, check_work, check_workspace};
 use clarabel::{

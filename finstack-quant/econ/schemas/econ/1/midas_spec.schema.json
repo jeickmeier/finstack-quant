@@ -2,11 +2,11 @@
   "$defs": {
     "MidasDriver": {
       "additionalProperties": false,
-      "description": "A complete release archive for one high-frequency driver.",
+      "description": "A complete release archive for one high-frequency driver.\n\nFor an anchor a and L lags, supply a visible release for every ordinal from\na − L + 1 through a. The weight restriction applies to this same window for\neach target.",
       "properties": {
         "degree": {
           "default": null,
-          "description": "Polynomial degree for either Almon family. Defaults to two. Omit otherwise.",
+          "description": "Degree below the lag count for either Almon family. Exponential Almon\nrequires positive degree. Defaults to two. Omit for other families.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -15,13 +15,13 @@
           ]
         },
         "lags": {
-          "description": "Number of consecutive high-frequency levels ending at each anchor.",
+          "description": "Number of consecutive high-frequency levels ending at each anchor.\nRequire at least one lag, three for Beta and four for Beta3.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "name": {
-          "description": "Unique nonblank series label.",
+          "description": "Unique nonblank label identifying this driver throughout the fit.",
           "type": "string"
         },
         "releases": {
@@ -33,7 +33,7 @@
         },
         "weight": {
           "$ref": "#/$defs/MidasWeight",
-          "description": "Restriction on the lag coefficients."
+          "description": "Weight family determining lag support and whether nonlinear fitting is needed."
         }
       },
       "required": [
@@ -46,7 +46,7 @@
     },
     "MidasPeriod": {
       "additionalProperties": false,
-      "description": "One low-frequency outcome and the high-frequency lag zero for that row.",
+      "description": "One low-frequency outcome and the high-frequency lag zero for that row.\n\nThe low-frequency ordinal, high-frequency anchor and publication day need\ndifferent interpretations. Only the publication day is compared directly\nwith the cutoff.",
       "properties": {
         "anchor": {
           "description": "Latest high-frequency period used for this outcome, specified even for a forecast.",
@@ -55,7 +55,7 @@
         },
         "available": {
           "default": null,
-          "description": "First publication day for this outcome, in the same calendar as cutoff.",
+          "description": "First publication day in the cutoff calendar. Supply exactly when `y`\nis present. A day after the cutoff makes this a forecast row.",
           "format": "int32",
           "type": [
             "integer",
@@ -85,7 +85,7 @@
     },
     "MidasRelease": {
       "additionalProperties": false,
-      "description": "A high-frequency observation or revision.",
+      "description": "A high-frequency observation or revision.\n\nA driver may have several releases for the same period on distinct days.\nOnly the last release on or before the request cutoff enters that lag.",
       "properties": {
         "available": {
           "description": "Inclusive publication day of this vintage, in the cutoff calendar.",
@@ -115,7 +115,7 @@
       "oneOf": [
         {
           "const": "unrestricted",
-          "description": "One unconstrained slope per high-frequency observation.",
+          "description": "One unconstrained slope per lag position, common across target rows.",
           "type": "string"
         },
         {
@@ -279,7 +279,7 @@
   ],
   "properties": {
     "ar": {
-      "description": "Number of consecutive low-frequency outcome lags, zero for static MIDAS.",
+      "description": "Number of consecutive low-frequency outcome lags starting at `lead`.\nPositive orders reserve the first `lead + ar − 1` outcomes as history.\nZero fits static MIDAS without reserving rows.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -298,7 +298,7 @@
     },
     "lead": {
       "default": 1,
-      "description": "First included outcome lag for direct projections, at least one.\nDefaults to one. Set each high-frequency anchor explicitly at the intended lead.",
+      "description": "First included outcome lag for direct projections, from one through the row count.\nDefaults to one. Set each high-frequency anchor explicitly at the intended lead.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

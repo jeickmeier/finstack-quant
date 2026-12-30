@@ -80,13 +80,13 @@
           "type": "integer"
         },
         "before": {
-          "description": "Number of complete pre-default periods required per event.",
+          "description": "Retained periods required before each new default. Together with the default\ndate and `after`, the window must fit inside `periods`.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "burn_in": {
-          "description": "Number of initial periods discarded.",
+          "description": "Initial simulated periods discarded before computing moments or identifying\nevents.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -98,13 +98,13 @@
           "type": "integer"
         },
         "initial_income": {
-          "description": "Zero-based starting income state.",
+          "description": "Zero-based row of the income transition matrix at the start of burn-in.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "periods": {
-          "description": "Positive retained length after initialization.",
+          "description": "Positive sample length after burn-in, large enough to contain a complete event\nwindow.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -197,7 +197,7 @@
       "type": "number"
     },
     "income": {
-      "description": "Strictly increasing positive real income levels.",
+      "description": "Nonempty, strictly increasing positive real income levels in the order used by\ndefault output and both axes of the transition matrix.",
       "items": {
         "format": "double",
         "type": "number"
@@ -253,7 +253,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional reproducible simulation and default event study."
+      "description": "Optional seeded study of the converged debt policy. Omit to solve the value,\nprice and policy equations alone."
     },
     "tolerance": {
       "description": "Positive absolute tolerance for price, value and policy changes.",
@@ -261,7 +261,7 @@
       "type": "number"
     },
     "transition": {
-      "description": "Income probabilities by current row and next column, each row summing to one.",
+      "description": "Square income transition probabilities by current row and next column. Each row\nmust sum to one within 1e-12.",
       "items": {
         "items": {
           "format": "double",

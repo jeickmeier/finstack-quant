@@ -1,4 +1,9 @@
 //! Checked matrix extraction and nullable Core table interchange.
+//!
+//! Both exports preserve calendar positions, including lost anchors. The
+//! table carries row-level release dates. Cell-specific dates stay on the
+//! fit because interpolation and differencing can move them independently.
+
 use super::{prepare::invalid, types::PreparationFit};
 use crate::{check_names, check_workspace};
 use finstack_quant_core::{
@@ -113,7 +118,16 @@ impl PreparationFit {
     ///
     /// # Arguments
     ///
-    /// * `name` - Exact output name after renaming, including any original whitespace.
+    /// * `name` - Choose a [`crate::PreparedVariable::name`] from this fit.
+    ///   Lookup is exact and case-sensitive, including any surrounding
+    ///   whitespace. If a rename was supplied, use the resulting label
+    ///   instead of the source key.
+    ///
+    /// # Returns
+    ///
+    /// One cell per calendar row, including missing values and the initial
+    /// observations needed as anchors. The result includes rows excluded from
+    /// `self.retained`. Position `i` corresponds to `self.matrix[i]`.
     ///
     /// # Errors
     ///
@@ -133,8 +147,25 @@ impl PreparationFit {
 ///
 /// # Arguments
 ///
-/// * `fit` - Frozen output from `prepare_sample`. Rows are in calendar order before
-///   common-sample deletion. Column metadata records original and transformed units.
+/// * `fit` - Pass an intact [`crate::PreparationFit`] from [`crate::prepare_sample()`].
+///   The calendar, labels, transformed matrix and usable dates must refer to
+///   the same vintage and row positions. Keep the full grid even when the
+///   estimator uses a common sample. Variable order and unit metadata come
+///   from `fit.variables`.
+///
+/// # Returns
+///
+/// A wide table with `id`, `entity`, `period`, `period_end`, `available`,
+/// `revision`, zero-based `source_row` and nullable `label`, then one nullable
+/// numeric column per output variable. Periods are ordinals. Day fields
+/// count from 1970-01-01. Table metadata gives frequency, origin and cutoffs.
+///
+/// **Point-in-time use.** The `available` column dates the source release
+/// only. Filtering on it can admit a later donor or revision. Rebuild each
+/// decision vintage with [`crate::prepare_sample()`] and check the earliest
+/// usable day in `fit.usable[row][column]` for each transformed cell.
+/// Review `fit.uses_future` for retrospective operations and select the
+/// estimation rows with `fit.retained`.
 ///
 /// # Errors
 ///

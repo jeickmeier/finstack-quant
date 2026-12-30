@@ -1,3 +1,9 @@
+//! Fit one observed or simulated path under the requested root-test specification.
+//!
+//! Lag candidates share an estimation sample. The chosen fit records its first usable
+//! observation separately so output dates reflect the selected order and any seasonal
+//! differencing.
+
 use super::spec::*;
 use crate::{
     AdfRegression, AdfSpec, HacKernel, KpssRegression, KpssSpec, adf, kpss,
@@ -110,6 +116,8 @@ impl Equation {
         )
     }
 
+    /// Hold the first response fixed at the maximum lag for all candidates.
+    /// Ascending search and strict improvement retain the smallest tied order.
     fn select(&self, spec: &RootSpec) -> Result<(usize, Vec<f64>)> {
         let Some(search) = spec.lag_search else {
             return Ok((spec.lags, Vec::new()));

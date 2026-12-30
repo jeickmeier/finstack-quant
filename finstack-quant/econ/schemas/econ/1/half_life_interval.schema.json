@@ -41,7 +41,7 @@
       ]
     },
     "n_obs": {
-      "description": "Number of observed one-step transitions.",
+      "description": "Count of consecutive level pairs used to estimate persistence, one fewer than the input\nlevel count.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

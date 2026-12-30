@@ -885,3 +885,137 @@ tabular_methods!(
     module = "finstack_quant.econ._results",
     table = to_table
 );
+
+#[doc = pydoc!("finstack_quant.econ._results", "LogitFit")]
+#[pyclass(name = "LogitFit", module = "finstack_quant.econ", frozen, eq)]
+#[derive(PartialEq)]
+pub(super) struct PyLogitFit {
+    pub(super) inner: econ::LogitFit,
+}
+
+serde_repr!(PyLogitFit, "LogitFit");
+wire_methods!(
+    PyLogitFit,
+    econ::LogitFit,
+    "LogitFit",
+    module = "finstack_quant.econ._results"
+);
+serde_getters!(
+    PyLogitFit("LogitFit", module = "finstack_quant.econ._results") | s | {
+        coefficients = &s.inner.coefficients;
+        intercept = &s.inner.intercept;
+        iterations = &s.inner.iterations;
+        log_likelihood = &s.inner.log_likelihood;
+        n_obs = &s.inner.n_obs;
+        names = &s.inner.names;
+        probabilities = &s.inner.probabilities;
+        ridge = &s.inner.ridge;
+        std_errors = &s.inner.std_errors;
+    }
+);
+plot_accessor!(
+    PyLogitFit,
+    "LogitFit",
+    module = "finstack_quant.econ._results"
+);
+impl PyLogitFit {
+    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
+    }
+}
+tabular_methods!(
+    PyLogitFit,
+    "LogitFit",
+    module = "finstack_quant.econ._results"
+);
+
+#[doc = pydoc!("finstack_quant.econ._results", "QuantileFit")]
+#[pyclass(name = "QuantileFit", module = "finstack_quant.econ", frozen, eq)]
+#[derive(PartialEq)]
+pub(super) struct PyQuantileFit {
+    pub(super) inner: econ::QuantileFit,
+}
+
+serde_repr!(PyQuantileFit, "QuantileFit");
+wire_methods!(
+    PyQuantileFit,
+    econ::QuantileFit,
+    "QuantileFit",
+    module = "finstack_quant.econ._results"
+);
+serde_getters!(
+    PyQuantileFit("QuantileFit", module = "finstack_quant.econ._results") | s | {
+        coefficients = &s.inner.coefficients;
+        crossings = &s.inner.crossings;
+        duality_gaps = &s.inner.duality_gaps;
+        feasibility = &s.inner.feasibility;
+        fitted = &s.inner.fitted;
+        intercept = &s.inner.intercept;
+        iterations = &s.inner.iterations;
+        n_obs = &s.inner.n_obs;
+        names = &s.inner.names;
+        objectives = &s.inner.objectives;
+        quantiles = &s.inner.quantiles;
+        residuals = &s.inner.residuals;
+        uncertainty = &s.inner.uncertainty;
+    }
+);
+plot_accessor!(
+    PyQuantileFit,
+    "QuantileFit",
+    module = "finstack_quant.econ._results"
+);
+impl PyQuantileFit {
+    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
+    }
+}
+tabular_methods!(
+    PyQuantileFit,
+    "QuantileFit",
+    module = "finstack_quant.econ._results"
+);
+
+#[doc = pydoc!("finstack_quant.econ._results", "RobustFit")]
+#[pyclass(name = "RobustFit", module = "finstack_quant.econ", frozen, eq)]
+#[derive(PartialEq)]
+pub(super) struct PyRobustFit {
+    pub(super) inner: econ::RobustFit,
+}
+
+serde_repr!(PyRobustFit, "RobustFit");
+wire_methods!(
+    PyRobustFit,
+    econ::RobustFit,
+    "RobustFit",
+    module = "finstack_quant.econ._results"
+);
+serde_getters!(
+    PyRobustFit("RobustFit", module = "finstack_quant.econ._results") | s | {
+        coefficients = &s.inner.coefficients;
+        fitted = &s.inner.fitted;
+        intercept = &s.inner.intercept;
+        iterations = &s.inner.iterations;
+        n_obs = &s.inner.n_obs;
+        names = &s.inner.names;
+        residuals = &s.inner.residuals;
+        scale = &s.inner.scale;
+        uncertainty = &s.inner.uncertainty;
+        weights = &s.inner.weights;
+    }
+);
+plot_accessor!(
+    PyRobustFit,
+    "RobustFit",
+    module = "finstack_quant.econ._results"
+);
+impl PyRobustFit {
+    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
+    }
+}
+tabular_methods!(
+    PyRobustFit,
+    "RobustFit",
+    module = "finstack_quant.econ._results"
+);

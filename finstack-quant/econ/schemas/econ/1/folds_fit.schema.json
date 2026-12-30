@@ -2,7 +2,7 @@
   "$defs": {
     "TimeFold": {
       "additionalProperties": false,
-      "description": "One fold of original zero-based row indices in source order.",
+      "description": "One fold of original zero-based row indices in source order.\n\nHoldouts and rows older than the training window are omitted from these lists. Use\nthe same indices to slice predictors and responses.",
       "properties": {
         "cutoff": {
           "description": "Last allowed training release, equal to origin − 1 − gap.",
@@ -121,7 +121,7 @@
   ],
   "properties": {
     "folds": {
-      "description": "Walk-forward partitions in chronological order.",
+      "description": "One partition per requested origin in increasing date order. Empty for a\nrefit-only schedule.",
       "items": {
         "$ref": "#/$defs/TimeFold"
       },

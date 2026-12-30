@@ -1,4 +1,8 @@
 //! Local policy and distribution residuals in orthonormal mass coordinates.
+//!
+//! Project the income-by-asset histogram onto independent directions,
+//! then lift each dated response back to cell masses and check conservation.
+//! The stationary density basis stays fixed for changes in the multipliers.
 use super::{
     AggregateLawFit, density,
     study::{baseline, failed, invalid},

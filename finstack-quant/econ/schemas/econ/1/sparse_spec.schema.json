@@ -33,13 +33,13 @@
   ],
   "properties": {
     "max_legs": {
-      "description": "Maximum support size, from two through the column count.",
+      "description": "Largest support to evaluate, from two through the column count. The path records every\nsize from two to this cap.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "names": {
-      "description": "Distinct nonempty security names in panel order.",
+      "description": "At least two nonblank security labels in panel order, unique after trimming. This order\nalso indexes the full weight vector.",
       "items": {
         "type": "string"
       },

@@ -108,7 +108,7 @@
       ]
     },
     "prewhiten": {
-      "description": "Fit a no-intercept VAR(1) and recolor its residual covariance. Requires consecutive rows.",
+      "description": "Fit a stable VAR(1) without an intercept and recolor its residual covariance.\nThis requires consecutive rows and consumes the first observation. False\napplies the lag window directly to the optionally centered scores.",
       "type": "boolean"
     },
     "scores": {

@@ -26,7 +26,8 @@ use std::collections::BTreeSet;
 pub struct MinimumBound {
     /// Exact decision variable name, at most once per problem.
     pub variable: String,
-    /// Inclusive lower limit in variable units. Omit for no floor.
+    /// Inclusive floor in decision units. Omit for a ceiling alone. Supply at least
+    /// one finite endpoint per interval.
     pub lower: Option<f64>,
     /// Inclusive upper limit in variable units. Omit for no ceiling.
     pub upper: Option<f64>,
@@ -36,13 +37,14 @@ pub struct MinimumBound {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MinimumConstraint {
-    /// Unique constraint identifier.
+    /// Unique label indexing this constraint's value and multipliers.
     pub label: String,
     /// Scalar postfix expression in the optimization variables.
     pub formula: Vec<ModelOp>,
     /// Inclusive lower limit in expression units. Omit for no floor.
     pub lower: Option<f64>,
-    /// Inclusive upper limit in expression units. Equal limits give an equality.
+    /// Upper endpoint in expression units. Omit for a lower bound only. Equal
+    /// endpoints impose equality.
     pub upper: Option<f64>,
 }
 
@@ -56,17 +58,21 @@ pub struct MinimumConstraint {
 pub struct MinimumSpec {
     /// Nonempty distinct names fixing variable order.
     pub variables: Vec<String>,
-    /// Finite initial levels in variable order, inside the domain of all expressions.
+    /// One finite starting value per decision in declaration order. Every objective
+    /// and constraint expression must be defined at this point.
     pub initial: Vec<f64>,
-    /// Scalar objective in postfix order.
+    /// Scalar expression to minimize in postfix order. The final stack must contain
+    /// one value.
     pub objective: Vec<ModelOp>,
-    /// Optional variable intervals, default none.
+    /// Variable intervals keyed by name. An omitted decision has no explicit bounds.
     #[serde(default)]
     pub bounds: Vec<MinimumBound>,
-    /// Optional nonlinear constraints, default none.
+    /// Scalar expression intervals in multiplier order. Leave empty for a problem with
+    /// only variable limits.
     #[serde(default)]
     pub constraints: Vec<MinimumConstraint>,
-    /// Absolute first-order and complementary slackness tolerance, default 1e-8.
+    /// Absolute tolerance in (0, 1) for first-order feasibility, stationarity and
+    /// complementary slackness. Defaults to 1e-8.
     #[serde(default = "tolerance")]
     pub tolerance: f64,
     /// Maximum sequential quadratic subproblems, default 100.
@@ -96,19 +102,21 @@ impl Default for MinimumSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MinimumFit {
-    /// Decision names in input order.
+    /// Decision names indexing levels and both variable multiplier vectors.
     pub variables: Vec<String>,
-    /// Candidate optimum in variable units.
+    /// Locally optimal decision levels in the order of `variables`.
     pub levels: Vec<f64>,
-    /// Objective evaluated at returned levels.
+    /// Value of the original objective at the reported levels, excluding multiplier
+    /// terms.
     pub objective: f64,
     /// Lower-bound multipliers in variable order, zero for unbounded variables.
     pub lower_multipliers: Vec<f64>,
-    /// Upper-bound multipliers in variable order.
+    /// One ceiling multiplier per decision in variable order, zero for decisions
+    /// without an upper limit.
     pub upper_multipliers: Vec<f64>,
     /// Nonlinear constraint labels in declaration order.
     pub constraints: Vec<String>,
-    /// Original nonlinear expressions at the solution.
+    /// Values of the original nonlinear expressions in the order of `constraints`.
     pub values: Vec<f64>,
     /// Multipliers on lower nonlinear limits, in constraint order.
     pub constraint_lower: Vec<f64>,
@@ -577,15 +585,49 @@ impl Search<'_> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Decision names and starting levels in matching units, postfix
-///   objective, optional closed intervals on variables and named expressions,
-///   absolute optimality tolerance and positive iteration budget. Equal
-///   endpoints impose equality. Limits must be finite when supplied.
+/// * `spec` - [`crate::MinimumSpec`]. Choose one finite starting level per named
+///   decision, in declaration order and in the domain of all expressions. Encode the
+///   scalar objective and each nonlinear constraint as postfix [`crate::ModelOp`]
+///   sequences using current decisions. Bounds use the units of the variable or
+///   expression they constrain. Supply at least one finite endpoint per interval and
+///   equal endpoints for an equality. Choose an absolute optimality tolerance in (0, 1)
+///   and a positive subproblem limit.
+///
+/// # Returns
+///
+/// A [`crate::MinimumFit`] with a locally qualified decision in variable order.
+/// Inspect stationarity, feasibility and complementarity together. Nonlinear problems
+/// may have other local optima.
 ///
 /// # Errors
 ///
 /// Rejects malformed expressions, inconsistent bounds, singular or infeasible
 /// subproblems, unresolved optimality conditions and negative tangent curvature.
+///
+/// # References
+///
+/// - Goulart and Chen (2024), [Clarabel: An interior-point solver for conic programs
+///   with quadratic objectives](https://arxiv.org/abs/2405.12762). Clarabel solves
+///   each quadratic subproblem. The outer iteration checks the original nonlinear
+///   constraints.
+///
+/// # Examples
+///
+/// Minimize half the squared distance to −2 subject to a nonnegative decision. The
+/// floor binds, so inspect its multiplier.
+///
+/// ```
+/// use finstack_quant_econ::{MinimumBound, MinimumSpec, ModelOp::*, constrained_minimum};
+///
+/// let fit = constrained_minimum(&MinimumSpec {
+///     variables: vec!["x".into()], initial: vec![1.0],
+///     objective: vec![Current("x".into()), Constant(2.0), Add, Pow(2.0), Constant(0.5), Mul],
+///     bounds: vec![MinimumBound { variable: "x".into(), lower: Some(0.0), upper: None }],
+///     ..Default::default()
+/// })?;
+/// assert!(fit.lower_multipliers[0] > 0.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn constrained_minimum(spec: &MinimumSpec) -> Result<MinimumFit> {
     Search::new(spec)?.search()
 }

@@ -1,3 +1,6 @@
+//! Run the shared bootstrap cases through the public API and check draws and intervals
+//! against independent references for every case.
+
 #[path = "../data/bootstrap_controls.rs"]
 mod controls;
 

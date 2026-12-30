@@ -2,7 +2,7 @@
   "$defs": {
     "IoFile": {
       "additionalProperties": false,
-      "description": "An externally acquired, unmodified file with independent digest pin.",
+      "description": "An externally acquired, unmodified file with independent digest pin.\nName, source and licence must be nonempty and contain neither control\ncharacters nor surrounding whitespace.",
       "properties": {
         "bytes": {
           "description": "Original nonempty file bytes, compressed if acquired as an archive.",
@@ -19,11 +19,11 @@
           "type": "string"
         },
         "name": {
-          "description": "Single filename without directory components.",
+          "description": "Filename within one provider, edition and year. Directory components are invalid.",
           "type": "string"
         },
         "sha256": {
-          "description": "Expected 64-character lowercase hexadecimal SHA-256.",
+          "description": "Expected SHA-256 of the original bytes, including any archive, in 64 lowercase hex digits.",
           "type": "string"
         },
         "source": {
@@ -45,7 +45,7 @@
       "description": "Verified identity and provenance of one acquired file.",
       "properties": {
         "licence": {
-          "description": "Recorded provider licence or terms.",
+          "description": "Licence or terms identifier recorded with the file’s provenance.",
           "type": "string"
         },
         "name": {
@@ -54,10 +54,10 @@
         },
         "provider": {
           "$ref": "#/$defs/IoProvider",
-          "description": "Database and table system."
+          "description": "Source and product system used to distinguish files with the same name."
         },
         "release": {
-          "description": "Edition identifier.",
+          "description": "Exact provider release code, including leading zeros.",
           "type": "string"
         },
         "sha256": {
@@ -65,7 +65,7 @@
           "type": "string"
         },
         "size": {
-          "description": "File size in bytes.",
+          "description": "Length of the verified file in bytes before any decompression.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -75,7 +75,7 @@
           "type": "string"
         },
         "year": {
-          "description": "Selected reference year.",
+          "description": "Transaction year selected within the release’s coverage.",
           "format": "int32",
           "type": "integer"
         }
@@ -93,31 +93,31 @@
       "type": "object"
     },
     "IoProvider": {
-      "description": "Publisher and product system for input-output acquisition.",
+      "description": "Source and table system for catalogue lookup and file tracking.\nOnly OECD ICIO and WIOD 2013 have provider-specific reader layouts.",
       "oneOf": [
         {
           "const": "oecd_icio",
-          "description": "OECD inter-country input-output tables.",
+          "description": "OECD inter-country tables in the 2016, 2018, 2021 or 2023 release.",
           "type": "string"
         },
         {
           "const": "wiod",
-          "description": "World Input-Output Database.",
+          "description": "World Input-Output Database, 2013 edition covering 1995–2011.",
           "type": "string"
         },
         {
           "const": "exiobase_pxp",
-          "description": "EXIOBASE product-by-product files.",
+          "description": "EXIOBASE 3.8.2 with product classifications on both transaction axes.",
           "type": "string"
         },
         {
           "const": "exiobase_ixi",
-          "description": "EXIOBASE industry-by-industry files.",
+          "description": "EXIOBASE 3.8.2 with industry classifications on both transaction axes.",
           "type": "string"
         },
         {
           "const": "gloria",
-          "description": "Global Resource Input Output Assessment.",
+          "description": "Global Resource Input Output Assessment, release code \"057\" including its leading zero.",
           "type": "string"
         }
       ]
@@ -139,7 +139,7 @@
   ],
   "properties": {
     "cache": {
-      "description": "Existing entries keyed by provider, release, year and name.",
+      "description": "Previous manifest, keyed by provider, edition, year and name.\nPass an empty vector for an initial query. Duplicate keys fail.",
       "items": {
         "$ref": "#/$defs/IoManifest"
       },
@@ -161,21 +161,21 @@
           "type": "null"
         }
       ],
-      "description": "Optional provider or product system."
+      "description": "Restrict results to one source and table system. Omit to search all sources."
     },
     "release": {
-      "description": "Optional exact release identifier.",
+      "description": "Match the exact edition string, such as \"057\". Omit for all editions.",
       "type": [
         "string",
         "null"
       ]
     },
     "replace": {
-      "description": "Allow overwriting changed content or provenance in a cache slot.",
+      "description": "Allow a verified file to replace an existing entry with changed\ncontent or provenance. Identical entries are reused with either setting.",
       "type": "boolean"
     },
     "year": {
-      "description": "Optional reference year within a release.",
+      "description": "Keep releases covering this transaction year. Omit for unrestricted coverage.",
       "format": "int32",
       "type": [
         "integer",

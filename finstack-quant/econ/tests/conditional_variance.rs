@@ -1,3 +1,5 @@
+//! Conditional variance tests follow the state recursion from initialization through
+//! replacement news and multi-step forecasts.
 //! Offline R and arch controls in tests/golden/conditional_variance.md.
 use finstack_quant_econ::{
     ConditionalVarianceSpec, GarchModel, GarchSpec, VarianceEstimation, VarianceLaw as Law,

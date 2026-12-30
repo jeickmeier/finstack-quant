@@ -8,6 +8,9 @@
 """
 
 from __future__ import annotations
+from typing import NotRequired, TypedDict
+
+from finstack_quant.core.math.stats import MatrixInput
 from finstack_quant._wire.econ import (
     AccuracyFit,
     AccuracySpec,
@@ -40,6 +43,7 @@ from finstack_quant._wire.econ import (
     HamiltonFit,
     HamiltonSpec,
     IdentificationFit,
+    IdentificationMethod,
     IdentificationSpec,
     LongRunFit,
     LongRunSpec,
@@ -66,6 +70,8 @@ from finstack_quant._wire.econ import (
     SeparationFit,
     SeparationSpec,
     ShockFit,
+    ShockInference,
+    ShockScale,
     ShockSpec,
     ShockSummaryFit,
     ShockSummarySpec,
@@ -83,6 +89,9 @@ from finstack_quant._wire.econ import (
     TransferSpec,
     VarAnalysisFit,
     VarAnalysisSpec,
+    VarBootstrapSpec,
+    VarConditions,
+    VarSpec,
     VarianceShiftFit,
     VarianceShiftSpec,
     VarianceTestsFit,
@@ -98,25 +107,33 @@ def ar_spectrum(spec: ArSpectrumSpec) -> ArSpectrumFit:
     ----------
     spec : ArSpectrumSpec
         Supply finite y in chronological order, optional consecutive integer periods, positive order,
-        intercept flag and strictly increasing frequency in cycles per observation from 0 to 0.5. Allow at
-        least one residual degree of freedom after lag conditioning. A nonstationary fit, singular design or
-        zero innovation variance fails.
+        intercept flag and strictly increasing frequency grid in cycles per observation from 0 to 0.5.
+        Allow at least one residual degree of freedom after lag conditioning. A nonstationary fit,
+        singular design or zero innovation variance fails.
 
     Returns
     -------
     ArSpectrumFit
-        Estimated autoregressive coefficients in lag order, optional constant, conditional maximum likelihood
-        innovation variance, number of fitted rows and the transfer response including two-sided spectral
-        density per cycle per observation. The constant affects the level only.
+        AR coefficients in lag order, optional constant, fitted row count and transfer response with
+        two-sided spectral density per cycle per observation. The innovation variance divides the
+        residual sum of squares by the fitted row count. The constant affects the level only.
 
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The dates have gaps, the frequency grid is invalid or the requested order leaves a singular,
+        degenerate or unstable fit.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        The innovation variance or spectral response cannot be resolved numerically.
+
+    Sources
+    -------
+    - Brockwell and Davis (2016). Introduction to Time Series and Forecasting.
+      https://doi.org/10.1007/978-3-319-29854-2
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -134,12 +151,13 @@ def ardl_bounds(spec: ArdlBoundsSpec) -> ArdlBoundsFit:
     Parameters
     ----------
     spec : ArdlBoundsSpec
-        Supply finite consecutive y and row-wise x levels in names order. Each candidate order has p >= 1 and
-        one q >= 0 per original driver. Use criterion aic, bic or hq, case none, restricted_constant,
-        constant, restricted_trend or trend, and a nonnegative step horizon. Optional asymmetric labels split
-        changes by sign. Set known_i2 if any series is I(2), which precludes bounds testing. Supply alpha in
-        (0, 0.5) and reference kind critical with matched f and optional t pairs in I(0), I(1) order,
-        asymptotic for a 50,000-draw large-sample approximation (1–10 expanded drivers at 1%, 5%, 10%), or
+        Supply finite consecutive y and row-wise x levels in names order. Each candidate order has p
+        >= 1 and one q >= 0 per original driver. Use criterion aic, bic or hq, case none,
+        restricted_constant, constant, restricted_trend or trend, and a nonnegative step horizon. List
+        driver names in asymmetric to split changes by sign. Omit for a linear model. The default
+        assumes no I(2) series. Setting known_i2 rejects bounds testing. Supply alpha in (0, 0.5) and
+        reference kind critical with matched f and optional t pairs in I(0), I(1) order, asymptotic
+        for a 50,000-draw large-sample approximation (1–10 expanded drivers at 1%, 5%, 10%), or
         simulation with draws and seed, optionally periods for a different null sample size.
 
     Returns
@@ -152,11 +170,20 @@ def ardl_bounds(spec: ArdlBoundsSpec) -> ArdlBoundsFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The orders or critical bounds are invalid, an I(2) series is flagged, the design loses rank or
+        the adjustment cannot be identified.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        The long-run estimates, standard errors or simulated null statistics exceed numerical range.
+
+    Sources
+    -------
+    - Pesaran, Shin and Smith (2001). Bounds testing approaches to the analysis of level
+      relationships.
+      https://doi.org/10.1002/jae.616
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -187,11 +214,20 @@ def baxter_king(spec: BaxterKingSpec) -> BaxterKingFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Dates have gaps, the cutoff periods cannot be distinguished or fewer than 2 × order + 1
+        observations are available.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A weighted cycle or implied trend exceeds finite range.
+
+    Sources
+    -------
+    - Baxter and King (1999). Measuring Business Cycles: Approximate Band-Pass Filters for
+      Economic Time Series.
+      https://doi.org/10.1162/003465399558454
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -226,11 +262,21 @@ def beveridge_nelson(spec: BeveridgeNelsonSpec) -> BeveridgeNelsonFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Dates have gaps, the ARIMA parameters are inadmissible or the long-run denominator is
+        unresolved.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        ARIMA estimation fails numerically or the long-run loading overflows.
+
+    Sources
+    -------
+    - Beveridge and Nelson (1981). A new approach to decomposition of economic time series into
+      permanent and transitory components with particular attention to measurement of the
+      ‘business cycle’.
+      https://doi.org/10.1016/0304-3932(81)90040-4
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -264,11 +310,19 @@ def boosted_hp(spec: BoostedHpSpec) -> BoostedHpFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The penalty, stopping rule or dates are invalid, or a residual cycle or ADF design is
+        degenerate.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        An HP solve fails numerically or the stopping score overflows.
+
+    Sources
+    -------
+    - Phillips and Shi (2019, revised 2020). Boosting: Why You Can Use the HP Filter.
+      https://arxiv.org/abs/1905.00175
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -306,11 +360,23 @@ def bubble_scan(spec: BubbleSpec) -> BubbleFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The window is too short, the requested quantile is unattainable, dates or seed are out of
+        range or the scan exceeds the work limit.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A recursive ADF statistic cannot be resolved or a simulated null path fails.
+
+    Sources
+    -------
+    - Phillips, Wu and Yu (2011). Explosive Behavior in the 1990s Nasdaq: When Did Exuberance
+      Escalate Asset Values?.
+      https://doi.org/10.1111/j.1468-2354.2010.00625.x
+    - Phillips, Shi and Yu (2015). Testing for Multiple Bubbles: Historical Episodes of
+      Exuberance and Collapse in the S&P 500.
+      https://doi.org/10.1111/iere.12132
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -328,10 +394,11 @@ def burg_spectrum(spec: BurgSpectrumSpec) -> BurgSpectrumFit:
     Parameters
     ----------
     spec : BurgSpectrumSpec
-        Supply finite nonconstant chronological y, optional consecutive integer periods, a positive order
-        below sample size, aic to compare orders zero through order or fit the fixed order, and increasing
-        frequency in cycles per observation from zero through 0.5. The mean is removed before the forward and
-        backward error updates. Unresolved or unstable steps fail.
+        Supply finite nonconstant chronological y, optional consecutive integer periods, a positive
+        order below sample size, aic enabled to compare orders zero through order or disabled to use
+        the fixed order, and increasing frequency grid in cycles per observation from zero through
+        0.5. The mean is removed before the forward and backward error updates. Unresolved or unstable
+        steps fail.
 
     Returns
     -------
@@ -342,11 +409,19 @@ def burg_spectrum(spec: BurgSpectrumSpec) -> BurgSpectrumFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The series lacks variation, dates have gaps, the order exceeds available history or the
+        frequency grid is invalid.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        The recursion or spectral calculation cannot produce a finite result.
+
+    Sources
+    -------
+    - Burg (1975). Maximum Entropy Spectral Analysis.
+      https://sep.sites.stanford.edu/publications/theses/maximum-entropy-spectral-analysis-sep-6-1975
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -364,9 +439,11 @@ def calendar_sample(spec: CalendarSpec) -> CalendarFit:
     Parameters
     ----------
     spec : CalendarSpec
-        Supply positive frequency in periods per year, inclusive integer origin and sample with complete
-        unsorted releases, labels, units, peers, positive lag and lead distances and inclusive data_cutoff
-        and as_of in days since 1970. Revisions replace earlier values including nulls.
+        Supply positive frequency in periods per year, inclusive integer origin and sample with
+        release rows in any order, names, units, peers and positive lag and lead distances. The fiscal
+        end must be on or before data_cutoff and the publication date on or before as_of, both in days
+        since 1970-01-01. Frequency labels the grid without resampling. A revision can replace a value
+        with a missing cell.
 
     Returns
     -------
@@ -377,11 +454,19 @@ def calendar_sample(spec: CalendarSpec) -> CalendarFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Frequency is zero or the sample contains malformed rows, even among releases beyond the
+        cutoff.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A difference between selected values is outside the finite range.
+
+    Sources
+    -------
+    - Croushore and Stark (2001). A real-time data set for macroeconomists.
+      https://www.sciencedirect.com/science/article/pii/S0304407601000720
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -399,27 +484,43 @@ def cointegrating_regression(spec: CointegratingSpec) -> CointegratingFit:
     Parameters
     ----------
     spec : CointegratingSpec
-        Supply data with a finite level vector y and observation-major rows x of integrated regressors,
-        aligned oldest first at equal intervals. Choose regression none, constant or trend, method fmols, ccr
-        or dols, nonnegative bandwidth in periods and kernel. Specify nonnegative lags and leads for DOLS
+        Supply data with a finite level vector y and observation-major rows x of integrated
+        regressors, aligned oldest first at equal intervals. Choose regression none, constant or
+        trend, method fmols, ccr or dols, nonnegative bandwidth in periods and kernel (bartlett,
+        parzen, tukey_hanning or quadratic_spectral). Specify nonnegative lags and leads for DOLS
         changes, including the current change. Both must be zero otherwise. Use complete series and a
         full-rank design.
 
     Returns
     -------
     CointegratingFit
-        Original-row indices, deterministic coefficients, slopes in input order, structural residuals in y
-        units, long-run covariance corrections and slope covariance. The DOLS sample drops boundary rows
-        without every requested change.
+        Zero-based original row indices, deterministic coefficients, slopes in input order, structural
+        residuals in y units, long-run covariance corrections and slope covariance. DOLS drops
+        boundary rows without every requested change. Its reported level residuals exclude short-run
+        difference terms.
 
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The difference window is incompatible with the estimator, the design loses rank or conditional
+        variance is nonpositive.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A numerical solve or covariance calculation fails.
+
+    Sources
+    -------
+    - Phillips and Hansen (1990). Statistical Inference in Instrumental Variables Regression with
+      I(1) Processes.
+      https://doi.org/10.2307/2297545
+    - Park (1992). Canonical Cointegrating Regressions.
+      https://doi.org/10.2307/2951679
+    - Stock and Watson (1993). A Simple Estimator of Cointegrating Vectors in Higher Order
+      Integrated Systems.
+      https://doi.org/10.2307/2951763
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -453,11 +554,20 @@ def correlated_components(spec: CorrelatedComponentsSpec) -> CorrelatedComponent
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The cycle is unstable, shock or initial covariance is invalid, or observations are nonfinite
+        or irregular.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        The state update or smoothing pass fails numerically.
+
+    Sources
+    -------
+    - Morley, Nelson and Zivot (2003). Why Are the Beveridge-Nelson and Unobserved-Components
+      Decompositions of GDP So Different?.
+      https://doi.org/10.1162/003465303765299765
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -475,25 +585,39 @@ def filter_response(spec: FilterResponseSpec) -> FilterResponseFit:
     Parameters
     ----------
     spec : FilterResponseSpec
-        Supply increasing frequency in cycles per observation from zero to 0.5 and a filter object. Use
-        hp_cycle or hp_trend with nonnegative lambda, baxter_king with shortest and longest periods low and
-        high in observations and positive truncation order, or hamilton_difference with positive horizon in
+        Supply increasing frequency grid in cycles per observation from zero to 0.5 and a filter
+        object. Use a single key, such as {"hp_cycle": {"lambda": 1600}}. Choose hp_cycle or hp_trend
+        with nonnegative lambda, baxter_king with shortest and longest periods low and high in
+        observations and positive truncation order, or hamilton_difference with positive horizon in
         observations. The difference response is a benchmark, independent of fitted Hamilton slopes.
 
     Returns
     -------
     FilterResponseFit
-        Signed real and imaginary weights, absolute gain and phase in radians for each frequency. Phase is
-        unavailable at transfer zeros. Symmetric negative responses carry phase pi.
+        Signed real and imaginary weights, absolute gain and phase in radians for each frequency.
+        Phase is None at zero gain. Symmetric negative responses carry phase pi.
 
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The frequency grid, HP penalty, band-pass window or difference horizon is invalid, or the
+        request exceeds the work limit.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A response weight cannot be accumulated within numerical range.
+
+    Sources
+    -------
+    - Brockwell and Davis (2016). Introduction to Time Series and Forecasting.
+      https://doi.org/10.1007/978-3-319-29854-2
+    - Hodrick and Prescott (1997). Postwar U.S. Business Cycles: An Empirical Investigation.
+      https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation
+    - Baxter and King (1999). Measuring Business Cycles: Approximate Band-Pass Filters for
+      Economic Time Series.
+      https://doi.org/10.1162/003465399558454
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -511,26 +635,41 @@ def forecast_accuracy(spec: AccuracySpec) -> AccuracyFit:
     Parameters
     ----------
     spec : AccuracySpec
-        Supply evaluation with ordered models, schedule, frozen forecasts, dated actuals and as_of day as in
-        evaluate_forecasts. Use days since 1970 and integer fiscal ordinals. Choose positive season in
-        periods and optional nested pairs [restricted, enclosing] for Clark–West. The first cutoff freezes
-        training.
+        Supply evaluation with ordered models, schedule, frozen forecasts, dated actuals and as_of day
+        as in evaluate_forecasts. Use days since 1970 and integer fiscal ordinals. Set season to the
+        positive lag in periods for MASE. Include actuals before the first target, available by the
+        earliest scheduled cutoff, and verified base release IDs for Theil U2. Optional nested pairs
+        [restricted, enclosing] use exact model names for Clark–West tests. Omit nested to skip the
+        tests.
 
     Returns
     -------
     AccuracyFit
-        Evaluation audit and group-order MAPE and sMAPE in percent, MASE, Theil U1 and U2 relative to
-        unchanged issue-time base, error fractions and one-sided adjusted tests. Undefined ratios and
-        unsupported tests are absent.
+        Evaluation audit and group scores in summary order. MAPE and sMAPE are percentages. MASE uses
+        exact seasonal pairs. Theil U1 divides RMSE by the sum of forecast and actual RMS. U2 compares
+        RMSE with an unchanged issue-time base. Undefined ratios and unsupported one-sided test
+        statistics are None. Groups without common matches retain their training scale and have empty
+        metrics.
 
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The archive is invalid, season is zero or a nested pair is duplicated or uses an unknown
+        model.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        The Theil error decomposition cannot be resolved numerically.
+
+    Sources
+    -------
+    - Hyndman and Koehler (2006). Another Look at Measures of Forecast Accuracy.
+      https://doi.org/10.1016/j.ijforecast.2006.03.001
+    - Clark and West (2006). Approximately Normal Tests for Equal Predictive Accuracy in Nested
+      Models.
+      https://www.nber.org/papers/t0326
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -562,11 +701,19 @@ def fourier_filter(spec: FourierFilterSpec) -> FourierFilterFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Dates have gaps, the frequency band excludes all Fourier bins or the transform exceeds the
+        work limit.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A reconstructed component or remainder exceeds finite range.
+
+    Sources
+    -------
+    - Brockwell and Davis (2016). Introduction to Time Series and Forecasting.
+      https://doi.org/10.1007/978-3-319-29854-2
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -601,11 +748,22 @@ def fundamentalness(spec: FundamentalnessSpec) -> FundamentalnessFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Innovations and factors are misaligned, bandwidth or lags are invalid or an auxiliary
+        regression is singular.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        The standardized spectral statistic cannot be represented.
+
+    Sources
+    -------
+    - Chen, Choi and Escanciano (2017). Testing for fundamental vector moving average
+      representations.
+      https://doi.org/10.3982/QE393
+    - Forni and Gambetti (2014). Sufficient information in structural VARs.
+      https://doi.org/10.1016/j.jmoneco.2014.04.005
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -623,9 +781,10 @@ def hamilton(spec: HamiltonSpec) -> HamiltonFit:
     Parameters
     ----------
     spec : HamiltonSpec
-        Supply finite chronological levels y and optional consecutive integer periods (default zero-based).
-        The positive horizon is the lead in periods, and positive lags counts levels starting at the forecast
-        origin. OLS includes an intercept and requires full rank and residual degrees of freedom.
+        Supply finite chronological levels y and optional consecutive integer periods (default
+        zero-based). Set horizon to the positive lead in periods and lags to the positive number of
+        consecutive levels ending at the forecast origin. OLS includes an intercept and requires full
+        rank and residual degrees of freedom.
 
     Returns
     -------
@@ -637,11 +796,19 @@ def hamilton(spec: HamiltonSpec) -> HamiltonFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Dates have gaps, a lead or lag count is zero, or the trimmed design lacks rank or residual
+        degrees of freedom.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A coefficient, residual or trend overflows during rescaling.
+
+    Sources
+    -------
+    - Hamilton (2017, working paper). Why You Should Never Use the Hodrick-Prescott Filter.
+      https://public.econ.duke.edu/~boller/Econ.883/Hamilton_wp_17.pdf
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -659,15 +826,15 @@ def identify(spec: IdentificationSpec) -> IdentificationFit:
     Parameters
     ----------
     spec : IdentificationSpec
-        Supply spec with ordered series names, positive lags, intercept indicator and final response horizon.
-        Give flat row-major coefficients by equation (optional intercept first, then each lag block),
-        positive definite covariance and optional aligned innovation rows flattened by date. Method is
-        'cholesky', 'long_run' or one object for supplied, system, rotations, proxy, horizon_share or
-        frequency_share. Use zero-based series, shock and horizon indices, one-standard-deviation shocks and
-        radians per period. Optional consecutive integer periods label innovation rows and narrative dates,
-        defaulting to zero-based row indices. Free A or B cells are null. Require stable dynamics for
-        long-run and spectral criteria. Use finite explicit search budgets for restrictions, and align the
-        proxy instrument with innovations.
+        Supply the nested spec with ordered series names, positive lags, intercept indicator and final
+        response horizon. Give flat row-major coefficients by equation (optional intercept first, then
+        each lag block), positive definite covariance and optional aligned innovation rows flattened
+        by date. Method is 'cholesky', 'long_run' or one object for supplied, system, rotations,
+        proxy, horizon_share or frequency_share. Use zero-based series, shock and horizon indices,
+        one-standard-deviation shocks and radians per period. Optional consecutive integer periods
+        label innovation rows and narrative dates, defaulting to zero-based row indices. Free A or B
+        cells are None. Require stable dynamics for long-run and spectral criteria. Use finite
+        explicit search budgets for restrictions, and align the proxy instrument with innovations.
 
     Returns
     -------
@@ -681,11 +848,23 @@ def identify(spec: IdentificationSpec) -> IdentificationFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Dimensions or restrictions conflict, covariance is singular or the identification criterion
+        requires stability and the VAR is unstable.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A rotation, proxy statistic or response calculation fails numerically.
+
+    Sources
+    -------
+    - Arias, Rubio-Ramírez and Waggoner (2014). Inference Based on SVARs Identified with Sign and
+      Zero Restrictions: Theory and Applications.
+      https://www.federalreserve.gov/pubs/ifdp/2014/1100/default.htm
+    - Montiel Olea, Stock and Watson (2021). Inference in Structural Vector Autoregressions
+      identified with an external instrument.
+      https://doi.org/10.1016/j.jeconom.2020.05.014
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -720,11 +899,23 @@ def long_run_covariance(spec: LongRunSpec) -> LongRunFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Scores and periods are misaligned, bandwidth exceeds the available lags or prewhitening
+        encounters gaps, rank loss or instability.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        The weighted covariance or inverse prewhitening adjustment exceeds finite range.
+
+    Sources
+    -------
+    - Andrews (1991). Heteroskedasticity and Autocorrelation Consistent Covariance Matrix
+      Estimation.
+      https://personal.utdallas.edu/~d.sul/Econo2/andrews91.pdf
+    - Andrews and Monahan (1992). An Improved Heteroskedasticity and Autocorrelation Consistent
+      Covariance Matrix Estimator.
+      https://doi.org/10.2307/2951574
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -742,15 +933,16 @@ def midas(spec: MidasSpec) -> MidasFit:
     Parameters
     ----------
     spec : MidasSpec
-        Supply integer cutoff and consecutive low-frequency periods with increasing anchor ordinals for the
-        latest high-frequency observation. Each observed y requires a publication day available, otherwise
-        omit both for forecasting. Drivers need a unique name, positive lags count, weight (unrestricted,
-        almon, exponential_almon, beta or beta3), optional polynomial degree (default 2 for Almon families)
-        and releases with high-frequency period, available day and finite value. All publication days and
-        cutoff use the same integer calendar. Set ar to the nonnegative number of outcome lags. Each
-        high-frequency lag must be visible by cutoff. A positive lead (default 1) locates the most recent
-        outcome lag, with anchors set explicitly at the intended horizon. Prediction level is a probability
-        in (0,1), default 0.95.
+        Supply integer cutoff and consecutive low-frequency periods with increasing anchor ordinals
+        for the latest high-frequency observation. For each observed y, set available to its
+        publication day. Omit both for forecasting. Drivers need a unique name, a positive lag count
+        (lags), weight (unrestricted, almon, exponential_almon, beta or beta3), optional polynomial
+        degree (default 2 for Almon families) and releases with high-frequency period, available day
+        and finite value. All publication days and cutoff use the same integer calendar. Set ar to the
+        nonnegative number of outcome lags. At every anchor, each driver must be visible by cutoff
+        from anchor − lags + 1 through anchor. A positive lead (default 1) locates the most recent
+        outcome lag, with anchors set explicitly at the intended horizon. Prediction level is a
+        probability in (0,1), default 0.95.
 
     Returns
     -------
@@ -764,11 +956,19 @@ def midas(spec: MidasSpec) -> MidasFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Releases are duplicated, visible lags are incomplete, polynomial degrees are infeasible or the
+        design lacks rank.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        No starting shape converges or forecast uncertainty exceeds finite range.
+
+    Sources
+    -------
+    - Ghysels, Sinko and Valkanov (2007). MIDAS Regressions: Further Results and New Directions.
+      https://doi.org/10.1080/07474930600972467
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -786,9 +986,10 @@ def panel_causality(spec: PanelCausalitySpec) -> PanelCausalityFit:
     Parameters
     ----------
     spec : PanelCausalitySpec
-        Supply panel names and finite values by observation and series with aligned integer entities and
-        consecutive periods per issuer. Supply distinct cause and response labels and positive lags for both
-        series. Each issuer needs more than five plus three times the lag count observations.
+        Supply panel with unique names in column order, finite values in observation rows and aligned
+        integer entities and consecutive periods per issuer. Supply distinct cause and response labels
+        and positive lags for both series. Each issuer needs more than five plus three times the lag
+        count observations.
 
     Returns
     -------
@@ -800,11 +1001,19 @@ def panel_causality(spec: PanelCausalitySpec) -> PanelCausalityFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Issuer dates repeat or have gaps, labels coincide or are missing, or an issuer lacks enough
+        rows for a nonsingular Wald test.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A regression solve or standardized statistic fails numerically.
+
+    Sources
+    -------
+    - Dumitrescu and Hurlin (2012). Testing for Granger non-causality in heterogeneous panels.
+      https://doi.org/10.1016/j.econmod.2012.02.014
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -822,11 +1031,12 @@ def panel_cointegration(spec: PanelCointSpec) -> PanelCointFit:
     Parameters
     ----------
     spec : PanelCointSpec
-        Supply balanced units with finite equally spaced levels y and aligned regressor rows x in matching
-        column order. Select mean_group or pooled with fmols, ccr or dols, or a pedroni, kao, westerlund or
-        fisher_johansen test. Specify regression none, constant or trend, nonnegative difference lags and
-        leads, kernel and bandwidth in periods. Optional bootstrap specifies seed, replications and circular
-        block length. Fisher requires bootstrap for rank-zero probabilities.
+        Supply balanced units with finite equally spaced levels y and aligned regressor rows x in
+        matching column order. Select mean_group or pooled with fmols, ccr or dols, or a pedroni, kao,
+        westerlund or fisher_johansen test. Specify regression none, constant or trend, nonnegative
+        difference lags and leads, kernel (bartlett, parzen, tukey_hanning or quadratic_spectral) and
+        bandwidth in periods. Optional bootstrap specifies seed, replications and circular block
+        length. Fisher requires bootstrap for rank-zero probabilities.
 
     Returns
     -------
@@ -838,11 +1048,21 @@ def panel_cointegration(spec: PanelCointSpec) -> PanelCointFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The panel is unbalanced, a design loses rank or bootstrap and test options conflict.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        Estimation or bootstrap calibration fails numerically.
+
+    Sources
+    -------
+    - Pedroni (2004). Panel Cointegration: Asymptotic and Finite Sample Properties of Pooled Time
+      Series Tests with an Application to the PPP Hypothesis.
+      https://doi.org/10.1017/S0266466604203073
+    - Westerlund (2007). Testing for Error Correction in Panel Data.
+      https://doi.org/10.1111/j.1468-0084.2007.00477.x
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -860,13 +1080,17 @@ def panel_roots(spec: PanelRootSpec) -> PanelRootFit:
     Parameters
     ----------
     spec : PanelRootSpec
-        Supply unique series names, consecutive ascending integer periods and finite levels by series then
-        period. Choose method llc, ips, breitung, fisher, hadri, cips, moon_perron or panic. Set regression
-        to constant or trend, or none for zero-mean ADF combinations, LLC and Breitung. Moon–Perron and PANIC
-        require constant. Set lags to a nonnegative fixed autoregressive augmentation order or Bartlett
-        bandwidth for Hadri and Moon–Perron. Set factors to the positive number of common components below
-        the innovation rank for Moon–Perron and PANIC, zero otherwise. Supply at least 19 replications and an
-        unsigned 32-bit seed for Gaussian null calibration. Excess work or insufficient support is rejected.
+        Supply at least two unique series names, at least four consecutive ascending integer periods
+        and finite levels by series then period. For N series and T dates, require factors below
+        min(N, T - 1) and Moon–Perron bandwidth below T - 1. For CIPS with p lags, T - p - 1 must
+        exceed 3 + 2p plus one column for a constant or two for a trend. Choose method llc, ips,
+        breitung, fisher, hadri, cips, moon_perron or panic. Set regression to constant or trend, or
+        none for zero-mean ADF combinations, LLC and Breitung. Moon–Perron and PANIC require
+        constant. Set lags to a nonnegative fixed autoregressive augmentation order or Bartlett
+        bandwidth for Hadri and Moon–Perron. Set factors to the positive number of common components
+        below the innovation rank for Moon–Perron and PANIC, zero otherwise. Supply at least 19
+        replications and an unsigned 32-bit seed for Gaussian null calibration. Excess work or
+        insufficient support is rejected.
 
     Returns
     -------
@@ -878,11 +1102,35 @@ def panel_roots(spec: PanelRootSpec) -> PanelRootFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The panel has gaps or constant units, regression terms are unsupported or the factor count
+        exceeds available rank.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A simulated or observed root statistic cannot be standardized numerically.
+
+    Sources
+    -------
+    - Levin, Lin and Chu (2002). Unit root tests in panel data: asymptotic and finite-sample
+      properties.
+      https://doi.org/10.1016/S0304-4076(01)00098-7
+    - Im, Pesaran and Shin (2003). Testing for unit roots in heterogeneous panels.
+      https://doi.org/10.1016/S0304-4076(03)00092-7
+    - Breitung (2000). The local power of some unit root tests for panel data.
+      https://doi.org/10.1016/S0731-9053(00)15006-6
+    - Maddala and Wu (1999). A Comparative Study of Unit Root Tests with Panel Data and a New
+      Simple Test.
+      https://doi.org/10.1111/1468-0084.0610s1631
+    - Hadri (2000). Testing for stationarity in heterogeneous panel data.
+      https://doi.org/10.1111/1368-423X.00043
+    - Pesaran (2007). A simple panel unit root test in the presence of cross-section dependence.
+      https://doi.org/10.1002/jae.951
+    - Moon and Perron (2004). Testing for a unit root in panels with dynamic factors.
+      https://doi.org/10.1016/j.jeconom.2003.10.020
+    - Bai and Ng (2004). A PANIC Attack on Unit Roots and Cointegration.
+      https://doi.org/10.1111/j.1468-0262.2004.00528.x
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -900,13 +1148,14 @@ def panel_var(spec: PanelVarSpec) -> PanelVarFit:
     Parameters
     ----------
     spec : PanelVarSpec
-        Supply panel names and finite values by observation and series with aligned integer entities and
-        periods. Gaps restart history. Use transform fd for first differences or fod for forward orthogonal
-        deviations. Enable system for extra level moments, collapse to pool dates, two_step for efficient
-        weighting and windmeijer for two-step corrections. Supply models with positive lags and inclusive
-        instrument windows min_lag through max_lag from two onward, selection aic, bic or hq, positive
-        horizon and bootstrap as an array of complete issuer ID resamples or an empty array. More issuers
-        than instruments are required. Multiple models require two-step weighting.
+        Supply panel with unique names in column order, finite values in observation rows and aligned
+        integer entities and periods. Gaps restart history. Use transform fd for first differences or
+        fod for forward orthogonal deviations. Enable system for extra level moments, collapse to pool
+        dates, two_step for efficient weighting and windmeijer for two-step corrections. Supply models
+        with positive lags and inclusive instrument windows min_lag through max_lag from two onward,
+        selection aic, bic or hq, positive horizon and bootstrap as an array of complete issuer ID
+        resamples or an empty array. More issuers than instruments are required. Multiple models
+        require two-step weighting.
 
     Returns
     -------
@@ -919,11 +1168,20 @@ def panel_var(spec: PanelVarSpec) -> PanelVarFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The calendar, resample or instrument window is invalid, there are too few issuers or the shock
+        covariance is singular.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A candidate solve or bootstrap refit fails numerically.
+
+    Sources
+    -------
+    - Andrews and Lu (2001). Consistent model and moment selection procedures for GMM estimation
+      with application to dynamic panel data models.
+      https://doi.org/10.1016/S0304-4076(00)00077-4
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -955,11 +1213,21 @@ def periodogram_test(spec: PeriodogramTestSpec) -> PeriodogramTestFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Dates have gaps, there are fewer than five observations or no power is resolved between zero
+        and Nyquist.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A Fourier sum or tail probability cannot be evaluated numerically.
+
+    Sources
+    -------
+    - Fisher (1929). Tests of significance in harmonic analysis.
+      https://doi.org/10.1098/rspa.1929.0151
+    - SAS Institute. The SPECTRA Procedure, White Noise Test.
+      https://support.sas.com/documentation/cdl/en/etsug/68148/HTML/default/etsug_spectra_details05.htm
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -977,17 +1245,19 @@ def projections(spec: ProjectionStudySpec) -> ProjectionStudyFit:
     Parameters
     ----------
     spec : ProjectionStudySpec
-        Supply rows with unique integer period, finite outcome, shock and optional predetermined controls
-        without a constant. Set unique nonnegative horizons, lags of both outcome and shock, cumulative for
-        sums through each horizon, and fractional level in (0, 1). Use inference white, {hac: {bandwidth}}
-        for one series or {driscoll_kraay: {bandwidth}} with aligned integer entities for fixed effects.
-        Bandwidth is the Bartlett lag in calendar periods. Use method linear, {iv: {grid}} with instrument on
-        every row and ascending candidate effects, {joint_gmm: {instruments}} with nested instrument rows,
-        {smooth: {knots, penalty}} with increasing interior horizon knots and positive second-difference
-        penalty, {logistic: {states, midpoint, slope}} with aligned numeric states lagged once and positive
-        slope, or {propensity: {augmented, probabilities}} with binary shocks and optional probabilities
-        strictly between zero and one. Omit probabilities to estimate logit. Propensity is for one series.
-        Omit row state.
+        Supply rows with integer period, finite outcome and shock, and optional predetermined controls
+        without a constant. Periods must be unique within each entity, or across all rows for a single
+        series. Missing lag dates exclude that origin. Set unique nonnegative horizons, lags of both
+        outcome and shock, cumulative for sums through each horizon, and fractional level in (0, 1).
+        Use inference white, {hac: {bandwidth}} for one series or {driscoll_kraay: {bandwidth}} with
+        aligned integer entities for fixed effects. Bandwidth is the maximum Bartlett lag in calendar
+        periods, below the row count and common to all horizons. Use method linear, {iv: {grid}} with
+        instrument on every row and ascending candidate effects, {joint_gmm: {instruments}} with
+        nested instrument rows, {smooth: {knots, penalty}} with increasing interior horizon knots and
+        positive second-difference penalty, {logistic: {states, midpoint, slope}} with aligned numeric
+        states lagged once and positive slope, or {propensity: {augmented, probabilities}} with binary
+        shocks and optional probabilities strictly between zero and one. Omit probabilities to
+        estimate logit. Propensity is for one series. Omit row state.
 
     Returns
     -------
@@ -1000,11 +1270,21 @@ def projections(spec: ProjectionStudySpec) -> ProjectionStudyFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Keys repeat, rows are misaligned, inference conflicts with the sample structure or a required
+        joint system is unidentified.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A projection or joint covariance calculation exceeds finite range.
+
+    Sources
+    -------
+    - Jordà (2005). Estimation and Inference of Impulse Responses by Local Projections.
+      https://doi.org/10.1257/0002828053828518
+    - Barnichon and Brownlees (2019). Impulse Response Estimation by Smooth Local Projections.
+      https://doi.org/10.1162/rest_a_00778
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1036,11 +1316,19 @@ def quantile_var(spec: QuantileVarSpec) -> QuantileVarFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Quantiles are unordered or outside the open unit interval, the sample is too short or the
+        design loses rank.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A quantile optimization or structural solve fails, or a recursive path overflows.
+
+    Sources
+    -------
+    - Koenker and Bassett (1978). Regression Quantiles.
+      https://people.eecs.berkeley.edu/~jordan/sail/readings/koenker-bassett.pdf
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1059,10 +1347,11 @@ def residual_cointegration(spec: ResidualCointSpec) -> ResidualCointFit:
     ----------
     spec : ResidualCointSpec
         Supply complete equally spaced data with levels y and aligned regressor rows x. Choose test
-        engle_granger, phillips_ouliaris, gregory_hansen with a shift model and trim fraction, hansen or park
-        with a terminal polynomial degree. Regression is none, constant or trend. Set lags for residual ADF,
-        kernel and bandwidth in periods. Optional bootstrap uses a seed, replications and circular block
-        length. Specify the shift model with constant regression.
+        engle_granger, phillips_ouliaris, gregory_hansen with a shift model and trim fraction, hansen
+        or park with a terminal polynomial degree. Regression is none, constant or trend. Set lags for
+        residual ADF, kernel (bartlett, parzen, tukey_hanning or quadratic_spectral) and bandwidth in
+        periods. Optional bootstrap uses a seed, replications and circular block length. Specify the
+        shift model with constant regression.
 
     Returns
     -------
@@ -1074,11 +1363,26 @@ def residual_cointegration(spec: ResidualCointSpec) -> ResidualCointFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The test and deterministic terms conflict, a break segment lacks rank or the covariance or
+        bootstrap window is invalid.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A test statistic or bootstrap fit fails numerically.
+
+    Sources
+    -------
+    - Engle and Granger (1987). Co-Integration and Error Correction: Representation, Estimation,
+      and Testing.
+      https://doi.org/10.2307/1913236
+    - Phillips and Ouliaris (1990). Asymptotic Properties of Residual Based Tests for
+      Cointegration.
+      https://doi.org/10.2307/2938339
+    - Gregory and Hansen (1996). Residual-Based Tests for Cointegration in Models with Regime
+      Shifts.
+      https://doi.org/10.1016/0304-4076(69)41685-7
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1117,11 +1421,24 @@ def separate(spec: SeparationSpec) -> SeparationFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Innovations are incomplete or singular, dimensions are unsupported or method settings are
+        incompatible.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        Whitening fails numerically or no starting rotation converges.
+
+    Sources
+    -------
+    - Cardoso and Souloumiac (1993). Blind beamforming for non-Gaussian signals.
+      https://doi.org/10.1049/ip-f-2.1993.0054
+    - Hyvärinen (1999). Fast and robust fixed-point algorithms for independent component
+      analysis.
+      https://doi.org/10.1109/72.761722
+    - Lanne and Luoto (2021). GMM Estimation of Non-Gaussian Structural Vector Autoregression.
+      https://doi.org/10.1080/07350015.2019.1629940
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1155,11 +1472,19 @@ def shock_tests(spec: ShockTestsSpec) -> ShockTestsFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The shock matrix is incomplete or contains constant components, or the permutation count or
+        test level is invalid.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A standardized component or dependence statistic cannot be evaluated numerically.
+
+    Sources
+    -------
+    - Pfister, Bühlmann, Schölkopf and Peters (2018). Kernel-based tests for joint independence.
+      https://doi.org/10.1111/rssb.12235
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1171,23 +1496,51 @@ def shock_tests(spec: ShockTestsSpec) -> ShockTestsFit:
     """
     ...
 
-def shocks(spec: ShockSpec) -> ShockFit:
+class _EstimatedRows(TypedDict):
+    """Observed series and optional consecutive period labels in estimation order."""
+
+    values: MatrixInput
+    periods: NotRequired[list[int] | None]
+
+class _EstimatedSource(TypedDict):
+    """Estimated shock source with an observation matrix."""
+
+    estimated: _EstimatedRows
+
+class _ShockRows(TypedDict):
+    """ShockSpec with a two-dimensional history in the estimated source."""
+
+    spec: VarSpec
+    source: _EstimatedSource
+    method: IdentificationMethod
+    bands: NotRequired[list[list[float]]]
+    cumulative: NotRequired[bool]
+    events: NotRequired[list[int]]
+    inference: NotRequired[ShockInference | None]
+    scales: NotRequired[list[ShockScale]]
+
+def shocks(spec: ShockSpec | _ShockRows) -> ShockFit:
     """Compute structural and generalized VAR impulse responses, variance shares and historical contributions.
 
     Parameters
     ----------
-    spec : ShockSpec
-        Supply spec with ordered series names, positive lags, intercept flag and positive horizon H. Choose
-        source estimated with flat chronological values and optional consecutive integer periods, or fixed
-        with equation-major coefficients (constant first then lag by series), row-major innovation covariance
-        and optional history. Fixed history supplies conditioning rows, dates and innovations with optional
-        additive deterministic inputs. Optional events select unique observed innovation dates for separate
-        attribution. Supply method as in identify. Narrative dates refer to innovation periods. Estimated
-        data default to zero-based input rows, including the conditioning window. Optional scales target a
-        specified nonzero contemporaneous response per shock. Set cumulative true to sum responses through
-        each horizon. Bands are optional [lower, upper] angular frequency pairs within zero to pi radians per
-        period. Inference on estimated systems accepts theoretical with level for Cholesky or bootstrap with
-        level, draws, seed, resampling (iid, wild or block with length) and optional Kilian pilot count.
+    spec : ShockSpec or dictionary with an estimated observation matrix
+        Supply the nested spec with ordered series names, positive lags, intercept flag and positive
+        horizon H. For estimation pass ``source["estimated"]["values"]`` as chronological
+        nested rows, a two-dimensional numeric array, a DataFrame or the flat row-major wire list.
+        Match the column count and any series labels to ``spec.names`` in order. Supply optional
+        consecutive integer periods separately. For a fixed source give equation-major coefficients (constant first then lag by
+        series), row-major innovation covariance and optional history. Fixed history supplies
+        conditioning rows, dates and innovations with optional additive deterministic inputs. Optional
+        events select unique observed innovation dates for separate attribution. Omit events and bands
+        for no event or spectral breakdown. Supply method as in identify. Narrative dates refer to
+        innovation periods. Estimated data default to zero-based input rows, including the
+        conditioning window. Optional scales target a specified nonzero contemporaneous response per
+        shock. Enable cumulative to sum responses through each horizon. The default gives individual
+        responses. Bands are optional [lower, upper] angular frequency pairs within zero to pi radians
+        per period. Inference on estimated systems accepts theoretical with level for Cholesky or
+        bootstrap with level, draws, seed, resampling (iid, wild or block with length) and optional
+        Kilian pilot count.
 
     Returns
     -------
@@ -1201,11 +1554,24 @@ def shocks(spec: ShockSpec) -> ShockFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        History and dates disagree, impact normalization is unresolved or the identification and
+        inference settings conflict.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        Historical reconstruction fails, responses overflow or too few bootstrap refits are
+        identified.
+
+    Sources
+    -------
+    - Pesaran and Shin (1998). Generalized impulse response analysis in linear multivariate
+      models.
+      https://doi.org/10.1016/S0165-1765%2897%2900214-0
+    - Baruník and Křehlík (2017 revision). Measuring the frequency dynamics of financial
+      connectedness and systemic risk.
+      https://arxiv.org/abs/1507.01729
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1243,11 +1609,22 @@ def stability(spec: StabilitySpec) -> StabilityFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Trimming leaves insufficient rows, dates have gaps, a segment loses rank or factor dates and
+        vintage differ from the sample.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A recursive residual, break statistic or simulated score exceeds finite range.
+
+    Sources
+    -------
+    - Andrews (1993). Tests for Parameter Instability and Structural Change With Unknown Change
+      Point.
+      https://doi.org/10.2307/2951764
+    - Bai and Perron (2003). Computation and Analysis of Multiple Structural Change Models.
+      https://doi.org/10.1002/jae.659
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1265,11 +1642,15 @@ def structural_projection(spec: StructuralProjectionSpec) -> StructuralProjectio
     Parameters
     ----------
     spec : StructuralProjectionSpec
-        Supply finite rectangular data in evenly spaced chronological rows and unique column names, positive
-        lags, nonnegative max_horizon including impact, Bartlett bandwidth in periods and fractional level in
-        (0, 1). Optional shocks are aligned rows after lag trimming, one shock per series. Omit them for
-        recursive VAR innovations in names order. Optional scenario rows contain shocks for steps one through
-        max_horizon plus one. Omit them for zero future shocks.
+        Supply finite rectangular data in evenly spaced chronological rows and unique column names,
+        positive lags, nonnegative max_horizon including impact, Bartlett bandwidth in periods and
+        fractional level in (0, 1). Optional shocks are aligned rows after lag trimming, one shock per
+        series. Omit them for recursive VAR innovations in names order. Optional scenario rows contain
+        shocks for steps one through max_horizon plus one. Omit scenario to retain direct forecasts.
+        An explicit zero path still applies the response convolution and can yield an absent scenario
+        forecast if a required impulse is unavailable. The first historical shock row aligns with
+        data[lags]. Scenario shocks use the same units and column order. The name "intercept" is
+        reserved.
 
     Returns
     -------
@@ -1282,11 +1663,20 @@ def structural_projection(spec: StructuralProjectionSpec) -> StructuralProjectio
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Shock or scenario rows are misaligned, a lag or inference setting is invalid or the recursive
+        system is singular.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        Historical contributions or scenario forecasts overflow during accumulation.
+
+    Sources
+    -------
+    - Gorodnichenko and Lee (2020). Forecast Error Variance Decompositions with Local
+      Projections.
+      https://doi.org/10.1080/07350015.2019.1610661
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1312,19 +1702,31 @@ def summarize_shocks(spec: ShockSummarySpec) -> ShockSummaryFit:
     Returns
     -------
     ShockSummaryFit
-        Coordinatewise posterior mean bounds across admissible selections, Fry–Pagan standardized median
-        target, Inoue–Kilian highest-density joint mode and envelope of the highest-density mass. All summary
-        paths use the input coordinate order. Conditional on supplied posterior draws and their structural
-        density measure.
+        Coordinatewise posterior mean bounds across admissible selections, Fry–Pagan standardized
+        median target, Inoue–Kilian highest-density joint mode and envelope of the highest-density
+        mass. All summary paths use the input coordinate order. Each selected index gives the
+        zero-based posterior group and rotation within that group. Conditional on supplied posterior
+        draws and their structural density measure.
 
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Groups are empty or unequal, path or density lengths disagree or the credible mass is outside
+        the open unit interval.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A posterior summary cannot be resolved numerically.
+
+    Sources
+    -------
+    - Fry and Pagan (2011). Sign Restrictions in Structural Vector Autoregressions: A Critical
+      Review.
+      https://doi.org/10.1257/jel.49.4.938
+    - Inoue and Kilian (2013). Inference on impulse response functions in structural VAR models.
+      https://doi.org/10.1016/j.jeconom.2013.02.009
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1364,11 +1766,20 @@ def svarma(spec: SvarmaSpec) -> SvarmaFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Lag matrices are misaligned, the AR system is unstable, a root lies too close to unity or the
+        regime budget is insufficient.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        Schur decomposition, two-sided filtering or optimization fails for a candidate regime.
+
+    Sources
+    -------
+    - Gouriéroux, Monfort and Renne (2020). Identification and Estimation in Non-Fundamental
+      Structural VARMA Models.
+      https://doi.org/10.1093/restud/rdz028
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1386,11 +1797,11 @@ def svec(spec: SvecSpec) -> SvecFit:
     Parameters
     ----------
     spec : SvecSpec
-        Provide system as a full VecmSystemSpec with stable transitory roots. Choose method kpsw for ordered
-        long-run responses, gonzalo_ng for ordered common-trend and spread innovations or custom with a
-        nonempty list of zeros and a u32 seed. Each zero specifies a zero-based equation, zero-based shock
-        and long_run flag. The first series count minus rank shocks are permanent. The system horizon
-        includes responses from impact through that horizon.
+        Provide system as a full VecmSystemSpec with stable transitory roots. Choose method kpsw for
+        ordered long-run responses, gonzalo_ng for ordered common-trend and spread innovations or
+        custom with a nonempty list of zeros and an unsigned 32-bit seed. Each zero specifies a
+        zero-based equation, zero-based shock and long_run flag. The first series count minus rank
+        shocks are permanent. The system horizon includes responses from impact through that horizon.
 
     Returns
     -------
@@ -1400,15 +1811,28 @@ def svec(spec: SvecSpec) -> SvecFit:
         reconstructed levels on row-major dates starting at zero after the lag window, level responses at
         horizons zero through H and variance shares at horizons one through H by response and shock. Custom
         identification reports one admissible seeded rotation and rejects conflicting restrictions.
+        Pass the original series order to ``finstack_quant.reporting.tables.forecast_grid(result,
+        names=spec["system"]["names"])`` for a labelled forecast path.
 
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Transitory dynamics are unstable, an exclusion conflicts with the system or trend and shock
+        transformations are singular.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A structural decomposition fails numerically or a response path overflows.
+
+    Sources
+    -------
+    - King, Plosser, Stock and Watson (1987). Stochastic Trends and Economic Fluctuations.
+      https://www.nber.org/papers/w2229
+    - Gonzalo and Ng (2001). A Systematic Framework for Analyzing the Dynamic Effects of
+      Permanent and Transitory Shocks.
+      https://www.columbia.edu/~sn2294/pub/jedc01.pdf
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1426,25 +1850,35 @@ def transfer(spec: TransferSpec) -> TransferFit:
     Parameters
     ----------
     spec : TransferSpec
-        Supply numerator coefficients from lag zero and ar coefficients from lag one, using output minus
-        lagged output on the left. An empty ar array specifies a finite filter. Set variance to the positive
-        finite white noise variance and frequency to increasing cycles per observation in [0, 0.5]. Unstable
+        Supply a nonempty numerator starting at lag zero and ar coefficients from lag one, using
+        output minus lagged output on the left. An empty ar array specifies a finite filter. Set
+        variance to the positive finite white noise variance in squared input units and frequency to a
+        nonempty, strictly increasing grid in cycles per observation in [0, 0.5]. Unstable
         denominators and unresolved poles are rejected.
 
     Returns
     -------
     TransferFit
-        The requested frequencies, real and imaginary response, gain, phase in radians and two-sided density
-        per cycle per observation. Phase is null at response zeros. The companion radius measures stability.
+        The requested frequencies, real and imaginary response, gain, phase in radians and two-sided
+        density in squared output units per cycle per observation. Phase is None at response zeros.
+        The companion radius measures stability.
 
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The numerator is empty, input variance is nonpositive, the frequency grid is invalid or the
+        feedback polynomial is unstable.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A pole is unresolved or gain or spectral density exceeds numerical range.
+
+    Sources
+    -------
+    - Brockwell and Davis (2016). Introduction to Time Series and Forecasting.
+      https://doi.org/10.1007/978-3-319-29854-2
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1490,11 +1924,25 @@ def unit_root(spec: RootSpec) -> RootFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Dates have gaps, method options conflict, trimming or lag orders leave too few rows or the
+        significance level is unattainable.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        An observed or simulated test statistic or lag score cannot be resolved numerically.
+
+    Sources
+    -------
+    - Dickey and Fuller (1979). Distribution of the Estimators for Autoregressive Time Series
+      with a Unit Root.
+      https://doi.org/10.1080/01621459.1979.10482531
+    - Kwiatkowski, Phillips, Schmidt and Shin (1992). Testing the Null Hypothesis of Stationarity
+      Against the Alternative of a Unit Root.
+      https://doi.org/10.1016/0304-4076(92)90104-Y
+    - Hylleberg, Engle, Granger and Yoo (1990). Seasonal Integration and Cointegration.
+      https://doi.org/10.1016/0304-4076(90)90080-D
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1506,21 +1954,31 @@ def unit_root(spec: RootSpec) -> RootFit:
     """
     ...
 
-def var_analysis(spec: VarAnalysisSpec) -> VarAnalysisFit:
+class _VarAnalysisRows(TypedDict):
+    """VarAnalysisSpec accepting a matrix in place of the flattened observation history."""
+
+    model: VarSpec
+    x: MatrixInput
+    diagnostic_lags: int
+    bootstrap: NotRequired[VarBootstrapSpec | None]
+    conditions: NotRequired[VarConditions | None]
+
+def var_analysis(spec: VarAnalysisSpec | _VarAnalysisRows) -> VarAnalysisFit:
     """Estimate an unrestricted VAR with system diagnostics and optional predictive paths.
 
     Parameters
     ----------
-    spec : VarAnalysisSpec
-        Supply x as a flat row-major series history in chronological order with complete consecutive periods.
-        In model set names in series order, positive lags, intercept and positive horizon. Set
-        diagnostic_lags above the model order and below the residual row count. Optional bootstrap takes
-        pilot (at least two bias refits), level (central coverage between zero and one) and simulation with
-        seed (unsigned 32-bit), replications (at least two) and retain_draws (default false). Optional
-        conditions takes restrictions on the stacked forecast in step then series order. Each weights vector
-        has horizon times series count entries. Set lower or upper in weighted outcome units, or both equal
-        for an exact target. Optional conditions.simulation uses the same fields and is required for ranges.
-        Range replications count attempts.
+    spec : VarAnalysisSpec or dictionary with an observation matrix
+        Supply ``x`` as nested rows, a two-dimensional numeric array, a DataFrame or the flat
+        row-major wire list. Use consecutive periods, oldest first, with one column per series.
+        Named columns must match ``model.names`` in order. In model set positive lags, intercept and positive horizon.
+        Set diagnostic_lags above the model order and below the residual row count. Optional bootstrap
+        takes pilot (at least two bias refits), level (central coverage between zero and one) and
+        simulation with seed (unsigned 32-bit), replications (at least two) and retain_draws (default
+        false). Optional conditions specifies restrictions on the stacked forecast in step then series
+        order. Each weights vector has horizon times series count entries. Set lower or upper in
+        weighted outcome units, or both equal for an exact target. Optional conditions.simulation uses
+        the same fields and is required for ranges. Range replications count attempts.
 
     Returns
     -------
@@ -1529,16 +1987,30 @@ def var_analysis(spec: VarAnalysisSpec) -> VarAnalysisFit:
         roots, residual diagnostics and requested paths. Bootstrap uses centered joint innovations and
         bias-corrected refits. Conditions use fixed fitted coefficients and Gaussian shocks. Paths follow
         step then series order and report accepted simulations. Infeasible targets and exhausted simulation
-        budgets raise errors.
+        budgets raise errors. Use ``finstack_quant.reporting.tables.forecast_grid(result)``
+        for the unrestricted forecast path by step and series.
 
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        The sample is singular, diagnostic lags are infeasible, restrictions conflict or the requested
+        bootstrap requires a stable system.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        Bias correction fails, the long-run response is singular or too few conditional draws are
+        accepted.
+
+    Sources
+    -------
+    - Lütkepohl (2005). New Introduction to Multiple Time Series Analysis.
+      https://doi.org/10.1007/978-3-540-27752-1
+    - Kilian (1998). Small-Sample Confidence Intervals for Impulse Response Functions.
+      https://doi.org/10.1162/003465398557465
+    - Waggoner and Zha (1999). Conditional Forecasts in Dynamic Multivariate Models.
+      https://doi.org/10.1162/003465399558508
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1556,15 +2028,15 @@ def variance_shifts(spec: VarianceShiftSpec) -> VarianceShiftFit:
     Parameters
     ----------
     spec : VarianceShiftSpec
-        Supply distinct names and finite flat date-major innovations for at least eight consecutive dates and
-        two to five variables. Choose one method. External uses consecutive zero-based regime codes in
-        regimes. Smooth uses a transition series, finite center and positive logistic slope. Profiles uses
-        nonnegative date-by-regime weights summing to one per date. Volatility uses finite date-by-instrument
-        log variance paths. Markov fits a two-state Gaussian indicator. Garch fits indicator under model
-        GarchSpec. Stochastic smooths nonzero indicator log squares using stationary persistence and positive
-        innovation_variance around zero long-run log variance. All indicators align one-to-one with dates.
-        Lewis uses distinct positive lags of whitened innovation products. Set tolerance strictly between
-        zero and one for relative profile separation.
+        Supply distinct names and finite flat date-major innovations for at least eight consecutive
+        dates and two to five variables. Set method to a single-key object. Use external with
+        zero-based regimes (2 to 32 codes, each observed on at least as many dates as there are
+        variables), smooth with transition, center and positive slope, profiles with date-by-regime
+        weights summing to one per row, or volatility with date-by-instrument log variance paths. For
+        an aligned indicator, use markov for a two-state Gaussian fit, garch with a GarchSpec in
+        model, or stochastic for nonzero observations with persistence in (−1, 1) and positive
+        innovation_variance. Use lewis with distinct positive lags, each leaving at least two pairs.
+        Set tolerance in (0, 1) for relative profile separation.
 
     Returns
     -------
@@ -1577,11 +2049,21 @@ def variance_shifts(spec: VarianceShiftSpec) -> VarianceShiftFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Innovation covariance is singular, regimes or instrument rows are misaligned or the lag list
+        is invalid.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        The volatility fit or joint rotation fails to converge.
+
+    Sources
+    -------
+    - Rigobon (2003). Identification Through Heteroskedasticity.
+      https://ideas.repec.org/a/tpr/restat/v85y2003i4p777-792.html
+    - Lewis (2021). Identifying Shocks via Time-Varying Volatility.
+      https://doi.org/10.1093/restud/rdab009
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1618,11 +2100,26 @@ def variance_tests(spec: VarianceTestsSpec) -> VarianceTestsFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        A horizon is out of range, the seed or dates are unsafe, variance is degenerate or the
+        bootstrap exceeds the work limit.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        A wild bootstrap path fails or a statistic cannot be resolved numerically.
+
+    Sources
+    -------
+    - Lo and MacKinlay (1987). Stock Market Prices Do Not Follow Random Walks: Evidence From a
+      Simple Specification Test.
+      https://www.nber.org/papers/w2168
+    - Chow and Denning (1993). A Simple Multiple Variance Ratio Test.
+      https://doi.org/10.1016/0304-4076(93)90051-6
+    - Wright (2000). Alternative Variance-Ratio Tests Using Ranks and Signs.
+      https://doi.org/10.1080/07350015.2000.10524842
+    - Kim (2006). Wild Bootstrapping Variance Ratio Tests.
+      https://doi.org/10.1016/j.econlet.2006.01.007
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------
@@ -1659,11 +2156,26 @@ def vecm_system(spec: VecmSystemSpec) -> VecmSystemFit:
     Raises
     ------
     TypeError
-        The specification is not a dictionary.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
-        The observations or settings violate the estimator's input requirements.
+        Levels are malformed, a system or restriction block lacks rank, normalization is singular or
+        roots tie at the requested rank boundary.
     RuntimeError
-        Numerical evaluation fails or a required fit cannot be resolved.
+        The canonical directions or orthogonal basis cannot be recovered numerically.
+
+    Sources
+    -------
+    - Johansen (1991). Estimation and Hypothesis Testing of Cointegration Vectors in Gaussian
+      Vector Autoregressive Models.
+      https://doi.org/10.2307/2938278
+    - MacKinnon, Haug and Michelis (1999). Numerical Distribution Functions of Likelihood Ratio
+      Tests for Cointegration.
+      https://doi.org/10.1002/%28SICI%291099-1255%28199909/10%2914%3A5%3C563%3A%3AAID-JAE530%3E3.0.CO%3B2-R
+    - Osterwald-Lenum (1992). A Note with Quantiles of the Asymptotic Distribution of the Maximum
+      Likelihood Cointegration Rank Test Statistics.
+      https://doi.org/10.1111/j.1468-0084.1992.tb00013.x
+
+    docs/REFERENCES.md#trend-extraction-and-spectral-estimates
 
     Examples
     --------

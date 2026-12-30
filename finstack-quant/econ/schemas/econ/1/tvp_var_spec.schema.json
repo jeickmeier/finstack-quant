@@ -2,7 +2,7 @@
   "$defs": {
     "TvpDrift": {
       "additionalProperties": false,
-      "description": "Gaussian random walks centered initially on the training fit.",
+      "description": "Gaussian random walks centered initially on the training fit.\n\nThe initial spread describes uncertainty at the training boundary.\nThe increment spread controls movement between successive dates. A\nmissing `innovation_df` keeps that spread fixed while parameters drift.",
       "properties": {
         "initial_sd": {
           "description": "Positive prior standard deviation at the first post-training date, in parameter units.",
@@ -10,7 +10,7 @@
           "type": "number"
         },
         "innovation_df": {
-          "description": "Optional inverse-Wishart degrees of freedom, strictly greater than\nblock dimension plus one. Its prior mean is innovation_sd² times\nidentity. Null fixes the process covariance at that matrix.",
+          "description": "Optional inverse-Wishart degrees of freedom, strictly greater than\nblock dimension plus one. Use all stacked coefficients for the slope\nblock and the largest row width (k − 1) for loading drift.\nIts prior mean is innovation_sd² times\nidentity. Null fixes the process covariance at that matrix.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -31,7 +31,7 @@
       "type": "object"
     },
     "TvpStability": {
-      "description": "Screen complete post-training parameter paths using frozen-date companion roots.",
+      "description": "Screen complete post-training parameter paths using frozen-date companion roots.\n\nSelection after thinning affects all dates of the same draw together.\nFuture simulated paths are unrestricted under every rule. A locally\nstable matrix alone cannot establish path stability.",
       "oneOf": [
         {
           "const": "all",
@@ -52,7 +52,7 @@
     },
     "TvpVolatility": {
       "additionalProperties": false,
-      "description": "Stationary log structural variances and optional drifting recursive loadings.",
+      "description": "Stationary log structural variances and optional drifting recursive loadings.\n\nChanging the recursive order changes the contemporaneous regressions.\nLoading drift requires two or more series. For a fixed covariance block\nomit the entire volatility specification.",
       "properties": {
         "loading_drift": {
           "anyOf": [
@@ -93,7 +93,7 @@
     },
     "VarSpec": {
       "additionalProperties": false,
-      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "description": "Specification of an unrestricted VAR with a common lag order.\n\nUse [`crate::select_lags()`] to compare orders up to `lags` and [`crate::var()`]\nto fit exactly that order. Changing the series order changes the recursive\nshock identification.",
       "properties": {
         "horizon": {
           "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
@@ -106,7 +106,7 @@
           "type": "boolean"
         },
         "lags": {
-          "description": "Positive number of consecutive past periods used by every equation.",
+          "description": "Positive number of consecutive past periods used by every equation.\nFor [`crate::select_lags()`] this is the inclusive maximum order.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -195,7 +195,7 @@
       "description": "Series in recursive order, positive lag order, intercept and positive horizon."
     },
     "response_dates": {
-      "description": "Strictly increasing zero-based input row indices after training for impulse responses.",
+      "description": "Strictly increasing zero-based input rows for frozen-parameter responses.\nThe first eligible index is `training`. Empty skips response calculations.",
       "items": {
         "format": "uint",
         "minimum": 0,

@@ -12,7 +12,7 @@
           "type": "array"
         },
         "frequency": {
-          "description": "Observations per fiscal year.",
+          "description": "Requested observation frequency per fiscal year, without resampling.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -32,7 +32,7 @@
           "type": "array"
         },
         "origin": {
-          "description": "Last eligible fiscal period.",
+          "description": "Inclusive origin ordinal supplied by the caller, even if no row closes there.",
           "format": "int32",
           "type": "integer"
         },
@@ -56,7 +56,7 @@
       "description": "One peer's selected observations and level summaries.",
       "properties": {
         "count": {
-          "description": "Number of released rows.",
+          "description": "Number of selected rows, including rows with null values.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -66,7 +66,7 @@
           "type": "string"
         },
         "first": {
-          "description": "First observed period in the selected vintage.",
+          "description": "First period ordinal, absent for a peer with no eligible release.",
           "format": "int32",
           "type": [
             "integer",
@@ -80,7 +80,7 @@
           "type": "integer"
         },
         "last": {
-          "description": "Last observed period in the selected vintage.",
+          "description": "Last period ordinal, absent for a peer with no eligible release.",
           "format": "int32",
           "type": [
             "integer",
@@ -129,7 +129,7 @@
               "additionalProperties": false,
               "properties": {
                 "rank": {
-                  "description": "Positive number of common factors, below the number of selected variables.",
+                  "description": "Positive common factor count below the selected column count.\nWithin each entity needing a repair, each variable must have\nmore observed values than `rank` and each date at least `rank`\nobserved variables.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -153,7 +153,7 @@
       "description": "Provenance of a filled cell on the original level scale.",
       "properties": {
         "column": {
-          "description": "Zero-based selected column index.",
+          "description": "Zero-based column in the output variable order after selection.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -183,7 +183,7 @@
           "type": "boolean"
         },
         "value": {
-          "description": "Replacement in original units.",
+          "description": "Repaired level in the original unit before transformation.",
           "format": "double",
           "type": "number"
         }
@@ -204,13 +204,13 @@
       "description": "Distribution of finite cells in a single variable or group.",
       "properties": {
         "count": {
-          "description": "Observed cells.",
+          "description": "Count of non-null cells used for these statistics.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "max": {
-          "description": "Largest observation.",
+          "description": "Largest observed value, absent for an empty sample.",
           "format": "double",
           "type": [
             "number",
@@ -226,7 +226,7 @@
           ]
         },
         "median": {
-          "description": "Median of available observations.",
+          "description": "Median in series units, absent when all cells are missing.",
           "format": "double",
           "type": [
             "number",
@@ -234,7 +234,7 @@
           ]
         },
         "min": {
-          "description": "Smallest observation.",
+          "description": "Smallest observed value, absent for an empty sample.",
           "format": "double",
           "type": [
             "number",
@@ -318,7 +318,7 @@
       "description": "Output metadata and sample losses for one selected column.",
       "properties": {
         "code": {
-          "description": "FRED transformation number.",
+          "description": "FRED code 1–7 used to generate this matrix column.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
@@ -333,17 +333,17 @@
               "type": "null"
             }
           ],
-          "description": "Optional historical decomposition of levels."
+          "description": "Two-sided decomposition when an HP penalty was requested. Its own\nusable dates account for the entire spell."
         },
         "description": {
-          "description": "Variable definition.",
+          "description": "Description copied from the input, absent if none was supplied.",
           "type": [
             "string",
             "null"
           ]
         },
         "dropped": {
-          "description": "Input positions unavailable after transformation, including anchor rows.",
+          "description": "Zero-based source indices unavailable after transformation, including anchor rows.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -352,7 +352,7 @@
           "type": "array"
         },
         "missing": {
-          "description": "Input positions whose selected levels are missing before repair.",
+          "description": "Zero-based source row indices whose selected levels are missing before repair.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -361,23 +361,23 @@
           "type": "array"
         },
         "name": {
-          "description": "Output name.",
+          "description": "Name after renaming, used for table and column lookup.",
           "type": "string"
         },
         "source": {
-          "description": "Original name.",
+          "description": "Exact key selected from the input column map.",
           "type": "string"
         },
         "summary": {
           "$ref": "#/$defs/PreparationSummary",
-          "description": "Distribution of observable transformed entries."
+          "description": "Summary of non-null transformed values before common-sample deletion."
         },
         "transformed_unit": {
-          "description": "Unit of transformed entries.",
+          "description": "Unit for matrix cells, such as log points for log differences.",
           "type": "string"
         },
         "unit": {
-          "description": "Original level unit.",
+          "description": "Measurement unit of the source levels before transformation.",
           "type": "string"
         }
       },
@@ -398,7 +398,7 @@
       "description": "One consecutive non-null transformed spell with enough context to reconstruct levels.",
       "properties": {
         "anchors": {
-          "description": "Original levels immediately before the first transformed period, oldest first.",
+          "description": "Original levels immediately before the first transformed period,\noldest first. Supply no anchors for codes 1 and 4, one for 2 and 5,\nor two for 3, 6 and 7. Codes 5–7 require positive anchors.",
           "items": {
             "format": "double",
             "type": "number"
@@ -413,24 +413,24 @@
           "type": "integer"
         },
         "entity": {
-          "description": "Entity for this path.",
+          "description": "Peer identifier shared by every observation on this path.",
           "type": "string"
         },
         "first": {
-          "description": "First period represented by values.",
+          "description": "Period ordinal of the first value, immediately after any anchors.",
           "format": "int32",
           "type": "integer"
         },
         "name": {
-          "description": "Output variable name.",
+          "description": "Output column label identifying the variable across spells.",
           "type": "string"
         },
         "unit": {
-          "description": "Original level unit.",
+          "description": "Measurement unit of the source levels before transformation.",
           "type": "string"
         },
         "values": {
-          "description": "Transformed observations, optionally extended with consecutive forecasts.",
+          "description": "Nonempty finite sequence starting at `first`, one transformed value\nper consecutive period. Append forecasts in the same units. Code 7\nuses changes in decimal growth, with no percentage scaling.",
           "items": {
             "format": "double",
             "type": "number"
@@ -539,7 +539,7 @@
           "type": "array"
         },
         "lead": {
-          "description": "Periods ahead for leads.",
+          "description": "Distance in period ordinals used for every lead lookup.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -662,7 +662,7 @@
       "description": "One input release left out of a dated sample.",
       "properties": {
         "id": {
-          "description": "Source identifier of the release.",
+          "description": "Stable release identifier copied from the excluded input row.",
           "type": "string"
         },
         "reason": {
@@ -751,7 +751,7 @@
           "type": "integer"
         },
         "period_end": {
-          "description": "Last day covered by this period, in whole days since 1970-01-01.",
+          "description": "Last day covered, in whole days since 1970-01-01. Keep it fixed across\nrevisions and strictly increasing with period within each entity.",
           "format": "int32",
           "type": "integer"
         },
@@ -807,7 +807,7 @@
           "type": "integer"
         },
         "retained": {
-          "description": "Usable observations.",
+          "description": "Selected rows with a usable shifted value in this column.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1155,14 +1155,14 @@
       "type": "array"
     },
     "repairs": {
-      "description": "Cell changes in original units.",
+      "description": "Filled cells with their donor timing, empty when no repair was made.",
       "items": {
         "$ref": "#/$defs/PreparationRepair"
       },
       "type": "array"
     },
     "retained": {
-      "description": "Selected row indices kept in the requested matrix view.",
+      "description": "Zero-based calendar indices in dense row order. Includes all rows\nunless common-sample deletion was requested.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -1171,7 +1171,7 @@
       "type": "array"
     },
     "usable": {
-      "description": "Earliest release day for each transformed cell, null for absent values.",
+      "description": "Earliest usable day since 1970-01-01 for each cell of `matrix`,\nincluding required anchors and repair donors. Null for missing values.",
       "items": {
         "items": {
           "format": "int32",
@@ -1185,7 +1185,7 @@
       "type": "array"
     },
     "uses_future": {
-      "description": "Whether any repair or historical decomposition can require future periods.",
+      "description": "True if a repair used a later period or any HP decomposition was\nrequested. All inputs are still subject to the vintage cutoff.",
       "type": "boolean"
     },
     "variables": {

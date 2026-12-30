@@ -1,3 +1,5 @@
+//! Map extracted components back to observations on their original scale.
+//! Only trend and irregular belong to the calendar- and seasonally adjusted series.
 use super::{SeasonalComponents, SeasonalReconstructionSpec, SeasonalScale};
 use finstack_quant_core::{Error, Result};
 
@@ -5,14 +7,43 @@ use finstack_quant_core::{Error, Result};
 ///
 /// # Arguments
 ///
-/// * `spec` - Aligned finite trend, seasonal, irregular and optional calendar
-///   arrays. Supply level deviations for addition or positive factors for
-///   multiplication. The trend always carries the original level units.
+/// * `spec` - Provide [`crate::SeasonalReconstructionSpec`] with nonempty finite
+///   trend, seasonal and irregular arrays aligned to the same dates. For addition
+///   use level units throughout. For multiplication supply positive trend levels and
+///   positive, dimensionless factors. Omit calendar effects for a neutral adjustment
+///   or provide one per date.
+///
+/// # Returns
+///
+/// One [`crate::SeasonalComponents`] with all arrays aligned to the trend.
+/// The adjusted series combines trend and irregular. The original series
+/// also includes the seasonal and calendar effects. An omitted calendar
+/// becomes a vector of zeros for addition or ones for multiplication.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{SeasonalReconstructionSpec, SeasonalScale, seasonal_reconstruction};
+///
+/// let parts = seasonal_reconstruction(&SeasonalReconstructionSpec {
+///     scale: SeasonalScale::Additive, trend: vec![20.], seasonal: vec![4.],
+///     irregular: vec![-1.], calendar: None,
+/// })?;
+/// assert_eq!(parts.original, [23.]);
+/// assert_eq!(parts.adjusted, [19.]);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects incompatible lengths, empty data, nonfinite inputs, nonpositive
 /// multiplicative components and unrepresentable reconstructed levels.
+///
+/// # References
+///
+/// - U.S. Census Bureau (2017),
+///   [X-13ARIMA-SEATS Reference Manual](https://www.census.gov/library/working-papers/2017/adrm/docx13ashtml.html).
+///   Only the component identities are used here.
 pub fn seasonal_reconstruction(spec: &SeasonalReconstructionSpec) -> Result<SeasonalComponents> {
     let n = spec.trend.len();
     let product = spec.scale == SeasonalScale::Multiplicative;

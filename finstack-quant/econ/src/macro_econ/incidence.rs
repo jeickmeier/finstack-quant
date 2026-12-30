@@ -17,17 +17,21 @@ use nalgebra::{DMatrix, DVector, Dyn, linalg::LU};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Evaluate one log-shock vector around the benchmark and its efficient frontier.
+/// Compare local derivatives and solved equilibria along a common log-shock direction.
+/// The scales set reporting points along that direction. The central check
+/// uses a separate step and always evaluates both signs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IncidenceSpec {
     /// Network calibration and log changes in productivity, endowments and markups.
     pub network: NetworkSpec,
-    /// Finite scalar multiples of the shock vector, in requested order.
+    /// Nonempty list of finite multipliers in reporting order. Negative
+    /// multipliers reverse all log changes together.
     pub scales: Vec<f64>,
-    /// Include derivatives for each primitive and the full log-output Hessian.
+    /// Request price and wage Jacobians, output gradient and two full Hessians.
+    /// False retains directional responses and their central checks.
     pub full: bool,
-    /// Positive scalar displacement for the central equilibrium check.
+    /// Positive central-difference displacement with finite square at least machine epsilon.
     pub step: f64,
 }
 
@@ -37,11 +41,11 @@ pub struct IncidenceSpec {
 pub struct IncidenceCurve {
     /// Multiplier applied to every supplied log shock.
     pub scale: f64,
-    /// First-order log real GDP change.
+    /// Linear approximation to the log real GDP change at this scale.
     pub linear: f64,
     /// Second-order log real GDP change including the linear term.
     pub quadratic: f64,
-    /// Solved log real GDP change.
+    /// Log real GDP change from solving the scaled counterfactual equilibrium.
     pub exact: f64,
 }
 
@@ -52,7 +56,7 @@ pub struct IncidenceCurve {
 pub struct IncidenceFit {
     /// Producing sector labels in table order.
     pub sectors: Vec<String>,
-    /// Factor labels in payment order.
+    /// Factor order for wage responses and the endowment block of the derivatives.
     pub factors: Vec<String>,
     /// Negative flows removed once from the shared benchmark before calibration.
     pub adjustments: Vec<NetworkAdjustment>,
@@ -62,15 +66,15 @@ pub struct IncidenceFit {
     pub cost_domar: Vec<f64>,
     /// Cost-weighted primary input exposure by factor.
     pub factor_weights: Vec<f64>,
-    /// Directional log sector price responses.
+    /// Log price derivatives by sector along the supplied shock direction.
     pub goods_incidence: Vec<f64>,
-    /// Directional log wage responses.
+    /// Log wage derivatives by factor along the supplied shock direction.
     pub factor_incidence: Vec<f64>,
     /// Directional changes in sales as fractions of GDP.
     pub sales_incidence: Vec<f64>,
-    /// Cost-weighted technology contributions by sector.
+    /// Each sector’s log productivity shock weighted by its cost exposure.
     pub technology: Vec<f64>,
-    /// Cost-weighted endowment contributions by factor.
+    /// Each factor’s log supply shock weighted by its cost exposure.
     pub supply: Vec<f64>,
     /// Negative log markup contributions weighted by cost exposure.
     pub markup_effects: Vec<f64>,
@@ -108,9 +112,9 @@ pub struct IncidenceFit {
     pub curves: Vec<IncidenceCurve>,
     /// Log real GDP gradient in primitive order when full is requested.
     pub gradient: Option<Vec<f64>>,
-    /// Symmetric log real GDP Hessian in primitive order.
+    /// Symmetric Hessian of log real GDP in primitive order, absent unless full is requested.
     pub full_hessian: Option<Vec<Vec<f64>>>,
-    /// Centered equilibrium second differences in the same order as the analytical Hessian.
+    /// Central second differences in analytical Hessian order, absent unless full is requested.
     pub central_hessian: Option<Vec<Vec<f64>>>,
     /// Log price Jacobian, sectors by primitives, when full is requested.
     pub price_jacobian: Option<Vec<Vec<f64>>>,
@@ -477,8 +481,29 @@ fn matrices(
 ///
 /// # Arguments
 ///
-/// * `spec` - Calibrated network, log shock direction, finite scale factors,
-///   positive central-difference step and flag requesting full response matrices.
+/// * `spec` - [`crate::IncidenceSpec`] sets the benchmark and log shock direction
+///   using the conventions of [`crate::network_equilibrium()`]. Supply a
+///   nonempty sequence of finite scales. Each multiplies all productivity,
+///   endowment and markup log changes together, with zero representing
+///   the benchmark and one the specified shock. Set `step` to a positive
+///   displacement for central differences. Enable `full` to compute
+///   derivatives for each primitive as well as the directional response.
+///
+/// # Returns
+///
+/// An [`IncidenceFit`] with directional log responses at unit scale,
+/// comparisons at each requested scale, and an efficient benchmark at
+/// unchanged resources. Full derivatives and their central Hessian check
+/// are absent when `full` is false. The directional checks remain available.
+///
+/// # References
+///
+/// * Baqaee and Farhi (2017), [The Macroeconomic Impact of Microeconomic
+///   Shocks: Beyond Hulten’s Theorem](https://www.nber.org/papers/w23145),
+///   for nonlinear aggregation in efficient economies.
+/// * Baqaee and Farhi (2017), [Productivity and Misallocation in General
+///   Equilibrium](https://www.nber.org/papers/w24007), for distorted economies.
+///   The comparison here removes markups while holding physical supplies fixed.
 ///
 /// # Errors
 ///

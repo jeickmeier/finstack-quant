@@ -1,3 +1,9 @@
+//! Staggered treatment on a common calendar, with inference by independent unit.
+//!
+//! Sorting builds an index into the original panel. Comparison cells keep
+//! original row numbers so callers can audit a changing risk set. The estimate
+//! and the covariance have different support when very few units contribute.
+
 use super::{inference, projections, regression};
 pub(super) use crate::{
     DidSpec, ProjectionBand, check_finite, check_work, check_workspace, normal_critical,
@@ -11,6 +17,12 @@ pub(super) use serde::{Deserialize, Serialize};
 pub(super) use std::collections::{BTreeMap, BTreeSet};
 
 /// Construction of the treatment contrast.
+///
+/// Use `GroupTime` for explicit cohort comparisons and `SunAbraham` for
+/// interactions relative to never-treated units. `DynamicTwfe` fits one
+/// coefficient per event time across cohorts. `Imputation` instead learns
+/// the untreated outcome model on unexposed rows. Only `Switching` and
+/// `LpDid` can accommodate reversals, subject to the projection rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AdoptionMethod {
@@ -41,6 +53,11 @@ pub enum ExposureRule {
 }
 
 /// Clean-control projection choices, in calendar periods.
+///
+/// Keep each lag count, stabilization window and baseline shorter than
+/// the panel calendar. To weight controls, supply either fixed entry
+/// probabilities at the origin or predictors for a fitted logit. Omit
+/// both for equal observation weights within each comparison group.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CleanProjection {
@@ -58,8 +75,9 @@ pub struct CleanProjection {
     pub difference_lags: usize,
     /// Freeze the origins and control rows at common support across all requested horizons.
     pub balanced: bool,
-    /// Fixed externally supplied probabilities of entry, one per panel row in (0,1).
-    /// The odds weight clean controls. Uncertainty conditions on these probabilities.
+    /// Optional external entry probabilities strictly between zero and one,
+    /// one per original row. The comparison uses the origin row per unit.
+    /// Clean controls receive weight `p / (1 - p)`. Inference treats `p` as fixed.
     pub propensity: Option<Vec<f64>>,
     /// Optional rectangular predictors for a separate binary logit in each clean risk
     /// set. Uses the prior row per unit and adds first-stage score uncertainty.
@@ -78,6 +96,15 @@ pub struct TrendBounds {
 }
 
 /// Staggered adoption panel and requested event-time contrasts.
+///
+/// All units start untreated, share at least two consecutive periods and
+/// have exactly one row per period. At least one onset is required.
+/// Only `GroupTime` accepts `not_yet` or `varying_base`. `SunAbraham` and
+/// `Switching` reject covariates. Supply `projection` exactly for `LpDid`.
+///
+/// For a basic contrast against never-treated units with a treated-cell
+/// average, see [`crate::did()`]. For the static coefficient's comparison
+/// weights, see [`crate::bacon()`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdoptionSpec {
@@ -87,9 +114,9 @@ pub struct AdoptionSpec {
     pub outcomes: Vec<f64>,
     /// Binary exposure in input row order.
     pub treated: Vec<bool>,
-    /// Estimator and comparison population.
+    /// Estimator determining eligible controls and whether exposure can reverse.
     pub method: AdoptionMethod,
-    /// Increasing signed offsets from entry. Omit −1, the reference.
+    /// Nonempty, strictly increasing period offsets from the transition. Exclude −1.
     pub horizons: Vec<i32>,
     /// Group-time only. Compare with units untreated through both endpoints.
     #[serde(default)]
@@ -101,13 +128,18 @@ pub struct AdoptionSpec {
     /// change on controls at the earlier endpoint, LP adjusts for pre-entry predictors,
     /// and TWFE and imputation use current rows.
     pub covariates: Option<Vec<Vec<f64>>>,
-    /// Required only for LP-DiD.
+    /// Clean-window and control settings. Required for LP-DiD and forbidden otherwise.
     pub projection: Option<CleanProjection>,
-    /// Request a Rademacher multiplier band using this unsigned PCG seed.
+    /// Optional unsigned PCG seed for a simultaneous Rademacher multiplier
+    /// band. Omit to skip the multiplier draws and retain pointwise inference.
     pub seed: Option<u32>,
-    /// Number of common draws. Defaults to 999 when a seed is supplied.
+    /// Common multiplier draws, allowed only with a seed (default 999 draws).
+    /// Require at least two and `panel.level <= draws / (draws + 1)`.
     pub draws: Option<usize>,
-    /// Optional conservative post-treatment sensitivity intervals on a complete event grid.
+    /// Optional trend bounds. Require cluster inference at every requested
+    /// horizon, consecutive leads ending at −2 and consecutive lags starting
+    /// at zero, with both sides present. Disable `varying_base` and use a
+    /// one-period baseline for LP-DiD. Missing support fails the request.
     pub sensitivity: Option<TrendBounds>,
 }
 
@@ -115,9 +147,9 @@ pub struct AdoptionSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdoptionCell {
-    /// Calendar period of the transition.
+    /// Calendar period of the focal onset or exit.
     pub origin: i32,
-    /// Signed target offset.
+    /// Target period minus `origin` in calendar steps.
     pub horizon: i32,
     /// True for exits in a switching comparison.
     pub exit: bool,
@@ -129,7 +161,8 @@ pub struct AdoptionCell {
     pub clean_start: Option<i32>,
     /// Last clean calendar date required of controls, if in bounds.
     pub clean_end: Option<i32>,
-    /// Fixed or fitted entry probabilities in switch-row then control-row order.
+    /// Entry probabilities in switch-row then control-row order, absent
+    /// without a fixed or fitted propensity adjustment for this cell.
     pub propensity: Option<Vec<f64>>,
     /// Direction-adjusted cohort estimate when fitted separately.
     pub effect: Option<f64>,
@@ -143,45 +176,57 @@ pub struct AdoptionCell {
 pub struct AdoptionEvent {
     /// Signed calendar offset from the transition.
     pub horizon: i32,
-    /// Retained transitions at this horizon.
+    /// Number of retained transitions, zero without a fitted effect.
     pub switches: usize,
     /// Number of distinct contributing unit clusters.
     pub clusters: usize,
     /// Estimated effect in original outcome units, absent without support.
     pub effect: Option<f64>,
     /// Unit-clustered standard error, absent with inadequate independent support.
+    /// For paths aggregated from comparison cells, each contributing cell
+    /// needs at least two switchers and two controls.
     pub std_error: Option<f64>,
-    /// Normal pointwise interval in outcome units.
+    /// Normal interval at `panel.level` in outcome units, absent without a standard error.
     pub pointwise: Option<ProjectionBand>,
-    /// Common multiplier maximum-statistic band in outcome units.
+    /// Multiplier band in outcome units, absent without a common critical
+    /// value or a strictly positive standard error.
     pub simultaneous: Option<ProjectionBand>,
-    /// Conservative interval allowing the requested relative trend deviations.
+    /// Post-treatment bound for relative deviations, absent for leads or without sensitivity analysis.
     pub relative: Option<ProjectionBand>,
-    /// Conservative interval allowing the requested changes of slope.
+    /// Post-treatment bound for slope changes, absent for leads or without sensitivity analysis.
     pub smooth: Option<ProjectionBand>,
-    /// Reason the estimate or its uncertainty was withheld.
+    /// Reason the contrast or its cluster standard error was withheld.
+    /// Absent when both are available, even if no simultaneous band was requested.
     pub unavailable: Option<String>,
 }
 
 /// Event-time path and joint uncertainty under independent sampling across units.
+///
+/// Use `events` for the complete requested path and `supported` for the
+/// covariance axes. A horizon can have an effect with no cluster standard
+/// error. Such a post-entry effect still enters `pooled` and prevents
+/// reporting its standard error. See [`crate::adoption()`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdoptionFit {
-    /// Estimator used for this path.
+    /// Estimator defining the comparison population for this path.
     pub method: AdoptionMethod,
     /// Cohort or transition support by horizon. Empty for global TWFE and imputation.
     pub cells: Vec<AdoptionCell>,
     /// Requested event times in order, retaining unsupported horizons.
     pub events: Vec<AdoptionEvent>,
-    /// Signed event times indexing both axes of the joint covariance.
+    /// Signed event times with cluster inference in covariance row and column order.
     pub supported: Vec<i32>,
-    /// Entity-clustered influence covariance for estimable events, in squared units.
+    /// Entity-clustered covariance for `supported` only, in squared outcome units.
     pub covariance: Vec<Vec<f64>>,
-    /// Equal-horizon average over estimable post-entry events.
+    /// Equal-weight mean of all available effects at offsets ≥ 0, including
+    /// effects without inference. Absent when no such point estimates exist.
     pub pooled: Option<f64>,
-    /// Standard error of the equal-horizon average, accounting for dependence.
+    /// Standard error accounting for cross-horizon dependence, absent when
+    /// the mean is absent or any contributing effect lacks inference.
     pub pooled_std_error: Option<f64>,
-    /// Wald chi-square statistic for zero supported pre-treatment effects.
+    /// Wald chi-square statistic testing whether all supported lead effects
+    /// are zero. Absent without supported leads or with singular lead covariance.
     pub pretrend: Option<f64>,
     /// Number of estimable leads in the joint pretrend test.
     pub pretrend_df: usize,
@@ -322,13 +367,70 @@ pub(super) fn width(rows: &Option<Vec<Vec<f64>>>, n: usize) -> Result<usize> {
 ///
 /// # Arguments
 ///
-/// * `spec` - Balanced panel beginning before any exposure, consecutive dates,
-///   estimator, signed event offsets and optional adjustment and inference controls.
+/// * `spec` - Use [`crate::AdoptionSpec`] to pair each unit and calendar period with
+///   a finite outcome in common units and a binary exposure. Every unit needs the
+///   same consecutive dates and an untreated first period. Select the comparison
+///   method before specifying covariates or exposure reversals. Give strictly
+///   increasing signed offsets from the transition, excluding −1. Set the panel
+///   coverage as a fraction in (0, 1) and supply a seed only for simultaneous
+///   multiplier bands.
+///
+/// # Returns
+///
+/// One event per requested offset, in order. Inspect `unavailable` before
+/// using its effect or interval. [`crate::AdoptionFit`] distinguishes
+/// horizons contributing to the pooled estimate from those with inference.
+/// Sensitivity bounds require complete support on both sides of the baseline.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_econ::{adoption, AdoptionMethod, AdoptionSpec, DidSpec};
+///
+/// let fit = adoption(&AdoptionSpec {
+///     panel: DidSpec {
+///         entities: vec![1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4],
+///         periods: vec![1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3],
+///         level: 0.95,
+///     },
+///     outcomes: vec![1., 5., 6., 1., 4., 8., 1., 2., 3., 1., 3., 5.],
+///     treated: vec![false, true, true, false, true, true,
+///                   false, false, false, false, false, false],
+///     method: AdoptionMethod::GroupTime,
+///     horizons: vec![0, 1, 2],
+///     not_yet: false, varying_base: false, covariates: None, projection: None,
+///     seed: None, draws: None, sensitivity: None,
+/// })?;
+/// assert_eq!(fit.supported, [0, 1]);
+/// assert!(fit.events[2].effect.is_none());
+/// assert!(fit.pooled.is_some());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 ///
 /// # Errors
 ///
 /// Rejects unsupported treatment paths, malformed keys, rank failures, missing
 /// propensity overlap and incompatible settings. Lost comparison support stays visible.
+///
+/// # References
+///
+/// Callaway and Sant’Anna (2021), [Difference-in-Differences with Multiple
+/// Time Periods](https://doi.org/10.1016/j.jeconom.2020.12.001) develops
+/// group-time effects and their aggregation.
+///
+/// For interaction and imputation approaches, see Sun and Abraham (2021),
+/// [Estimating dynamic treatment effects in event studies with heterogeneous
+/// treatment effects](https://doi.org/10.1016/j.jeconom.2020.09.006), and
+/// Borusyak, Jaravel and Spiess (2024), [Revisiting Event-Study Designs:
+/// Robust and Efficient Estimation](https://doi.org/10.1093/restud/rdae007).
+///
+/// For changing exposure and clean-control designs, see de Chaisemartin
+/// and D’Haultfœuille (2022), [Difference-in-Differences Estimators of
+/// Intertemporal Treatment Effects](https://www.nber.org/papers/w29873),
+/// and Dube, Girardi, Jordà and Taylor (2023), [A Local Projections Approach
+/// to Difference-in-Differences](https://www.nber.org/papers/w31184).
+/// The requested exposure rule, baseline and support restrictions determine
+/// which comparisons enter this implementation.
 pub fn adoption(spec: &AdoptionSpec) -> Result<AdoptionFit> {
     use AdoptionMethod::*;
     let h = spec.horizons.len();

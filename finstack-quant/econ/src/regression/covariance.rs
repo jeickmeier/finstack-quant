@@ -1,4 +1,8 @@
 //! Assemble independent, serial and clustered covariances from coefficient influence rows.
+//!
+//! Each contiguous block contains one coefficient's influence across all observations.
+//! Group and lag operations must use identical row order for every block. Resolution
+//! bounds diagnose inference without changing the covariance entries.
 use crate::{Covariance, LinearSpec};
 use finstack_quant_core::math::elementary;
 use finstack_quant_core::{

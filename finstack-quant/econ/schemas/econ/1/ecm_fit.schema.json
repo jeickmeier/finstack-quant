@@ -45,7 +45,7 @@
           "type": "number"
         },
         "intercept": {
-          "description": "Fitted intercept in dependent-series units.",
+          "description": "First-stage levels intercept in dependent-series units, evaluated at time zero when a\ntrend is included.",
           "format": "double",
           "type": "number"
         },

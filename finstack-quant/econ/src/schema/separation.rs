@@ -1,3 +1,6 @@
+//! Structural shock examples for independent components, variance shifts and shock tests.
+//! Each pair of innovations follows the declared x, y column order.
+
 use crate::{
     SeparationMethod, SeparationSpec, ShockTestsSpec, VarianceShiftMethod, VarianceShiftSpec,
 };
