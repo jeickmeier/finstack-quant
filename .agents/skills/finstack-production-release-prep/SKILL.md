@@ -244,7 +244,7 @@ For a quant library, pricing drift is a release blocker. Verify:
 
 ```bash
 # Run QuantLib parity and calibration tests specifically
-cargo nextest run --workspace -E 'test(quantlib) | test(parity) | test(golden) | test(calibration)' --no-fail-fast
+cargo nextest run --workspace -E 'test(quantlib) | test(parity) | package(finstack-quant-goldens) | test(calibration)' --no-fail-fast
 ```
 
 ## Phase 6: Release hygiene

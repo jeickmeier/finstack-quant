@@ -1,5 +1,5 @@
 /**
- * Cross-host golden for `attribution.pnlAttributionPctOfTotalByBucket`.
+ * Cross-host fixture for `attribution.pnlAttributionPctOfTotalByBucket`.
  *
  * The Python twin is `finstack-quant-py/tests/test_pnl_bucket_share_parity.py`:
  * both hosts read the same pinned attribution and compare to the same records.

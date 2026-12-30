@@ -1,4 +1,4 @@
-"""Cross-host golden for ``InstrumentCashflowEnvelope.calendar_year_ladder_by_currency``.
+"""Cross-host fixture for ``InstrumentCashflowEnvelope.calendar_year_ladder_by_currency``.
 
 The WASM twin is ``finstack-quant-wasm/tests/facade/currency_ladder_parity.test.mjs``:
 both hosts read the same pinned envelope and compare to the same ladders.

@@ -1,4 +1,4 @@
-"""Cross-host goldens for the portfolio entry points bound in both hosts.
+"""Cross-host fixtures for the portfolio entry points bound in both hosts.
 
 ``finstack-quant/portfolio/tests/fixtures/host_parity.json`` holds one set of
 inputs and the expected outputs. This module asserts the Python results; the

@@ -1,4 +1,4 @@
-"""Cross-host goldens for the margin surface bound in WASM.
+"""Cross-host fixtures for the margin surface bound in WASM.
 
 The read-only wire snapshot in ``tests/data/margin_wasm_parity.json``
 checks host agreement. Financial reference cases are in the margin audit tests.
@@ -574,7 +574,7 @@ def _close(actual: Any, expected: Any, path: str) -> None:
         assert actual == expected, f"{path}: {actual!r} vs {expected!r}"
 
 
-def test_python_margin_matches_the_shared_golden() -> None:
+def test_python_margin_matches_the_shared_fixture() -> None:
     _close(json.loads(json.dumps(compute())), json.loads(GOLDEN.read_text()), "margin")
 
 

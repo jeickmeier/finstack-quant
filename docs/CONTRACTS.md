@@ -568,7 +568,7 @@ registry snapshot. Every schema generator supports `--write`, `--check`,
 and runs them from `target/debug` through
 `scripts/codegen/check_schema_generation.py` (gen-check reuses the local `rust-test`
 build). The registry snapshot comes from the `gen_registry_snapshot` binary
-(`--write` / `--check`), and the cross-host schema parity golden from the WASM
+(`--write` / `--check`), and the cross-host schema parity fixture from the WASM
 facade test.
 
 `mise run gen-check` is non-mutating. For the schemas it verifies registry inventory,

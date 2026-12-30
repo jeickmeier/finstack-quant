@@ -1,9 +1,9 @@
-"""Cross-host goldens for the ``finstack_quant.core`` surface bound in WASM.
+"""Cross-host fixtures for the ``finstack_quant.core`` surface bound in WASM.
 
 Every case below is computed by Rust and exposed through both hosts. The same
 case names, inputs and expected values are asserted by the WASM facade test
 ``finstack-quant-wasm/tests/facade/core_parity.test.mjs`` against the shared
-golden file ``tests/data/core_wasm_parity.json``. Dates are compared as ISO
+fixture file ``tests/data/core_wasm_parity.json``. Dates are compared as ISO
 strings: Python returns ``datetime.date`` and WASM returns epoch days, which
 each test converts.
 
@@ -559,12 +559,12 @@ def test_registry_and_market_queries_match_inputs() -> None:
     assert context["converted"] == [110.0, "USD", 1.1, False, True]
 
 
-def test_golden_lists_exactly_these_cases() -> None:
+def test_fixture_lists_exactly_these_cases() -> None:
     assert sorted(json.loads(GOLDEN.read_text())) == sorted(CASES)
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_python_matches_the_cross_host_golden(name: str) -> None:
+def test_python_matches_the_cross_host_fixture(name: str) -> None:
     _close(CASES[name](), json.loads(GOLDEN.read_text())[name], name)
 
 

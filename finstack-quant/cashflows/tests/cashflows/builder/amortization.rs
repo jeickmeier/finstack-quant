@@ -419,7 +419,7 @@ fn test_amortization_spec_linear_to_zero_ok() {
     );
 }
 
-// Amortization Computation Tests (Golden Values)
+// Amortization Computation Tests (Fixed Values)
 
 mod computation {
     use super::*;
@@ -566,12 +566,12 @@ mod computation {
         assert!(invalid.is_err());
     }
 
-    /// Golden value test: Linear amortization produces correct remaining balances
+    /// Linear amortization produces correct remaining balances
     ///
     /// For a 1-year term loan with $1M notional amortizing linearly to zero
     /// over 4 quarters, each quarter should reduce principal by $250K.
     #[test]
-    fn linear_amortization_golden_values() {
+    fn linear_amortization_fixed_values() {
         let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
 
@@ -646,12 +646,12 @@ mod computation {
         );
     }
 
-    /// Golden value test: Percent-per-period outstanding path
+    /// Percent-per-period outstanding path
     ///
     /// For 25% per period on $1M (of original notional), remaining balances after each quarter:
     /// Q1: 750,000; Q2: 500,000; Q3: 250,000
     #[test]
-    fn percent_per_period_outstanding_path_golden_values() {
+    fn percent_per_period_outstanding_path_fixed_values() {
         let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         let q1 = Date::from_calendar_date(2025, Month::April, 15).unwrap();
         let q2 = Date::from_calendar_date(2025, Month::July, 15).unwrap();
@@ -894,7 +894,7 @@ mod computation {
 
     /// Test step-remaining amortization produces correct outstanding path
     #[test]
-    fn step_remaining_amortization_golden_values() {
+    fn step_remaining_amortization_fixed_values() {
         let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
         let q1_date = Date::from_calendar_date(2025, Month::April, 15).unwrap();

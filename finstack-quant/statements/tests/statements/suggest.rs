@@ -24,10 +24,10 @@ fn suggest_label(taxonomy: &Taxonomy, label: &str) -> RowSuggestion {
     taxonomy.suggest(&table).remove(0)
 }
 
-/// A suggestion as the golden file records it: the proposal, or the ranked
+/// A suggestion as the saved file records it: the proposal, or the ranked
 /// candidates with their raw Jaccard scores. Two common tokens in a union
 /// of three are recorded as the nearest f64 to 2/3.
-fn golden_entry(label: &str, suggestion: &RowSuggestion) -> serde_json::Value {
+fn saved_entry(label: &str, suggestion: &RowSuggestion) -> serde_json::Value {
     let mut entry = serde_json::json!({ "label": label, "status": suggestion.status });
     match &suggestion.to {
         Some(to) => entry["to"] = to.as_str().into(),
@@ -49,12 +49,12 @@ fn golden_entry(label: &str, suggestion: &RowSuggestion) -> serde_json::Value {
 #[test]
 fn real_world_labels_get_the_recorded_suggestions() {
     let taxonomy = corporate();
-    let golden: Vec<serde_json::Value> = serde_json::from_str(LABELS).expect("golden");
-    assert!(golden.len() > 100, "{} labels", golden.len());
+    let saved: Vec<serde_json::Value> = serde_json::from_str(LABELS).expect("saved labels");
+    assert!(saved.len() > 100, "{} labels", saved.len());
     let mut wrong = Vec::new();
-    for expected in &golden {
+    for expected in &saved {
         let label = expected["label"].as_str().expect("label");
-        let actual = golden_entry(label, &suggest_label(&taxonomy, label));
+        let actual = saved_entry(label, &suggest_label(&taxonomy, label));
         if &actual != expected {
             wrong.push(format!("expected {expected}\n  actual {actual}"));
         }
@@ -63,8 +63,8 @@ fn real_world_labels_get_the_recorded_suggestions() {
 
     // The file is more than the alias list restated: it holds labels with
     // no exact item and labels that must not be proposed at all.
-    let count = |status: &str| golden.iter().filter(|e| e["status"] == status).count();
-    assert!(count("ranked") >= 10 && count("none") >= 20, "{golden:?}");
+    let count = |status: &str| saved.iter().filter(|e| e["status"] == status).count();
+    assert!(count("ranked") >= 10 && count("none") >= 20, "{saved:?}");
 }
 
 #[test]

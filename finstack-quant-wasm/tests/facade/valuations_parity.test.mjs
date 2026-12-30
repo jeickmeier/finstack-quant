@@ -4,9 +4,9 @@
  * constructors, `ConventionRegistry`, the schema accessors and the
  * `ValuationResult` functions.
  *
- * Expected values come from `valuations_parity.golden.json`, which
+ * Expected values come from `valuations_parity.json`, which
  * `finstack-quant-py/tests/test_valuations_wasm_parity.py` generates and
- * asserts through the Python binding, so each case is a cross-host golden.
+ * asserts through the Python binding, so each case is a cross-host fixture.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
@@ -31,7 +31,7 @@ const pathPins = JSON.parse(
 );
 
 const golden = JSON.parse(
-  readFileSync(new URL('./valuations_parity.golden.json', import.meta.url), 'utf8')
+  readFileSync(new URL('./valuations_parity.json', import.meta.url), 'utf8')
 );
 const { instruments, composite, market: conventions, schema } = valuations;
 
@@ -672,7 +672,7 @@ test('structured-credit deal analytics match Python', () => {
     'performing balance'
   );
   close(instruments.assetPoolWac(pool), analytics.wac, TIGHT, 'wac');
-  // The example pool is all fixed-rate: Rust's None, undefined here and null in the golden.
+  // The example pool is all fixed-rate: Rust's None, undefined here and null in the fixture.
   assert.equal(analytics.weighted_avg_spread_bp, null);
   assert.equal(instruments.assetPoolWeightedAvgSpreadBp(pool), undefined);
   close(

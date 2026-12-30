@@ -1,4 +1,4 @@
-"""Cross-host goldens for the statements and statements-analytics parity surface.
+"""Cross-host fixtures for the statements and statements-analytics parity surface.
 
 Mirrors ``finstack-quant-wasm/tests/facade/statements_parity.test.mjs`` and
 ``statements_analytics_parity.test.mjs``. All three read their inputs from
@@ -417,7 +417,7 @@ def analytics_cases() -> dict[str, Any]:
         "relative_value_report": relative_value_cases(),
         "explanation_text": sa.explain_formula(MODEL, result, "profit", Q1).to_text(),
         "forecast_summary": sa.backtest_forecast([100.0, 110.0], [98.0, 112.0]).summary(),
-        # Execution goldens for the comps statistics, the LBO and the DCF tornado
+        # Execution cases for the comps statistics, the LBO and the DCF tornado
         # (audit finding F240). The empty and one-element samples pin the Rust
         # "no statistic" answers on both hosts.
         "comps_stats": {
@@ -434,7 +434,7 @@ def analytics_cases() -> dict[str, Any]:
             "funded": lbo(commitment="320"),
             "insolvent": lbo(commitment="320", exit_multiple="3"),
             # The LBO model check suite (three-statement and credit checks) run by the dated
-            # request, on a dated variant of the model the retired evaluator's check golden used.
+            # request, on a dated variant of the model the retired evaluator's check fixture used.
             "checked": doc(
                 sa.evaluate_lbo(
                     st.FinancialModelSpec.from_json(json.dumps(INPUTS["lbo_checked_model"])),
@@ -472,7 +472,7 @@ def jsonable(value: Any) -> Any:
 @pytest.mark.parametrize(
     ("section", "cases"), [("statements", statements_cases), ("statements_analytics", analytics_cases)]
 )
-def test_python_matches_the_cross_host_golden(section: str, cases: Any) -> None:
+def test_python_matches_the_cross_host_fixture(section: str, cases: Any) -> None:
     actual = jsonable(cases())
     if section == "statements":
         # Authored 100/120 revenues less 40/50 costs. Builder forecast is

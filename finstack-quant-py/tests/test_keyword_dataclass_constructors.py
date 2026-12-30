@@ -3,7 +3,7 @@
 Each constructor takes its fields as keywords and Rust reads them as one
 mapping, so the Rust struct owns defaults and rejects unknown keywords. The
 keyword path must reproduce the canonical Rust JSON pinned in
-``data/keyword_dataclass_golden.json`` byte for byte.
+``data/keyword_dataclass_wire.json`` byte for byte.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ from finstack_quant.valuations.instruments import (
     TrancheStructure,
 )
 
-GOLDEN: dict[str, str] = json.loads((Path(__file__).parent / "data" / "keyword_dataclass_golden.json").read_text())
+GOLDEN: dict[str, str] = json.loads((Path(__file__).parent / "data" / "keyword_dataclass_wire.json").read_text())
 USD = Currency("USD")
 START, END = dt.date(2024, 1, 15), dt.date(2029, 1, 15)
 MAT = dt.date(2029, 1, 15)
@@ -540,11 +540,11 @@ CASES: dict[str, Any] = {
 
 
 @pytest.mark.parametrize("key", sorted(CASES))
-def test_keyword_constructor_matches_the_wire_golden(key: str) -> None:
+def test_keyword_constructor_matches_the_saved_wire_text(key: str) -> None:
     assert CASES[key]().to_json() == GOLDEN[key]
 
 
-def test_every_golden_entry_is_pinned() -> None:
+def test_every_saved_entry_is_pinned() -> None:
     assert set(GOLDEN) - {"_pool", "_tranches"} == set(CASES)
 
 

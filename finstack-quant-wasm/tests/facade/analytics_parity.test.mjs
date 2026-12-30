@@ -43,7 +43,7 @@ const pricePanel = () =>
     frequency: PRICES.frequency,
   });
 
-test('Performance constructor matches the shared Python price golden', () => {
+test('Performance constructor matches the shared Python price fixture', () => {
   const panel = pricePanel();
   const sharpe = Array.from(panel.sharpe(0));
   assert.equal(sharpe.length, 2);
@@ -65,7 +65,7 @@ test('Performance constructor matches the shared Python price golden', () => {
   panel.free();
 });
 
-test('a return panel matches the shared Python return golden', () => {
+test('a return panel matches the shared Python return fixture', () => {
   const returns = GOLDEN.returns;
   const panel = new Performance({
     dates: returns.dates,

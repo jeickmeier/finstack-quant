@@ -1,4 +1,4 @@
-"""Cross-host goldens for ``models.credit.merton_report``.
+"""Cross-host fixtures for ``models.credit.merton_report``.
 
 The WASM twin is ``finstack-quant-wasm/tests/facade/merton_report_parity.test.mjs``:
 both hosts read the same inputs and compare to the same pinned reports, so the KMV

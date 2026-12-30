@@ -1164,7 +1164,7 @@ class TestAccrual:
             .build(None)
         )
 
-    def test_accrued_interest_golden(self) -> None:
+    def test_accrued_interest_value(self) -> None:
         from finstack_quant.cashflows.accrual import accrued_interest_amount
 
         schedule = self._semiannual_bond()

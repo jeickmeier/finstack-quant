@@ -112,32 +112,32 @@ exception — it imports the generated Node module directly, because the bug it
 hunts lives below the facade (see below).
 
 The table lists representative suites, not every file: each namespace also has
-`<namespace>_parity.test.mjs` (goldens under `golden/`, shared with the Python
+`<namespace>_parity.test.mjs` (expected values under `parity/`, shared with the Python
 twin test), and the `*_audit` / `*_rust_owned` suites pin individual audit
 regressions. `ls facade/` is the full list.
 
-| File                                                       | Asserts                                                                                                                                                                   |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `core_namespace.test.mjs`                                  | `Currency`, `Money` (including the lossless `amountDecimal` getter), `FxDeltaVolSurface`, `FxMatrix`, `FxRateResult` getters                                              |
-| `cashflows.test.mjs`                                       | every exported key is a live function or class, plus an end-to-end build/validate/flows/accrual round trip                                                                |
-| `covenants.test.mjs`                                       | the covenants namespace                                                                                                                                                   |
-| `cashflows_parity.test.mjs`, `covenants_parity.test.mjs`   | every typed cashflows / covenants entry point, pinned to `golden/*_parity.json`; the Python twins are asserted against the same files                                     |
-| `statements.test.mjs`                                      | statements / statements-analytics results come back as structured objects, matching the Python twins                                                                      |
-| `portfolio.test.mjs`, `portfolio_materialization.test.mjs` | portfolio runtime contract and the materialization API                                                                                                                    |
-| `valuations_instruments.test.mjs`                          | typed `Bond` / `TermLoan`                                                                                                                                                 |
-| `margin_xva.test.mjs`                                      | `computeBilateralXva` through `core.HazardCurve`, against a fixture byte-equivalent to the Rust integration test                                                          |
-| `return_floor.test.mjs`                                    | `moic` / `moic_to_worst` / `xirr` / `xirr_to_worst` through the JSON-native Bond path                                                                                     |
-| `analytics_period_stats.test.mjs`                          | non-finite ratio round-tripping in `Performance.periodStats`                                                                                                              |
-| `plain_object_returns.test.mjs`                            | map-returning functions produce plain objects, not ES2015 `Map`s                                                                                                          |
-| `boundary_input.test.mjs`                                  | wrong argument types throw `TypeError` (`kind: "invalid_type"`) without trapping or leaking; JSON inputs accept objects with unknown-field checks                         |
-| `core_members.test.mjs`                                    | S20 handle members and JSON round-trips (Rate/Bps, DayCount, Tenor, curves, surfaces, FxRateResult, realized variance); goldens shared with `test_core_members_parity.py` |
-| `core_rust_owned.test.mjs`                                 | core currency/money/date/curve behaviour owned by Rust; asserts the same values and messages as `finstack-quant-py/tests/test_core_rust_owned.py`                         |
-| `contract_types.test.mjs`                                  | runtime calibration, materialization and valuation outputs type-check against the schema-generated TypeScript types under NodeNext                                        |
-| `statements_parity.test.mjs`                               | `Evaluator`, `ModelBuilder`, `Registry` and the statements free-function twins; goldens shared with `test_statements_wasm_parity.py`                                      |
-| `surface.test.mjs`                                         | the facade export surface equals the checked-in `../facade-surface.json`, and `index.d.ts` (read with the TypeScript checker) declares exactly that surface               |
-| `return_shapes.test.mjs`                                   | declared return shapes for Json/Text suffixes, structured results and `Float64Array` vectors                                                                              |
-| `typed_declarations.test.mjs`                              | the published declarations contain no `any`: every `JsValue` carries an `unchecked_*_type` attribute                                                                      |
-| `statements_analytics_parity.test.mjs`                     | `DependencyTracer`, extensions, templates, ECL, DCF and twins; goldens shared with `test_statements_wasm_parity.py`                                                       |
+| File                                                       | Asserts                                                                                                                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core_namespace.test.mjs`                                  | `Currency`, `Money` (including the lossless `amountDecimal` getter), `FxDeltaVolSurface`, `FxMatrix`, `FxRateResult` getters                                               |
+| `cashflows.test.mjs`                                       | every exported key is a live function or class, plus an end-to-end build/validate/flows/accrual round trip                                                                 |
+| `covenants.test.mjs`                                       | the covenants namespace                                                                                                                                                    |
+| `cashflows_parity.test.mjs`, `covenants_parity.test.mjs`   | every typed cashflows / covenants entry point, pinned to `parity/*_parity.json`; the Python twins are asserted against the same files                                      |
+| `statements.test.mjs`                                      | statements / statements-analytics results come back as structured objects, matching the Python twins                                                                       |
+| `portfolio.test.mjs`, `portfolio_materialization.test.mjs` | portfolio runtime contract and the materialization API                                                                                                                     |
+| `valuations_instruments.test.mjs`                          | typed `Bond` / `TermLoan`                                                                                                                                                  |
+| `margin_xva.test.mjs`                                      | `computeBilateralXva` through `core.HazardCurve`, against a fixture byte-equivalent to the Rust integration test                                                           |
+| `return_floor.test.mjs`                                    | `moic` / `moic_to_worst` / `xirr` / `xirr_to_worst` through the JSON-native Bond path                                                                                      |
+| `analytics_period_stats.test.mjs`                          | non-finite ratio round-tripping in `Performance.periodStats`                                                                                                               |
+| `plain_object_returns.test.mjs`                            | map-returning functions produce plain objects, not ES2015 `Map`s                                                                                                           |
+| `boundary_input.test.mjs`                                  | wrong argument types throw `TypeError` (`kind: "invalid_type"`) without trapping or leaking; JSON inputs accept objects with unknown-field checks                          |
+| `core_members.test.mjs`                                    | S20 handle members and JSON round-trips (Rate/Bps, DayCount, Tenor, curves, surfaces, FxRateResult, realized variance); fixtures shared with `test_core_members_parity.py` |
+| `core_rust_owned.test.mjs`                                 | core currency/money/date/curve behaviour owned by Rust; asserts the same values and messages as `finstack-quant-py/tests/test_core_rust_owned.py`                          |
+| `contract_types.test.mjs`                                  | runtime calibration, materialization and valuation outputs type-check against the schema-generated TypeScript types under NodeNext                                         |
+| `statements_parity.test.mjs`                               | `Evaluator`, `ModelBuilder`, `Registry` and the statements free-function twins; fixtures shared with `test_statements_wasm_parity.py`                                      |
+| `surface.test.mjs`                                         | the facade export surface equals the checked-in `../facade-surface.json`, and `index.d.ts` (read with the TypeScript checker) declares exactly that surface                |
+| `return_shapes.test.mjs`                                   | declared return shapes for Json/Text suffixes, structured results and `Float64Array` vectors                                                                               |
+| `typed_declarations.test.mjs`                              | the published declarations contain no `any`: every `JsValue` carries an `unchecked_*_type` attribute                                                                       |
+| `statements_analytics_parity.test.mjs`                     | `DependencyTracer`, extensions, templates, ECL, DCF and twins; fixtures shared with `test_statements_wasm_parity.py`                                                       |
 
 The hand-written export checks in `portfolio`, `cashflows`, `core_namespace`,
 `covenants`, `margin_xva` and `valuations_instruments` pin names and callable

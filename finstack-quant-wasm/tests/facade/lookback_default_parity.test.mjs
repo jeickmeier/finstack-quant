@@ -1,5 +1,5 @@
 /**
- * Cross-host golden for `analytics.Performance.lookbackReturns` with no date.
+ * Cross-host fixture for `analytics.Performance.lookbackReturns` with no date.
  *
  * The Python twin is `finstack-quant-py/tests/test_lookback_default_parity.py`:
  * both hosts build the same pinned panel and compare to the same result.

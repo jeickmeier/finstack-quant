@@ -1,4 +1,4 @@
-"""Cross-host goldens for the ``Performance`` array constructors and JSON round trip.
+"""Cross-host fixtures for the ``Performance`` array constructors and JSON round trip.
 
 ``tests/data/analytics_wasm_parity.json`` holds checked numerical references for a fixed
 price panel and a fixed return panel. This module pins Python to that file and
@@ -24,7 +24,7 @@ NAMES: list[str] = GOLDEN["ticker_names"]
 
 
 def price_panel() -> Performance:
-    """Price panel of the shared golden."""
+    """Price panel of the shared fixture."""
     prices = GOLDEN["prices"]
     frame = pd.DataFrame(dict(zip(NAMES, prices["values"], strict=True)), index=prices["dates"])
     return Performance(
@@ -34,7 +34,7 @@ def price_panel() -> Performance:
     )
 
 
-def test_price_panel_matches_the_shared_golden() -> None:
+def test_price_panel_matches_the_shared_fixture() -> None:
     perf = price_panel()
     assert perf.sharpe(risk_free_rate=0.0).to_list() == pytest.approx(GOLDEN["prices"]["sharpe"], rel=1e-12)
     prices = GOLDEN["prices"]
@@ -56,7 +56,7 @@ def test_price_panel_matches_the_shared_golden() -> None:
         )
 
 
-def test_return_panel_matches_the_shared_golden() -> None:
+def test_return_panel_matches_the_shared_fixture() -> None:
     returns = GOLDEN["returns"]
     frame = pd.DataFrame(dict(zip(NAMES, returns["values"], strict=True)), index=returns["dates"][1:])
     panel = Performance.from_returns(
@@ -79,7 +79,7 @@ def test_return_panel_matches_the_shared_golden() -> None:
     )
 
 
-def test_json_round_trip_matches_the_shared_golden() -> None:
+def test_json_round_trip_matches_the_shared_fixture() -> None:
     panel = price_panel()
     assert json.loads(panel.to_json()) == GOLDEN["prices"]["json"]
     rebuilt = Performance.from_json(panel.to_json())

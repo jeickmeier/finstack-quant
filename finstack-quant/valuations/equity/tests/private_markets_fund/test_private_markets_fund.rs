@@ -416,7 +416,7 @@ fn test_multi_tier_waterfall() {
     assert!(!promote_rows.is_empty(), "Should have promote allocations");
 }
 
-/// Golden test: serialize and deserialize waterfall spec.
+/// Serialize and deserialize waterfall spec.
 #[test]
 fn test_waterfall_spec_serde_stability() {
     let spec = {

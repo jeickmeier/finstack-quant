@@ -4,7 +4,7 @@
  * Wire parity values come from `finstack-quant-py/tests/data/margin_wasm_parity.json`,
  * the Python outputs for the same inputs
  * (`finstack-quant-py/tests/test_margin_wasm_parity.py` pins Python to the
- * same file), so every case is a cross-host golden: both hosts call the same
+ * same file), so every case is a cross-host fixture: both hosts call the same
  * Rust entry point. Separate numerical checks below use independent
  * schedules, SIMM worksheets and dated funding integrals.
  *
@@ -150,7 +150,7 @@ function frtbSensitivities() {
   return sens;
 }
 
-/** Config carrying the margin-registry overlay shared with the Python golden generator. */
+/** Config carrying the margin-registry overlay shared with the Python fixture generator. */
 function marginOverlayConfig() {
   const config = new core.FinstackConfig();
   config.setExtension('margin.registry.v1', { defaults: { defaults: { vm: { mta: 250_000 } } } });
@@ -310,7 +310,7 @@ test('CsaSpec twins build, amend, apply and validate plain specifications', () =
   );
 });
 
-test('OtcMarginSpec twins match Python golden', () => {
+test('OtcMarginSpec twins match Python fixture', () => {
   const expected = golden.otc_margin_spec;
   const usd = margin.csaSpecUsdRegulatory('USD-OIS');
   const bilateralSimm = margin.otcMarginSpecBilateralSimm(usd);

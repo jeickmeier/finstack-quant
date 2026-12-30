@@ -45,7 +45,7 @@ fn document_with_replacement(document: &str, from: &str, to: &str) -> Vec<u8> {
 }
 
 #[test]
-fn instrument_envelope_has_golden_canonical_bytes_hash_and_order_invariance() {
+fn instrument_envelope_has_pinned_canonical_bytes_hash_and_order_invariance() {
     let first_bytes = document_with_replacement(
         include_str!("../data/canonical/instrument.json"),
         r#""attributes":{"meta":{"desk":"rates","source":"golden"}}"#,
@@ -83,7 +83,7 @@ fn instrument_envelope_has_golden_canonical_bytes_hash_and_order_invariance() {
 }
 
 #[test]
-fn calibration_envelope_has_golden_canonical_bytes_hash_and_order_invariance() {
+fn calibration_envelope_has_pinned_canonical_bytes_hash_and_order_invariance() {
     let first_bytes = document_with_replacement(
         include_str!("../data/canonical/calibration.json"),
         r#""quote_sets":{"eur":[],"usd":[]}"#,

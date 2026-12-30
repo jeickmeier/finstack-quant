@@ -45,14 +45,14 @@ pub mod integration;
 // Examples (documentation)
 pub mod examples;
 
-// Golden tests (real-world scenarios)
-pub mod waterfall_golden;
+// Hand-computed CLO and CMBS waterfalls
+pub mod waterfall_scenarios;
 
 // Property tests (invariant verification)
 pub mod waterfall_properties;
 
-// Academic golden tests (Fabozzi, PSA, WARF references)
-pub mod academic_golden;
+// Published formulas (Fabozzi, PSA, WARF references)
+pub mod published_formulas;
 
 // BucketedDv01 smoke tests
 pub mod test_bucketed_dv01;

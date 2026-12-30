@@ -1,5 +1,5 @@
 /**
- * Cross-host golden for `scenarios.applicationReportEffectiveAsOf`.
+ * Cross-host fixture for `scenarios.applicationReportEffectiveAsOf`.
  *
  * The Python twin is
  * `finstack-quant-py/tests/test_application_report_effective_as_of_parity.py`:

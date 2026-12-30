@@ -1139,7 +1139,7 @@ const LEHMAN_B1_REFERENCE = JSON.stringify(
 );
 const lehmanCellConfig = JSON.stringify({ width: 0.5 });
 
-test('portfolio.cellReturnsFromReference + excessReturns reproduce the Lehman Figure B-2 golden', () => {
+test('portfolio.cellReturnsFromReference + excessReturns reproduce the Lehman Figure B-2 values', () => {
   const table = assertStructured(
     portfolio.cellReturnsFromReference(LEHMAN_B1_REFERENCE, 'UST', lehmanCellConfig),
     'cellReturnsFromReference result'
@@ -1241,7 +1241,7 @@ const flatCurveKnots = (id) =>
     dayCount: 'act_365f',
   });
 
-test('portfolio.cellReturnsFromCurves reproduces the flat-curve pure-carry golden', () => {
+test('portfolio.cellReturnsFromCurves reproduces the flat-curve pure-carry values', () => {
   const start = flatCurveKnots('UST');
   const end = flatCurveKnots('UST');
   const table = assertStructured(
@@ -1257,7 +1257,7 @@ test('portfolio.cellReturnsFromCurves reproduces the flat-curve pure-carry golde
 
 // The mutation-catching argument-order test the task brief calls for:
 // distinct start/end curves (4% -> 5%, rising rates) so swapping the two
-// `DiscountCurve` arguments is not a no-op, unlike the pure-carry golden
+// `DiscountCurve` arguments is not a no-op, unlike the pure-carry values
 // above whose start === end.
 test('portfolio.cellReturnsFromCurves distinguishes start and end curves under rising rates', () => {
   const start = new core.DiscountCurve({
@@ -1311,8 +1311,8 @@ test('portfolio.cellReturnsFromCurves fails closed when a cell matures inside th
   );
 });
 
-// Hand-derived golden fixture (finstack-quant/portfolio/src/grid_attribution.rs
-// `grid_attribution_matches_hand_derived_golden`): r^P=0.0293, r^B=0.0245,
+// Hand-derived fixture (finstack-quant/portfolio/src/grid_attribution.rs
+// `grid_attribution_matches_hand_derived_values`): r^P=0.0293, r^B=0.0245,
 // active=0.0048, curve=0.0021, sector=0.0004, selection=0.0023.
 const GRID_CONFIG_1 = JSON.stringify(brinsonConfig('2025-01-01', '2025-04-01'));
 const GRID_CONFIG_2 = JSON.stringify(brinsonConfig('2025-04-01', '2025-07-01'));
@@ -1330,7 +1330,7 @@ const GRID_BENCHMARK = JSON.stringify([
   gridPos('3.0-6.0', 'CORP', '0.25', 0.04),
 ]);
 
-test('portfolio.gridAttribution matches the hand-derived golden and reconciles', () => {
+test('portfolio.gridAttribution matches the hand-derived values and reconciles', () => {
   const result = assertStructured(
     portfolio.gridAttribution(GRID_PORTFOLIO, GRID_BENCHMARK, GRID_CONFIG_1),
     'gridAttribution result'
@@ -1346,7 +1346,7 @@ test('portfolio.gridAttribution matches the hand-derived golden and reconciles',
 });
 
 // Argument-order mutation gate: `portfolio`/`benchmark` are same-typed JSON
-// arrays, and the golden above has portfolio_return != benchmark_return, so
+// arrays, and the case above has portfolio_return != benchmark_return, so
 // swapping them changes every total.
 test('portfolio.gridAttribution is not invariant under swapping portfolio and benchmark', () => {
   const swapped = portfolio.gridAttribution(GRID_BENCHMARK, GRID_PORTFOLIO, GRID_CONFIG_1);
@@ -1445,7 +1445,7 @@ const FACTOR_BRINSON_INPUT = JSON.stringify({
 });
 const FACTOR_BRINSON_F_B = [0.02, 0.31 / 7.0];
 
-test('portfolio.factorBrinsonAttribution matches the binary Jeet-Partani golden', () => {
+test('portfolio.factorBrinsonAttribution matches the binary Jeet-Partani values', () => {
   const result = assertStructured(
     portfolio.factorBrinsonAttribution(FACTOR_BRINSON_INPUT, FACTOR_BRINSON_F_B),
     'factorBrinsonAttribution result'
@@ -1466,7 +1466,7 @@ test('portfolio.factorBrinsonAttribution fails closed when factor_returns do not
 
 // Jeet & Partani (2023) Exhibit 1 hand-derivation:
 // f = (0.02 + 0.3*lambda, 0.03 + 0.35*lambda) = (0.0289552239, 0.0404477612).
-test('analytics.constrainedLeastSquares matches the binary hand-derived golden', () => {
+test('analytics.constrainedLeastSquares matches the binary hand-derived values', () => {
   const f = analytics.constrainedLeastSquares(
     [0.0, 1.0, 1.0, 0.0, 0.0, 1.0],
     2,
@@ -1505,7 +1505,7 @@ test('analytics.constrainedLeastSquares rejects truncating nFactors before conve
   );
 });
 
-test('analytics.constrainedLeastSquares accepts Float64Array inputs, matching the plain-array golden', () => {
+test('analytics.constrainedLeastSquares accepts Float64Array inputs, matching the plain-array result', () => {
   const f = analytics.constrainedLeastSquares(
     Float64Array.from([0.0, 1.0, 1.0, 0.0, 0.0, 1.0]),
     2,
@@ -1977,7 +1977,7 @@ test('factor-risk kernels are absent from the portfolio namespace', () => {
   assert.equal('evaluateRiskBudget' in portfolio, false);
 });
 
-// Cross-host golden, asserted identically by
+// Cross-host fixture, asserted identically by
 // finstack-quant-py/tests/test_portfolio_sensitivity_wire.py: the canonical
 // sensitivity-matrix wire object, a 2x2 covariance and the resulting risk.
 const SENSITIVITY_WIRE = {

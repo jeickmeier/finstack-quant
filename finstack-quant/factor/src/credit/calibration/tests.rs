@@ -102,7 +102,7 @@ fn ewma_variance_matches_hand_worked_recursion_and_near_one_decay() {
     assert!(ewma_variance_annualized(&[5.0], 0.94, 12.0).is_err());
 }
 
-/// Golden Ledoit-Wolf adapter test — same panel as the hand-worked example
+/// Ledoit-Wolf adapter test — same panel as the hand-worked example
 /// in `core::math::linalg::ledoit_wolf_shrinkage`:
 ///   per-period Σ* = [[2.5, −1/12], [−1/12, 2.5]], δ* = 17/18.
 /// With annualization_factor = 12 the stored covariance is

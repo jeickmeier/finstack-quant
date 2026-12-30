@@ -490,7 +490,7 @@ mod tests {
 
         assert_eq!(flows.len(), 1);
         let fee = flows[0].get_amount().amount();
-        // 1,000,000 * 50bp * 90/360 = 1250.0 (golden, period-start base)
+        // 1,000,000 * 50bp * 90/360 = 1250.0 (period-start base)
         assert!(
             (fee - 1250.0).abs() < 0.01,
             "PointInTime fee must use period-start balance: expected 1250.0, got {fee}"

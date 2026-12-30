@@ -1,11 +1,11 @@
 /**
- * Cross-host goldens for the `core` surface bound in both hosts (parity slice P1).
+ * Cross-host fixtures for the `core` surface bound in both hosts (parity slice P1).
  *
  * The read-only cross-host snapshot checks serialization and API parity.
  * Independent Decimal references below check the financial results.
  * Every case is computed by Rust. The same case names, inputs and expected
  * values are asserted by `finstack-quant-py/tests/test_core_wasm_parity.py`
- * against the shared golden `finstack-quant-py/tests/data/core_wasm_parity.json`.
+ * against the shared fixture `finstack-quant-py/tests/data/core_wasm_parity.json`.
  * Dates are compared as ISO strings: the `core` date utilities return epoch
  * days here and `datetime.date` in Python, and each test converts.
  */
@@ -614,7 +614,7 @@ test('market context and rating registry preserve the independently quoted input
   assert.equal(rating.level_position, 8);
 });
 
-test('the golden lists exactly these cases', () => {
+test('the fixture lists exactly these cases', () => {
   assert.deepEqual(Object.keys(GOLDEN).sort(), Object.keys(CASES).sort());
 });
 

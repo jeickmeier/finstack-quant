@@ -298,6 +298,20 @@
   Office, the Hong Kong Government Gazette, SIFMA and other cited sources.
   They are registered in `goldens/fixtures.toml`.
 
+### One harness for comparisons with external values
+
+- **New home:** every test that compares public results with values from outside
+  this repository (QuantLib, Bloomberg, R, SciPy or a cited formula) is in
+  [`goldens/`](../goldens/README.md), with its data, generator and Rust, Python
+  and WASM tests. `mise run goldens` runs them alone.
+- **Same checks:** the moved tests keep their tolerances. Expected values differ
+  only in the last digits, where a new generator reproduced them.
+- **Not goldens:** tests that record engine output, or only borrow a market or an
+  instrument, stay with their crate and are no longer called golden.
+- **Removed (Rust, test support):** `finstack_quant_test_utils::golden` and
+  `finstack_quant_test_utils::Error`. The fixture loader is now in the unpublished
+  `finstack-quant-goldens` crate. The `assert` helpers are unchanged.
+
 ### Toolchain and dependency upgrades
 
 - **Rust 1.100.1** is the pinned toolchain and the workspace `rust-version`

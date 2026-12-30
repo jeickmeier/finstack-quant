@@ -10,7 +10,7 @@ from finstack_quant.cashflows import SculptedDebtResult, sculpt_debt
 from finstack_quant.cashflows.builder import AmortizationSpec, CashFlowSchedule, FixedCouponSpec
 
 REQUESTS = json.loads(
-    (Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/golden/sculpting_requests.json").read_text()
+    (Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/parity/sculpting_requests.json").read_text()
 )
 
 

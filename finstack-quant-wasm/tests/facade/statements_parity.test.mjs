@@ -1,5 +1,5 @@
 /**
- * Cross-host goldens and entry-point tests for the `statements` parity surface.
+ * Cross-host fixtures and entry-point tests for the `statements` parity surface.
  *
  * The Python twin is `finstack-quant-py/tests/test_statements_wasm_parity.py`:
  * both hosts read the same inputs and assert the same pinned outputs.
@@ -55,7 +55,7 @@ function builtModel() {
   return ready.build();
 }
 
-test('statements matches the cross-host golden', () => {
+test('statements matches the cross-host fixture', () => {
   const result = evaluate(MODEL);
   const stochastic = evaluate(INPUTS.stochastic_model);
   const built = builtModel();

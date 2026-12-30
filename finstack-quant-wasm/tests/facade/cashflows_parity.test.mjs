@@ -1,9 +1,9 @@
 /**
  * Typed cashflows surface: every entry point bound for Python parity, with
- * cross-host goldens.
+ * cross-host fixtures.
  *
  * Each case below computes one JSON value from fixed inputs. The values are
- * pinned in `golden/cashflows_parity.json`, and
+ * pinned in `parity/cashflows_parity.json`, and
  * `finstack-quant-py/tests/test_cashflows_wasm_parity.py` asserts the Python
  * twins against the same file, so both hosts are held to one set of numbers.
  * This read-only file checks the wire format. `goldens/wasm/cashflows.test.mjs`
@@ -35,8 +35,8 @@ const BOND_SCHEDULE = {
   business_day_convention: 'following',
   calendar_id: 'usny',
 };
-const GOLDEN = new URL('./golden/cashflows_parity.json', import.meta.url);
-const MARKET_JSON = readFileSync(new URL('./golden/parity_market.json', import.meta.url), 'utf8');
+const GOLDEN = new URL('./parity/cashflows_parity.json', import.meta.url);
+const MARKET_JSON = readFileSync(new URL('./parity/parity_market.json', import.meta.url), 'utf8');
 
 const usd = (amount) => ({ amount, currency: 'USD' });
 const fixedSpec = {
@@ -573,7 +573,7 @@ const cases = {
 const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
 
 for (const [name, compute] of Object.entries(cases)) {
-  test(`cashflows parity golden: ${name}`, () => {
+  test(`cashflows parity: ${name}`, () => {
     // Round-trip through JSON so `undefined` and key order compare as on the wire.
     const actual = JSON.parse(JSON.stringify(compute()));
     assert.deepEqual(actual, golden[name]);
@@ -664,7 +664,7 @@ test('projected coupons match independent USD-SOFR-3M amounts through both build
   }
 });
 
-test('cashflows parity golden: file is complete', () => {
+test('cashflows parity: file is complete', () => {
   assert.deepEqual(Object.keys(golden).sort(), Object.keys(cases).sort());
 });
 

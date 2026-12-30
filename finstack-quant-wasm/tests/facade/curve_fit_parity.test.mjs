@@ -1,5 +1,5 @@
 /**
- * Cross-host golden for the `curve_fit` namespace.
+ * Cross-host fixture for the `curve_fit` namespace.
  *
  * Wire parity values come from
  * `finstack-quant-py/tests/data/curve_fit_wasm_parity.json`, which holds the
@@ -7,7 +7,7 @@
  * shared term, of that joint fit held to constraints, and of the first fit
  * with each cohort's knots chosen by support, and is asserted by
  * `finstack-quant-py/tests/test_curve_fit_wasm_parity.py`, so each case is a
- * cross-host golden: both hosts call the same Rust entry point.
+ * cross-host fixture: both hosts call the same Rust entry point.
  *
  * Structure, order, strings and error kinds are compared exactly. Numbers
  * are compared at the tolerance the file states. Numerical controls below
@@ -75,7 +75,7 @@ const KINDS = { KeyError: 'not_found', ValueError: 'validation' };
 // A message without the prefix that names its kind.
 const core = (message) => message.replace(/^(Validation error|Requested item not found): /, '');
 
-/** Equal structure, order, strings and flags; numbers within the golden's tolerance. */
+/** Equal structure, order, strings and flags; numbers within the fixture's tolerance. */
 function assertMatches(actual, expected, path = '$') {
   if (Array.isArray(expected)) {
     assert.ok(Array.isArray(actual) || ArrayBuffer.isView(actual), path);
@@ -160,7 +160,7 @@ test('value returns the Python values for every query', () => {
   }
 });
 
-test('the stored golden curve loads and serves its queries', () => {
+test('the stored curve loads and serves its queries', () => {
   for (const input of [EXPECTED.published, JSON.stringify(EXPECTED.published)]) {
     const stored = curve_fit.PublishedCurve.fromJson(input);
     try {

@@ -3,7 +3,7 @@
  * Python only (remediation slice S21).
  *
  * Expected values are the Python outputs for the same inputs, so each case
- * is a cross-host golden: both hosts call the same Rust entry point.
+ * is a cross-host fixture: both hosts call the same Rust entry point.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */

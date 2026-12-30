@@ -1,4 +1,4 @@
-//! Golden tests for the waterfall engine using representative CLO/CMBS
+//! Tests for the waterfall engine using representative CLO/CMBS
 //! structures (synthetic deals with market-typical tiers: senior fees,
 //! sequential interest, coverage-test diversion, principal, equity residual).
 //!
@@ -148,7 +148,7 @@ fn run_waterfall(
 }
 
 #[test]
-fn test_golden_clo_2_0_full_payment() {
+fn test_clo_2_0_full_payment() {
     // Scenario: Standard CLO 2.0 with sufficient cash to pay all obligations
     // Based on typical CLO structure with $250M collateral
 
@@ -286,7 +286,7 @@ fn test_golden_clo_2_0_full_payment() {
 }
 
 #[test]
-fn test_golden_clo_oc_breach_diversion() {
+fn test_clo_oc_breach_diversion() {
     // Scenario: CLO with OC test breach causing principal diversion
     // Similar to 2008 crisis scenarios where subordinated cash diverts to senior
 
@@ -379,7 +379,7 @@ fn test_golden_clo_oc_breach_diversion() {
 }
 
 #[test]
-fn test_golden_cmbs_sequential_pay() {
+fn test_cmbs_sequential_pay() {
     // Scenario: CMBS with strict sequential principal paydown
     // No OC/IC tests, principal follows strict seniority
 
@@ -490,7 +490,7 @@ fn test_golden_cmbs_sequential_pay() {
 }
 
 #[test]
-fn test_golden_cre_pro_rata_distribution() {
+fn test_cre_pro_rata_distribution() {
     // Scenario: CRE operating company with pro-rata preferred return
     // 8% pref to LP/GP, then promote structure
 
@@ -654,7 +654,7 @@ fn test_golden_cre_pro_rata_distribution() {
 }
 
 #[test]
-fn test_golden_cash_conservation() {
+fn test_cash_conservation() {
     // Property test: Total distributed + remaining = available cash
     // This should hold for ANY valid waterfall execution
 

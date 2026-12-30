@@ -102,7 +102,7 @@ def _payer_swap_hand_written_json() -> str:
     """Hand-authored instrument envelope for the same economic swap as `_payer_swap`.
 
     Deliberately NOT derived from `InterestRateSwap.to_json()` — this is the
-    independent side of the typed-vs-JSON golden. If Rust's envelope
+    independent side of the typed-vs-JSON comparison. If Rust's envelope
     serializer ever mis-maps a field, this literal (built directly from the
     canonical `FixedLegSpec`/`FloatLegSpec`/`InterestRateSwap` struct
     definitions and their serde wire names) will diverge from the typed path
@@ -182,7 +182,7 @@ class TestInterestRateSwapTyped:
         with pytest.raises(ValueError, match="invalid side"):
             InterestRateSwap.builder().side("sideways")
 
-    def test_golden_typed_pv_equals_json_pv(self) -> None:
+    def test_typed_pv_equals_json_pv(self) -> None:
         """Payer IRS: typed path and an independently hand-written JSON payload produce identical ValuationResult.
 
         The JSON side is NOT derived from ``swap.to_json()`` (that would make

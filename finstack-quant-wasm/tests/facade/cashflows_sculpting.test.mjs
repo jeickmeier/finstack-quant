@@ -8,7 +8,7 @@ await init({
 });
 
 const requests = JSON.parse(
-  readFileSync(new URL('./golden/sculpting_requests.json', import.meta.url), 'utf8')
+  readFileSync(new URL('./parity/sculpting_requests.json', import.meta.url), 'utf8')
 );
 
 for (const name of ['lagged', 'tied']) {

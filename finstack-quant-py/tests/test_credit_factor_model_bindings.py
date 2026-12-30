@@ -61,7 +61,7 @@ def _calibrate() -> CreditFactorModel:
     return cal.calibrate(inputs)
 
 
-# Minimal golden JSON — just enough for from_json / to_json tests.
+# Minimal JSON — just enough for from_json / to_json tests.
 # We use a trivial model with no issuers and no factors.
 
 _MINIMAL_MODEL_JSON = json.dumps({

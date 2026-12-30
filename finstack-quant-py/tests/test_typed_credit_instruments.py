@@ -1,4 +1,4 @@
-"""Typed CreditDefaultSwap / CdsIndex bindings + CDS typed-vs-JSON golden."""
+"""Typed CreditDefaultSwap / CdsIndex bindings + CDS typed-vs-JSON comparison."""
 
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def _cds_hand_written_json() -> str:
     """Hand-authored instrument envelope for the same economic CDS as `_cds`.
 
     Deliberately NOT derived from `CreditDefaultSwap.to_json()` — this is the
-    independent side of the typed-vs-JSON golden. If Rust's envelope
+    independent side of the typed-vs-JSON comparison. If Rust's envelope
     serializer ever mis-maps a field, this literal (built directly from the
     canonical `PremiumLegSpec`/`ProtectionLegSpec`/`CreditDefaultSwap` struct
     definitions and their canonical serde wire names) will diverge from the
@@ -258,7 +258,7 @@ class TestCreditDefaultSwapTyped:
         )
         assert cds.id == "CDS-KW"
 
-    def test_golden_typed_pv_equals_json_pv(self) -> None:
+    def test_typed_pv_equals_json_pv(self) -> None:
         """Payer CDS: typed path and an independently hand-written JSON payload produce identical ValuationResult.
 
         The JSON side is NOT derived from ``cds.to_json()`` (that would make

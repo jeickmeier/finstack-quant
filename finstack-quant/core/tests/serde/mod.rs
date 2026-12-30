@@ -1,15 +1,13 @@
 //! Serialization module integration tests.
 //!
 //! This test suite verifies:
-//! - Wire format stability (golden tests)
-//! - Roundtrip serialization correctness
 //! - Wire format stability
+//! - Roundtrip serialization correctness
 //!
 //! # Test Organization
 //!
-//! - [`golden`]: Wire format stability tests (serde golden tests)
+//! - [`wire_format`]: Wire format stability tests
 //! - [`roundtrip`]: Roundtrip serialization tests for various types
 
-mod golden;
-
 mod roundtrip;
+mod wire_format;

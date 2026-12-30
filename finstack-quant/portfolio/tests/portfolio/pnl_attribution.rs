@@ -1,4 +1,4 @@
-//! Attribution golden tests for portfolio.
+//! Portfolio P&L attribution against an independent cashflow worksheet.
 
 use crate::common::*;
 use finstack_quant_attribution::AttributionMethod;

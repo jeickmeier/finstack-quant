@@ -1,14 +1,14 @@
-"""Cross-host goldens for the ``finstack_quant.models`` namespaces.
+"""Cross-host fixtures for the ``finstack_quant.models`` namespaces.
 
 Each case computes one result through the Python binding and compares it with
-``tests/data/models_parity_golden.json``. The WASM facade test
+``tests/data/models_wasm_parity.json``. The WASM facade test
 ``finstack-quant-wasm/tests/facade/models_parity.test.mjs`` computes the same
 cases through the JavaScript binding and compares with the same file, so both
 hosts are pinned to one set of Rust results.
 
 Regenerate the file after an intended numerical change with::
 
-    UPDATE_MODELS_PARITY_GOLDEN=1 uv run --no-sync pytest finstack-quant-py/tests/test_models_wasm_parity.py
+    UPDATE_MODELS_PARITY=1 uv run --no-sync pytest finstack-quant-py/tests/test_models_wasm_parity.py
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ from finstack_quant.models.factor import credit as factor_credit, risk as factor
 from finstack_quant.models.rates import dtsm, hull_white
 
 ROOT = Path(__file__).parents[2]
-GOLDEN = Path(__file__).parent / "data" / "models_parity_golden.json"
+GOLDEN = Path(__file__).parent / "data" / "models_wasm_parity.json"
 CANONICAL_MODEL = ROOT / "finstack-quant/factor/tests/data/canonical/credit_factor_model.json"
 
 # Monte Carlo and iterative results go through libm on each target; everything
@@ -1201,15 +1201,15 @@ def _assert_close(actual: Any, expected: Any, where: str) -> None:
             _assert_close(actual[key], expected[key], f"{where}.{key}")
 
 
-def test_golden_file_lists_exactly_these_cases() -> None:
-    if os.environ.get("UPDATE_MODELS_PARITY_GOLDEN") == "1":
+def test_fixture_file_lists_exactly_these_cases() -> None:
+    if os.environ.get("UPDATE_MODELS_PARITY") == "1":
         results = {name: _plain(compute()) for name, compute in sorted(CASES.items())}
         GOLDEN.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")
     assert sorted(json.loads(GOLDEN.read_text())) == sorted(CASES)
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_python_matches_the_cross_host_golden(name: str) -> None:
+def test_python_matches_the_cross_host_fixture(name: str) -> None:
     expected = json.loads(GOLDEN.read_text())[name]
     _assert_close(_plain(CASES[name]()), expected, name)
 

@@ -5,7 +5,6 @@ mod common;
 
 mod aggregation_grouping_and_df;
 mod aggregation_metrics;
-mod attribution_golden;
 mod book_hierarchy_test;
 mod cashflows;
 mod composite_valuation;
@@ -32,6 +31,7 @@ mod optimization_semantics;
 mod overnight_alias;
 #[path = "../performance/context_bump.rs"]
 mod performance_context_bump;
+mod pnl_attribution;
 mod portfolio_schema_contract;
 mod replay;
 mod report_serialization;

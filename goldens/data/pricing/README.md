@@ -226,7 +226,7 @@ hosts two families with different schemas and consumers:
 | Family | Output | Regenerate / check |
 | --- | --- | --- |
 | **pricing** | [`quantlib/`](quantlib/) (`finstack_quant.golden/1`) | `uv run python -m goldens.generators.quantlib.generate --family pricing --product all` (`--check` for drift) |
-| **attribution** | [`quantlib_parity/`](../../../finstack-quant/valuations/tests/data/quantlib_parity/) (T0/T1 + `expected_attribution`) | `uv run python -m goldens.generators.quantlib.generate --family attribution --product all` (`--check` for drift) |
+| **attribution** | [`quantlib_parity/`](../valuations/quantlib_parity/) (T0/T1 + `expected_attribution`) | `uv run python -m goldens.generators.quantlib.generate --family attribution --product all` (`--check` for drift) |
 
 Attribution fixtures feed valuations external parity and attribution
 decomposition tests; they are not interchangeable with pricing goldens.

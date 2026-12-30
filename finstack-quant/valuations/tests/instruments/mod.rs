@@ -103,8 +103,6 @@ mod asset_backed_facility;
 /// Term loan tests - Institutional term loans and DDTL facilities
 mod term_loan;
 
-// Golden Test Vectors
-
 // Market Edge Case Tests
 
 /// Market-edge tests for CDS and Bond instruments

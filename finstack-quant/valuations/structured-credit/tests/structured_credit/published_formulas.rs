@@ -1,4 +1,4 @@
-//! Academic and industry-standard golden tests for structured credit.
+//! Academic and industry-standard tests for structured credit.
 //!
 //! The PSA rates and monthly mortality values below were prepared offline
 //! from the published ramp and equivalent monthly survival rates. WARF tests
@@ -32,11 +32,11 @@ const METRIC_TOLERANCE: f64 = 1e-6;
 /// Tolerance for WAL calculations (0.01 years = ~3.65 days)
 const WAL_TOLERANCE: f64 = 0.01;
 
-// PSA Model Golden Tests
+// PSA Model Tests
 // Reference: PSA Standard Prepayment Model (1985)
 
 #[test]
-fn test_psa_golden_100_percent() {
+fn test_psa_100_percent() {
     // 100% PSA standard curve reference values
     // Source: PSA (Public Securities Association) standard, 1985
 
@@ -75,7 +75,7 @@ fn test_psa_golden_100_percent() {
 }
 
 #[test]
-fn test_psa_golden_multiples() {
+fn test_psa_multiples() {
     // PSA speed multiples scale linearly
     // Reference: Industry convention
 
@@ -98,7 +98,7 @@ fn test_psa_golden_multiples() {
 }
 
 #[test]
-fn test_psa_golden_smm_conversion() {
+fn test_psa_smm_conversion() {
     // SMM conversion for 100% PSA at terminal rate
     // Reference: SMM = 1 - (1 - CPR)^(1/12)
 
@@ -115,11 +115,11 @@ fn test_psa_golden_smm_conversion() {
     );
 }
 
-// CDR/MDR Conversion Golden Tests
+// CDR/MDR Conversion Tests
 // Reference: Industry standard formulas
 
 #[test]
-fn test_cdr_mdr_golden_conversion() {
+fn test_cdr_mdr_conversion() {
     // MDR = 1 - (1 - CDR)^(1/12)
     // Reference: Fabozzi, Fixed Income Mathematics
 
@@ -148,11 +148,11 @@ fn test_cdr_mdr_golden_conversion() {
     }
 }
 
-// Moody's WARF Golden Tests
+// Moody's WARF Tests
 // Reference: Moody's "Approach to Rating Collateralized Loan Obligations"
 
 #[test]
-fn test_warf_golden_moody_standard() {
+fn test_warf_moody_standard() {
     // Moody's IDEALIZED DEFAULT RATES table
     // Source: Moody's CLO Methodology
 
@@ -195,7 +195,7 @@ fn test_warf_golden_moody_standard() {
 }
 
 #[test]
-fn test_warf_golden_pool_calculation() {
+fn test_warf_pool_calculation() {
     // WARF calculation for a sample CLO pool
     // Reference: Moody's WARF methodology
     //
@@ -231,11 +231,11 @@ fn test_warf_golden_pool_calculation() {
     assert!((warf - 3202.0).abs() < METRIC_TOLERANCE, "WARF {warf}");
 }
 
-// WAL Golden Tests
+// WAL Tests
 // Reference: Fabozzi "Fixed Income Mathematics", Chapter 6
 
 #[test]
-fn test_wal_golden_uniform_amortization() {
+fn test_wal_uniform_amortization() {
     // WAL for uniform amortization (equal principal payments)
     // Reference: Fabozzi Example 6.1
     //
@@ -287,7 +287,7 @@ fn test_wal_golden_uniform_amortization() {
 }
 
 #[test]
-fn test_wal_golden_front_loaded() {
+fn test_wal_front_loaded() {
     // WAL for front-loaded amortization
     // Reference: Fabozzi Example 6.2
     //
@@ -332,7 +332,7 @@ fn test_wal_golden_front_loaded() {
 }
 
 #[test]
-fn test_wal_golden_back_loaded() {
+fn test_wal_back_loaded() {
     // WAL for back-loaded amortization
     // Reference: Fabozzi Example 6.3
     //
@@ -376,11 +376,11 @@ fn test_wal_golden_back_loaded() {
     );
 }
 
-// WAS (Weighted Average Spread) Golden Tests
+// WAS (Weighted Average Spread) Tests
 // Reference: CLO Industry Standard
 
 #[test]
-fn test_was_golden_calculation() {
+fn test_was_calculation() {
     // WAS calculation for a sample CLO pool
     // Reference: Industry standard weighted average
     //
@@ -443,11 +443,11 @@ fn test_was_golden_calculation() {
     );
 }
 
-// Recovery Rate Golden Tests
+// Recovery Rate Tests
 // Reference: S&P and Moody's historical data
 
 #[test]
-fn test_recovery_rate_golden_industry_standards() {
+fn test_recovery_rate_industry_standards() {
     // Industry standard recovery rates by asset class, as applied by the
     // deal-type constructors from the embedded assumptions registry.
     // Reference: Moody's Default Study, S&P Recovery Studies

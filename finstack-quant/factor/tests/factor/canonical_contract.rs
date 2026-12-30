@@ -27,7 +27,7 @@ fn config_bytes(overrides: &str) -> Vec<u8> {
 }
 
 #[test]
-fn factor_model_envelope_has_golden_canonical_bytes_hash_and_order_invariance() {
+fn factor_model_envelope_has_pinned_canonical_bytes_hash_and_order_invariance() {
     let first_bytes = config_bytes(r#"{"rates:usd":2.0,"credit:acme":1.0}"#);
     let second_bytes = config_bytes(r#"{"credit:acme":1.0,"rates:usd":2.0}"#);
     let first: FactorModelConfigEnvelope =

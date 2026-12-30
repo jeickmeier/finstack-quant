@@ -1,4 +1,4 @@
-"""Cross-host goldens for the calibration members that WASM binds as free functions.
+"""Cross-host fixtures for the calibration members that WASM binds as free functions.
 
 ``tests/data/calibration_wasm_parity.json`` holds the Python outputs for fixed
 inputs. This module pins Python to that file and
@@ -209,7 +209,7 @@ STEPS = {
 
 
 def discount_curve() -> DiscountCurve:
-    """Flat 3% curve of the shared golden."""
+    """Flat 3% curve of the shared fixture."""
     spec = HW["curve"]
     flat = spec["knots"]
     knots = list(zip(flat[0::2], flat[1::2], strict=True))
@@ -224,12 +224,12 @@ def discount_curve() -> DiscountCurve:
 
 
 def cap_floor_quotes() -> list[CapFloorQuote]:
-    """Cap quotes of the shared golden."""
+    """Cap quotes of the shared fixture."""
     return [CapFloorQuote.from_json(json.dumps(quote)) for quote in HW["cap_floor_quotes"]]
 
 
 @pytest.mark.parametrize("name", sorted(QUOTES))
-def test_quote_constructors_match_the_shared_golden(name: str) -> None:
+def test_quote_constructors_match_the_shared_fixture(name: str) -> None:
     assert json.loads(QUOTES[name]().to_json()) == GOLDEN["quotes"][name]
 
 
@@ -249,7 +249,7 @@ def test_quote_constructors_reject_invalid_inputs() -> None:
 
 
 @pytest.mark.parametrize("name", sorted(STEPS))
-def test_step_constructors_match_the_shared_golden(name: str) -> None:
+def test_step_constructors_match_the_shared_fixture(name: str) -> None:
     assert json.loads(STEPS[name]().to_json()) == GOLDEN["steps"][name]
 
 
@@ -258,12 +258,12 @@ def test_step_constructors_reject_unknown_fields() -> None:
         CalibrationStep("USD-OIS", DiscountCurveParams(**RATES, bogus=1))
 
 
-def test_validation_config_matches_the_shared_golden() -> None:
+def test_validation_config_matches_the_shared_fixture() -> None:
     """The WASM surface-validator tests pass this default config object."""
     assert json.loads(ValidationConfig().to_json()) == GOLDEN["validation_config"]
 
 
-def test_rate_bounds_match_the_shared_golden() -> None:
+def test_rate_bounds_match_the_shared_fixture() -> None:
     bounds = GOLDEN["rate_bounds"]
     assert json.loads(RateBounds.for_currency("USD").to_json()) == bounds["USD"]
     assert json.loads(RateBounds.for_currency("JPY").to_json()) == bounds["JPY"]
@@ -286,7 +286,7 @@ def test_validate_calibration_and_dry_run_accept_the_shared_envelope() -> None:
     assert rejected.value.kind == "undefined_quote_set"
 
 
-def test_result_step_report_and_residuals_match_the_shared_golden() -> None:
+def test_result_step_report_and_residuals_match_the_shared_fixture() -> None:
     result = calibrate(GOLDEN["envelope"])
     expected = GOLDEN["step_report"]
     report = result.step_report("USD-OIS")
@@ -305,7 +305,7 @@ def test_result_step_report_and_residuals_match_the_shared_golden() -> None:
     assert "calibration step 'nope'; available steps: [\"USD-OIS\"]" in missing.value.args[0]
 
 
-def test_hull_white_piecewise_bootstrap_matches_the_shared_golden() -> None:
+def test_hull_white_piecewise_bootstrap_matches_the_shared_fixture() -> None:
     config = HW["piecewise_config"]
     params, report = bootstrap_hull_white_sigma_schedule_to_cap_floors(
         discount_curve(),
@@ -334,7 +334,7 @@ def test_hull_white_piecewise_bootstrap_matches_the_shared_golden() -> None:
     assert exact.get_sigma(1.5) == expected["sigma_at_1_5"]
 
 
-def test_hull_white_cap_floor_fit_matches_the_shared_golden() -> None:
+def test_hull_white_cap_floor_fit_matches_the_shared_fixture() -> None:
     config = CapFloorCalibrationConfig(HW["scalar_config"]["fit_tolerance"], fixed_kappa=0.03)
     curve = discount_curve()
     quotes = cap_floor_quotes()[1:2]
@@ -353,7 +353,7 @@ def test_hull_white_cap_floor_fit_matches_the_shared_golden() -> None:
         CapFloorCalibrationConfig(1e-6, frequency="monthly")
 
 
-def test_hull_white_swaption_fit_matches_the_shared_golden() -> None:
+def test_hull_white_swaption_fit_matches_the_shared_fixture() -> None:
     quotes = [SwaptionQuote.from_json(json.dumps(quote)) for quote in HW["swaption_quotes"]]
     params, report = calibrate_hull_white_to_swaptions(discount_curve(), quotes, HW["swaption_fit_tolerance"])
     # Independent expiry-measure Gaussian coupon-bond integration,

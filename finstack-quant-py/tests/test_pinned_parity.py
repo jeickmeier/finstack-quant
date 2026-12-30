@@ -1,6 +1,6 @@
-"""Cross-host goldens: Rust-owned tables both hosts compare to one pinned fixture.
+"""Cross-host fixtures: Rust-owned tables both hosts compare to one pinned fixture.
 
-The WASM twin is ``finstack-quant-wasm/tests/facade/pinned_golden_parity.test.mjs``:
+The WASM twin is ``finstack-quant-wasm/tests/facade/pinned_parity.test.mjs``:
 it reads the same fixtures through the same table.
 """
 

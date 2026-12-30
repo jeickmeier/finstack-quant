@@ -1,4 +1,4 @@
-"""Cross-host golden for ``Performance.lookback_returns`` with no date.
+"""Cross-host fixture for ``Performance.lookback_returns`` with no date.
 
 The WASM twin is ``finstack-quant-wasm/tests/facade/lookback_default_parity.test.mjs``:
 both hosts build the same pinned panel and compare to the same result.

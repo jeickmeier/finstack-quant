@@ -1,8 +1,8 @@
-"""Typed cashflows surface: Python results against the cross-host goldens.
+"""Typed cashflows surface: Python results against the cross-host fixtures.
 
 ``finstack-quant-wasm/tests/facade/cashflows_parity.test.mjs`` computes every
 case below through the WASM facade and checks the read-only baseline in
-``finstack-quant-wasm/tests/facade/golden/cashflows_parity.json``. The same
+``finstack-quant-wasm/tests/facade/parity/cashflows_parity.json``. The same
 inputs go through the Python bindings here and must give the same JSON, so
 both hosts are held to the same wire contract. Decimal strings compare exactly.
 Floating fields use the 1e-12 native versus wasm32 allowance of INVARIANTS.md
@@ -54,7 +54,7 @@ from finstack_quant.core.dates import DayCount, DayCountContext, Tenor, build_pe
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 
-GOLDEN_DIR = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/golden"
+GOLDEN_DIR = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/parity"
 GOLDEN: dict[str, Any] = json.loads((GOLDEN_DIR / "cashflows_parity.json").read_text())
 MARKET_JSON = (GOLDEN_DIR / "parity_market.json").read_text()
 
@@ -558,12 +558,12 @@ CASES: dict[str, Callable[[], Any]] = {
 }
 
 
-def test_python_cases_cover_the_golden_file() -> None:
+def test_python_cases_cover_the_fixture_file() -> None:
     assert sorted(CASES) == sorted(GOLDEN)
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_python_matches_the_wasm_golden(name: str) -> None:
+def test_python_matches_the_wasm_fixture(name: str) -> None:
     assert_same(CASES[name](), GOLDEN[name])
 
 

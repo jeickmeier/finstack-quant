@@ -827,7 +827,7 @@ fn rule_nth_weekday_overflow_does_not_spill_into_next_month() {
 /// built-in calendar. Independent annual schedules and venue notices separately
 /// qualify the financial behavior covered by the snapshot.
 #[test]
-fn builtin_holiday_tables_match_the_golden_digest() {
+fn builtin_holiday_tables_match_the_pinned_digest() {
     const EXPECTED: &[(&str, usize, u64)] = &[
         ("asx", 17167, 0xc81a837182f38cd5),
         ("auce", 10958, 0xd99b356fe27372d2),

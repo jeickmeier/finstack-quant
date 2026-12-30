@@ -12,7 +12,7 @@ const sculpted = load('cashflows/sculpting_references.json');
 const sculptingRequests = JSON.parse(
   readFileSync(
     new URL(
-      '../../finstack-quant-wasm/tests/facade/golden/sculpting_requests.json',
+      '../../finstack-quant-wasm/tests/facade/parity/sculpting_requests.json',
       import.meta.url
     ),
     'utf8'

@@ -6,7 +6,7 @@
  * Expected values come from `finstack-quant-py/tests/data/scenarios_wasm_parity.json`,
  * which holds the Python outputs for the same inputs and is asserted by
  * `finstack-quant-py/tests/test_scenarios_wasm_parity.py`, so each case is a
- * cross-host golden: both hosts call the same Rust entry point.
+ * cross-host fixture: both hosts call the same Rust entry point.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
@@ -35,7 +35,7 @@ const validation = (text) => (error) =>
 
 // Python `OperationSpec.<variant>(...)` constructors only build the wire
 // object, so their WASM twin is that TypeScript literal (`literal` in the
-// parity ledger). The golden `expected` value is the Python-built literal;
+// parity ledger). The fixture `expected` value is the Python-built literal;
 // WASM must accept it unchanged. `parallel_bp_many` and `time_roll_forward`
 // do work in Rust and keep WASM functions.
 const COMPUTING_CONSTRUCTORS = {

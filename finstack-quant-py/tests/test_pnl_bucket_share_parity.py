@@ -1,4 +1,4 @@
-"""Cross-host golden for ``PnlAttribution.pct_of_total_by_bucket``.
+"""Cross-host fixture for ``PnlAttribution.pct_of_total_by_bucket``.
 
 The WASM twin is
 ``finstack-quant-wasm/tests/facade/pnl_bucket_share_parity.test.mjs``: both

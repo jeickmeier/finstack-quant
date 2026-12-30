@@ -2,7 +2,7 @@
  * The `*Table` exports turn a plain result object into the `TableEnvelope`
  * Python's `to_dataframe` reads (Rust `to_table`): the columns in order, one
  * row per result row, and each cell the result's own value. Risk ladders use
- * live valuations. Other results use `valuations_parity.golden.json`.
+ * live valuations. Other results use `valuations_parity.json`.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
@@ -16,7 +16,7 @@ await init({
 });
 
 const golden = JSON.parse(
-  readFileSync(new URL('./valuations_parity.golden.json', import.meta.url), 'utf8')
+  readFileSync(new URL('./valuations_parity.json', import.meta.url), 'utf8')
 );
 const { instruments } = valuations;
 

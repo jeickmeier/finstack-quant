@@ -1,8 +1,8 @@
 /**
- * Cross-host goldens for the `models` namespaces (parity slice P5).
+ * Cross-host fixtures for the `models` namespaces (parity slice P5).
  *
  * Each case computes one result through the WASM facade and compares it with
- * `finstack-quant-py/tests/data/models_parity_golden.json`. The pytest
+ * `finstack-quant-py/tests/data/models_wasm_parity.json`. The pytest
  * `finstack-quant-py/tests/test_models_wasm_parity.py` computes the same cases
  * through the Python binding against the same file, so both hosts are pinned to
  * one read-only Rust baseline for host agreement. The calls are in
@@ -40,7 +40,7 @@ const data = (name) =>
   JSON.parse(
     readFileSync(new URL(`../../../finstack-quant-py/tests/data/${name}`, import.meta.url))
   );
-const GOLDEN = data('models_parity_golden.json');
+const GOLDEN = data('models_wasm_parity.json');
 const PINS = data('models_pins.json');
 
 // Monte Carlo and iterative results go through libm on each target; everything
@@ -103,7 +103,7 @@ test('every facade case has a cross-host parity row', () => {
 });
 
 for (const [name, compute] of Object.entries(CASES)) {
-  test(`WASM matches the cross-host golden: ${name}`, () => {
+  test(`WASM matches the cross-host fixture: ${name}`, () => {
     assertClose(plain(compute()), GOLDEN[name], name);
   });
 }

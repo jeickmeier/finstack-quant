@@ -6,7 +6,7 @@
  * `finstack-quant-py/tests/data/calibration_wasm_parity.json`, which holds the
  * Python outputs for the same inputs and is asserted by
  * `finstack-quant-py/tests/test_calibration_wasm_parity.py`, so each case is a
- * cross-host golden: both hosts call the same Rust entry point.
+ * cross-host fixture: both hosts call the same Rust entry point.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
@@ -167,7 +167,7 @@ test('cdsQuoteUpfront validates typed parameters and preserves the quoted paymen
   assert.equal(paidAtSettlement.upfront_fraction, -0.01);
 });
 
-test('volQuoteOptionVol matches the shared golden', () => {
+test('volQuoteOptionVol matches the shared fixture', () => {
   assert.deepEqual(
     plain(calibration.volQuoteOptionVol('O', 'AAPL', '2027-05-08', 155.0, 0.28)),
     GOLDEN.quotes.option_vol

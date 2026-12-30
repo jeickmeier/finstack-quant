@@ -1,4 +1,4 @@
-"""Cross-host golden for term-loan outputs bound through both hosts.
+"""Cross-host fixture for term-loan outputs bound through both hosts.
 
 The WASM twin is ``finstack-quant-wasm/tests/facade/term_loan_cross_host.test.mjs``:
 both hosts price the shared example term loan on the shared market and compare

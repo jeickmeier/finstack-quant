@@ -1,9 +1,9 @@
 /**
  * Typed covenants surface: every entry point bound for Python parity, with
- * cross-host goldens.
+ * cross-host fixtures.
  *
  * Each case computes one JSON value from fixed inputs. The values are pinned
- * in `golden/covenants_parity.json`, and
+ * in `parity/covenants_parity.json`, and
  * `finstack-quant-py/tests/test_covenants_wasm_parity.py` asserts the Python
  * twins against the same read-only contract. Independent threshold cases
  * below distinguish numerical decisions from host document agreement.
@@ -17,7 +17,7 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const GOLDEN = new URL('./golden/covenants_parity.json', import.meta.url);
+const GOLDEN = new URL('./parity/covenants_parity.json', import.meta.url);
 const QUARTERLY = { count: 3, unit: 'months' };
 const CONFLICT_POLICY = {
   rate_increase: 'cumulative',
@@ -378,13 +378,13 @@ test('forecast probabilities match independent closed-form lognormal reference v
 const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
 
 for (const [name, compute] of Object.entries(cases)) {
-  test(`covenants parity golden: ${name}`, () => {
+  test(`covenants parity: ${name}`, () => {
     const actual = JSON.parse(JSON.stringify(compute()));
     assert.deepEqual(actual, golden[name]);
   });
 }
 
-test('covenants parity golden: file is complete', () => {
+test('covenants parity: file is complete', () => {
   assert.deepEqual(Object.keys(golden).sort(), Object.keys(cases).sort());
 });
 

@@ -16,7 +16,7 @@ fn model_bytes(meta: &str) -> Vec<u8> {
 }
 
 #[test]
-fn financial_model_has_golden_canonical_bytes_hash_and_order_invariance() {
+fn financial_model_has_pinned_canonical_bytes_hash_and_order_invariance() {
     let first_bytes = model_bytes(r#"{"desk":"corp","source":"golden"}"#);
     let second_bytes = model_bytes(r#"{"source":"golden","desk":"corp"}"#);
     let first = FinancialModelSpec::from_slice_strict(&first_bytes, &LoadLimits::default())

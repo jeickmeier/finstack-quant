@@ -80,7 +80,7 @@ def test_merton_mc_bond_price_smoke() -> None:
     # The shared input contract declares 64 antithetic groups. Use only the
     # bond input from the parity fixture, and the pinned two-state PVs.
     root = Path(__file__).parents[2]
-    inputs = json.loads((root / "finstack-quant-wasm/tests/facade/valuations_parity.golden.json").read_text())
+    inputs = json.loads((root / "finstack-quant-wasm/tests/facade/valuations_parity.json").read_text())
     bond = Bond.from_json(inputs["merton"]["bond"])
     expected = json.loads((root / "finstack-quant/valuations/tests/fixtures/random_path_pins.json").read_text())[
         "merton"

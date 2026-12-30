@@ -1,4 +1,4 @@
-//! Golden tests for serde stability.
+//! Tests for serde stability.
 //!
 //! These tests ensure that our wire format remains stable across versions.
 //! If any of these tests fail, it indicates a breaking change to the serialization format.

@@ -124,7 +124,7 @@ These tests also pin generated files; `gen-write` refreshes each one:
 | Test | Pins | Task (tier) |
 | --- | --- | --- |
 | `finstack-quant/valuations/tests/valuations/registry_snapshot.rs` | `tests/data/registry_snapshot.json`: the models and metrics every instrument type registers | `rust-test` (PR) |
-| `finstack-quant-wasm/scripts/gen-facade-snapshots.mjs` | `finstack-quant-wasm/facade-surface.json` and `finstack-quant-wasm/tests/facade/schema_parity.golden.json`: published facade runtime surface and schema parity snapshot; `finstack-quant-wasm/tests/facade/surface.test.mjs` checks them read-only | `wasm-test` (PR) |
+| `finstack-quant-wasm/scripts/gen-facade-snapshots.mjs` | `finstack-quant-wasm/facade-surface.json` and `finstack-quant-wasm/tests/facade/schema_parity.json`: published facade runtime surface and schema parity snapshot; `finstack-quant-wasm/tests/facade/surface.test.mjs` checks them read-only | `wasm-test` (PR) |
 
 ## WASM checkers
 

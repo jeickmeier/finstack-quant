@@ -83,7 +83,7 @@ def test_all_cohort_outcomes(model: FittedModel, published: PublishedCurve) -> N
     assert curves == [True, True, False, False]
 
 
-def test_diagnostics_match_the_shared_golden(golden: dict[str, Any], model: FittedModel) -> None:
+def test_diagnostics_match_the_shared_fixture(golden: dict[str, Any], model: FittedModel) -> None:
     relative = golden["tolerance"]["relative"]
     diagnostics = model.get_diagnostics()
     assert isinstance(diagnostics, Diagnostics)
@@ -91,7 +91,7 @@ def test_diagnostics_match_the_shared_golden(golden: dict[str, Any], model: Fitt
     assert_matches(diagnostics.cohorts, golden["expected"]["diagnostics"]["cohorts"], relative)
 
 
-def test_the_published_curve_matches_the_shared_golden(golden: dict[str, Any], published: PublishedCurve) -> None:
+def test_the_published_curve_matches_the_shared_fixture(golden: dict[str, Any], published: PublishedCurve) -> None:
     relative = golden["tolerance"]["relative"]
     assert_matches(json.loads(published.to_json()), golden["expected"]["published"], relative)
     assert_matches(published.cohorts, golden["expected"]["published"]["cohorts"], relative)
@@ -99,12 +99,12 @@ def test_the_published_curve_matches_the_shared_golden(golden: dict[str, Any], p
     assert published.spec == ModelSpec(golden["spec"])
 
 
-def test_predictions_match_the_shared_golden(golden: dict[str, Any], model: FittedModel) -> None:
+def test_predictions_match_the_shared_fixture(golden: dict[str, Any], model: FittedModel) -> None:
     predicted = model.predict(frame(golden["probe"]))
     assert_matches(predicted, golden["expected"]["predicted"], golden["tolerance"]["relative"])
 
 
-def test_queries_match_the_shared_golden(golden: dict[str, Any], published: PublishedCurve) -> None:
+def test_queries_match_the_shared_fixture(golden: dict[str, Any], published: PublishedCurve) -> None:
     cases = golden["expected"]["queries"]
     assert len(cases) == 110
     for case in cases:
@@ -121,7 +121,7 @@ def test_the_stored_curve_loads_and_serves_its_queries(golden: dict[str, Any]) -
 
 
 @pytest.mark.parametrize(("which", "spec_key"), [("published", "spec"), ("strict", "strict_spec")])
-def test_errors_match_the_shared_golden(golden: dict[str, Any], which: str, spec_key: str) -> None:
+def test_errors_match_the_shared_fixture(golden: dict[str, Any], which: str, spec_key: str) -> None:
     curve = fit(ModelSpec(golden[spec_key]), frame(golden["data"])).publish(golden["as_of"])
     cases = golden["expected"]["errors"][which]
     assert cases
@@ -132,7 +132,7 @@ def test_errors_match_the_shared_golden(golden: dict[str, Any], which: str, spec
         assert raised.value.args[0] == case["message"]
 
 
-def test_the_joint_fit_matches_the_shared_golden(golden: dict[str, Any], model: FittedModel) -> None:
+def test_the_joint_fit_matches_the_shared_fixture(golden: dict[str, Any], model: FittedModel) -> None:
     relative = golden["tolerance"]["relative"]
     expected = golden["expected"]["joint"]
     joint = fit(ModelSpec(golden["joint_spec"]), frame(golden["data"]))
@@ -145,7 +145,7 @@ def test_the_joint_fit_matches_the_shared_golden(golden: dict[str, Any], model: 
     assert_matches(json.loads(published.to_json()), expected["published"], relative)
     assert_matches(joint.predict(frame(golden["probe"])), expected["predicted"], relative)
 
-    # The golden's joint fit shares its sector effect: both fitted cohorts
+    # The fixture's joint fit shares its sector effect: both fitted cohorts
     # publish one set of effects, a sector only the first cohort holds among
     # them, and the shared coefficients are counted once.
     first, second = (cohort["curve"]["effects"] for cohort in published.cohorts[:2])
@@ -158,7 +158,7 @@ def test_the_joint_fit_matches_the_shared_golden(golden: dict[str, Any], model: 
     ]
 
 
-def test_the_support_knot_fit_matches_the_shared_golden(golden: dict[str, Any]) -> None:
+def test_the_support_knot_fit_matches_the_shared_fixture(golden: dict[str, Any]) -> None:
     relative = golden["tolerance"]["relative"]
     expected = golden["expected"]["support"]
     support = fit(ModelSpec(golden["support_spec"]), frame(golden["data"]))
@@ -184,7 +184,7 @@ def test_the_support_knot_fit_matches_the_shared_golden(golden: dict[str, Any]) 
     ]
 
 
-def test_the_constrained_fit_matches_the_shared_golden(golden: dict[str, Any]) -> None:
+def test_the_constrained_fit_matches_the_shared_fixture(golden: dict[str, Any]) -> None:
     relative = golden["tolerance"]["relative"]
     expected = golden["expected"]["constrained"]
     held = fit(ModelSpec(golden["constrained_spec"]), frame(golden["data"]))
@@ -196,7 +196,7 @@ def test_the_constrained_fit_matches_the_shared_golden(golden: dict[str, Any]) -
     predictions = held.predict(frame(golden["probe"]))
     assert_matches(predictions, expected["predicted"], relative)
 
-    # What the golden's constrained fit holds: the ladder's two steps, the
+    # What the fixture's constrained fit holds: the ladder's two steps, the
     # second skipped; a curve that may not fall, read at neighbouring points;
     # and a gap inside the shared term.
     order, skipped, rises, premium = diagnostics.constraints
@@ -223,7 +223,7 @@ def test_the_constrained_fit_matches_the_shared_golden(golden: dict[str, Any]) -
     assert published["spec"]["constraints"] == golden["constrained_spec"]["constraints"]
 
 
-def test_infeasible_constraints_match_the_shared_golden(golden: dict[str, Any]) -> None:
+def test_infeasible_constraints_match_the_shared_fixture(golden: dict[str, Any]) -> None:
     case = golden["expected"]["constrained"]["infeasible"]
     assert case["exception"] == "ValueError"
     with pytest.raises(ValueError, match="cannot all hold") as raised:

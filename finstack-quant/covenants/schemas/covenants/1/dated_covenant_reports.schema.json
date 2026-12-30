@@ -1199,7 +1199,7 @@
           "type": "string"
         },
         "parallel": {
-          "description": "Whether the producing computation ran in parallel.\n\nSerial results omit the field entirely so existing payloads and golden\nfiles stay byte-identical.",
+          "description": "Whether the producing computation ran in parallel.\n\nSerial results omit the field entirely so existing payloads and saved\nfiles stay byte-identical.",
           "type": "boolean"
         },
         "rounding": {

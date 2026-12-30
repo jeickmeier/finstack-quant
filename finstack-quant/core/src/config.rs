@@ -556,7 +556,7 @@ pub struct ResultsMeta {
     pub fx_policy_applied: Option<String>,
     /// Whether the producing computation ran in parallel.
     ///
-    /// Serial results omit the field entirely so existing payloads and golden
+    /// Serial results omit the field entirely so existing payloads and saved
     /// files stay byte-identical.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub parallel: bool,

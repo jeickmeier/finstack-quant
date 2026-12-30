@@ -1,7 +1,7 @@
-"""Cross-host goldens for the valuations surface bound to WASM by slice P7.
+"""Cross-host fixtures for the valuations surface bound to WASM by slice P7.
 
 Every case is computed here by the Python binding and compared with
-``finstack-quant-wasm/tests/facade/valuations_parity.golden.json``. The facade
+``finstack-quant-wasm/tests/facade/valuations_parity.json``. The facade
 test ``finstack-quant-wasm/tests/facade/valuations_parity.test.mjs`` computes
 the same cases through the WASM binding from the inputs stored in that file
 and asserts the same values, so both hosts are pinned to one Rust result.
@@ -43,7 +43,7 @@ from tests import (
 )
 from tests.tests_typed_helpers import build_irs, structured_credit_pool
 
-GOLDEN = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/valuations_parity.golden.json"
+GOLDEN = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/valuations_parity.json"
 PATH_PINS = Path(__file__).parents[2] / "finstack-quant/valuations/tests/fixtures/random_path_pins.json"
 USD = Currency("USD")
 AS_OF = "2024-06-20"
@@ -760,14 +760,14 @@ def _assert_close(actual: Any, expected: Any, path: str) -> None:
 
 
 def test_cross_host_comparison_accepts_roundoff_inside_json() -> None:
-    # Actual Linux CI and macOS golden discount factors from the credit market.
+    # Actual Linux CI and macOS fixture discount factors from the credit market.
     expected = '{"id":"USD-OIS","knot_points":[[5.016438356164383,0.8002608829570502]]}'
     actual = '{"id":"USD-OIS","knot_points":[[5.016438356164383,0.8002608829570532]]}'
     _assert_close(actual, expected, "golden.credit.market")
 
 
 def test_cross_host_recovery01_accepts_pv_roundoff_only() -> None:
-    # Linux CI and the macOS golden differ by one ULP of the $1m bond notional.
+    # Linux CI and the macOS fixture differ by one ULP of the $1m bond notional.
     actual, expected = 116.27898572722904, 116.27898572711263
     path = "golden.default_risk.cases.Bond.recovery01"
     _assert_close(actual, expected, path)
@@ -778,7 +778,7 @@ def test_cross_host_recovery01_accepts_pv_roundoff_only() -> None:
 
 
 def test_cross_host_convertible_theta_accepts_pv_roundoff_only() -> None:
-    # Linux CI and the macOS golden differ by three ULPs of the original PV.
+    # Linux CI and the macOS fixture differ by three ULPs of the original PV.
     actual, expected = 139.28618947102223, 139.28618947137147
     path = "golden.convertible.greeks.theta"
     _assert_close(actual, expected, path)
@@ -836,7 +836,7 @@ def test_quarterly_pool_cashflows_match_decimal_survival() -> None:
         assert abs(Decimal(period["pool_balance"]["amount"]) - Decimal(balance)) < Decimal("1e-7")
 
 
-def test_python_matches_the_cross_host_golden() -> None:
+def test_python_matches_the_cross_host_fixture() -> None:
     cases = build_cases()
 
     # Check the seeded count separately from the two-state PIK cash values.

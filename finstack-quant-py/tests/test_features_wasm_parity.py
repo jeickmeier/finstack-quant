@@ -1,4 +1,4 @@
-"""Cross-host goldens for the features members that WASM binds as free functions.
+"""Cross-host fixtures for the features members that WASM binds as free functions.
 
 ``tests/data/features_wasm_parity.json`` holds fixed references for a fixed
 panel pipeline and for every operation selector. This module pins Python to
@@ -39,7 +39,7 @@ def exact(message: str) -> str:
     return f"^{re.escape(message)}$"
 
 
-def test_transform_panel_matches_the_shared_golden() -> None:
+def test_transform_panel_matches_the_shared_fixture() -> None:
     spec = GOLDEN["spec"]
     result = transform_panel(spec)
     assert result.get_column("ret") == pytest.approx(
@@ -55,7 +55,7 @@ def test_transform_panel_matches_the_shared_golden() -> None:
         assert result.get_column(name) == values
 
 
-def test_transform_panel_errors_match_the_shared_golden() -> None:
+def test_transform_panel_errors_match_the_shared_fixture() -> None:
     spec = GOLDEN["spec"]
     with pytest.raises(KeyError) as missing:
         transform_panel(spec).get_column("nope")
@@ -66,7 +66,7 @@ def test_transform_panel_errors_match_the_shared_golden() -> None:
 
 
 @pytest.mark.parametrize("type_name", sorted(OPS))
-def test_operation_selectors_match_the_shared_golden(type_name: str) -> None:
+def test_operation_selectors_match_the_shared_fixture(type_name: str) -> None:
     op_type = OPS[type_name]
     golden = GOLDEN["ops"][type_name]
     assert op_type.values() == golden["values"]

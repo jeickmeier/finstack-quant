@@ -1,4 +1,4 @@
-"""Cross-host golden for ``ReturnContributionResult``, a plain object in WASM.
+"""Cross-host fixture for ``ReturnContributionResult``, a plain object in WASM.
 
 ``tests/data/attribution_wasm_parity.json`` holds the Python
 ``attribute_return_contribution`` output for a fixed spec and the result's
@@ -21,7 +21,7 @@ from finstack_quant.attribution import ReturnContributionResult, attribute_retur
 GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "attribution_wasm_parity.json").read_text())
 
 
-def test_return_contribution_matches_the_shared_golden() -> None:
+def test_return_contribution_matches_the_shared_fixture() -> None:
     result = attribute_return_contribution(GOLDEN["spec"])
     # A gains 2, B loses 3 on a total starting value of 400. Check this
     # independently of the exact host wire snapshot (allow binary roundoff).
@@ -35,7 +35,7 @@ def test_return_contribution_matches_the_shared_golden() -> None:
     assert ReturnContributionResult.from_json(result.to_json()).to_json() == result.to_json()
 
 
-def test_return_contribution_properties_match_the_shared_golden() -> None:
+def test_return_contribution_properties_match_the_shared_fixture() -> None:
     properties = sorted(
         name
         for name in dir(ReturnContributionResult)

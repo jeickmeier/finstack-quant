@@ -886,13 +886,13 @@ fn stub_period_thirty360_produces_proportional_accrual() {
     }
 }
 
-/// Golden value test: coupon amounts with known expected values
+/// Coupon amounts with known expected values
 ///
 /// Verifies that:
 /// - Semi-annual 5% coupon on $1M = $25,000 (exactly)
 /// - Day count fraction is applied correctly
 #[test]
-fn coupon_amount_golden_values() {
+fn coupon_amount_fixed_values() {
     let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
 
@@ -927,7 +927,7 @@ fn coupon_amount_golden_values() {
         .collect();
 
     // A regular semi-annual one-year bullet emits exactly two Fixed coupons —
-    // none mislabeled as Stub (otherwise the golden loop below is vacuous).
+    // none mislabeled as Stub (otherwise the comparison loop below is vacuous).
     assert_eq!(
         coupons.len(),
         2,

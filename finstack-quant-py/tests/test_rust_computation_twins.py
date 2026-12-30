@@ -1,4 +1,4 @@
-"""Cross-host goldens for the Rust computations bound in both hosts by slice S21.
+"""Cross-host fixtures for the Rust computations bound in both hosts by slice S21.
 
 The expected values are asserted identically by
 ``finstack-quant-wasm/tests/facade/rust_computation_twins.test.mjs``.

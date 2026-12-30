@@ -599,7 +599,7 @@ run = "uv run --no-project --with lunar_python==1.5.1 python finstack-quant/core
 # order. Each artifact's check lives where its inputs are built: gen-check
 # (schemas, contract types, reference data, fixtures), rust-test (the registry
 # snapshot) and wasm-test (the facade surface).
-description = "Regenerate every checked-in generated file (schemas, fixtures, TypeScript bindings, facade surface, registry snapshot, schema parity golden)"
+description = "Regenerate every checked-in generated file (schemas, fixtures, TypeScript bindings, facade surface, registry snapshot, schema parity fixture)"
 run = [
   "uv run --no-project python finstack-quant/core/build/generate_reference_data.py",
   "uv run --no-project python scripts/codegen/generate_embedded_defaults.py",

@@ -17,7 +17,7 @@ const cases = () => (results ??= readCases());
 
 const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
 
-test('WASM matches the cross-host golden', () => {
+test('WASM matches the cross-host fixture', () => {
   assert.deepEqual(cases().actual, golden);
 });
 

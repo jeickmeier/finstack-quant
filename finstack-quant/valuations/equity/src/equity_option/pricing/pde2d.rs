@@ -642,7 +642,7 @@ mod tests {
     // exposure, quartered at each doubling for second-order convergence.
     const SPX_PREMIUM: f64 = 44_214.359_003_161_546;
 
-    fn golden_case_price(pricer: EquityOptionHestonPdePricer) -> f64 {
+    fn reference_case_price(pricer: EquityOptionHestonPdePricer) -> f64 {
         let as_of = date(2026, 4, 30);
         let curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
@@ -678,8 +678,8 @@ mod tests {
 
     #[test]
     fn heston_pde_production_and_doubled_grids_match_quantlib() {
-        let production = golden_case_price(EquityOptionHestonPdePricer::default());
-        let doubled = golden_case_price(EquityOptionHestonPdePricer {
+        let production = reference_case_price(EquityOptionHestonPdePricer::default());
+        let doubled = reference_case_price(EquityOptionHestonPdePricer {
             space_points_x: 400,
             space_points_v: 160,
             time_steps: 200,
@@ -694,13 +694,13 @@ mod tests {
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn heston_pde_converges_at_second_order_from_production_grid() {
-        let production = golden_case_price(EquityOptionHestonPdePricer::default());
-        let doubled = golden_case_price(EquityOptionHestonPdePricer {
+        let production = reference_case_price(EquityOptionHestonPdePricer::default());
+        let doubled = reference_case_price(EquityOptionHestonPdePricer {
             space_points_x: 400,
             space_points_v: 160,
             time_steps: 200,
         });
-        let quadrupled = golden_case_price(EquityOptionHestonPdePricer {
+        let quadrupled = reference_case_price(EquityOptionHestonPdePricer {
             space_points_x: 800,
             space_points_v: 320,
             time_steps: 400,

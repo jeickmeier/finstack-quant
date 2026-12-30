@@ -30,7 +30,7 @@ from .fixtures import load
 REFERENCES = load("cashflows/cashflows_independent.json")
 SCULPTED = load("cashflows/sculpting_references.json")
 SCULPTING_REQUESTS = json.loads(
-    (Path(__file__).resolve().parents[2] / "finstack-quant-wasm/tests/facade/golden/sculpting_requests.json").read_text(
+    (Path(__file__).resolve().parents[2] / "finstack-quant-wasm/tests/facade/parity/sculpting_requests.json").read_text(
         encoding="utf-8"
     )
 )

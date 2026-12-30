@@ -1665,7 +1665,7 @@ mod ledoit_wolf_tests {
         }
     }
 
-    /// Hand-worked golden example (arithmetic reproduced in the rustdoc).
+    /// Hand-worked example (arithmetic reproduced in the rustdoc).
     ///
     /// T = 4 observations of N = 2 zero-mean factors, row-major:
     /// X = [(1, 1), (−1, −1), (2, −2), (−2, 2)]
@@ -1701,7 +1701,7 @@ mod ledoit_wolf_tests {
     }
 
     #[test]
-    fn ledoit_wolf_preserves_golden_estimate_under_extreme_rescaling() {
+    fn ledoit_wolf_preserves_hand_worked_estimate_under_extreme_rescaling() {
         // Offline decimal rescaling of the hand-worked 17/18 example.
         // Absolute bounds in covariance units retain the same 1e-13
         // allowance in unit-scale coordinates.

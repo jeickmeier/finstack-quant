@@ -1,7 +1,7 @@
 /**
- * Cross-host goldens: Rust-owned tables both hosts compare to one pinned fixture.
+ * Cross-host fixtures: Rust-owned tables both hosts compare to one pinned fixture.
  *
- * The Python twin is `finstack-quant-py/tests/test_pinned_golden_parity.py`:
+ * The Python twin is `finstack-quant-py/tests/test_pinned_parity.py`:
  * it reads the same fixtures through the same table.
  */
 import assert from 'node:assert/strict';

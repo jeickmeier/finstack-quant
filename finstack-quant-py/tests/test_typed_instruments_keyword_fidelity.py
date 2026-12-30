@@ -416,7 +416,7 @@ def test_structured_credit_analytics_function_accepts_keyword_arguments() -> Non
 
 def test_tranche_metrics_from_json_uses_json_keyword() -> None:
     # `TrancheMetrics.from_json` is exercised end to end (typed-vs-JSON
-    # golden) in `test_typed_structured_credit.py`; this confirms its
+    # comparison) in `test_typed_structured_credit.py`; this confirms its
     # classmethod accepts the same `json` keyword as the other result
     # wrappers rather than drifting to a different parameter name.
     payload = json.dumps({

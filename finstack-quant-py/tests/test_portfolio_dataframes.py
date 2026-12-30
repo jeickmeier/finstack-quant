@@ -7,7 +7,7 @@ collection.
 
 Fixtures are JSON payloads patched inline, or objects built through public
 constructors and pipeline functions, so the tests stay self-contained and do
-not depend on notebook fixtures or on-disk golden data.
+not depend on notebook fixtures or saved data.
 """
 
 from __future__ import annotations

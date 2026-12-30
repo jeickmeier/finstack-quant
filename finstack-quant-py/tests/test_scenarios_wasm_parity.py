@@ -1,4 +1,4 @@
-"""Cross-host goldens for the scenarios members that WASM binds as free functions.
+"""Cross-host fixtures for the scenarios members that WASM binds as free functions.
 
 ``tests/data/scenarios_wasm_parity.json`` holds the Python outputs for a fixed
 set of inputs. This module pins Python to that file and
@@ -75,7 +75,7 @@ def wire(value: Any) -> Any:
 
 
 @pytest.mark.parametrize("case", GOLDEN["constructors"], ids=lambda case: case["py"])
-def test_operation_constructors_match_the_shared_golden(case: dict[str, Any]) -> None:
+def test_operation_constructors_match_the_shared_fixture(case: dict[str, Any]) -> None:
     factory = parallel_bp_many if case["py"] == "parallel_bp_many" else getattr(OperationSpec, case["py"])
     built = factory(*python_args(case["py"], case["args"]), **python_kwargs(case.get("kwargs", {})))
     assert wire(built) == case["expected"]
@@ -85,14 +85,14 @@ def test_operation_constructors_match_the_shared_golden(case: dict[str, Any]) ->
         assert built.validate() is None
 
 
-def test_every_operation_constructor_has_a_golden_case() -> None:
+def test_every_operation_constructor_has_a_shared_case() -> None:
     predicates = {"from_json", "to_json", "validate", "requires_instruments", "mutates_instruments"}
     constructors = {name for name in dir(OperationSpec) if not name.startswith("_")} - predicates - {"kind"}
     assert constructors == {case["py"] for case in GOLDEN["constructors"]} - {"parallel_bp_many"}
 
 
 @pytest.mark.parametrize("case", GOLDEN["invalid_operations"], ids=lambda case: case["operation"]["kind"])
-def test_operation_validate_errors_match_the_shared_golden(case: dict[str, Any]) -> None:
+def test_operation_validate_errors_match_the_shared_fixture(case: dict[str, Any]) -> None:
     operation = OperationSpec.from_json(json.dumps(case["operation"]))
     with pytest.raises(ValueError, match=exact(case["error"]["message"])):
         operation.validate()
@@ -114,13 +114,13 @@ def test_enum_classmethods_match_the_shared_wire_values() -> None:
 
 
 @pytest.mark.parametrize("case", GOLDEN["invalid_bindings"], ids=lambda case: case["binding"]["tenor"])
-def test_rate_binding_validate_errors_match_the_shared_golden(case: dict[str, Any]) -> None:
+def test_rate_binding_validate_errors_match_the_shared_fixture(case: dict[str, Any]) -> None:
     binding = RateBindingSpec.from_json(json.dumps(case["binding"]))
     with pytest.raises(ValueError, match=exact(case["error"]["message"])):
         binding.validate()
 
 
-def test_scenario_spec_predicates_match_the_shared_golden() -> None:
+def test_scenario_spec_predicates_match_the_shared_fixture() -> None:
     golden = GOLDEN["scenario_spec"]
     for case in golden["cases"]:
         spec = ScenarioSpec.from_json(json.dumps(case["spec"]))
@@ -128,7 +128,7 @@ def test_scenario_spec_predicates_match_the_shared_golden() -> None:
         assert spec.mutates_instruments() is case["mutates_instruments"]
 
 
-def test_horizon_explain_and_factor_contribution_match_the_shared_golden() -> None:
+def test_horizon_explain_and_factor_contribution_match_the_shared_fixture() -> None:
     golden = GOLDEN["horizon"]
     result = compute_horizon_return(
         golden["instrument"],

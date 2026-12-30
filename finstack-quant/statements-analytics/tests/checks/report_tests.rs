@@ -1,5 +1,4 @@
-//! Tests for the surrounding crate component and its documented behavior.
-//!
+//! The combined three-statement and credit report against its saved JSON.
 #![allow(clippy::unwrap_used)]
 
 use finstack_quant_core::dates::PeriodId;
@@ -32,7 +31,7 @@ fn policy() -> ThreeStatementPolicy {
 /// suites.
 fn build_and_check_model() -> finstack_quant_statements::checks::CheckReport {
     let model = {
-        let mut model_builder = ModelBuilder::new("golden_3stmt");
+        let mut model_builder = ModelBuilder::new("three_statement");
         model_builder.periods("2025Q1..Q4", None).unwrap();
         model_builder
             // Balance sheet — Q4 equity is 455, not 460 → intentional imbalance
@@ -146,12 +145,12 @@ fn build_and_check_model() -> finstack_quant_statements::checks::CheckReport {
 }
 
 #[test]
-fn golden_three_statement_report() {
+fn three_statement_report_matches_saved_json() {
     let report = build_and_check_model();
     let actual_json = serde_json::to_string_pretty(&report).unwrap();
     // Opening retained earnings of 180 plus 20,20,20,15 gives 255.
     // Only Q4 fails articulation (1150 assets vs 690 liabilities and 455 equity).
-    let expected = include_str!("golden/three_statement_report.json");
+    let expected = include_str!("data/three_statement_report.json");
     assert_eq!(actual_json, expected.trim_end());
 }
 

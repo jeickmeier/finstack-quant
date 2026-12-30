@@ -1,4 +1,4 @@
-"""Core handle members bound in both hosts: the Python side of the S20 goldens.
+"""Core handle members bound in both hosts: the Python side of the S20 fixtures.
 
 The WASM facade test ``finstack-quant-wasm/tests/facade/core_members.test.mjs``
 asserts the same values for the JavaScript twins. The variance anchors use offline NumPy log returns, sample variances and

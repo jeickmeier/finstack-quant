@@ -1389,14 +1389,14 @@ fn tier1_credit_rate_conversions_and_constants() {
             "roundtrip failed for {annual}"
         );
     }
-    // Golden PSA CPR checks: 100% PSA at month 15 = 3%, month 30 = 6%, month 60 = 6%.
+    // Published PSA CPR checks: 100% PSA at month 15 = 3%, month 30 = 6%, month 60 = 6%.
     assert!((psa_cpr(1.0, 15).expect("psa 15") - 0.03).abs() < 1e-15);
     assert!((psa_cpr(1.0, 30).expect("psa 30") - 0.06).abs() < 1e-15);
     assert!((psa_cpr(1.0, 60).expect("psa 60") - 0.06).abs() < 1e-15);
     // High speed caps at 1.0.
     assert_eq!(psa_cpr(20.0, 30).expect("psa cap"), 1.0);
 
-    // Golden Fabozzi ABS formula: speed / (1 - speed * (m - 1)).
+    // Fabozzi ABS formula: speed / (1 - speed * (m - 1)).
     let smm_1 = abs_to_smm(0.015, 1).expect("abs m1");
     let smm_10 = abs_to_smm(0.015, 10).expect("abs m10");
     assert!((smm_1 - 0.015).abs() < 1e-15);

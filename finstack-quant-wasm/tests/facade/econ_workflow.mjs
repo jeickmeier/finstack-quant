@@ -267,7 +267,7 @@ export const workflowCases = {
 
   'frequency exhibits preserve phase gaps and separate gain from spectral density'(econ) {
     // First differences suppress constants and double a Nyquist input.
-    // Golden frequency controls use 2e-12 for complex trigonometric rounding.
+    // Frequency controls use 2e-12 for complex trigonometric rounding.
     const base = {
       title: 'Response',
       source: 'Linear filters',

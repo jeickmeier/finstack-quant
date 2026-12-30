@@ -732,7 +732,7 @@ fn test_sabr_accepts_boundary_values() {
 
 #[test]
 fn test_normal_inverse_cdf_precision() {
-    // These golden values are from high-precision statistical tables.
+    // These values are from high-precision statistical tables.
 
     // Standard values
     assert!(

@@ -6,7 +6,7 @@
  * `finstack-quant-py/tests/data/attribution_wasm_parity.json`, which holds the
  * Python output for the same spec and is asserted by
  * `finstack-quant-py/tests/test_attribution_wasm_parity.py`, so the case is a
- * cross-host golden: both hosts call the same Rust entry point.
+ * cross-host fixture: both hosts call the same Rust entry point.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
