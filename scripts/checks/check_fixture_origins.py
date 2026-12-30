@@ -30,11 +30,16 @@ live under ``goldens/data/`` and nothing else does (ADR 0051). Only code under
 ``goldens/`` names that directory. ``SOBOL_TABLES`` is the one exception, and an
 entry there that no longer applies is an error.
 
+Criterion benches build their input in code. A ``benches/`` directory holds only
+``.rs`` and ``.md`` files, and no bench source reads a file. ``UNCONVERTED_BENCHES``
+lists the directories that still break this, and an entry that no longer applies is
+an error.
+
 The check fails when ``[unverified]`` or ``[generator]`` appears, an unknown
 section or table key is present, a listed path is non-canonical or missing, a
 file is listed twice, a script is missing or fails its AST checks, an
 external-source file breaks the location rule, code outside ``goldens/`` names
-``goldens/data``, or any file with a data suffix exists anywhere inside a covered
+``goldens/data``, a converted bench holds or reads a data file, or any file with a data suffix exists anywhere inside a covered
 directory (recursively) without being listed.
 
 The ``fixture-origins`` pre-commit hook runs it.
@@ -77,6 +82,27 @@ READER_EXEMPT = frozenset({
 SOBOL_TABLES = frozenset({
     "finstack-quant/core/tests/data/sobol_directions.csv",
     "finstack-quant/core/tests/data/sobol_joe_kuo_d2_40.txt",
+})
+
+BENCH_ROOT = "finstack-quant"
+BENCH_SUFFIXES = frozenset({".md", ".rs"})
+BENCH_READ_RE = re.compile(r"\b(include_str!|include_bytes!|fs::read\w*|File::open|read_to_string)")
+# Bench directories that still hold or read data files. This list only shrinks.
+UNCONVERTED_BENCHES = frozenset({
+    "finstack-quant/analytics/benches",
+    "finstack-quant/calibration/benches",
+    "finstack-quant/cashflows/benches",
+    "finstack-quant/core/benches",
+    "finstack-quant/curve_fit/benches",
+    "finstack-quant/econ/benches",
+    "finstack-quant/factor/benches",
+    "finstack-quant/features/benches",
+    "finstack-quant/models/benches",
+    "finstack-quant/portfolio/benches",
+    "finstack-quant/valuations/benches",
+    "finstack-quant/valuations/equity/benches",
+    "finstack-quant/valuations/exotics/benches",
+    "finstack-quant/valuations/fx/benches",
 })
 
 
@@ -323,6 +349,40 @@ def reader_findings(root: Path) -> list[str]:
     return sorted(found)
 
 
+def bench_findings(root: Path, *, unconverted: frozenset[str] = UNCONVERTED_BENCHES) -> list[str]:
+    """Return one message per data file or file read in a converted bench directory, sorted.
+
+    Args:
+        root: Repository root.
+        unconverted: Bench directories that may still break the rule.
+
+    Returns:
+        Messages for each defect and for listed directories that have none left.
+    """
+    found: list[str] = []
+    defective: set[str] = set()
+    for current, dirs, files in os.walk(root / BENCH_ROOT):
+        dirs[:] = [name for name in dirs if name not in SKIP_CODE_DIR_NAMES]
+        parts = Path(current).relative_to(root).parts
+        if "benches" not in parts:
+            continue
+        directory = "/".join(parts[: parts.index("benches") + 1])
+        for name in files:
+            path = Path(current) / name
+            relative = path.relative_to(root).as_posix()
+            if path.suffix not in BENCH_SUFFIXES:
+                message = f"{relative}: a bench directory holds only .rs and .md files"
+            elif path.suffix == ".rs" and (read := BENCH_READ_RE.search(path.read_text(encoding="utf-8"))):
+                message = f"{relative}: a bench builds its input in code, but this one uses `{read[1]}`"
+            else:
+                continue
+            defective.add(directory)
+            if directory not in unconverted:
+                found.append(message)
+    found.extend(f"{path}: bench is converted; remove it from UNCONVERTED_BENCHES" for path in unconverted - defective)
+    return sorted(found)
+
+
 def main() -> int:
     """Check the repository's ledger and print each defect."""
     ledger = tomllib.loads((REPO_ROOT / LEDGER).read_text(encoding="utf-8"))
@@ -331,6 +391,7 @@ def main() -> int:
         *findings(REPO_ROOT, pairs, external_scripts=external_scripts),
         *location_findings(pairs),
         *reader_findings(REPO_ROOT),
+        *bench_findings(REPO_ROOT),
     ]
     for line in found:
         print(line)

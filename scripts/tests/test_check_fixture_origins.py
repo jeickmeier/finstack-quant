@@ -185,6 +185,36 @@ def test_only_the_harness_reads_golden_data(tmp_path: Path, source: str) -> None
     ]
 
 
+@pytest.mark.parametrize(
+    ("name", "content", "message"),
+    [
+        ("data/curve.json", "{}", "a bench directory holds only .rs and .md files"),
+        ("support/seed.hex", "ff", "a bench directory holds only .rs and .md files"),
+        ("support/SHA256SUMS", "ff", "a bench directory holds only .rs and .md files"),
+        (
+            "price.rs",
+            'include_str!("../tests/data/a.json")',
+            "a bench builds its input in code, but this one uses `include_str!`",
+        ),
+        ("price.rs", "std::fs::read(path)", "a bench builds its input in code, but this one uses `fs::read`"),
+    ],
+)
+def test_a_converted_bench_has_no_data_file(tmp_path: Path, name: str, content: str, message: str) -> None:
+    """A bench directory is clean, or listed as unconverted, and leaves the list once clean."""
+    bench = "finstack-quant/valuations/credit/benches"
+    _write(tmp_path, f"{bench}/README.md", 'Notes on include_str!("a.json")')
+    _write(tmp_path, f"{bench}/evidence.rs", "std::fs::write(path, report)")
+    _write(tmp_path, "finstack-quant/core/tests/data/market.json")
+    listed = frozenset({bench})
+    assert _MODULE.bench_findings(tmp_path, unconverted=frozenset()) == []
+    assert _MODULE.bench_findings(tmp_path, unconverted=listed) == [
+        f"{bench}: bench is converted; remove it from UNCONVERTED_BENCHES"
+    ]
+    _write(tmp_path, f"{bench}/{name}", content)
+    assert _MODULE.bench_findings(tmp_path, unconverted=frozenset()) == [f"{bench}/{name}: {message}"]
+    assert _MODULE.bench_findings(tmp_path, unconverted=listed) == []
+
+
 def test_the_repository_ledger_is_consistent() -> None:
     """The checked-in ledger passes against the checked-in tree."""
     assert _MODULE.main() == 0

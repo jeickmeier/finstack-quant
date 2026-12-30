@@ -613,7 +613,8 @@ Source: [test discipline](../../INVARIANTS.md#6-test-discipline).
 | T05 | Golden metadata identifies provenance, methodology/version, valuation date, conventions, inputs, tolerances with rationale and expected units for each case. Explain genuinely inapplicable fields; method, inputs, units and tolerance rationale remain required. | [0048]; [0014] governs independence | Accepted |
 | T06 | Cases may inherit fixture, test-header or golden-suite README metadata, with explicit case overrides and traceable applicability. | [0048] | Accepted |
 | T07 | Rust, Python and WASM may share goldens; shared runs, location and metadata completeness do not establish independent reference sources or correctness. | [0048] | Accepted |
-| T08 | External-source goldens, their data and their generators live in `goldens/` and use public API only. Unit tests and regression pins stay in their crates and are not called goldens. | [0051] | Accepted; the move is in progress |
+| T08 | External-source goldens, their data and their generators live in `goldens/` and use public API only. Unit tests and regression pins stay in their crates and are not called goldens. | [0051] | Accepted |
+| T09 | Benches measure speed or memory on deterministic input built in code. They assert no results and read no data file. | [0051] | Accepted; the conversion is in progress |
 
 ## 7. Public API, bindings, and deprecation
 
