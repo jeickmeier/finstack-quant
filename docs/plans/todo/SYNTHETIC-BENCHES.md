@@ -126,6 +126,14 @@ Settled with the maintainer on 2026-12-29, as part of the goldens plan:
    goldens, or deleted if they cannot be reproduced.
 2. Memory measurement uses `dhat` in dedicated bench targets.
 
+Settled on 2026-12-30, after slice 2:
+
+3. The nearest-correlation golden holds the engine's documented eigenvalue floor
+   of 1e-8, not the exact nearest matrix.
+4. The pivoted factor product stays at a 1e-13 bound, without an exact pin.
+5. A query bench runs on several curve sizes, like any other bench, and its
+   queries cover the whole curve.
+
 ## Audit of checked controls
 
 Slice 1 result, taken on 2026-12-30 at `0b383b31a6`. Line numbers refer to that
