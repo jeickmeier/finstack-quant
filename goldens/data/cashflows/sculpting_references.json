@@ -95,5 +95,5 @@
       "capitalized_interest": 0.0
     }
   ],
-  "source": "Offline Decimal (52 digits), USD. Value contractual debt service backward from a zero closing balance. Quarterly ACT/360 over 90, 91, 92, 92 days at 6% plus 35 bp or 90 and 1 day at 6% plus 25 bp. For capitalization use annual 30/360 at 7% with no fees. Apply coverage of 1.25 or 1.30 and capitalize any excess coupon. USD 1e-9 and 1e-12 on the small annual case cover binary64 sizing and decimal posting."
+  "source": "Decimal (52 digits) from goldens/generators/academic/sculpting_reference.py, USD. Value contractual debt service backward from a zero closing balance. Quarterly ACT/360 over 90, 91, 92, 92 days at 6% plus 35 bp or 90 and 1 day at 6% plus 25 bp. For capitalization use annual 30/360 at 7% with no fees. Apply coverage of 1.25 or 1.30 and capitalize any excess coupon. USD 1e-9 and 1e-12 on the small annual case cover binary64 sizing and decimal posting."
 }

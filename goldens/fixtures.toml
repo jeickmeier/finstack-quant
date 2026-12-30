@@ -6,6 +6,12 @@
 # An external generator calls an independent library. A snapshot of this
 # repository's own schemas or registries is a `regression_pin`.
 
+[cited_formula.cashflows_independent]
+script = "goldens/generators/academic/cashflows_reference.py"
+files = [
+    "goldens/data/cashflows/cashflows_independent.json",
+]
+
 [cited_formula.cms_floorlet]
 script = "goldens/generators/academic/cms_floorlet_reference.py"
 files = [
@@ -84,10 +90,22 @@ files = [
     "goldens/data/core/schedule_formula.json",
 ]
 
+[cited_formula.sculpting]
+script = "goldens/generators/academic/sculpting_reference.py"
+files = [
+    "goldens/data/cashflows/sculpting_references.json",
+]
+
 [cited_formula.sifma_settlement_reference]
 script = "goldens/generators/academic/sifma_settlement_reference.py"
 files = [
     "goldens/data/core/sifma_settlement_search.json",
+]
+
+[external_generator.cashflows_step_bond]
+script = "goldens/data/cashflows/generate_step_bond.py"
+files = [
+    "goldens/data/cashflows/step_bond.json",
 ]
 
 [external_generator.core_business_day_quantlib]
@@ -816,9 +834,7 @@ files = [
     "finstack-quant-py/tests/fixtures/pnl_bucket_shares.json",
     "finstack-quant-py/tests/fixtures/risk_budget_from_decomposition.json",
     "finstack-quant-py/tests/fixtures/term_loan_cross_host.json",
-    "finstack-quant-wasm/tests/facade/golden/cashflows_independent.json",
     "finstack-quant-wasm/tests/facade/golden/portfolio_losses.json",
-    "finstack-quant-wasm/tests/facade/golden/sculpting_references.json",
     "finstack-quant-wasm/tests/facade/schema_parity.golden.json",
     "finstack-quant/analytics/tests/data/accessor_returns.json",
     "finstack-quant/analytics/tests/data/derived_v2.json",
@@ -874,7 +890,6 @@ files = [
     "finstack-quant/cashflows/tests/e2e_invariants/fixtures/pool.csv",
     "finstack-quant/cashflows/tests/e2e_invariants/fixtures/pool_dates.in",
     "finstack-quant/cashflows/tests/e2e_invariants/fixtures/quarterly_service.in",
-    "finstack-quant/cashflows/tests/e2e_invariants/fixtures/step_bond.in",
     "finstack-quant/cashflows/tests/performance/support/accrual_reference.json",
     "finstack-quant/core/benches/data/binomial.json",
     "finstack-quant/core/benches/data/calendar_2025.json",

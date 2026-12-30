@@ -144,6 +144,8 @@ fixture's inputs change; no gate calls them.
 | `generators/academic/cms_floorlet_reference.py` | ATM CMS-10Y floorlet (`usd_10y_cms_floorlet_atm_hagan_ref.json`) | Cited Hagan (2003) static replication + QuantLib `NumericHaganPricer` cross-check |
 | `generators/academic/realized_variance_reference.py` | `goldens/data/core/realized_variance.json` | Cited Parkinson (1980), Garman-Klass (1980), Rogers-Satchell (1991), Yang-Zhang (2000) |
 | `generators/academic/sabr_smile_reference.py` | `goldens/data/models/sabr/*.json` | Cited Hagan et al. (2002) & Obloj (2008) SABR closed form |
+| `generators/academic/cashflows_reference.py` | `goldens/data/cashflows/cashflows_independent.json` | Decimal cash ledger; PSA, SDA and ABS conventions (Bond Market Association 1999) |
+| `generators/academic/sculpting_reference.py` | `goldens/data/cashflows/sculpting_references.json` | Decimal debt service sized to a cover ratio (Yescombe 2014) |
 | `generators/academic/tranche_loss_reference.py` | `goldens/data/valuations/production_tranche_loss_reference.json` and, with `--distribution`, `pool_loss_distribution.json` | SciPy `binom` + `quad` and `quad_vec` (Vasicek 1987; Hull & White 2004) |
 
 ### Tranche numerical references

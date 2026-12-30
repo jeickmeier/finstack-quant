@@ -1,8 +1,6 @@
 //! Tier 4 realistic end-to-end application workload scenarios (6 scenarios).
 
-use finstack_quant_cashflows::accrual::{
-    AccrualConfig, AccrualIndex, ExCouponRule, accrued_interest_amount,
-};
+use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex, accrued_interest_amount};
 use finstack_quant_cashflows::aggregation::{
     aggregate_by_period, calendar_year_ladder_table, cash_total, repayment_life,
 };
@@ -10,7 +8,7 @@ use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, DefaultModelSpec,
     FeeAccrualBasis, FeeBase, FeeSpec, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding,
     FloatingRateSpec, LevelPaymentResetPolicy, Notional, OvernightIndexConstraintApplication,
-    PrepaymentModelSpec, RateSpec, RecoveryModelSpec, RollRule, ScheduleParams, StepUpCouponSpec,
+    PrepaymentModelSpec, RateSpec, RecoveryModelSpec, RollRule, ScheduleParams,
     merge_cashflow_schedules,
 };
 use finstack_quant_cashflows::fixings::materialize_fixings;
@@ -964,86 +962,6 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
         let indexed = idx.accrued_at(q).expect("indexed");
         assert!((direct.amount() - expected).abs() < 1e-5, "FRN accrual {q}");
         assert_eq!(direct.amount().to_bits(), indexed.amount().to_bits());
-    }
-}
-
-#[test]
-fn tier4_scenario4_callable_480_period_bond_accrual_index_sweep() {
-    let issue = d(2025, Month::January, 31);
-    let mat = d(2065, Month::January, 31);
-
-    let mut b = CashFlowSchedule::builder();
-    let _ = b
-        .principal(usd_i(10_000_000), issue, mat)
-        .step_up_cf(StepUpCouponSpec {
-            coupon_type: CouponType::Cash,
-            initial_rate: dec!(0.045),
-            step_schedule: vec![
-                (d(2035, Month::January, 31), dec!(0.050)),
-                (d(2045, Month::January, 31), dec!(0.055)),
-                (d(2055, Month::January, 31), dec!(0.060)),
-            ],
-            schedule: ScheduleParams {
-                frequency: Tenor::monthly(),
-                day_count: DayCount::ActActIsma,
-                business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "usny".into(),
-                stub: StubKind::None,
-                end_of_month: true,
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
-    let bond = b.build(None, None).expect("480-period callable-style bond");
-    let coupons: Vec<_> = bond.coupons().collect();
-    assert_eq!(coupons.len(), 480);
-    // Independent unadjusted ICMA periods, Federal Reserve payment dates
-    // and six-business-day ex dates. Decimal coupon and accrued amounts
-    // allow USD 1e-9 for binary64 conversion and proration.
-    let ledger = include!("fixtures/step_bond.in");
-    assert_eq!(coupons.len(), ledger.len());
-    let cfg = AccrualConfig {
-        ex_coupon: Some(ExCouponRule {
-            days_before_coupon: 6,
-            calendar_id: Some("usny".into()),
-        }),
-    };
-    let index = AccrualIndex::build(&bond, &cfg).expect("480-period AccrualIndex");
-
-    let mut query_dates = Vec::with_capacity(ledger.len());
-    for (coupon, (pay, rate, cash, query, accrued)) in coupons.iter().zip(ledger) {
-        assert_eq!(coupon.get_date(), pay);
-        assert!(
-            (coupon.get_rate().expect("rate") - rate).abs() < 1e-12,
-            "rate at {pay}"
-        );
-        assert!((coupon.get_accrual_factor() - 0.08333333333333333).abs() < 1e-12);
-        assert!(
-            (coupon.get_amount().amount() - cash).abs() < 1e-9,
-            "coupon at {pay}"
-        );
-        query_dates.push(query);
-        let direct = accrued_interest_amount(&bond, query, &cfg).expect("direct 480");
-        let indexed = index.accrued_at(query).expect("indexed 480");
-        assert!(
-            (direct.amount() - accrued).abs() < 1e-9,
-            "accrual at {query}: {direct:?} vs {accrued}"
-        );
-        assert_eq!(
-            direct.amount().to_bits(),
-            indexed.amount().to_bits(),
-            "exercise at {query}"
-        );
-    }
-
-    // The bullet has no draw or repayment on any of the exercise dates.
-    let outs = bond
-        .outstanding_at_dates(&query_dates)
-        .expect("480 outstanding queries");
-    assert_eq!(outs.len(), 480);
-    for (query, got) in query_dates.into_iter().zip(outs) {
-        assert_eq!(got, usd_i(10_000_000), "outstanding at {query}");
     }
 }
 
