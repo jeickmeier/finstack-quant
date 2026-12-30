@@ -1,5 +1,5 @@
 {
-  "source": "Offline monthly six-issuer synthetic spreads from April 2022 to March 2024, two credit buckets by rating. Unit beta and equal weights. NumPy sample variances on monthly basis point changes annualized at 12, diagonal covariance. Canonical quarterly forecast from supplied annual marginal variances and identity correlation.",
+  "source": "goldens/data/models/generate_credit_factor.py. Monthly six-issuer synthetic spreads from April 2022 to March 2024, two credit buckets by rating. Unit beta and equal weights. NumPy sample variances on monthly basis point changes annualized at 12, diagonal covariance. Canonical quarterly forecast from supplied annual marginal variances and identity correlation.",
   "inputs": {
     "history_panel": {
       "dates": [
@@ -356,7 +356,7 @@
     0.0,
     0.0,
     0.0,
-    0.001923973376700311,
+    0.0019239733767003114,
     0.0,
     0.0,
     0.0,
@@ -366,7 +366,7 @@
     0.0,
     0.0,
     0.0,
-    0.00306133891841755,
+    0.003061338918417549,
     0.0,
     0.0,
     0.0,
@@ -376,7 +376,7 @@
     0.0,
     0.0,
     0.0,
-    0.003496241659244464,
+    0.0034962416592444643,
     0.0,
     0.0,
     0.0,
@@ -406,7 +406,7 @@
     0.0,
     0.0,
     0.0,
-    0.0036826839482685557,
+    0.0036826839482685544,
     0.0,
     0.0,
     0.0,
@@ -416,6 +416,6 @@
     0.0,
     0.0,
     0.0,
-    0.0002788759499388893
+    0.0002788759499388885
   ]
 }

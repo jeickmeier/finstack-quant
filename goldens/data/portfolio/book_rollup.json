@@ -1,5 +1,5 @@
 {
-  "source": "Independent 50-digit Decimal calculation for ACT/360 deposits held from inception. The maturity cashflows are discounted over 181 ACT/365F days at the stated continuous rates. USD totals include child books.",
+  "source": "50-digit Decimal calculation from goldens/generators/academic/deposit_book_reference.py for ACT/360 deposits held from inception. The maturity cashflows are discounted over 181 ACT/365F days at the stated continuous rates. USD totals include child books.",
   "portfolio": {
     "id": "BOOKS",
     "as_of": "2025-01-15",
@@ -84,11 +84,11 @@
     "sofr": 0.05,
     "positions": {
       "POS-0": 1000075.9402703037,
-      "POS-1": 1990257.8711573558
+      "POS-1": 1990257.8711573556
     },
     "books": {
-      "ROOT": 2990333.81142766,
-      "CHILD": 1990257.8711573558
+      "ROOT": 2990333.8114276594,
+      "CHILD": 1990257.8711573556
     }
   },
   "shifted": {
@@ -96,11 +96,11 @@
     "sofr": 0.05,
     "positions": {
       "POS-0": 997599.3714608249,
-      "POS-1": 1990257.8711573558
+      "POS-1": 1990257.8711573556
     },
     "books": {
       "ROOT": 2987857.2426181803,
-      "CHILD": 1990257.8711573558
+      "CHILD": 1990257.8711573556
     }
   }
 }
