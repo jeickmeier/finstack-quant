@@ -12,7 +12,7 @@
     "last_reviewed_by": "claude",
     "last_reviewed_on": "2026-07-11",
     "review_interval_months": 12,
-    "regen_command": "Independently reconstruct the quoted markets and the swap cashflows as documented in source_detail. Verify with uv run pytest finstack-quant-py/tests/golden/test_pricing.py -k usd_5y_term_irs_self_test.",
+    "regen_command": "Independently reconstruct the quoted markets and the swap cashflows as documented in source_detail. Verify with mise run rust-test-filter -- finstack-quant-valuations usd_5y_term_irs_self_test --integration valuations.",
     "screenshots": []
   },
   "kind": "pricing",

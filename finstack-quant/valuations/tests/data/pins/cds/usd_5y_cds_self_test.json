@@ -12,7 +12,7 @@
     "last_reviewed_by": "codex",
     "last_reviewed_on": "2026-12-16",
     "review_interval_months": 12,
-    "regen_command": "uv run pytest finstack-quant-py/tests/golden/test_pricing.py -v -k usd_5y_cds_self_test",
+    "regen_command": "mise run rust-test-filter -- finstack-quant-valuations usd_5y_cds_self_test --integration valuations",
     "screenshots": []
   },
   "kind": "pricing",

@@ -12,7 +12,7 @@
     "last_reviewed_by": "claude",
     "last_reviewed_on": "2026-12-18",
     "review_interval_months": 12,
-    "regen_command": "uv run pytest finstack-quant-py/tests/golden/test_pricing.py -v -k aapl_equity_svi_self_test",
+    "regen_command": "mise run rust-test-filter -- finstack-quant-valuations aapl_equity_svi_self_test --integration valuations",
     "screenshots": []
   },
   "kind": "pricing",
