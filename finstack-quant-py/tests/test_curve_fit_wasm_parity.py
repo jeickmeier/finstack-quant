@@ -1,10 +1,8 @@
-"""Check the curve-fit binding against independent controls and a transport snapshot.
+"""Check the curve-fit binding against a transport snapshot.
 
-The SciPy worksheet documented in curve_fit_controls.json supplies numerical
-controls for the fixed, support, shared-sector and constrained Huber fits.
-The separate curve_fit_wasm_parity.json records the full Python wire contract
-for comparison with the WASM facade, including errors and unavailable results.
-Both hosts consume the same fixed training and query data.
+curve_fit_wasm_parity.json records the full Python wire contract for comparison
+with the WASM facade, including errors and unavailable results. Both hosts
+consume the same fixed training and query data.
 """
 
 from __future__ import annotations
@@ -19,7 +17,6 @@ import pytest
 from finstack_quant.curve_fit import CurveQuery, Diagnostics, FittedModel, ModelSpec, PublishedCurve, fit
 
 GOLDEN_PATH = Path(__file__).parent / "data" / "curve_fit_wasm_parity.json"
-CONTROLS = json.loads(GOLDEN_PATH.with_name("curve_fit_controls.json").read_text())
 SECTORS = ["FIN", "TECH", "UTIL"]
 EXCEPTIONS: dict[str, type[Exception]] = {"KeyError": KeyError, "ValueError": ValueError}
 
@@ -65,36 +62,6 @@ def published(golden: dict[str, Any], model: FittedModel) -> PublishedCurve:
     return model.publish(golden["as_of"])
 
 
-@pytest.mark.parametrize(
-    ("style", "spec"),
-    [("separate", "spec"), ("support", "support_spec"), ("joint", "joint_spec"), ("constrained", "constrained_spec")],
-)
-def test_huber_estimates(golden: dict[str, Any], style: str, spec: str) -> None:
-    """Compare to a direct SciPy minimization, independent of the host snapshot."""
-    control = CONTROLS[style]
-    fitted = fit(ModelSpec(golden[spec]), frame(golden["data"]))
-    published = fitted.publish(golden["as_of"])
-    diagnostics = fitted.get_diagnostics()
-    cohorts = diagnostics.cohorts
-    assert [c["weight_sum"] for c in cohorts] == [78.0, 54.0, 3.0, 0.0]
-    assert [c["effective_sample_size"] for c in cohorts] == pytest.approx(
-        [37.90654205607476, 33.51724137931034, 3.0, 0.0], abs=1e-12, rel=0
-    )
-    assert [c["scale"] for c in cohorts[:2]] == pytest.approx(control["scales"], abs=1e-10, rel=0)
-    assert [c["threshold"] for c in cohorts[:2]] == pytest.approx(control["thresholds"], abs=1e-10, rel=0)
-    assert [c["degrees_of_freedom"] for c in cohorts[:2]] == pytest.approx(control["df"], rel=0, abs=1e-7)
-    if control["shared_df"] is None:
-        assert diagnostics.shared_degrees_of_freedom is None
-    else:
-        assert diagnostics.shared_degrees_of_freedom == pytest.approx(control["shared_df"], rel=0, abs=1e-7)
-    assert fitted.predict(frame(golden["probe"])) == pytest.approx(control["predictions"], abs=1e-5, rel=0)
-    for cohort, nodes, effects in zip(published.cohorts[:2], control["nodes"], control["effects"], strict=True):
-        curve = cohort["curve"]
-        assert curve is not None
-        assert [n["value"] for n in curve["nodes"]] == pytest.approx(nodes, abs=1e-5, rel=0)
-        assert [e["value"] for e in curve["effects"]] == pytest.approx(effects, abs=1e-5, rel=0)
-
-
 def test_all_cohort_outcomes(model: FittedModel, published: PublishedCurve) -> None:
     outcomes = [cohort["outcome"] for cohort in model.get_diagnostics().cohorts]
     assert outcomes == [
@@ -131,19 +98,16 @@ def test_predictions_match_the_shared_golden(golden: dict[str, Any], model: Fitt
 def test_queries_match_the_shared_golden(golden: dict[str, Any], published: PublishedCurve) -> None:
     cases = golden["expected"]["queries"]
     assert len(cases) == 110
-    controls = CONTROLS["separate"]["queries"]
-    for case, expected in zip(cases, controls, strict=True):
+    for case in cases:
         query = case["query"]
         assert_matches(published.value(query), case["value"], golden["tolerance"]["relative"], str(query))
         typed = CurveQuery(query["cohort"], query["x"], query["levels"])
         assert published.value(typed) == published.value(query)
-        assert published.value(typed) == pytest.approx(expected, abs=1e-5, rel=0)
 
 
 def test_the_stored_curve_loads_and_serves_its_queries(golden: dict[str, Any]) -> None:
     stored = PublishedCurve.from_json(json.dumps(golden["expected"]["published"]))
-    for case, estimate in zip(golden["expected"]["queries"], CONTROLS["separate"]["queries"], strict=True):
-        assert stored.value(case["query"]) == pytest.approx(estimate, abs=1e-5, rel=0)
+    for case in golden["expected"]["queries"]:
         assert_matches(stored.value(case["query"]), case["value"], golden["tolerance"]["relative"], str(case["query"]))
 
 
@@ -226,13 +190,8 @@ def test_the_constrained_fit_matches_the_shared_golden(golden: dict[str, Any]) -
     # What the golden's constrained fit holds: the ladder's two steps, the
     # second skipped; a curve that may not fall, read at neighbouring points;
     # and a gap inside the shared term.
-    control = CONTROLS["constrained"]
     order, skipped, rises, premium = diagnostics.constraints
     assert [len(c["rows"]) for c in diagnostics.constraints] == [30, 0, 27, 1]
-    assert [row["high_x"] for row in order["rows"] if row["binding"]] == pytest.approx(
-        control["active"], rel=0, abs=1e-12
-    )
-    assert premium["rows"][0]["multiplier"] == pytest.approx(control["premium_mu"], rel=0, abs=1e-5)
     assert [summary["comparison"]["name"] for summary in (order, skipped, rises, premium)] == [
         "rating_order",
         "rating_order",
@@ -251,7 +210,7 @@ def test_the_constrained_fit_matches_the_shared_golden(golden: dict[str, Any]) -
     assert [row["binding"] for row in premium["rows"]] == [True]
     cohorts = diagnostics.cohorts
     assert [cohort["binding_rows"] for cohort in cohorts] == [6, 6, None, None]
-    assert predictions != pytest.approx(CONTROLS["joint"]["predictions"], abs=1e-5, rel=0)
+    assert predictions != pytest.approx(golden["expected"]["joint"]["predicted"], abs=1e-5, rel=0)
     assert published["spec"]["constraints"] == golden["constrained_spec"]["constraints"]
 
 

@@ -1,6 +1,7 @@
 # Reference fixtures for the fit
 
-Six fixtures written by [`generate.R`](generate.R) with R 4.6.1 and
+`sector_ladder.json` comes from SciPy and has its own section below. The other
+six fixtures are written by [`generate.R`](generate.R) with R 4.6.1 and
 `mgcv` 1.9.4. They give the fit, and the serving of a published curve, an
 expected result that this crate did not compute.
 [`goldens/rust/tests/curve_fit/reference.rs`](../../rust/tests/curve_fit/reference.rs) reads the inputs from each
@@ -110,14 +111,26 @@ The [Python](../../python/test_curve_fit.py) and
 Rust fit and the Rust serving unchanged. It is one reference calculation run
 from three hosts, not three.
 
+## Sector ladder
+
+`sector_ladder.json` holds one table of synthetic spreads by rating and sector,
+and four Huber specs on it: separate curves, support-based knots, a shared
+sector effect, and that joint fit under a rating ladder, a rising curve and a
+sector premium. [`generate_sector_ladder.py`](generate_sector_ladder.py) finds
+each Huber minimum with SciPy at the frozen thresholds and checks the binding
+rows and the signs of their multipliers. As for the Huber fit above, the scale
+comes from a second implementation of the written procedure, so the minimum is
+the independent part. Only the [Python golden](../../python/test_curve_fit.py)
+reads this file. Tolerances and units are in its `meta`.
+
 ## Regenerating
 
 ```sh
 Rscript generate.R
 ```
 
-Run it from this directory. It needs `mgcv` and `jsonlite`. It writes every
-fixture, and a run that changes none of them leaves the files as they are
+Run it from this directory. It needs `mgcv` and `jsonlite`. It writes the six
+R fixtures, and a run that changes none of them leaves the files as they are
 to the byte. The script stops if one of its own cross-checks fails. Expected values come from the script
 alone: a difference from the crate is a finding to investigate, never a
 reason to edit a fixture.

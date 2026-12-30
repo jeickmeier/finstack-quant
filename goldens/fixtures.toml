@@ -193,6 +193,12 @@ files = [
     "goldens/data/models/models_independent.json",
 ]
 
+[external_generator.curve_fit_sector_ladder]
+script = "goldens/data/curve_fit/generate_sector_ladder.py"
+files = [
+    "goldens/data/curve_fit/sector_ladder.json",
+]
+
 [external_generator.curve_fit_reference]
 script = "goldens/data/curve_fit/generate.R"
 files = [
@@ -881,7 +887,6 @@ files = [
     "finstack-quant-py/tests/data/analyst_barrier.json",
     "finstack-quant-py/tests/data/calibration_risk_references.json",
     "finstack-quant-py/tests/data/core_independent.json",
-    "finstack-quant-py/tests/data/curve_fit_controls.json",
     "finstack-quant-py/tests/data/curve_fit_wasm_parity.json",
     # Seeded paths and registry values of the models parity cases.
     "finstack-quant-py/tests/data/models_pins.json",
