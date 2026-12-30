@@ -11,7 +11,6 @@ import pytest
 
 from finstack_quant import margin, portfolio
 from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
-from finstack_quant.reporting import plots
 
 
 def _exposure() -> margin.ExposureProfile:
@@ -85,12 +84,22 @@ def test_uncomputed_xva_legs_are_omitted_and_missing_buckets_never_draw_zero() -
 def test_vm_dates_and_posting_direction_follow_actual_call_schedule() -> None:
     vm = margin.VmCalculator(margin.CsaSpec.usd_regulatory("USD-OIS"))
     calls = vm.generate_margin_calls([("2024-06-17", 1e6), ("2024-06-18", 4e5)], 0.0)
-    ax = plots.vm_calls(calls, ax=Figure().subplots())
-    assert [tick.get_text() for tick in ax.get_xticklabels()] == [str(d) for d in calls.to_dict()["settlement_date"]]
+    assert isinstance(calls, margin.MarginCallSchedule)
+    collect, post = calls.calls
+    assert isinstance(collect, margin.MarginCall)
+    assert collect.call_type == margin.MarginCallType.VARIATION_MARGIN_COLLECT
+    assert post.call_type == margin.MarginCallType.VARIATION_MARGIN_POST
+    assert collect.amount.amount == 1e6
+    assert post.amount.amount == 6e5
+    assert collect.collateral_type is None
+    ax = calls.plot(ax=Figure().subplots())
+    assert [tick.get_text() for tick in ax.get_xticklabels()] == [
+        str(d) for d in calls.to_arrow().to_dict()["settlement_date"]
+    ]
     assert [bar.get_height() for bar in ax.patches] == [-1e6, 6e5]
     assert "USD" in ax.get_ylabel()
     with pytest.raises(ValueError, match="nonempty"):
-        plots.vm_calls(vm.generate_margin_calls([("2024-06-17", 1)], 0.0), ax=ax)
+        vm.generate_margin_calls([("2024-06-17", 1)], 0.0).plot(ax=ax)
 
 
 def test_simm_bars_retain_methodology_breakdown_without_adding_them() -> None:

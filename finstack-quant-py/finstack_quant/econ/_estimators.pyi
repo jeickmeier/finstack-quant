@@ -7,17 +7,14 @@ from collections.abc import Sequence
 import numpy as np
 import numpy.typing as npt
 
+from finstack_quant.econ._results import LinearFit, IvFit, FeFit, DidFit
 from finstack_quant._wire.econ import (
-    DidFit,
     DidSpec,
-    FeFit,
     FeSpec,
     GmmFit,
     GmmSpec,
     InstrumentTest,
-    IvFit,
     IvSpec,
-    LinearFit,
     LinearSpec,
     LogitFit,
     LogitSpec,
@@ -64,7 +61,7 @@ def linear(
     Returns
     -------
     LinearFit
-        Dictionary with the intercept first when present, followed by slopes. Names label both
+        Result with the intercept first when present, followed by slopes. Names label both
         covariance axes. Residuals and row indices follow input order. For each term with
         zero or numerically unresolved variance, statistics, p_values, lower and upper
         contain None and a warning identifies the term. Estimates, covariance and standard
@@ -96,9 +93,9 @@ def linear(
     >>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
     >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
     >>> import numpy as np
-    >>> np.testing.assert_allclose(fit["covariance"][0][1], -0.016, atol=1e-8, rtol=0)
+    >>> np.testing.assert_allclose(fit.covariance[0][1], -0.016, atol=1e-8, rtol=0)
     >>> exact = econ.linear([[-1], [0], [1]], [1, 2, 3], spec)
-    >>> exact["lower"], exact["upper"]
+    >>> exact.lower, exact.upper
     ([None, None], [None, None])
     """
     ...
@@ -299,7 +296,7 @@ def predict(
     Raises
     ------
     TypeError
-        The fit is not a dictionary or the matrix or labels have incompatible types.
+        Expected a LinearFit, a numeric matrix and string labels.
     ValueError
         The fitted model is unsupported or malformed, the columns or names disagree
         with the model or an observation is masked or invalid.
@@ -459,43 +456,6 @@ def predict_robust(
     """
     ...
 
-def coefficient_table(fit: LinearFit) -> ArrowTable:
-    """Collect labelled coefficient estimates and inference into an Arrow table.
-
-    Parameters
-    ----------
-    fit : LinearFit
-        Result of linear, or the "fit" entry of a fixed_effects or iv result.
-
-    Returns
-    -------
-    ArrowTable
-        Arrow table with columns for term, estimate, std_error, statistic, p_value,
-        lower, upper and level. When a term lacks support for inference, its
-        statistic, p-value and both confidence bounds are null.
-
-    Raises
-    ------
-    TypeError
-        The supplied object cannot be converted to a record.
-    ValueError
-        The coefficient or inference fields are malformed or misaligned.
-
-    Sources
-    -------
-    docs/REFERENCES.md#econ-linear
-
-    Examples
-    --------
-    >>> from finstack_quant import econ
-    >>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
-    >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
-    >>> table = econ.coefficient_table(fit)
-    >>> (table.num_rows, table.to_dict()["term"])
-    (2, ['intercept', 'x'])
-    """
-    ...
-
 def fixed_effects(
     x: MatrixInput,
     y: SeriesInput,
@@ -520,7 +480,7 @@ def fixed_effects(
     Returns
     -------
     FeFit
-        Dictionary containing the within regression under "fit" and a "panel" record with
+        Result with the within regression in .fit and a .panel record with
         retained and recursively pruned singleton row indices, absorbed rank and convergence
         diagnostics. The "entities", "periods" and "residual_tolerances" arrays match
         retained residual order. Tolerances are in the units of y.
@@ -547,7 +507,7 @@ def fixed_effects(
     >>> spec = {"names": ["x"], "panel": panel, "covariance": "classical", "level": 0.95}
     >>> fit = econ.fixed_effects([[0], [1], [2]] * 2, [1, 2, 5, 3, 6, 7], spec)
     >>> import numpy as np
-    >>> np.testing.assert_allclose(fit["fit"]["coefficients"][0], 2.0, atol=1e-8, rtol=0)
+    >>> np.testing.assert_allclose(fit.fit.coefficients[0], 2.0, atol=1e-8, rtol=0)
     """
     ...
 
@@ -676,7 +636,7 @@ def iv(
     Returns
     -------
     IvFit
-        Dictionary containing structural estimates under "fit" with treatment last, optional
+        Result containing structural estimates in .fit with treatment last, optional
         panel absorption provenance, a partial R² and the excluded-instrument test. A singular
         test covariance yields a reason and None for its statistic and probability.
 
@@ -709,7 +669,7 @@ def iv(
     ...     "level": 0.95,
     ... }
     >>> import numpy as np
-    >>> np.testing.assert_allclose(econ.iv([], y, d, z, spec)["fit"]["coefficients"][-1], 3.0, atol=1e-8, rtol=0)
+    >>> np.testing.assert_allclose(econ.iv([], y, d, z, spec).fit.coefficients[-1], 3.0, atol=1e-8, rtol=0)
     """
     ...
 
@@ -803,7 +763,7 @@ def did(
     Returns
     -------
     DidFit
-        Dictionary with cohort-period effects relative to the last pre-treatment period,
+        Result with cohort-period effects relative to the last pre-treatment period,
         event-time averages, the treated-cell average under "simple" and joint covariance
         indexed by "names". Only supported horizons appear. With one control or a
         single-entity contributing cohort, "std_error", "lower" and "upper" are None
@@ -830,9 +790,9 @@ def did(
     >>> from finstack_quant import econ
     >>> spec = {"entities": [0, 0, 1, 1], "periods": [1, 2, 1, 2], "level": 0.95}
     >>> fit = econ.did([0, 4, 1, 2], [False, True, False, False], spec)
-    >>> fit["simple"]["estimate"]
+    >>> fit.simple["estimate"]
     3.0
-    >>> fit["simple"]["std_error"] is None and bool(fit["simple"]["unavailable"])
+    >>> fit.simple["std_error"] is None and bool(fit.simple["unavailable"])
     True
     """
     ...

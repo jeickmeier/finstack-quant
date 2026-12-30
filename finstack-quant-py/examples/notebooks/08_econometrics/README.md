@@ -3,7 +3,16 @@
 Start with a research question below, or search for a Python function by name.
 The notebooks in this folder cover the operations in `finstack_quant.econ` and the
 three `econ.schema` helpers. Each notebook runs independently. Function names in
-the tables omit the `econ.` prefix.
+the tables omit the `econ.` prefix. In the quarterly borrower example,
+`simulate_ardl` returns an `ArdlSimulation`. Use `sim.to_pandas()` for a row per
+forecast quarter and `sim.plot()` for the median and P10 to P90 interval.
+
+For a regression, read `fit.coefficients`, draw `fit.plot.influence()` and
+export `fit.to_pandas()`. Access the regression inside an IV or fixed effects
+result through `result.fit`. Compare forecast errors with
+`evaluation.summaries[0].plot()` and export the individual attempts with
+`evaluation.to_errors_table()`. Save fitted objects with `to_json()` and restore
+them with the class's `from_json()` before passing them back to the engine.
 
 For a first credit review, start with [Juniper's quarterly forecast](quarterly_borrower.ipynb),
 then [compare the forecasts](forecast_selection.ipynb) and
@@ -19,19 +28,19 @@ notebook before combining results.
 
 | Notebook | What to check | Direct calls |
 | --- | --- | --- |
-| [Quarterly borrower](quarterly_borrower.ipynb) | Freeze the 29 September information set, set the budget against a forecast range and explain the miss. | `releases_as_of`, `nowcast`, `nowcast_table`, `conditional_var`, `ardl`, `splice_drivers`, `predict_ardl`, `simulate_ardl`, `combine_forecasts`, `evaluate_forecasts`, `explain_forecast`, `explain_forecast_table`, `ardl_simulation_table`, `conditional_var_table`, `forecast_errors_table` |
-| [Forecast selection](forecast_selection.ipynb) | Tune a challenger on published results, give it ranges, and test whether any method can be retired. | `folds`, `penalized`, `predict_penalized`, `recalibrate`, `evaluate_forecasts`, `forecast_scores_table`, `penalized_table`, `encompassing`, `encompassing_table`, `model_confidence_set`, `model_confidence_set_table` |
-| [Revenue drivers](revenue_drivers.ipynb) | Separate a borrower's revenue miss from the sector's common driver and put it in dollars. | `transform`, `inverse_transform`, `pca`, `project_pca`, `reconstruct_pca`, `pca_table`, `schema.index`, `schema.get`, `schema.validate` |
+| [Quarterly borrower](quarterly_borrower.ipynb) | Freeze the 29 September information set, set the budget against a forecast range and explain the miss. | `releases_as_of`, `nowcast`, `nowcast_table`, `conditional_var`, `ardl`, `splice_drivers`, `predict_ardl`, `simulate_ardl`, `combine_forecasts`, `evaluate_forecasts`, `explain_forecast`, `conditional_var_table` |
+| [Forecast selection](forecast_selection.ipynb) | Tune a challenger on published results, give it ranges, and test whether any method can be retired. | `folds`, `penalized`, `predict_penalized`, `recalibrate`, `evaluate_forecasts`, `penalized_table`, `encompassing`, `encompassing_table`, `model_confidence_set`, `model_confidence_set_table` |
+| [Revenue drivers](revenue_drivers.ipynb) | Separate a borrower's revenue miss from the sector's common driver and put it in dollars. | `transform`, `inverse_transform`, `pca`, `project_pca`, `reconstruct_pca`, `schema.index`, `schema.get`, `schema.validate` |
 | [Borrower regression](borrower_regression.ipynb) | Estimate default risk and downside free cash flow; find and downweight an exceptional charge. | `logit`, `predict_logit`, `linear`, `predict`, `wald_test`, `robust`, `predict_robust`, `quantile`, `predict_quantile`, `quantile_table` |
 | [Issuer fundamentals](issuer_fundamentals.ipynb) | Pool thin histories, estimate coverage persistence, date a break by its alarm and measure cost pass-through. | `mixed_effects`, `mixed_effects_table`, `predict_mixed`, `dynamic_panel`, `linear`, `chow_test`, `cusum_test`, `breaks`, `nardl` |
 | [Borrower credit](borrower_credit.ipynb) | Reconcile borrower default, loan exits and rating migration; score only matured outcomes. | `survival`, `competing_risks`, `migration`, `predict_survival`, `facility_path`, `predict_migration`, `evaluate_survival`, `evaluate_migration` |
-| [Credit review](../10_capstone/credit_review.ipynb) | Connect dated evidence to the watchlist and a portfolio decision. | `evaluate_events`, `evaluate_forecasts`, `sample`, `forecast_scores_table`, `event_reviews_table` |
+| [Credit review](../10_capstone/credit_review.ipynb) | Connect dated evidence to the watchlist and a portfolio decision. | `evaluate_events`, `evaluate_forecasts`, `sample`, `event_reviews_table` |
 
 ## Markets and allocation
 
 | Notebook | What to check | Direct calls |
 | --- | --- | --- |
-| [Selection and rotation](selection_and_rotation.ipynb) | Score bond and asset rankings on dated data with and without a delay, measure signal decay, test a predictor and price reactions to filings. | `evaluate_signals`, `signals_table`, `forward_returns`, `signal_study`, `fama_macbeth`, `bvar`, `predictive`, `event_study`, `event_study_table`, `fama_macbeth_table`, `predictive_table`, `signal_study_table` |
+| [Selection and rotation](selection_and_rotation.ipynb) | Score bond and asset rankings on dated data with and without a delay, measure signal decay, test a predictor and price reactions to filings. | `evaluate_signals`, `forward_returns`, `signal_study`, `fama_macbeth`, `bvar`, `predictive`, `event_study`, `event_study_table`, `fama_macbeth_table`, `predictive_table` |
 | [Manager selection](manager_selection.ipynb) | Compare a single test with tests that account for screening eight managers, count independent bets and follow the winner on held-back months. | `metric_test`, `adjust_p_values`, `pca`, `sharpe_test`, `deflated_sharpe`, `trial_std_dev`, `reality_check`, `spa_test`, `joint_metric_test`, `joint_metric_table` |
 | [Credit relative value](credit_relative_value.ipynb) | Fit and freeze a spread hedge, judge the gap on later data and stress the hedge ratio. | `adf`, `kpss`, `engle_granger`, `johansen`, `correlogram`, `ecm`, `vecm`, `spread_study`, `mean_reversion`, `ou_fit`, `half_life_interval`, `hurst`, `variance_ratio`, `reversion_report`, `reversion_table`, `transform`, `variance_ratio_table`, `vecm_table` |
 | [Changing exposures](changing_exposures.ipynb) | Estimate a credit beta that rises in stress, check volatility clustering, score covariance forecasts and backtest fixed and daily loss limits. | `threshold`, `regime`, `dynamic_regression`, `arch_lm`, `garch`, `volatility_forecast`, `distribution_fit`, `dcc`, `dcc_scores_table`, `risk_backtest`, `risk_replay` |
@@ -41,9 +50,9 @@ notebook before combining results.
 
 | Notebook | What to check | Direct calls |
 | --- | --- | --- |
-| [Forecast vintages](vintage_forecast.ipynb) | Forecast from one vintage, follow a Kalman nowcast through a revision and a new release, and score every forecast against the published figure. | `arima`, `select_lags`, `var`, `var_fevd_table`, `kalman`, `explain_forecast`, `evaluate_forecasts`, `forecast_errors_table` |
+| [Forecast vintages](vintage_forecast.ipynb) | Forecast from one vintage, follow a Kalman nowcast through a revision and a new release, and score every forecast against the published figure. | `arima`, `select_lags`, `var`, `kalman`, `explain_forecast`, `evaluate_forecasts` |
 | [Macro releases](macro_releases.ipynb) | Build a dated release calendar, nowcast a quarter, split the change into revisions and news, and count the dates behind a spread response. | `dynamic_factor`, `dynamic_factor_table`, `factor_nowcast`, `news`, `news_table`, `local_projection`, `panel_projection` |
-| [Instrumental variables](instrumental_variables.ipynb) | Compare a biased regression with IV, spot a weak instrument, test extra instruments and check residual dependence across firms. | `fixed_effects`, `iv`, `coefficient_table`, `anderson_rubin`, `gmm`, `panel_dependence` |
+| [Instrumental variables](instrumental_variables.ipynb) | Compare a biased regression with IV, spot a weak instrument, test extra instruments and check residual dependence across firms. | `fixed_effects`, `iv`, `anderson_rubin`, `gmm`, `panel_dependence` |
 | [Policy effects](policy_effects.ipynb) | Read an event study, see why two-way fixed effects misleads under staggered adoption, and estimate sharp and fuzzy cutoff effects. | `did`, `fixed_effects`, `rd` |
 | [Sector scenarios](sector_scenarios.ipynb) | Balance sector accounts, trace an order loss through the supply chain, project a recovery, choose to run or idle a line, and split a realised change into demand and technology. | `balance`, `balance_table`, `leontief`, `equilibrium`, `equilibrium_table`, `bellman`, `decompose` |
 

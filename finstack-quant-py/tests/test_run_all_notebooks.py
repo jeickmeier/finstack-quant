@@ -219,7 +219,7 @@ def test_chart_log_names_the_charts_a_notebook_draws(module: ModuleType, tmp_pat
         "from finstack_quant.reporting import plots\n"
         "curve = DiscountCurve.flat('USD', '2025-01-15', 0.03, 'act_365f')\n"
         "ax = curve.plot()\n"
-        "plots.quantile_fan, curve.plot.discount_factors",
+        "plots.metric_comparison, curve.plot.discount_factors",
     )
     chart_log = tmp_path / "charts.log"
 
@@ -229,7 +229,19 @@ def test_chart_log_names_the_charts_a_notebook_draws(module: ModuleType, tmp_pat
     charts = module._public_charts()
     started = set(chart_log.read_text(encoding="utf-8").splitlines())
     assert {charts[code] for code in started & set(charts)} == {"DiscountCurve.plot"}
-    assert {"plots.quantile_fan", "DiscountCurve.plot.discount_factors"} <= set(charts.values())
+    assert {"plots.metric_comparison", "DiscountCurve.plot.discount_factors"} <= set(charts.values())
+
+
+def test_public_charts_rejects_a_function_alias_for_an_accessor(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Moving a chart onto an object must remove its old function export."""
+    from finstack_quant.reporting import accessors, plots
+
+    monkeypatch.setattr(plots, "discount_factors", accessors.DiscountCurvePlots.discount_factors, raising=False)
+    monkeypatch.setattr(plots, "__all__", [*plots.__all__, "discount_factors"])
+    with pytest.raises(ValueError, match=r"plots\.discount_factors and DiscountCurve\.plot\.discount_factors"):
+        module._public_charts()
 
 
 def test_chart_example_check_needs_every_chart_in_its_linked_notebook(
@@ -254,9 +266,11 @@ def test_chart_example_check_needs_every_chart_in_its_linked_notebook(
     assert "without a notebook example: none\n" in report
     assert "does not draw the chart: none\n" in report
 
-    ok, report = check("undrawn", {chart: path for chart, path in linked.items() if chart != "plots.tornado"})
+    ok, report = check(
+        "undrawn", {chart: path for chart, path in linked.items() if chart != "plots.scenario_comparison"}
+    )
     assert not ok
-    assert "without a notebook example: plots.tornado\n" in report
+    assert "without a notebook example: plots.scenario_comparison\n" in report
 
     ok, report = check("elsewhere", {**linked, "SabrSmile.plot": other})
     assert not ok

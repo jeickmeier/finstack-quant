@@ -6,6 +6,31 @@ Names listed in ``__all__`` are Rust type names.
 
 from __future__ import annotations
 
+from finstack_quant.econ import ArdlSimulation as _host_ArdlSimulation
+from finstack_quant.econ import ArdlSimulationStep as _host_ArdlSimulationStep
+from finstack_quant.econ import ArimaFit as _host_ArimaFit
+from finstack_quant.econ import CorrelogramFit as _host_CorrelogramFit
+from finstack_quant.econ import DecompositionFit as _host_DecompositionFit
+from finstack_quant.econ import DidFit as _host_DidFit
+from finstack_quant.econ import EvaluateSignalsFit as _host_EvaluateSignalsFit
+from finstack_quant.econ import FeFit as _host_FeFit
+from finstack_quant.econ import ForecastEvaluation as _host_ForecastEvaluation
+from finstack_quant.econ import ForecastExplanation as _host_ForecastExplanation
+from finstack_quant.econ import ForecastSummary as _host_ForecastSummary
+from finstack_quant.econ import GarchFit as _host_GarchFit
+from finstack_quant.econ import IvFit as _host_IvFit
+from finstack_quant.econ import KalmanFit as _host_KalmanFit
+from finstack_quant.econ import LinearFit as _host_LinearFit
+from finstack_quant.econ import PcaFit as _host_PcaFit
+from finstack_quant.econ import PredictiveDistribution as _host_PredictiveDistribution
+from finstack_quant.econ import RegimeFit as _host_RegimeFit
+from finstack_quant.econ import ResidualDependence as _host_ResidualDependence
+from finstack_quant.econ import RiskReplay as _host_RiskReplay
+from finstack_quant.econ import RollingFit as _host_RollingFit
+from finstack_quant.econ import SignalHorizon as _host_SignalHorizon
+from finstack_quant.econ import SignalStudy as _host_SignalStudy
+from finstack_quant.econ import SpreadStudy as _host_SpreadStudy
+from finstack_quant.econ import VarFit as _host_VarFit
 from typing import TypeAlias
 
 from finstack_quant._wire._common import (
@@ -2909,7 +2934,7 @@ class JointMetric(TypedDict):
     Pointwise upper confidence bound, absent for a greater-than alternative.
     """
 
-class KalmanFit(TypedDict):
+class KalmanFitDict(TypedDict):
     """
     Conditional moments in chronological order. Means use the original units
     and covariance entries the product of their coordinates' units. Every
@@ -3730,7 +3755,7 @@ class PanelSummary(TypedDict):
     Whether date indicators were absorbed.
     """
 
-class PcaFit(TypedDict):
+class PcaFitDict(TypedDict):
     """
     Training means and scales, loadings, scores, residuals and retained variance.
     """
@@ -3983,7 +4008,7 @@ class Prediction(TypedDict):
     Pointwise upper bounds in response units.
     """
 
-class PredictiveDistribution(TypedDict):
+class PredictiveDistributionDict(TypedDict):
     """
     Draw diagnostics. Predictive levels live on the forecast point.
     """
@@ -4530,7 +4555,7 @@ class RecalibrateFit(TypedDict):
 
 TransitionItem: TypeAlias = list[float]
 
-class RegimeFit(TypedDict):
+class RegimeFitDict(TypedDict):
     """
     State estimates, transition probabilities and separate filtered and retrospective probabilities.
     """
@@ -4731,7 +4756,7 @@ class ReleasesAsOfSpec(TypedDict):
     Unsorted releases of any entity and series. Every row is validated.
     """
 
-class ResidualDependence(TypedDict):
+class ResidualDependenceDict(TypedDict):
     """
     Sample diagnostic for the assumed independence of future macro and borrower shocks.
     A small historical correlation does not establish independence.
@@ -5088,7 +5113,7 @@ class RobustSpec(TypedDict):
     Positive clipping threshold in residual scale units. Defaults to 1.345.
     """
 
-class RollingFit(TypedDict):
+class RollingFitDict(TypedDict):
     """
     Time-indexed coefficient estimates and pointwise intervals by regression window.
     """
@@ -6065,7 +6090,7 @@ class ArdlFit(TypedDict):
     Intercept, outcome lags, drivers by lag then column and optional season indicators.
     """
 
-class ArdlSimulationStep(TypedDict):
+class ArdlSimulationStepDict(TypedDict):
     """
     Simulated quantile summary and draw diagnostics for one forecast quarter.
     """
@@ -6091,7 +6116,7 @@ class ArdlSimulationStep(TypedDict):
     Simulated fiscal quarter ordinal.
     """
 
-class ArimaFit(TypedDict):
+class ArimaFitDict(TypedDict):
     """
     Conditional estimates, root diagnostics and forecasts in original units.
     """
@@ -6611,7 +6636,7 @@ class ConfidenceGroup(TypedDict):
     Reason a confidence set could not be constructed.
     """
 
-class CorrelogramFit(TypedDict):
+class CorrelogramFitDict(TypedDict):
     """
     Pair counts, autocorrelations, serial-dependence test and long-run covariance.
     """
@@ -6807,7 +6832,7 @@ class DateMean(TypedDict):
     Upper pointwise confidence bound in mean units.
     """
 
-class DecompositionFit(TypedDict):
+class DecompositionFitDict(TypedDict):
     """
     Contribution of technology and demand to the change in output.
     """
@@ -6945,7 +6970,7 @@ class DidCell(TypedDict):
     Number of entities in this adoption cohort.
     """
 
-class DidFit(TypedDict):
+class DidFitDict(TypedDict):
     """
     Cohort-time and event-time difference-in-differences estimates with support.
     """
@@ -7667,7 +7692,7 @@ class ForecastEvaluationSpec(TypedDict):
     Required schedule. Each row expects every named model at one common cutoff.
     """
 
-class ForecastExplanation(TypedDict):
+class ForecastExplanationDict(TypedDict):
     """
     Reconciliation of forecast changes and errors against first and revised outcomes.
     """
@@ -7763,7 +7788,7 @@ class ForecastMatch(TypedDict):
     Input schedule row before sorting.
     """
 
-class ForecastSummary(TypedDict):
+class ForecastSummaryDict(TypedDict):
     """
     Accuracy and paired losses for a single series at one horizon.
     """
@@ -8262,7 +8287,7 @@ class JointMetricTest(TypedDict):
     Input labels, resampling settings and requested hypotheses.
     """
 
-class LinearFit(TypedDict):
+class LinearFitDict(TypedDict):
     """
     Coefficients and two-sided Student-t inference, ordered by `names`.
 
@@ -9199,7 +9224,7 @@ RiskModel: TypeAlias = Literal["historical"] | RiskModelGarch | RiskModelExterna
 Estimator or frozen forecasts for a replay.
 """
 
-class RiskReplay(TypedDict):
+class RiskReplayDict(TypedDict):
     """
     Dated risk forecasts, evaluation sample and coverage diagnostics.
     """
@@ -9319,7 +9344,7 @@ class SignalExit(TypedDict):
     Last period earning a security return, inclusive.
     """
 
-class SignalStudy(TypedDict):
+class SignalStudyDict(TypedDict):
     """
     Signal predictiveness by entry delay, keeping the investment horizon fixed.
     """
@@ -9337,7 +9362,7 @@ class SignalStudy(TypedDict):
     Characteristic, quantile count, confidence and inference settings.
     """
 
-class SpreadStudy(TypedDict):
+class SpreadStudyDict(TypedDict):
     """
     Training hedge, frozen weights and out-of-sample spread diagnostics.
     """
@@ -9517,7 +9542,7 @@ class UpdatedComponent(TypedDict):
     Updated nonnegative share. Shares sum to one at the new decision.
     """
 
-class VarFit(TypedDict):
+class VarFitDict(TypedDict):
     """
     Vector autoregression coefficients, covariance and stability diagnostics.
     """
@@ -9621,7 +9646,7 @@ class VolatilityForecast(TypedDict):
     Square root of each expected variance, without annualization.
     """
 
-class ArdlSimulation(TypedDict):
+class ArdlSimulationDict(TypedDict):
     """
     Simulated ARDL quantile summaries, failure diagnostics and residual dependence.
     """
@@ -9954,7 +9979,7 @@ class FacilityPathSpec(TypedDict):
     Calendar quarter ordinal of this loan's first at-risk interval.
     """
 
-class FeFit(TypedDict):
+class FeFitDict(TypedDict):
     """
     Fixed-effects estimates, covariance and panel support diagnostics.
     """
@@ -10008,7 +10033,7 @@ class ForecastComponent(TypedDict):
     Original nonnegative share. Shares sum to one over the decision.
     """
 
-class ForecastEvaluation(TypedDict):
+class ForecastEvaluationDict(TypedDict):
     """
     Matched forecasts, exclusions, point and distributional scores and paired accuracy tests.
     """
@@ -10072,7 +10097,7 @@ class ForecastUpdate(TypedDict):
     New decision day in whole days since 1970-01-01.
     """
 
-class GarchFit(TypedDict):
+class GarchFitDict(TypedDict):
     """
     Fitted conditional return distribution, in original observation units.
     """
@@ -10219,7 +10244,7 @@ class IoFit(TypedDict):
     Sector value-added responses at unchanged primary-input coefficients.
     """
 
-class IvFit(TypedDict):
+class IvFitDict(TypedDict):
     """
     Instrumental-variable estimates, covariance and first-stage diagnostics.
     """
@@ -10360,7 +10385,7 @@ class Sample(TypedDict):
     Units of the primary cells, lags, leads and differences.
     """
 
-class SignalHorizon(TypedDict):
+class SignalHorizonDict(TypedDict):
     """
     Signal evidence over one holding period, using all available decisions at that horizon.
     """
@@ -10436,7 +10461,7 @@ class DccFit(TypedDict):
     Uncentered standardized second moments used as Q target and initial state, row-major.
     """
 
-class EvaluateSignalsFit(TypedDict):
+class EvaluateSignalsFitDict(TypedDict):
     """
     Correlations, bucket returns and slopes by horizon. Terminal proceeds earn cash after exit. Arithmetic excess returns can fall below -1.
     """
@@ -10491,6 +10516,56 @@ class ExplanationSpec(TypedDict):
     """
     Later decision, required unless an actual is supplied.
     """
+
+ArdlSimulation: TypeAlias = _host_ArdlSimulation | ArdlSimulationDict
+
+ArdlSimulationStep: TypeAlias = _host_ArdlSimulationStep | ArdlSimulationStepDict
+
+ArimaFit: TypeAlias = _host_ArimaFit | ArimaFitDict
+
+CorrelogramFit: TypeAlias = _host_CorrelogramFit | CorrelogramFitDict
+
+DecompositionFit: TypeAlias = _host_DecompositionFit | DecompositionFitDict
+
+DidFit: TypeAlias = _host_DidFit | DidFitDict
+
+EvaluateSignalsFit: TypeAlias = _host_EvaluateSignalsFit | EvaluateSignalsFitDict
+
+FeFit: TypeAlias = _host_FeFit | FeFitDict
+
+ForecastEvaluation: TypeAlias = _host_ForecastEvaluation | ForecastEvaluationDict
+
+ForecastExplanation: TypeAlias = _host_ForecastExplanation | ForecastExplanationDict
+
+ForecastSummary: TypeAlias = _host_ForecastSummary | ForecastSummaryDict
+
+GarchFit: TypeAlias = _host_GarchFit | GarchFitDict
+
+IvFit: TypeAlias = _host_IvFit | IvFitDict
+
+KalmanFit: TypeAlias = _host_KalmanFit | KalmanFitDict
+
+LinearFit: TypeAlias = _host_LinearFit | LinearFitDict
+
+PcaFit: TypeAlias = _host_PcaFit | PcaFitDict
+
+PredictiveDistribution: TypeAlias = _host_PredictiveDistribution | PredictiveDistributionDict
+
+RegimeFit: TypeAlias = _host_RegimeFit | RegimeFitDict
+
+ResidualDependence: TypeAlias = _host_ResidualDependence | ResidualDependenceDict
+
+RiskReplay: TypeAlias = _host_RiskReplay | RiskReplayDict
+
+RollingFit: TypeAlias = _host_RollingFit | RollingFitDict
+
+SignalHorizon: TypeAlias = _host_SignalHorizon | SignalHorizonDict
+
+SignalStudy: TypeAlias = _host_SignalStudy | SignalStudyDict
+
+SpreadStudy: TypeAlias = _host_SpreadStudy | SpreadStudyDict
+
+VarFit: TypeAlias = _host_VarFit | VarFitDict
 
 __all__ = [
     "AdfRegression",

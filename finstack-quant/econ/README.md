@@ -21,9 +21,11 @@ for loan exits and rating changes or
 for investable returns.
 For an economic scenario and its effect on an issuer, start with
 [quarterly borrower forecasts](#quarterly-borrower-forecasts).
-The [credit review](../../docs/examples/credit-review.md) combines
-dated samples, forecast comparisons and watchlist evaluation with
-borrower statements, recovery and portfolio sizing.
+The [credit review notebook](../../finstack-quant-py/examples/notebooks/10_capstone/credit_review.ipynb)
+combines dated samples, forecast comparisons and watchlist evaluation with
+borrower statements, recovery and portfolio sizing. The
+[capstone guide](../../finstack-quant-py/examples/notebooks/10_capstone/README.md)
+shows how to reconcile the case across hosts.
 
 ## First fit
 

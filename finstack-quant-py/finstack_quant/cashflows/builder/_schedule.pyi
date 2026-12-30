@@ -322,7 +322,8 @@ class CashFlowSchedule(_FactoryOnly):
         ``schedule.plot()`` draws each payment by date and kind,
         ``schedule.plot.buckets(periods)`` groups them by period, and
         ``schedule.plot.outstanding_balance()`` and ``schedule.plot.coupon_rates()``
-        trace principal and rates.
+        trace principal and rates. Use ``schedule.plot.projected_fixings()`` for
+        the raw projections on their contractual observation dates.
         See :class:`~finstack_quant.reporting.accessors.CashFlowSchedulePlots`.
 
         Returns

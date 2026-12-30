@@ -104,3 +104,25 @@ pub fn risk_replay(
             .map_err(to_js_err)?,
     )
 }
+
+/// Tabulate conditional variances in squared input units and standardized residuals by observation.
+/// @param fit - Complete GarchFit record with the original ordering and units.
+/// @returns A TableEnvelope of conditional variances in squared input units and standardized residuals by observation.
+/// @throws Error - Throws for a malformed GarchFit or incompatible table dimensions.
+#[wasm_bindgen(js_name = garchTable, unchecked_return_type = "TableEnvelope")]
+pub fn garch_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.GarchFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::GarchFit::to_table)
+}
+
+/// Tabulate realized returns or P&L, tail forecasts, breaches and failures by period.
+/// @param fit - Complete RiskReplay record with the original ordering and units.
+/// @returns A TableEnvelope of realized returns or P&L, tail forecasts, breaches and failures by period.
+/// @throws Error - Throws for a malformed RiskReplay or incompatible table dimensions.
+#[wasm_bindgen(js_name = riskReplayTable, unchecked_return_type = "TableEnvelope")]
+pub fn risk_replay_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.RiskReplay")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::RiskReplay::to_table)
+}

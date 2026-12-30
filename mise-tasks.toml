@@ -188,8 +188,17 @@ usage = '''
 flag "--slow" help="Run only the ignored (slow) tests"
 flag "--doctest" help="Run only the doctests (cargo test --doc)"
 flag "--coverage" help="Instrument with cargo llvm-cov; writes coverage/rust/lcov.info, plus target/llvm-cov/html outside CI"
+flag "--timings" help="Write Cargo's HTML build timing report for an uninstrumented nextest run"
 '''
 run = '''
+timings=""
+if [ "${usage_timings:-false}" = "true" ]; then
+  if [ "${usage_doctest:-false}" = "true" ] || [ "${usage_coverage:-false}" = "true" ]; then
+    echo "--timings cannot be combined with --doctest or --coverage" >&2
+    exit 2
+  fi
+  timings="--timings"
+fi
 if [ "${usage_doctest:-false}" = "true" ]; then
   if [ "${usage_slow:-false}" = "true" ] || [ "${usage_coverage:-false}" = "true" ]; then
     echo "--doctest cannot be combined with --slow or --coverage" >&2
@@ -223,7 +232,7 @@ if [ "${usage_coverage:-false}" = "true" ]; then
   cargo llvm-cov clean --workspace
   run_tests() { NEXTEST_PROFILE=coverage cargo llvm-cov nextest --no-report --remap-path-prefix "$@"; }
 else
-  run_tests() { cargo nextest run "$@"; }
+  run_tests() { cargo nextest run $timings "$@"; }
 fi
 run_tests --workspace --exclude finstack-quant-py --tests $ignored --no-fail-fast
 if [ "${usage_coverage:-false}" = "true" ]; then

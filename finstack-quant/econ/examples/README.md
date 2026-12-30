@@ -146,9 +146,9 @@ from finstack_quant import econ
 
 spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
 fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
-assert fit["names"] == ["intercept", "x"]
-assert abs(fit["coefficients"][1] - 1.3) < 1e-12
-payload = json.dumps(fit, allow_nan=False)
+assert fit.names == ["intercept", "x"]
+assert abs(fit.coefficients[1] - 1.3) < 1e-12
+payload = fit.to_json()
 assert json.loads(econ.schema.validate("linear_fit.schema.json", payload)) == []
 Path("fit.json").write_text(payload, encoding="utf-8")
 ```

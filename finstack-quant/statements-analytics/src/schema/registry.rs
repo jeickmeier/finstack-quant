@@ -77,13 +77,13 @@ use crate::{
     analysis::RecoveryWaterfallReport, analysis::RecoveryWaterfallSpec, analysis::RegressionResult,
     analysis::RelativeValueReport, analysis::RelativeValueReportConfig,
     analysis::RelativeValueResult, analysis::ScenarioDiff, analysis::ScenarioResults,
-    analysis::ScenarioSet, analysis::ScoringDimension, analysis::SensitivityResult,
-    analysis::StageResult, analysis::StagingConfig, analysis::StatementCovenantAssessment,
-    analysis::StatementCovenantForecast, analysis::StatementCovenantSpec,
-    analysis::StatementValuationCut, analysis::TerminalFcffBasis, analysis::TornadoEntry,
-    analysis::VarianceConfig, analysis::WaccInputs, analysis::WeightedEclResult,
-    analysis::WeightedImpairedEclResult, extensions::CorkscrewConfig, extensions::CorkscrewReport,
-    extensions::ScorecardConfig, extensions::ScorecardReport,
+    analysis::ScenarioSet, analysis::ScoreSeries, analysis::ScoringDimension,
+    analysis::SensitivityResult, analysis::StageResult, analysis::StagingConfig,
+    analysis::StatementCovenantAssessment, analysis::StatementCovenantForecast,
+    analysis::StatementCovenantSpec, analysis::StatementValuationCut, analysis::TerminalFcffBasis,
+    analysis::TornadoEntry, analysis::VarianceConfig, analysis::WaccInputs,
+    analysis::WeightedEclResult, analysis::WeightedImpairedEclResult, extensions::CorkscrewConfig,
+    extensions::CorkscrewReport, extensions::ScorecardConfig, extensions::ScorecardReport,
     templates::cash_tax::LeveragedTaxNodes, templates::cash_tax::LeveragedTaxSpec,
     templates::real_estate::LeaseSpec, templates::real_estate::ManagementFeeSpec,
     templates::real_estate::PropertyTemplateNodes, templates::working_capital::WorkingCapitalNodes,
@@ -218,6 +218,15 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_schema)
     .with_examples(super::credit::credit_scoring_model_examples),
+    finstack_quant_core::schema_artifact!(
+        ScoreSeries,
+        "statements_analytics",
+        "score_series",
+        Output,
+        "Fiscal periods and their native credit scores in request order."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::credit::score_series_examples),
     finstack_quant_core::schema_artifact!(
         CreditAssessment,
         "statements_analytics",

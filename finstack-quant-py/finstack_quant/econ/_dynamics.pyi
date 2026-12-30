@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from finstack_quant.core.table import ArrowTable
 
+from finstack_quant.econ._results import RegimeFit
 from finstack_quant._wire.econ import (
     BvarFit,
     BvarSpec,
@@ -22,7 +23,6 @@ from finstack_quant._wire.econ import (
     NewsSpec,
     PanelProjectionSpec,
     ProjectionFit,
-    RegimeFit,
     RegimeSpec,
     ThresholdFit,
     ThresholdSpec,

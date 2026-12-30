@@ -25,7 +25,7 @@ performance is not established.
   It records matching host calls and resource measurements, including
   inconclusive timings and higher replay memory. It does not approve
   draft methods or certify the undercoverage observed in the bridge study.
-- The [credit review](../../examples/credit-review.md) demonstrates shared
+- The [credit capstone guide](../../../finstack-quant-py/examples/notebooks/10_capstone/README.md) demonstrates shared
   date and exposure handling and the synthetic baseline-minutes ledger.
   The holdout and live acceptance tests in the
   [original credit plan](../partial/ECON-2026-12-14-CREDIT-80-20.md) are not

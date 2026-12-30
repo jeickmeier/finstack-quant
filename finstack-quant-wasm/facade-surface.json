@@ -1961,6 +1961,7 @@
       "ardl",
       "ardlSimulationTable",
       "arima",
+      "arimaTable",
       "balance",
       "balanceTable",
       "bellman",
@@ -1973,12 +1974,15 @@
       "conditionalVar",
       "conditionalVarTable",
       "correlogram",
+      "correlogramTable",
       "cusumTest",
       "dcc",
       "dccScoresTable",
       "decompose",
+      "decomposeTable",
       "deflatedSharpe",
       "did",
+      "didTable",
       "distributionFit",
       "dynamicFactor",
       "dynamicFactorTable",
@@ -2008,8 +2012,10 @@
       "folds",
       "forecastErrorsTable",
       "forecastScoresTable",
+      "forecastSummaryTable",
       "forwardReturns",
       "garch",
+      "garchTable",
       "gmm",
       "halfLifeInterval",
       "hurst",
@@ -2019,6 +2025,7 @@
       "jointMetricTable",
       "jointMetricTest",
       "kalman",
+      "kalmanTable",
       "kpss",
       "leontief",
       "linear",
@@ -2062,13 +2069,16 @@
       "recalibrate",
       "reconstructPca",
       "regime",
+      "regimeTable",
       "releasesAsOf",
       "reversionReport",
       "reversionTable",
       "riskBacktest",
       "riskReplay",
+      "riskReplayTable",
       "robust",
       "rollingLinear",
+      "rollingLinearTable",
       "sample",
       "schema",
       "selectLags",
@@ -2080,6 +2090,7 @@
       "spaTest",
       "spliceDrivers",
       "spreadStudy",
+      "spreadStudyTable",
       "survival",
       "threshold",
       "transform",
@@ -2237,6 +2248,39 @@
     "kind": "function"
   },
   "econ.quantileTable": {
+    "kind": "function"
+  },
+  "econ.rollingLinearTable": {
+    "kind": "function"
+  },
+  "econ.didTable": {
+    "kind": "function"
+  },
+  "econ.correlogramTable": {
+    "kind": "function"
+  },
+  "econ.garchTable": {
+    "kind": "function"
+  },
+  "econ.regimeTable": {
+    "kind": "function"
+  },
+  "econ.kalmanTable": {
+    "kind": "function"
+  },
+  "econ.arimaTable": {
+    "kind": "function"
+  },
+  "econ.forecastSummaryTable": {
+    "kind": "function"
+  },
+  "econ.decomposeTable": {
+    "kind": "function"
+  },
+  "econ.spreadStudyTable": {
+    "kind": "function"
+  },
+  "econ.riskReplayTable": {
     "kind": "function"
   },
   "econ.pcaTable": {
@@ -5368,6 +5412,7 @@
       "scenarioSetNames",
       "scenarioSetTrace",
       "scoreRelativeValue",
+      "scoreSeries",
       "scoreSeriesTable",
       "scoreStatement",
       "scoreStatementSeries",
@@ -5491,6 +5536,9 @@
     "kind": "function"
   },
   "statements_analytics.scoreStatementSeries": {
+    "kind": "function"
+  },
+  "statements_analytics.scoreSeries": {
     "kind": "function"
   },
   "statements_analytics.scoreSeriesTable": {
@@ -6078,6 +6126,7 @@
       "priceDriverFields",
       "priceInstrument",
       "riskLadder",
+      "riskLadderTable",
       "scenarioTableFieldUnits",
       "simulationFieldUnits",
       "standardDealFamilies",
@@ -6317,6 +6366,9 @@
     "kind": "function"
   },
   "valuations.instruments.riskLadder": {
+    "kind": "function"
+  },
+  "valuations.instruments.riskLadderTable": {
     "kind": "function"
   },
   "valuations.instruments.instrumentCashflows": {

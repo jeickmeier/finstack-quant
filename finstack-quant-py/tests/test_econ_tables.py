@@ -79,11 +79,15 @@ def test_ardl_simulation_table_reads_each_step() -> None:
             "draws": None,
         },
     }
-    table = econ.ardl_simulation_table({"steps": [step], "residual_dependence": None}).to_pandas()
+    sim = econ.ArdlSimulation.from_json(json.dumps({"steps": [step], "residual_dependence": None}))
+    assert not hasattr(econ, "ardl_simulation_table")
+    assert sim.residual_dependence is None
+    assert sim.steps[0].distribution.seed == 7
+    table = sim.to_pandas()
     assert table.values.tolist() == [[13, -1.0, 2.0, 5.0, 0.25, 8, 8]]
 
 
-def _evaluation(policy: str) -> dict:
+def _evaluation(policy: str) -> econ.ForecastEvaluation:
     return econ.evaluate_forecasts({
         "as_of": 400,
         "policy": policy,
@@ -103,13 +107,13 @@ def _evaluation(policy: str) -> dict:
 def test_forecast_tables_follow_the_release_policy() -> None:
     # Errors are forecast minus the selected actual: 101 - 100, 110 - 100 on the
     # first release and 101 - 104, 110 - 104 on the restated one.
-    first = econ.forecast_errors_table(_evaluation("first")).to_pandas().set_index("model")
-    latest = econ.forecast_errors_table(_evaluation("latest")).to_pandas().set_index("model")
+    first = _evaluation("first").to_errors_table().to_pandas().set_index("model")
+    latest = _evaluation("latest").to_errors_table().to_pandas().set_index("model")
     assert first["error"].tolist() == [1.0, 10.0]
     assert first["actual"].tolist() == ["initial", "initial"]
     assert latest["error"].tolist() == [-3.0, 6.0]
     assert latest["actual"].tolist() == ["restated", "restated"]
-    scores = econ.forecast_scores_table(_evaluation("first")).to_pandas()
+    scores = _evaluation("first").to_arrow().to_pandas()
     assert scores[["model", "bias", "mae", "matched"]].values.tolist() == [
         ["challenger", 1.0, 1.0, 1],
         ["management", 10.0, 10.0, 1],
@@ -226,9 +230,7 @@ def test_signal_and_premia_tables_by_delay() -> None:
         for e, i, y in [("A", 0, 0.0), ("B", 1, 0.01), ("C", 2, 0.02)]
     ]
     panel = {"names": ["x"], "horizon": 1, "rows": rows}
-    study = econ.signal_study_table(
-        econ.signal_study(panel, {"signal": "x", "quantiles": 2, "bandwidth": 0})
-    ).to_pandas()
+    study = econ.signal_study(panel, {"signal": "x", "quantiles": 2, "bandwidth": 0}).to_arrow().to_pandas()
     assert study["delay"].tolist() == [0]
     assert math.isclose(study["ic"][0], 1.0, abs_tol=1e-12)
     premia = econ.fama_macbeth_table(econ.fama_macbeth(panel, {"bandwidth": 0})).to_pandas()
@@ -308,7 +310,7 @@ def test_var_fevd_table_lists_each_horizon_and_response() -> None:
     names = fit["spec"]["names"][:2]
     fit["spec"]["names"] = names
     fit["fevd"] = [1.0, 0.0, 0.25, 0.75, 0.9, 0.1, 0.3, 0.7]
-    table = econ.var_fevd_table(fit).to_pandas()
+    table = econ.VarFit.from_json(json.dumps(fit)).to_pandas()
     assert table.columns.tolist() == ["horizon", "response", *names]
     assert table.values.tolist() == [
         [1, names[0], 1.0, 0.0],
@@ -403,7 +405,7 @@ def test_coefficient_table_projects_linear_fit_terms() -> None:
         "upper": [3.0, 2.0],
         "level": 0.95,
     })
-    table = econ.coefficient_table(fit).to_pandas()
+    table = econ.LinearFit.from_json(json.dumps(fit)).to_pandas()
     assert table.columns.tolist() == [
         "term",
         "estimate",
@@ -466,7 +468,7 @@ def test_explain_forecast_table_stacks_update_and_error_rows() -> None:
             "revision": None,
         },
     }
-    table = econ.explain_forecast_table(fit).to_pandas()
+    table = econ.ForecastExplanation.from_json(json.dumps(fit)).to_pandas()
     assert table.columns.tolist() == ["section", "component", "value"]
     assert len(table) == 13
     assert table["section"].tolist() == ["update"] * 7 + ["error"] * 6
@@ -688,7 +690,7 @@ def test_pca_table_lists_component_loadings() -> None:
         "components": 2,
         "loadings": [[0.6, -0.8], [0.8, 0.6]],
     })
-    table = econ.pca_table(fit).to_pandas()
+    table = econ.PcaFit.from_json(json.dumps(fit)).to_pandas()
     assert table.columns.tolist() == ["name", "pc1", "pc2"]
     assert len(table) == 2
     assert table.values.tolist() == [
@@ -789,7 +791,7 @@ def test_signals_table_lists_horizons_and_delays() -> None:
             },
         },
     ]
-    table = econ.signals_table(fit).to_pandas()
+    table = econ.EvaluateSignalsFit.from_json(json.dumps(fit)).to_pandas()
     assert table.columns.tolist() == [
         "horizon",
         "delay",
@@ -816,7 +818,32 @@ def test_signals_table_lists_horizons_and_delays() -> None:
 
 
 def test_table_exports_enumeration_matches_live_surface() -> None:
-    assert len(TABLE_EXPORTS) == 29
+    result_tables = [name for name in econ.__all__ if callable(getattr(getattr(econ, name), "to_arrow", None))]
+    assert set(result_tables) == {
+        "FeFit",
+        "RiskReplay",
+        "RollingFit",
+        "ForecastSummary",
+        "EvaluateSignalsFit",
+        "IvFit",
+        "VarFit",
+        "ForecastExplanation",
+        "DidFit",
+        "KalmanFit",
+        "SignalStudy",
+        "GarchFit",
+        "ArdlSimulation",
+        "DecompositionFit",
+        "CorrelogramFit",
+        "ForecastEvaluation",
+        "LinearFit",
+        "RegimeFit",
+        "SpreadStudy",
+        "PcaFit",
+        "ArimaFit",
+    }
+    assert len(TABLE_EXPORTS) + len(result_tables) == 41
+    assert callable(econ.ForecastEvaluation.to_errors_table)
 
 
 @pytest.mark.parametrize("name", TABLE_EXPORTS)
@@ -837,9 +864,9 @@ class _HookedMasked(np.ma.MaskedArray):
 @pytest.mark.parametrize(
     ("name", "payload_key"),
     [
-        ("signals_table", "horizons"),
+        ("event_study_table", "events"),
         ("nowcast_table", "covariance"),
-        ("coefficient_table", "coefficients"),
+        ("penalized_table", "coefficients"),
         ("quantile_table", "quantiles"),
     ],
 )
@@ -851,3 +878,69 @@ def test_table_exports_reject_masked_arrays_before_hooks(name: str, payload_key:
     hooked = np.ma.array([1.0, 2.0], mask=[False, True]).view(_HookedMasked)
     with pytest.raises(ValueError, match="masked"):
         fn({payload_key: hooked})
+
+
+def test_rolling_linear_table_preserves_end_period() -> None:
+    record = _example("rolling_fit")
+    fit = econ.RollingFit.from_json(json.dumps(record))
+    assert fit.to_arrow().to_dict()["end_period"] == record["end_periods"]
+
+
+def test_did_table_preserves_event_time() -> None:
+    record = _example("did_fit")
+    fit = econ.DidFit.from_json(json.dumps(record))
+    assert fit.to_arrow().to_dict()["event_time"] == [event["event_time"] for event in record["events"]]
+
+
+def test_correlogram_table_preserves_acf() -> None:
+    record = _example("correlogram_fit")
+    fit = econ.CorrelogramFit.from_json(json.dumps(record))
+    assert fit.to_arrow().to_dict()["acf"] == record["acf"]
+
+
+def test_garch_table_preserves_variance() -> None:
+    record = _example("garch_fit")
+    fit = econ.GarchFit.from_json(json.dumps(record))
+    assert fit.to_arrow().to_dict()["variance"] == record["variance"]
+
+
+def test_regime_table_preserves_filtered_0() -> None:
+    record = _example("regime_fit")
+    fit = econ.RegimeFit.from_json(json.dumps(record))
+    assert fit.to_arrow().to_dict()["filtered_0"] == [row[0] for row in record["filtered"]]
+
+
+def test_kalman_table_preserves_filtered() -> None:
+    record = _example("kalman_fit")
+    fit = econ.KalmanFit.from_json(json.dumps(record))
+    assert fit.to_arrow().to_dict()["filtered"] == record["filtered_mean"]
+
+
+def test_arima_table_preserves_forecast() -> None:
+    record = _example("arima_fit")
+    fit = econ.ArimaFit.from_json(json.dumps(record))
+    assert fit.to_arrow().to_dict()["forecast"] == record["forecasts"]
+
+
+def test_forecast_summary_table_preserves_model() -> None:
+    record = _example("forecast_evaluation")["summaries"][0]
+    fit = econ.ForecastSummary.from_json(json.dumps(record))
+    assert fit.to_arrow().to_dict()["model"] == sorted(record["scores"])
+
+
+def test_decompose_table_preserves_change() -> None:
+    record = _example("decomposition_fit")
+    fit = econ.DecompositionFit.from_json(json.dumps(record))
+    assert fit.to_arrow().to_dict()["change"] == record["change"]
+
+
+def test_spread_study_table_preserves_period() -> None:
+    record = _example("spread_study")
+    fit = econ.SpreadStudy.from_json(json.dumps(record))
+    assert fit.to_arrow().to_dict()["period"] == record["spec"]["periods"]
+
+
+def test_risk_replay_table_preserves_actual() -> None:
+    record = _example("risk_replay")
+    fit = econ.RiskReplay.from_json(json.dumps(record))
+    assert fit.to_arrow().to_dict()["actual"] == [row["actual"] for row in record["forecasts"]]

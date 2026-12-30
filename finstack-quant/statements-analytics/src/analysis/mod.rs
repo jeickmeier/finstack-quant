@@ -76,7 +76,7 @@ pub use credit::recovery_waterfall::{
     recovery_waterfall,
 };
 pub use credit::scoring_bridge::{
-    CreditScoringModel, score_series_table, score_statement, score_statement_series,
+    CreditScoringModel, ScoreSeries, score_statement, score_statement_series,
 };
 pub use credit::verified_covenants::{
     CovenantCushionBinding, CovenantCushionRow, StatementCovenantAssessment,

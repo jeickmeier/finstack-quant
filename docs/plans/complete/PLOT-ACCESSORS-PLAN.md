@@ -17,10 +17,8 @@ Checked again on 27 December 2026:
   lists charts by object.
 - `changelog/unreleased.md` maps the 137 removed functions to their new names.
 
-The open question in D4, whether the `econ` dictionaries should become classes
-that can carry a `.plot`, is reopened as D1 of
-[the pythonic refactors draft](../todo/2026-12-27-pythonic-refactors.md). That
-draft is the next step for the functions left in `plots`. Everything below is
+The [Pythonic results refactor](2026-12-27-pythonic-refactors.md) resolved
+D4 by moving charts onto typed econometric results. Everything below is
 the original plan, kept as a record of the decisions and the old and new names.
 
 **27 December 2026 · Original plan · Baseline `master` at `3802a4f1`**

@@ -74,7 +74,10 @@ in parallel, and each fails the run on its own:
   restores Test Rust's Rust cache read-only.
 - **Test Rust** (`rust-test`) runs under nextest's default profile. **Test Rust**,
   **Test Python** (`python-test`) and **Test WASM** (`wasm-test`) write Job
-  Summaries with `scripts/ci/ci_report.py`.
+  Summaries with `scripts/ci/ci_report.py`. **Test Rust** also uploads the
+  `rust-test-build-timings` HTML artifact, which shows which Cargo targets built
+  and where the build spent its time. Generate it locally with
+  `mise run rust-test --timings`.
 - **Test Python** then runs `python-examples`: every example notebook, executed
   on a copy against the extension the tests built.
 

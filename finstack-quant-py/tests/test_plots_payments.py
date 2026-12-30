@@ -17,6 +17,7 @@ import pytest
 from finstack_quant.cashflows.accrual import AccrualConfig, AccrualIndex, ExCouponRule
 from finstack_quant.cashflows.aggregation import aggregate_by_period
 from finstack_quant.cashflows.builder import (
+    CashFlowMeta,
     CashFlowSchedule,
     FloatingCouponSpec,
     FloatingRateSpec,
@@ -183,7 +184,7 @@ def test_coupon_reset_and_projection_coordinates(floating: CashFlowSchedule) -> 
     assert floating.plot.coupon_rates(ax=paid) is paid
     assert floating.plot.coupon_rates(on_reset=True, ax=reset) is reset
     observations = floating.get_meta().projected_fixings
-    assert plots.projected_fixings(observations, rate=True, ax=raw) is raw
+    assert floating.plot.projected_fixings(rate=True, ax=raw) is raw
     assert isinstance(raw.yaxis.get_major_formatter(), PercentFormatter)
     assert paid.get_xlabel() == "Payment date"
     assert reset.get_xlabel() == "Reset date"
@@ -206,6 +207,15 @@ def test_swap_rates_exclude_fixed_leg_only_in_reset_view(market: MarketContext) 
     np.testing.assert_array_equal(fixed.get_ydata(), [r["rate"] for r in swap.flows if r["kind"] == "fixed"])
 
 
+def test_schedule_without_fixings_leaves_axes_empty() -> None:
+    schedule = CashFlowSchedule.builder().principal(Money(1000, "USD"), "2025-01-15", "2026-01-15").build()
+    ax = Figure().subplots()
+    with pytest.raises(ValueError, match="series"):
+        schedule.plot.projected_fixings(ax=ax)
+    assert not ax.has_data()
+    assert not hasattr(plots, "projected_fixings")
+
+
 def test_fixing_selection_keeps_fx_units_and_unavailable_gaps() -> None:
     key = "FIXING:EUR/USD"
     rows = [
@@ -214,13 +224,18 @@ def test_fixing_selection_keeps_fx_units_and_unavailable_gaps() -> None:
         ProjectedFixing(key, "2025-01-01", 1.11),
         ProjectedFixing("FIXING:USD-SOFR", "2025-01-01"),
     ]
+    schedule = CashFlowSchedule.from_flows(
+        [], Notional.par(1000, "USD"), DayCount.ACT_360, CashFlowMeta(projected_fixings=rows)
+    )
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="series"):
-        plots.projected_fixings(rows, ax=ax)
+        schedule.plot.projected_fixings(ax=ax)
+    with pytest.raises(ValueError, match="series"):
+        schedule.plot.projected_fixings(series_id="FIXING:UNKNOWN", ax=ax)
     with pytest.raises(ValueError, match="values"):
-        plots.projected_fixings(rows, series_id="FIXING:USD-SOFR", ax=ax)
+        schedule.plot.projected_fixings(series_id="FIXING:USD-SOFR", ax=ax)
     assert not ax.has_data()
-    plots.projected_fixings(rows, series_id=key, ax=ax)
+    schedule.plot.projected_fixings(series_id=key, ax=ax)
     assert not isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
     np.testing.assert_array_equal(ax.lines[0].get_ydata(), [1.11, np.nan, 1.09])
 

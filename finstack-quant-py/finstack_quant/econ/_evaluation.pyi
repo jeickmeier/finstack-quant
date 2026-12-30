@@ -10,12 +10,14 @@ import numpy.typing as npt
 import pandas as pd
 import polars as pl
 from finstack_quant.core.table import ArrowTable
+from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.reporting.accessors import ArdlSimulationPlots
 
+from finstack_quant.econ._results import ForecastEvaluation, ForecastExplanation
 from finstack_quant._wire.econ import (
     ArdlFit,
     ArdlPrediction,
     ArdlPredictionSpec,
-    ArdlSimulation,
     ArdlSimulationSpec,
     ArdlSpec,
     CombinationResult,
@@ -26,9 +28,7 @@ from finstack_quant._wire.econ import (
     EventEvaluation,
     EventEvaluationSpec,
     ExplanationSpec,
-    ForecastEvaluation,
     ForecastEvaluationSpec,
-    ForecastExplanation,
     NowcastFit,
     NowcastSpec,
     ReleaseRow,
@@ -544,6 +544,596 @@ def combine_forecasts(spec: CombinationSpec) -> CombinationResult:
     """
     ...
 
+class ArdlSimulation(_FactoryOnly):
+    """Quarterly predictive distributions from a simulated ARDL forecast.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> import json
+    >>> result = json.loads(econ.schema.get("ardl_simulation.schema.json"))["examples"][0]
+    >>> sim = econ.ArdlSimulation.from_json(json.dumps(result))
+    >>> sim.to_arrow().column_names()
+    ['period', 'p10', 'p50', 'p90', 'negative_frequency', 'replications', 'successful']
+    """
+
+    def __repr__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize this ArdlSimulation to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ArdlSimulation:
+        """Read a ArdlSimulation from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        ArdlSimulation
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the ArdlSimulation contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.econ import ArdlSimulation
+        >>> try:
+        ...     ArdlSimulation.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def steps(self) -> list[ArdlSimulationStep]:
+        """Read the forecast path.
+
+        Returns
+        -------
+        list[ArdlSimulationStep]
+            Quarterly quantiles and diagnostics in chronological order.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def residual_dependence(self) -> ResidualDependence | None:
+        """Inspect historical residual dependence.
+
+        Returns
+        -------
+        ResidualDependence | None
+            Correlation diagnostics, or None without macro innovations.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def plot(self) -> ArdlSimulationPlots:
+        """Draw the simulated median and P10 to P90 range.
+
+        Returns
+        -------
+        ArdlSimulationPlots
+            Call ``simulation.plot()`` for a fan chart in the target units.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """
+        Export the forecast quantiles and draw counts by quarter.
+
+        Returns
+        -------
+        ArrowTable
+            Fiscal quarter ordinal, P10, P50, P90 in target units, negative
+            frequency, replications and successful paths. A failed draw
+            leaves the quantiles and negative frequency null.
+
+        Raises
+        ------
+        ValueError
+            If the result cannot be serialized into an Arrow table.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """
+        Export the simulation as a pandas ``DataFrame``.
+
+        Returns
+        -------
+        pd.DataFrame
+            One row per simulated quarter.
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """
+        Export the simulation as a Polars ``DataFrame``.
+
+        Returns
+        -------
+        pl.DataFrame
+            One row per simulated quarter.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """
+        Export the simulation as a ``pyarrow.Table``.
+
+        Returns
+        -------
+        pyarrow.Table
+            One row per simulated quarter.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
+
+class ArdlSimulationStep(_FactoryOnly):
+    """Simulated quantiles and draw diagnostics for one fiscal quarter.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> import json
+    >>> result = json.loads(econ.schema.get("ardl_simulation.schema.json"))["examples"][0]
+    >>> step = econ.ArdlSimulationStep.from_json(json.dumps(result["steps"][0]))
+    >>> step.period
+    12
+    """
+
+    def __repr__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize this ArdlSimulationStep to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ArdlSimulationStep:
+        """Read a ArdlSimulationStep from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        ArdlSimulationStep
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the ArdlSimulationStep contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.econ import ArdlSimulationStep
+        >>> try:
+        ...     ArdlSimulationStep.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def period(self) -> int:
+        """Identify the forecast quarter.
+
+        Returns
+        -------
+        int
+            Fiscal quarter ordinal on the same clock as the input history.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def p10(self) -> float | None:
+        """Read the simulated P10 level.
+
+        Returns
+        -------
+        float | None
+            P10 in the target units, or None when any replication failed.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def p50(self) -> float | None:
+        """Read the simulated P50 level.
+
+        Returns
+        -------
+        float | None
+            P50 in the target units, or None when any replication failed.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def p90(self) -> float | None:
+        """Read the simulated P90 level.
+
+        Returns
+        -------
+        float | None
+            P90 in the target units, or None when any replication failed.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def distribution(self) -> PredictiveDistribution:
+        """Inspect the draws underlying this quarter.
+
+        Returns
+        -------
+        PredictiveDistribution
+            Draw counts, failure causes and optional retained target values.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+class PredictiveDistribution(_FactoryOnly):
+    """Simulation counts, failures and optional draws for one predictive distribution.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> import json
+    >>> result = json.loads(econ.schema.get("ardl_simulation.schema.json"))["examples"][0]
+    >>> draws = econ.PredictiveDistribution.from_json(json.dumps(result["steps"][0]["distribution"]))
+    >>> draws.replications
+    8
+    """
+
+    def __repr__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize this PredictiveDistribution to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> PredictiveDistribution:
+        """Read a PredictiveDistribution from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        PredictiveDistribution
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the PredictiveDistribution contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.econ import PredictiveDistribution
+        >>> try:
+        ...     PredictiveDistribution.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def negative_frequency(self) -> float | None:
+        """Read the frequency of negative outcomes.
+
+        Returns
+        -------
+        float | None
+            Fraction strictly below zero, or None if a draw failed.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def seed(self) -> int | None:
+        """Read the random seed used for simulation.
+
+        Returns
+        -------
+        int | None
+            Joint simulation seed, or None for a weighted mixture.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def replications(self) -> int:
+        """Count attempted simulations.
+
+        Returns
+        -------
+        int
+            Number of paths including any that failed.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def successful(self) -> int:
+        """Count finite outcomes.
+
+        Returns
+        -------
+        int
+            Number of paths that produced a finite target value.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def blocks(self) -> int:
+        """Count eligible residual blocks.
+
+        Returns
+        -------
+        int
+            Number of four-quarter blocks available before sampling.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def failures(self) -> dict[str, int]:
+        """Inspect simulation failures by cause.
+
+        Returns
+        -------
+        dict[str, int]
+            Failed draw counts by reason, empty if every draw succeeded.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def draws(self) -> list[float] | None:
+        """Read the retained target draws in sampling order.
+
+        Returns
+        -------
+        list[float] | None
+            Unsorted values in target units, or None when unavailable.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+class ResidualDependence(_FactoryOnly):
+    """Historical correlation diagnostics for borrower and macro innovations.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> stats = econ.ResidualDependence.from_json('{"n_obs":12,"pairs":1,"max_absolute_correlation":0.3}')
+    >>> stats.n_obs
+    12
+    """
+
+    def __repr__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize this ResidualDependence to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ResidualDependence:
+        """Read a ResidualDependence from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        ResidualDependence
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the ResidualDependence contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.econ import ResidualDependence
+        >>> try:
+        ...     ResidualDependence.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def n_obs(self) -> int:
+        """Count paired training observations.
+
+        Returns
+        -------
+        int
+            Number of common quarters used for the correlations.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def pairs(self) -> int:
+        """Count defined correlations.
+
+        Returns
+        -------
+        int
+            Number of borrower and macro pairs with a defined Pearson correlation.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def max_absolute_correlation(self) -> float | None:
+        """Read the strongest historical residual correlation by magnitude.
+
+        Returns
+        -------
+        float | None
+            Absolute correlation from zero to one, or None if no pair was defined.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
 def simulate_ardl(spec: ArdlSimulationSpec) -> ArdlSimulation:
     """Simulate predictive ARDL distributions combining Gaussian macro draws and block shocks.
 
@@ -596,7 +1186,7 @@ def simulate_ardl(spec: ArdlSimulationSpec) -> ArdlSimulation:
     ...     "end": 12,
     ...     "simulation": {"seed": 42, "replications": 8, "retain_draws": False},
     ... })
-    >>> sim["steps"][0]["period"], sim["steps"][0]["distribution"]["replications"]
+    >>> sim.steps[0].period, sim.steps[0].distribution.replications
     (12, 8)
     """
     ...
@@ -659,9 +1249,7 @@ def explain_forecast(spec: ExplanationSpec) -> ForecastExplanation:
     ...     "actual": {"first": 4, "first_day": 20, "latest": 3, "latest_day": 30},
     ... })
     >>> import numpy as np
-    >>> np.testing.assert_allclose(
-    ...     [report["forecast"], report["error"]["latest_error"]], [9.2, 6.2], atol=1e-10, rtol=0
-    ... )
+    >>> np.testing.assert_allclose([report.forecast, report.error["latest_error"]], [9.2, 6.2], atol=1e-10, rtol=0)
     """
     ...
 
@@ -765,9 +1353,9 @@ def evaluate_forecasts(spec: ForecastEvaluationSpec) -> ForecastEvaluation:
     ...         }
     ...     ],
     ... })
-    >>> result["summaries"][0]["scores"]["challenger"]["mae"]
+    >>> result.summaries[0].scores["challenger"]["mae"]
     1.0
-    >>> result["summaries"][0]["comparisons"][0]["mean_difference"]
+    >>> result.summaries[0].comparisons[0]["mean_difference"]
     -9.0
     """
     ...
@@ -921,179 +1509,6 @@ def conditional_var_table(fit: ConditionalVarFit) -> ArrowTable:
     """
     ...
 
-def ardl_simulation_table(simulation: ArdlSimulation) -> ArrowTable:
-    """Tabulate an ARDL simulation: one row per simulated forecast quarter.
-
-    Parameters
-    ----------
-    simulation : ArdlSimulation
-        Result of :func:`simulate_ardl`.
-
-    Returns
-    -------
-    ArrowTable
-        Columns ``period`` (fiscal quarter ordinal), ``p10``, ``p50`` and ``p90``
-        (simulated percentiles in target units, null when a replication failed),
-        ``negative_frequency`` (share of draws strictly below zero),
-        ``replications`` and ``successful`` (attempted and finite paths).
-
-    Raises
-    ------
-    TypeError
-        If ``simulation`` is not a dictionary or contains an unserializable value.
-    ValueError
-        If ``simulation`` does not match the ``ArdlSimulation`` schema.
-
-    Examples
-    --------
-    >>> from finstack_quant import econ
-    >>> x = [[1.0], [4.0], [0.0], [3.0], [6.0], [2.0], [5.0], [1.0], [4.0], [0.0], [3.0], [6.0]]
-    >>> y = [1.5, 3.4, 1.8, 3.7, 5.6, 2.0, 3.9, 2.3, 4.2, 2.6, 2.5, 4.4]
-    >>> fit = econ.ardl(x, y, list(range(12)), {"names": ["orders"], "orders": [{"p": 1, "q": 0}]})
-    >>> path = econ.conditional_var({
-    ...     "names": ["orders"],
-    ...     "history": [(t, x[t]) for t in range(12)],
-    ...     "current": 11,
-    ...     "end": 12,
-    ...     "max_lags": 1,
-    ... })["paths"][0]
-    >>> sim = econ.simulate_ardl({
-    ...     "fit": fit,
-    ...     "history": [(11, 5.0)],
-    ...     "drivers": [],
-    ...     "path": path,
-    ...     "end": 12,
-    ...     "simulation": {"seed": 42, "replications": 8, "retain_draws": False},
-    ... })
-    >>> table = econ.ardl_simulation_table(sim).to_pandas()
-    >>> table[["period", "replications"]].values.tolist()
-    [[12, 8]]
-    """
-    ...
-
-def forecast_scores_table(evaluation: ForecastEvaluation) -> ArrowTable:
-    """Tabulate forecast accuracy: one row per comparison summary and model.
-
-    Parameters
-    ----------
-    evaluation : ForecastEvaluation
-        Result of :func:`evaluate_forecasts`.
-
-    Returns
-    -------
-    ArrowTable
-        Columns ``issuer``, ``target``, ``unit``, ``slot``, ``scenario``,
-        ``horizon`` (periods ahead), ``matched`` (scored origins), ``model``,
-        ``bias`` (mean forecast minus actual), ``mae``, ``rmse`` (target units)
-        and ``coverage`` (share of intervals holding the actual; null without
-        intervals). Rows follow the summaries, then the evaluation's model
-        order; a summary without matched observations has no rows.
-
-    Raises
-    ------
-    TypeError
-        If ``evaluation`` is not a dictionary or contains an unserializable value.
-    ValueError
-        If ``evaluation`` does not match the ``ForecastEvaluation`` schema.
-
-    Examples
-    --------
-    >>> from finstack_quant import econ
-    >>> schedule = {
-    ...     "id": "q3",
-    ...     "issuer": "A",
-    ...     "target": "revenue",
-    ...     "unit": "USDm",
-    ...     "origin": 2,
-    ...     "origin_end": 180,
-    ...     "period": 3,
-    ...     "period_end": 270,
-    ...     "decision": 180,
-    ...     "cutoff": 179,
-    ...     "slot": "review",
-    ...     "scenario": "base",
-    ...     "cohort": "industrial",
-    ... }
-    >>> result = econ.evaluate_forecasts({
-    ...     "as_of": 290,
-    ...     "models": ["challenger", "management"],
-    ...     "schedule": [schedule],
-    ...     "forecasts": [
-    ...         {"schedule_id": "q3", "model": "management", "issued": 179, "value": 110},
-    ...         {"schedule_id": "q3", "model": "challenger", "issued": 178, "value": 101},
-    ...     ],
-    ...     "actuals": [
-    ...         {"id": "initial", "issuer": "A", "target": "revenue", "period": 3, "available": 280, "value": 100}
-    ...     ],
-    ... })
-    >>> scores = econ.forecast_scores_table(result).to_pandas().set_index("model")
-    >>> scores.loc[["challenger", "management"], "bias"].tolist()
-    [1.0, 10.0]
-    """
-    ...
-
-def forecast_errors_table(evaluation: ForecastEvaluation) -> ArrowTable:
-    """Tabulate forecast errors: one row per scheduled comparison and model.
-
-    Parameters
-    ----------
-    evaluation : ForecastEvaluation
-        Result of :func:`evaluate_forecasts`.
-
-    Returns
-    -------
-    ArrowTable
-        Columns ``schedule`` (scheduled comparison id), ``issuer``, ``target``,
-        ``period`` (target fiscal ordinal), ``horizon``, ``model``, ``error``
-        (prediction minus the actual chosen by the release policy, target
-        units; null when not scored), ``reason`` (why the model's attempt is
-        missing or failed), ``actual`` (id of the scored actual) and
-        ``exclusion`` (why the comparison is outside the sample; null when
-        scored). Rows follow the evaluation's ``rows``, then model order.
-
-    Raises
-    ------
-    TypeError
-        If ``evaluation`` is not a dictionary or contains an unserializable value.
-    ValueError
-        If ``evaluation`` does not match the ``ForecastEvaluation`` schema.
-
-    Examples
-    --------
-    >>> from finstack_quant import econ
-    >>> schedule = {
-    ...     "id": "q3",
-    ...     "issuer": "A",
-    ...     "target": "revenue",
-    ...     "unit": "USDm",
-    ...     "origin": 2,
-    ...     "origin_end": 180,
-    ...     "period": 3,
-    ...     "period_end": 270,
-    ...     "decision": 180,
-    ...     "cutoff": 179,
-    ...     "slot": "review",
-    ...     "scenario": "base",
-    ...     "cohort": "industrial",
-    ... }
-    >>> result = econ.evaluate_forecasts({
-    ...     "as_of": 290,
-    ...     "models": ["challenger", "management"],
-    ...     "schedule": [schedule],
-    ...     "forecasts": [
-    ...         {"schedule_id": "q3", "model": "management", "issued": 179, "value": 110},
-    ...         {"schedule_id": "q3", "model": "challenger", "issued": 178, "value": 101},
-    ...     ],
-    ...     "actuals": [
-    ...         {"id": "initial", "issuer": "A", "target": "revenue", "period": 3, "available": 280, "value": 100}
-    ...     ],
-    ... })
-    >>> errors = econ.forecast_errors_table(result).to_pandas()
-    >>> errors[["model", "error", "actual"]].values.tolist()
-    [['challenger', 1.0, 'initial'], ['management', 10.0, 'initial']]
-    """
-    ...
-
 def event_reviews_table(evaluation: EventEvaluation) -> ArrowTable:
     """Tabulate review outcomes of an event evaluation: one row per group and rule.
 
@@ -1139,43 +1554,5 @@ def event_reviews_table(evaluation: EventEvaluation) -> ArrowTable:
     [[1, 0], [0, 1], [0, 1]]
     >>> float(overall.loc["model", "mean_lead_days"])
     10.0
-    """
-    ...
-
-def explain_forecast_table(fit: ForecastExplanation) -> ArrowTable:
-    """Tabulate a forecast explanation's update and error breakdowns.
-
-    Parameters
-    ----------
-    fit : ForecastExplanation
-        Result of :func:`explain_forecast`.
-
-    Returns
-    -------
-    ArrowTable
-        Long table with columns ``section`` (``update`` or ``error``),
-        ``component`` and ``value`` (target units, null when absent). Update
-        rows are ``change``, ``revisions``, ``news``, ``assumptions``, ``refit``,
-        ``reweight`` and ``membership``; error rows are ``first_error``,
-        ``latest_error``, ``driver_error``, ``residual_error``, ``unattributed``
-        and ``revision``. A section is omitted when the explanation has none.
-
-    Raises
-    ------
-    TypeError
-        If ``fit`` is not a dictionary or contains an unserializable value.
-    ValueError
-        If ``fit`` does not match the ``ForecastExplanation`` schema.
-
-    Examples
-    --------
-    >>> import json
-    >>> from finstack_quant import econ
-    >>> fit = json.loads(econ.schema.get("forecast_explanation.schema.json"))["examples"][0]
-    >>> table = econ.explain_forecast_table(fit).to_pandas()
-    >>> list(table.columns) == ["section", "component", "value"]
-    True
-    >>> set(table["section"]) <= {"update", "error"}
-    True
     """
     ...

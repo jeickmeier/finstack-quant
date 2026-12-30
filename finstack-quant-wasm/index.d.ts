@@ -3633,7 +3633,7 @@ export interface EconNamespace {
   /**
    * Tabulate a signal evaluation: one row per holding period and entry delay.
    *
-   * Free-function twin of Python `econ.signals_table` (Rust
+   * Free-function twin of Python `EvaluateSignalsFit.to_arrow` (Rust
    * `EvaluateSignalsFit::to_table`).
    * @param fit - `EvaluateSignalsFit` returned by `evaluateSignals`.
    * @returns `TableEnvelope` with columns `horizon`, `delay`, `dates`, `ic`, `rank_ic`, `bottom`, `top`, `spread` (decimal returns per holding period) and `spread_p_value`; absent estimates are `null`.
@@ -3847,7 +3847,7 @@ export interface EconNamespace {
   /**
    * Tabulate a VAR variance decomposition: one row per horizon and response.
    *
-   * Free-function twin of Python `econ.var_fevd_table` (Rust `VarFit::to_fevd_table`).
+   * Free-function twin of Python `VarFit.to_arrow` (Rust `VarFit::to_fevd_table`).
    * @param fit - `VarFit` returned by `var`.
    * @returns `TableEnvelope` with columns `horizon` (from one), `response` and one column per shock in `spec.names` order holding its decimal share of the response's forecast error variance.
    * @throws Error - Throws if `fit` does not match the `VarFit` schema, the shares are not whole horizons, or a series is named `horizon` or `response`.
@@ -3917,9 +3917,86 @@ export interface EconNamespace {
    */
   readonly quantileTable: typeof wasm.quantileTable;
   /**
+   * Tabulate coefficient estimates in original units by window end period.
+   * @param fit - Complete RollingFit record with the original ordering and units.
+   * @returns A TableEnvelope of coefficient estimates in original units by window end period.
+   * @throws Error - Throws for a malformed RollingFit or incompatible table dimensions.
+   */
+  readonly rollingLinearTable: typeof wasm.rollingLinearTable;
+  /**
+   * Tabulate event-time effects and nullable intervals in outcome units.
+   * @param fit - Complete DidFit record with the original ordering and units.
+   * @returns A TableEnvelope of event-time effects and nullable intervals in outcome units.
+   * @throws Error - Throws for a malformed DidFit or incompatible table dimensions.
+   */
+  readonly didTable: typeof wasm.didTable;
+  /**
+   * Tabulate autocorrelations, covariances and pair counts by lag, starting at zero.
+   * @param fit - Complete CorrelogramFit record with the original ordering and units.
+   * @returns A TableEnvelope of autocorrelations, covariances and pair counts by lag, starting at zero.
+   * @throws Error - Throws for a malformed CorrelogramFit or incompatible table dimensions.
+   */
+  readonly correlogramTable: typeof wasm.correlogramTable;
+  /**
+   * Tabulate conditional variances in squared input units and standardized residuals by observation.
+   * @param fit - Complete GarchFit record with the original ordering and units.
+   * @returns A TableEnvelope of conditional variances in squared input units and standardized residuals by observation.
+   * @throws Error - Throws for a malformed GarchFit or incompatible table dimensions.
+   */
+  readonly garchTable: typeof wasm.garchTable;
+  /**
+   * Tabulate two-state probabilities by modeled row, starting after the lag history.
+   * @param fit - Complete RegimeFit record with the original ordering and units.
+   * @returns A TableEnvelope of two-state probabilities by modeled row, starting after the lag history.
+   * @throws Error - Throws for a malformed RegimeFit or incompatible table dimensions.
+   */
+  readonly regimeTable: typeof wasm.regimeTable;
+  /**
+   * Tabulate predicted, filtered and smoothed means in state units by period and state.
+   * @param fit - Complete KalmanFit record with the original ordering and units.
+   * @returns A TableEnvelope of predicted, filtered and smoothed means in state units by period and state.
+   * @throws Error - Throws for a malformed KalmanFit or incompatible table dimensions.
+   */
+  readonly kalmanTable: typeof wasm.kalmanTable;
+  /**
+   * Tabulate conditional means and variances by forecast horizon, starting at one.
+   * @param fit - Complete ArimaFit record with the original ordering and units.
+   * @returns A TableEnvelope of conditional means and variances by forecast horizon, starting at one.
+   * @throws Error - Throws for a malformed ArimaFit or incompatible table dimensions.
+   */
+  readonly arimaTable: typeof wasm.arimaTable;
+  /**
+   * Tabulate model errors in target units and fractional interval coverage.
+   * @param fit - Complete ForecastSummary record with the original ordering and units.
+   * @returns A TableEnvelope of model errors in target units and fractional interval coverage.
+   * @throws Error - Throws for a malformed ForecastSummary or incompatible table dimensions.
+   */
+  readonly forecastSummaryTable: typeof wasm.forecastSummaryTable;
+  /**
+   * Tabulate sector output changes split into demand and technology effects in output units.
+   * @param fit - Complete DecompositionFit record with the original ordering and units.
+   * @returns A TableEnvelope of sector output changes split into demand and technology effects in output units.
+   * @throws Error - Throws for a malformed DecompositionFit or incompatible table dimensions.
+   */
+  readonly decomposeTable: typeof wasm.decomposeTable;
+  /**
+   * Tabulate training and holdout spreads by period with nullable holdout z-scores.
+   * @param fit - Complete SpreadStudy record with the original ordering and units.
+   * @returns A TableEnvelope of training and holdout spreads by period with nullable holdout z-scores.
+   * @throws Error - Throws for a malformed SpreadStudy or incompatible table dimensions.
+   */
+  readonly spreadStudyTable: typeof wasm.spreadStudyTable;
+  /**
+   * Tabulate realized returns or P&L, tail forecasts, breaches and failures by period.
+   * @param fit - Complete RiskReplay record with the original ordering and units.
+   * @returns A TableEnvelope of realized returns or P&L, tail forecasts, breaches and failures by period.
+   * @throws Error - Throws for a malformed RiskReplay or incompatible table dimensions.
+   */
+  readonly riskReplayTable: typeof wasm.riskReplayTable;
+  /**
    * Tabulate principal component loadings: one row per original series.
    *
-   * Free-function twin of Python `econ.pca_table` (Rust `PcaFit::to_table`).
+   * Free-function twin of Python `PcaFit.to_arrow` (Rust `PcaFit::to_table`).
    * @param fit - `PcaFit` returned by `pca`.
    * @returns `TableEnvelope` with `name` and `pc1` through `pcK` loadings in decreasing variance order.
    * @throws Error - Throws if `fit` does not match the `PcaFit` schema or a loading row does not hold one value per component.
@@ -3946,7 +4023,7 @@ export interface EconNamespace {
   /**
    * Tabulate a forecast explanation's update and error breakdowns.
    *
-   * Free-function twin of Python `econ.explain_forecast_table` (Rust `ForecastExplanation::to_table`).
+   * Free-function twin of Python `ForecastExplanation.to_arrow` (Rust `ForecastExplanation::to_table`).
    * @param fit - `ForecastExplanation` returned by `explainForecast`.
    * @returns Long `TableEnvelope` with `section` (`update` or `error`), `component` and `value` (target units, null when absent).
    * @throws Error - Throws if `fit` does not match the `ForecastExplanation` schema.
@@ -4065,7 +4142,7 @@ export interface EconNamespace {
   /**
    * Tabulate an ARDL simulation: one row per simulated forecast quarter.
    *
-   * Free-function twin of Python `econ.ardl_simulation_table` (Rust `ArdlSimulation::to_table`).
+   * Uses the same Rust projection as Python `ArdlSimulation.to_arrow()`.
    * @param simulation - `ArdlSimulation` returned by `simulateArdl`.
    * @returns `TableEnvelope` with columns `period`, `p10`, `p50` and `p90` (simulated percentiles in target units, `null` when a replication failed), `negative_frequency` (share of draws below zero), `replications` and `successful`.
    * @throws Error - Throws if `simulation` does not match the `ArdlSimulation` schema.
@@ -4130,7 +4207,7 @@ export interface EconNamespace {
   /**
    * Tabulate forecast accuracy: one row per comparison summary and model.
    *
-   * Free-function twin of Python `econ.forecast_scores_table` (Rust `ForecastEvaluation::to_scores_table`).
+   * Free-function twin of Python `ForecastEvaluation.to_arrow` (Rust `ForecastEvaluation::to_scores_table`).
    * @param evaluation - `ForecastEvaluation` returned by `evaluateForecasts`.
    * @returns `TableEnvelope` with columns `issuer`, `target`, `unit`, `slot`, `scenario`, `horizon`, `matched`, `model`, `bias` (mean forecast minus actual), `mae`, `rmse` (target units) and `coverage` (`null` without intervals); rows follow the summaries, then model order.
    * @throws Error - Throws if `evaluation` does not match the `ForecastEvaluation` schema.
@@ -4139,7 +4216,7 @@ export interface EconNamespace {
   /**
    * Tabulate forecast errors: one row per scheduled comparison and model.
    *
-   * Free-function twin of Python `econ.forecast_errors_table` (Rust `ForecastEvaluation::to_errors_table`).
+   * Free-function twin of Python `ForecastEvaluation.to_errors_table` (Rust `ForecastEvaluation::to_errors_table`).
    * @param evaluation - `ForecastEvaluation` returned by `evaluateForecasts`.
    * @returns `TableEnvelope` with columns `schedule`, `issuer`, `target`, `period`, `horizon`, `model`, `error` (prediction minus the actual chosen by the release policy, target units; `null` when not scored), `reason`, `actual` (scored actual id) and `exclusion` (`null` when scored).
    * @throws Error - Throws if `evaluation` does not match the `ForecastEvaluation` schema.
@@ -4455,7 +4532,7 @@ export interface EconNamespace {
   /**
    * Tabulate a signal decay profile: one row per entry delay.
    *
-   * Free-function twin of Python `econ.signal_study_table` (Rust `SignalStudy::to_table`).
+   * Free-function twin of Python `SignalStudy.to_arrow` (Rust `SignalStudy::to_table`).
    * @param study - `SignalStudy` returned by `signalStudy`.
    * @returns `TableEnvelope` with columns `delay`, `dates`, `ic`, `rank_ic`, `bottom`, `top`, `spread` (decimal returns per holding period) and `spread_p_value`; absent estimates are `null`.
    * @throws Error - Throws if `study` does not match the `SignalStudy` schema.
@@ -8895,7 +8972,7 @@ export interface ValuationsInstrumentsNamespace {
    * @param spot - Positive finite base spot for percentage shocks (5 means +5%). Omit or pass null for basis-point shocks (5 means +5 bp).
    * @param shocks - Nonempty list of distinct finite shifts in percentage points or bp. Defaults to [-50, -25, -10, -5, 0, 5, 10, 25, 50].
    * @param step - Positive finite central difference half-width in shock units. Defaults to 0.1 percentage point or 1 bp.
-   * @returns TableEnvelope in ascending shock order with instrument_id, ISO date as_of, currency, shock_unit ("percent" or "bp"), shock, step, shifted spot (null for bp), pv and pnl from zero shock in valuation currency. Signed delta and gamma are currency per spot unit and squared spot unit, or per bp and squared bp.
+   * @returns A RiskLadder with instrument_id, ISO date as_of, currency, shock_unit ("percent" or "bp") and step. The shock, shifted spot (nulls for bp), pv, pnl, delta and gamma arrays follow ascending shocks. P&L is relative to zero shock. Signed delta and gamma are currency per spot unit and squared spot unit, or per bp and squared bp.
    * @throws TypeError - A parameter has the wrong type, the callback is asynchronous or a generator, or its return value is not a plain object.
    * @throws Error - Invalid grid, nonpositive stressed spot, indistinguishable bumps, malformed or inconsistent valuations, or nonfinite results. Exceptions thrown by reprice propagate unchanged.
    * @example
@@ -8909,10 +8986,18 @@ export interface ValuationsInstrumentsNamespace {
    *   market.insertPrice("AAPL-SPOT", spot * (1 + shock / 100), "USD");
    *   return equity.price(market.toJson(), "2025-01-02");
    * }, spot, [-5, 0, 5]);
-   * console.log(ladder.columns.find(column => column.name === "pnl")?.data.values);
+   * console.log(ladder.pnl);
+   * const table = valuations.instruments.riskLadderTable(ladder);
    * ```
    */
   readonly riskLadder: typeof wasm.riskLadder;
+  /**
+   * Export the native risk ladder as one row per shock without repricing.
+   * @param ladder - Ordered position values and sensitivities returned by riskLadder.
+   * @returns TableEnvelope with instrument_id, ISO as_of, currency, shock_unit, shock, step, shifted spot (null for bp), pv, pnl, delta and gamma in the original ladder units.
+   * @throws Error - Invalid ladder fields, inconsistent lengths, invalid shock coordinates or units.
+   */
+  readonly riskLadderTable: typeof wasm.riskLadderTable;
   /**
    * Per-flow cashflow envelope for an instrument, as a plain object.
    *
@@ -11790,18 +11875,23 @@ export interface StatementsAnalyticsNamespace {
    * results by id, as `scoreStatement` does.
    * @param results - Evaluated statements and their authoritative period plan.
    * @param rows - Distinct full-year labels and the selected score model for each.
-   * @returns Canonical score results in request order.
+   * @returns Fiscal periods and corresponding credit scores in request order.
    * @throws If any selected year repeats or lacks an admissible scoring observation.
    */
   readonly scoreStatementSeries: typeof wasm.scoreStatementSeries;
   /**
-   * Tabulate a credit score series: one row per period, in the order given.
-   *
-   * Free-function twin of Python `score_series_table` (Rust `score_series_table`).
-   * @param periods - Period labels, one per score and in the same order as the rows passed to `scoreStatementSeries`.
-   * @param scores - Scores returned by `scoreStatementSeries`.
-   * @returns `TableEnvelope` with columns `period`, `model`, `score` (raw Z, Z', Z'', O or Zmijewski Y), `zone` (`safe`, `grey` or `distress`) and `implied_pd` (decimal probability of default, null for an uncalibrated Altman score).
-   * @throws Error if a period label does not parse, `scores` does not match the `ScoringResult` schema, or the period and score counts differ.
+   * Pair individual credit scores with their fiscal periods without rescoring.
+   * @param periods - Distinct fiscal labels such as "2025" or "2025Q2" in display order.
+   * @param scores - One native scoring result per fiscal period, in matching order.
+   * @returns The ordered periods and their scores.
+   * @throws If a label fails to parse, a period repeats, a score is malformed or the counts differ.
+   */
+  readonly scoreSeries: typeof wasm.scoreSeries;
+  /**
+   * Export a credit score series in request order.
+   * @param series - Fiscal periods and their native scores from scoreStatementSeries or scoreSeries.
+   * @returns One row per period with model, raw score, risk zone and decimal implied PD (null if unavailable).
+   * @throws If the series is malformed, periods repeat or the counts differ.
    */
   readonly scoreSeriesTable: typeof wasm.scoreSeriesTable;
   /**

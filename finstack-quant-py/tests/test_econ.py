@@ -33,7 +33,7 @@ IV: wire.IvSpec = {
 
 
 def _check_wire(name: str, fit: object) -> None:
-    payload = json.dumps(fit, allow_nan=False)
+    payload = fit.to_json() if hasattr(fit, "to_json") else json.dumps(fit, allow_nan=False)
     assert json.loads(econ.schema.validate(f"{name}.schema.json", payload)) == []
 
 
@@ -215,20 +215,20 @@ def test_forecasting_kernels_compose_and_validate_schemas() -> None:
     sim_base = econ.simulate_ardl(sim_spec)
     sim_down = econ.simulate_ardl({**sim_spec, "path": down_path, "macro_innovations": None})
     _check_wire("ardl_simulation_spec", sim_spec)
-    _check_wire("ardl_simulation", sim_base)
-    assert [step["period"] for step in sim_base["steps"]] == [8102, 8103]
-    assert sim_base["residual_dependence"] is not None
-    draws_base = sim_base["steps"][1]["distribution"]["draws"]
-    draws_down = sim_down["steps"][1]["distribution"]["draws"]
+    _check_wire("ardl_simulation", json.loads(sim_base.to_json()))
+    assert [step.period for step in sim_base.steps] == [8102, 8103]
+    assert sim_base.residual_dependence is not None
+    draws_base = sim_base.steps[1].distribution.draws
+    draws_down = sim_down.steps[1].distribution.draws
     assert draws_base is not None
     assert draws_down is not None
     assert len(draws_base) == 199
-    assert sim_base["steps"][1]["p50"] is not None
-    assert sim_down["steps"][1]["p50"] is not None
+    assert sim_base.steps[1].p50 is not None
+    assert sim_down.steps[1].p50 is not None
     # Independent NumPy PCG64 streams 0 and 1, Box–Muller, principal
     # correlation root, four-quarter blocks and 199 simulated USD draws.
-    assert sim_base["steps"][1]["p50"] == pytest.approx(5416024.524688776, abs=0.01)
-    assert sim_down["steps"][1]["p50"] == pytest.approx(-563156.6442756914, abs=0.01)
+    assert sim_base.steps[1].p50 == pytest.approx(5416024.524688776, abs=0.01)
+    assert sim_down.steps[1].p50 == pytest.approx(-563156.6442756914, abs=0.01)
 
     far_scenario: wire.Scenario = {
         "name": "far",
@@ -314,18 +314,18 @@ def test_explain_forecast_separates_model_update_and_release_revision() -> None:
         "actual": {"first": 4, "first_day": 20, "latest": 3, "latest_day": 30},
     }
     report = econ.explain_forecast(spec)
-    assert report["forecast"] == pytest.approx(9.2)
-    assert report["update"] is not None
-    assert report["update"]["forecast"] == pytest.approx(7.6)
-    assert report["update"]["change"] == pytest.approx(-1.6)
-    assert report["update"]["assumptions"] == pytest.approx(-1.6)
-    assert report["error"] is not None
-    assert report["error"]["first_error"] == pytest.approx(5.2)
-    assert report["error"]["latest_error"] == pytest.approx(6.2)
-    assert report["error"]["driver_error"] == pytest.approx(0.2)
-    assert report["error"]["residual_error"] == pytest.approx(0.2)
-    assert report["error"]["unattributed"] == pytest.approx(4.8)
-    assert report["error"]["revision"] == pytest.approx(1.0)
+    assert report.forecast == pytest.approx(9.2)
+    assert report.update is not None
+    assert report.update["forecast"] == pytest.approx(7.6)
+    assert report.update["change"] == pytest.approx(-1.6)
+    assert report.update["assumptions"] == pytest.approx(-1.6)
+    assert report.error is not None
+    assert report.error["first_error"] == pytest.approx(5.2)
+    assert report.error["latest_error"] == pytest.approx(6.2)
+    assert report.error["driver_error"] == pytest.approx(0.2)
+    assert report.error["residual_error"] == pytest.approx(0.2)
+    assert report.error["unattributed"] == pytest.approx(4.8)
+    assert report.error["revision"] == pytest.approx(1.0)
     _check_wire("explanation_spec", spec)
     _check_wire("forecast_explanation", report)
     with pytest.raises(ValueError, match="weights"):
@@ -378,17 +378,17 @@ def test_evaluate_forecasts_freezes_actual_vintage_and_compares_equal_support() 
         ],
     }
     result = econ.evaluate_forecasts(spec)
-    assert (result["matched"], result["excluded"]) == (1, 0)
-    assert result["rows"][0]["actual_row"] == 0
-    assert result["rows"][0]["actual_available"] == 280
-    assert result["rows"][0]["actual_id"] == "initial"
-    assert result["rows"][0]["issued"] == [178, 179, 176]
-    assert result["rows"][0]["errors"] == [1, 10, -4]
-    summary = result["summaries"][0]
-    assert result["models"] == spec["models"]
-    assert result["loss"] == "absolute"
-    assert result["rows"][0]["forecast_rows"] == [2, 0, 1]
-    score = summary["scores"]["challenger"]
+    assert (result.matched, result.excluded) == (1, 0)
+    assert result.rows[0]["actual_row"] == 0
+    assert result.rows[0]["actual_available"] == 280
+    assert result.rows[0]["actual_id"] == "initial"
+    assert result.rows[0]["issued"] == [178, 179, 176]
+    assert result.rows[0]["errors"] == [1, 10, -4]
+    summary = result.summaries[0]
+    assert result.models == spec["models"]
+    assert result.loss == "absolute"
+    assert result.rows[0]["forecast_rows"] == [2, 0, 1]
+    score = summary.scores["challenger"]
     assert score["mae"] == score["bias"] == score["rmse"] == 1.0
     assert score["coverage"] == 1.0
     assert score["crossings"] == 0
@@ -406,21 +406,21 @@ def test_evaluate_forecasts_freezes_actual_vintage_and_compares_equal_support() 
             },
         ],
     })
-    crossed_score = crossed["summaries"][0]["scores"]["challenger"]
-    assert crossed_score["crossings"] == crossed["cohorts"][0]["crossings"]["challenger"] == 1
+    crossed_score = crossed.summaries[0].scores["challenger"]
+    assert crossed_score["crossings"] == crossed.cohorts[0]["crossings"]["challenger"] == 1
     assert crossed_score["interval"] is None
     assert [q["level"] for q in crossed_score["quantiles"]] == [0.5]
     assert [q["level"] for q in score["quantiles"]] == [0.1, 0.5, 0.9]
     assert [q["pinball"] for q in score["quantiles"]] == pytest.approx([0.3, 0.5, 0.4])
     assert score["calibration"]["unavailable"]
-    assert [pair["mean_difference"] for pair in summary["comparisons"]] == [-9.0, -3.0, 6.0]
-    assert summary["comparisons"][0]["relative_improvement"] == pytest.approx(0.9)
-    assert summary["comparisons"][0]["unavailable"]
+    assert [pair["mean_difference"] for pair in summary.comparisons] == [-9.0, -3.0, 6.0]
+    assert summary.comparisons[0]["relative_improvement"] == pytest.approx(0.9)
+    assert summary.comparisons[0]["unavailable"]
     partial = econ.evaluate_forecasts({**spec, "forecasts": spec["forecasts"][1:]})
-    assert partial["rows"][0]["forecast_rows"] == [1, None, 0]
-    assert partial["matched"] == 0
-    assert partial["summaries"][0]["scores"] == {}
-    assert partial["summaries"][0]["comparisons"] == []
+    assert partial.rows[0]["forecast_rows"] == [1, None, 0]
+    assert partial.matched == 0
+    assert partial.summaries[0].scores == {}
+    assert partial.summaries[0].comparisons == []
     failed = econ.evaluate_forecasts({
         **spec,
         "forecasts": [
@@ -428,23 +428,23 @@ def test_evaluate_forecasts_freezes_actual_vintage_and_compares_equal_support() 
             *spec["forecasts"][1:],
         ],
     })
-    assert failed["counts"]["failed"] == 1
-    assert failed["counts"]["missing"] == 0
-    assert failed["rows"][0]["reasons"] == [None, "no guidance", None]
+    assert failed.counts["failed"] == 1
+    assert failed.counts["missing"] == 0
+    assert failed.rows[0]["reasons"] == [None, "no guidance", None]
     later = econ.evaluate_forecasts({**spec, "as_of": 300})
-    assert later["rows"][0]["actual_row"] == 1
-    assert later["rows"][0]["first_actual_id"] == "initial"
-    assert later["rows"][0]["actual_id"] == "revision"
+    assert later.rows[0]["actual_row"] == 1
+    assert later.rows[0]["first_actual_id"] == "initial"
+    assert later.rows[0]["actual_id"] == "revision"
     first = econ.evaluate_forecasts({**spec, "as_of": 300, "policy": "first"})
-    assert first["rows"][0]["actual_id"] == "initial"
-    revised = later["summaries"][0]["scores"]["challenger"]
+    assert first.rows[0]["actual_id"] == "initial"
+    revised = later.summaries[0].scores["challenger"]
     assert revised["bias"] == -898.0
     assert revised["coverage"] == 0.0
     _check_wire("forecast_evaluation_spec", spec)
     _check_wire("forecast_evaluation", result)
     missing = econ.evaluate_forecasts({**spec, "forecasts": []})
-    assert missing["counts"]["missing"] == missing["counts"]["planned"] == 3
-    assert missing["excluded"] == 1
+    assert missing.counts["missing"] == missing.counts["planned"] == 3
+    assert missing.excluded == 1
     with pytest.raises(ValueError, match=r"(?i)issued|cutoff"):
         econ.evaluate_forecasts({**spec, "forecasts": [{**spec["forecasts"][0], "issued": 180}]})
     with pytest.raises(ValueError, match="fiscal"):
@@ -503,30 +503,30 @@ def test_named_forecast_tests_preserve_calendar_gaps_and_pair_orientation() -> N
                 "value": value,
             })
     evaluated = econ.evaluate_forecasts(spec)
-    assert evaluated["bootstrap"] == spec["bootstrap"]
-    summary = evaluated["summaries"][0]
-    band = evaluated["cohorts"][0]["comparisons"][0]
+    assert evaluated.bootstrap == spec["bootstrap"]
+    summary = evaluated.summaries[0]
+    band = evaluated.cohorts[0]["comparisons"][0]
     assert band["count"] == 8
     # NumPy PCG64 seed 73, 20 draws of consecutive three-quarter blocks,
     # type-7 quantiles on the resampled squared-error spreads.
     assert band["lower"] == pytest.approx(-1.25)
     assert band["upper"] == pytest.approx(0.39375)
-    assert band == econ.evaluate_forecasts(spec)["cohorts"][0]["comparisons"][0]
+    assert band == econ.evaluate_forecasts(spec).cohorts[0]["comparisons"][0]
     short = econ.evaluate_forecasts({**spec, "bootstrap": {"seed": 73, "replications": 20, "block_length": 2}})
-    unsupported = short["cohorts"][0]["comparisons"][0]
+    unsupported = short.cohorts[0]["comparisons"][0]
     assert unsupported["lower"] is unsupported["upper"] is None
     assert unsupported["unavailable"]
-    assert (summary["horizon"], summary["tested_depth"]) == (2, 3)
-    assert summary["lag_pairs"] == [8, 7, 6]
-    calibration = summary["scores"]["driver"]["calibration"]
+    assert (summary.horizon, summary.tested_depth) == (2, 3)
+    assert summary.lag_pairs == [8, 7, 6]
+    calibration = summary.scores["driver"]["calibration"]
     assert calibration["p_value"] == pytest.approx(0.9687011435873709)
-    pair = summary["comparisons"][0]
+    pair = summary.comparisons[0]
     assert (pair["first"], pair["second"], pair["adjustment"]) == ("driver", "trend", "hln")
     assert pair["mean_difference"] == pytest.approx(-1.0)
     assert pair["statistic"] is not None
     # The depth-three Bartlett covariance is 7/3. The squared HLN factor is 30/64.
     assert pair["statistic"] == pytest.approx(-1.267731382092775)
-    other = econ.evaluate_forecasts({**spec, "models": ["trend", "driver"]})["summaries"][0]["comparisons"][0]
+    other = econ.evaluate_forecasts({**spec, "models": ["trend", "driver"]}).summaries[0].comparisons[0]
     assert other["statistic"] == pytest.approx(1.267731382092775)
     assert pair["p_value"] == pytest.approx(0.2454324257171059)
     assert other["p_value"] == pytest.approx(0.2454324257171059)
@@ -539,21 +539,21 @@ def test_named_forecast_tests_preserve_calendar_gaps_and_pair_orientation() -> N
             "forecasts": points,
             "bootstrap": {"seed": 73, "replications": 20, "block_length": 4},
         })
-        descriptive = report["summaries"][0]
-        assert descriptive["tested_depth"] is None
-        assert descriptive["inference_unavailable"]
-        assert descriptive["comparisons"][0]["mean_difference"] == pair["mean_difference"]
-        assert descriptive["comparisons"][0]["p_value"] is None
-        assert descriptive["scores"]["driver"]["calibration"]["p_value"] is None
-        cohort = report["cohorts"][0]["comparisons"][0]
+        descriptive = report.summaries[0]
+        assert descriptive.tested_depth is None
+        assert descriptive.inference_unavailable
+        assert descriptive.comparisons[0]["mean_difference"] == pair["mean_difference"]
+        assert descriptive.comparisons[0]["p_value"] is None
+        assert descriptive.scores["driver"]["calibration"]["p_value"] is None
+        cohort = report.cohorts[0]["comparisons"][0]
         assert cohort["lower"] is cohort["upper"] is None
         assert cohort["unavailable"]
     # Omit one decision but retain the release history used to verify later bases.
     omitted = spec["schedule"].pop(2)
     spec["forecasts"] = [f for f in spec["forecasts"] if f["schedule_id"] != omitted["id"]]
-    gapped = econ.evaluate_forecasts(spec)["summaries"][0]
-    assert gapped["lag_pairs"] == [7, 5, 4]
-    assert gapped["comparisons"][0]["adjustment"] == "asymptotic"
+    gapped = econ.evaluate_forecasts(spec).summaries[0]
+    assert gapped.lag_pairs == [7, 5, 4]
+    assert gapped.comparisons[0]["adjustment"] == "asymptotic"
 
 
 def _review_sample() -> wire.EventEvaluationSpec:
@@ -767,16 +767,16 @@ def test_pca_reuses_training_scale_and_projects_in_fit_order() -> None:
     training = np.asfortranarray([[1, 2], [2, 4], [3, 6]], dtype=float)
     spec: wire.PcaSpec = {"names": ["a", "b"], "standardize": True, "threshold": 0.95}
     fit = econ.pca(training, spec)
-    assert fit["components"] == fit["rank"] == 1
-    assert fit["means"] == pytest.approx([2, 4])
-    assert fit["scales"] == pytest.approx([1, 2])
-    assert fit["explained_variance"] == pytest.approx([1])
-    restored = json.loads(json.dumps(fit))
+    assert fit.components == fit.rank == 1
+    assert fit.means == pytest.approx([2, 4])
+    assert fit.scales == pytest.approx([1, 2])
+    assert fit.explained_variance == pytest.approx([1])
+    restored = econ.PcaFit.from_json(fit.to_json())
     scores = econ.project_pca(restored, [[4, 8], [5, 10]], ["a", "b"])
     assert np.shape(scores) == (2, 1)
     np.testing.assert_allclose(scores, [[2.8284271247461903], [4.242640687119285]], rtol=0, atol=1e-12)
     np.testing.assert_allclose(econ.reconstruct_pca(restored, scores), [[4, 8], [5, 10]])
-    np.testing.assert_allclose(econ.reconstruct_pca(fit, fit["scores"]), training)
+    np.testing.assert_allclose(econ.reconstruct_pca(fit, fit.scores), training)
     _check_wire("pca_spec", spec)
     _check_wire("pca_fit", fit)
     with pytest.raises(ValueError, match="column"):
@@ -792,14 +792,16 @@ def test_pca_reuses_training_scale_and_projects_in_fit_order() -> None:
 
 
 def test_published_fits_can_be_reused_after_schema_rounding() -> None:
-    fit: wire.PcaFit = json.loads(econ.schema.get("pca_fit.schema.json"))["examples"][0]
-    _check_wire("pca_fit", fit)
-    scores = econ.project_pca(fit, [[3, 4]], fit["names"])
+    record = json.loads(econ.schema.get("pca_fit.schema.json"))["examples"][0]
+    _check_wire("pca_fit", record)
+    fit = econ.PcaFit.from_json(json.dumps(record))
+    scores = econ.project_pca(fit, [[3, 4]], fit.names)
     np.testing.assert_allclose(scores, [[3]])
     np.testing.assert_allclose(econ.reconstruct_pca(fit, scores), [[3, 0]])
-    fit["loadings"][0][0] = 0.99
+    record["loadings"][0][0] = 0.99
+    fit = econ.PcaFit.from_json(json.dumps(record))
     with pytest.raises(ValueError, match="orthonormal"):
-        econ.project_pca(fit, [[3, 4]], fit["names"])
+        econ.project_pca(fit, [[3, 4]], fit.names)
     with pytest.raises(ValueError, match="orthonormal"):
         econ.reconstruct_pca(fit, scores)
 
@@ -810,7 +812,7 @@ def test_published_fits_can_be_reused_after_schema_rounding() -> None:
     quantile = json.loads(econ.schema.get("quantile_fit.schema.json"))["examples"][0]
     assert econ.predict_quantile(quantile, [], [])["predictions"] == [[1], [3], [5]]
     panel = json.loads(econ.schema.get("fe_fit.schema.json"))["examples"][0]
-    assert econ.panel_dependence(panel)["entities"] == 4
+    assert econ.panel_dependence(econ.FeFit.from_json(json.dumps(panel)))["entities"] == 4
 
 
 def test_active_masks_reject_hidden_payloads_before_array_conversion() -> None:
@@ -828,44 +830,44 @@ def test_active_masks_reject_hidden_payloads_before_array_conversion() -> None:
     assert econ.linear(np.ma.array(x, mask=False), np.ma.array(y, mask=False), LINEAR) == expected
 
 
-def test_specs_and_saved_fits_require_named_dictionaries() -> None:
+def test_specs_require_named_fields_and_prediction_requires_a_fit() -> None:
     x = [[0], [1], [2], [3], [4]]
     y = [0, 0, 2, 3, 5]
     fit = econ.linear(x, y, LINEAR)
     for spec in ([["x"], True, "hc0", 0.95, None, None, None], json.dumps(LINEAR)):
         with pytest.raises(TypeError):
             econ.linear(x, y, cast("wire.LinearSpec", spec))
-    for saved in (list(fit.values()), json.dumps(fit)):
+    for saved in (json.loads(fit.to_json()), fit.to_json()):
         with pytest.raises(TypeError):
-            econ.predict(cast("wire.LinearFit", saved), [[3]], ["x"])
+            econ.predict(cast("econ.LinearFit", saved), [[3]], ["x"])
     with pytest.raises(ValueError, match="unknown field"):
-        econ.predict(cast("wire.LinearFit", {**fit, "extra": True}), [[3]], ["x"])
+        econ.LinearFit.from_json(json.dumps({**json.loads(fit.to_json()), "extra": True}))
 
 
 def test_linear_inference_and_rectangular_transport() -> None:
     x = np.arange(-2.0, 3.0)[:, None]
     y = np.array([0.0, 0.0, 2.0, 3.0, 5.0])
     fit = econ.linear(x, y, LINEAR)
-    assert fit["names"] == ["intercept", "x"]
-    assert fit["coefficients"] == pytest.approx([2.0, 1.3])
-    assert fit["rss"] == pytest.approx(1.1)
-    np.testing.assert_allclose(fit["covariance"], [[0.044, -0.016], [-0.016, 0.0266]])
-    assert fit["leverage"] == pytest.approx([0.6, 0.3, 0.2, 0.3, 0.6])
-    assert fit["cooks_distance"] is not None
-    assert len(fit["cooks_distance"]) == 5
-    assert fit["reference_df"] == fit["residual_df"] == 3
-    assert fit["rows"] == list(range(5))
-    assert fit["residuals"] == pytest.approx([0.6, -0.7, 0, -0.3, 0.4])
+    assert fit.names == ["intercept", "x"]
+    assert fit.coefficients == pytest.approx([2.0, 1.3])
+    assert fit.rss == pytest.approx(1.1)
+    np.testing.assert_allclose(fit.covariance, [[0.044, -0.016], [-0.016, 0.0266]])
+    assert fit.leverage == pytest.approx([0.6, 0.3, 0.2, 0.3, 0.6])
+    assert fit.cooks_distance is not None
+    assert len(fit.cooks_distance) == 5
+    assert fit.reference_df == fit.residual_df == 3
+    assert fit.rows == list(range(5))
+    assert fit.residuals == pytest.approx([0.6, -0.7, 0, -0.3, 0.4])
     assert pickle.loads(pickle.dumps(fit)) == fit  # noqa: S301
     _check_wire("linear_fit", fit)
     assert econ.linear(x.tolist(), y.tolist(), LINEAR) == fit
     assert econ.linear(pd.DataFrame(x), pd.Series(y), LINEAR) == fit
     reversed_fit = econ.linear(x[::-1], y[::-1], LINEAR)
-    assert reversed_fit["residuals"] == pytest.approx([0.4, -0.3, 0, -0.7, 0.6])
-    labels = [str(row) for row in fit["rows"]]
-    table = LabeledSeries(labels, fit["residuals"], name="residual", index_name="row").to_arrow()
+    assert reversed_fit.residuals == pytest.approx([0.4, -0.3, 0, -0.7, 0.6])
+    labels = [str(row) for row in fit.rows]
+    table = LabeledSeries(labels, fit.residuals, name="residual", index_name="row").to_arrow()
     assert table.to_dict()["row"] == labels
-    assert table.to_dict()["residual"] == fit["residuals"]
+    assert table.to_dict()["residual"] == fit.residuals
 
 
 def test_predict_preserves_order_and_conditional_mean_uncertainty() -> None:
@@ -879,20 +881,21 @@ def test_predict_preserves_order_and_conditional_mean_uncertainty() -> None:
     # SciPy Student-t quantiles with three reference degrees of freedom.
     assert predictions["lower"] == pytest.approx([1.5063543213239496, 3.908255248649433])
     assert predictions["upper"] == pytest.approx([2.4936456786760504, 5.291744751350566])
-    assert fit["lower"][0] == pytest.approx(1.5063543213239496)
-    assert fit["upper"][0] == pytest.approx(2.4936456786760504)
+    assert fit.lower[0] == pytest.approx(1.5063543213239496)
+    assert fit.upper[0] == pytest.approx(2.4936456786760504)
     _check_wire("prediction", predictions)
     # Replay the native Rust example on new rows without refitting.
     path = Path(__file__).parents[2] / "finstack-quant/econ/schemas/econ/1/linear_fit.schema.json"
     stored = json.loads(path.read_text())["examples"][0]
     _check_wire("linear_fit", stored)
+    stored = econ.LinearFit.from_json(json.dumps(stored))
     restored = econ.predict(stored, new_rows, ["x"])
     assert restored["mean"] == pytest.approx([2.0, 4.6])
     assert restored["std_errors"] == pytest.approx([0.20976176963403032, 0.29393876913398137])
     assert restored["level"] == 0.95
     assert restored["lower"] == pytest.approx([1.3324444312384078, 3.6645556501899197])
     assert restored["upper"] == pytest.approx([2.667555568761592, 5.53544434981008])
-    assert econ.coefficient_table(stored).to_dict()["term"] == stored["names"]
+    assert stored.to_arrow().to_dict()["term"] == stored.names
     with pytest.raises(ValueError, match="column"):
         econ.predict(fit, new_rows.T, ["x"])
     with pytest.raises(ValueError, match=r"name|order|column"):
@@ -900,7 +903,9 @@ def test_predict_preserves_order_and_conditional_mean_uncertainty() -> None:
     with pytest.raises(ValueError, match=r"finite|prediction rows"):
         econ.predict(fit, [[float("inf")]], ["x"])
     with pytest.raises(ValueError, match="covariance"):
-        econ.predict({**fit, "covariance": [[1.0]]}, [[1]], ["x"])
+        econ.predict(
+            econ.LinearFit.from_json(json.dumps({**json.loads(fit.to_json()), "covariance": [[1.0]]})), [[1]], ["x"]
+        )
 
 
 def test_intercept_only_prediction_has_one_row() -> None:
@@ -908,7 +913,7 @@ def test_intercept_only_prediction_has_one_row() -> None:
     result = econ.predict(fit, [], [])
     assert result["mean"] == pytest.approx([2.0])
     assert result["std_errors"] == pytest.approx([0.4714045207910317])
-    assert fit["std_errors"] == pytest.approx([0.4714045207910317])
+    assert fit.std_errors == pytest.approx([0.4714045207910317])
     assert econ.predict(fit, [[]], []) == result
     with pytest.raises(ValueError, match="intercept-only"):
         econ.predict(fit, [[], []], [])
@@ -916,13 +921,13 @@ def test_intercept_only_prediction_has_one_row() -> None:
 
 def test_coefficient_table_uses_arrow_table_and_nullable_inference() -> None:
     fit = econ.linear([[0], [0], [0], [1]], [5] * 4, {**LINEAR, "level": 0.9})
-    table = econ.coefficient_table(fit)
+    table = fit.to_arrow()
     assert isinstance(table, ArrowTable)
     assert table.num_rows == 2
     columns = table.to_dict()
     assert list(columns) == ["term", "estimate", "std_error", "statistic", "p_value", "lower", "upper", "level"]
-    assert columns["term"] == fit["names"]
-    assert columns["estimate"] == fit["coefficients"]
+    assert columns["term"] == fit.names
+    assert columns["estimate"] == fit.coefficients
     assert columns["statistic"] == columns["p_value"] == [None, None]
     assert columns["lower"] == columns["upper"] == [None, None]
     assert columns["level"] == [0.9, 0.9]
@@ -930,7 +935,7 @@ def test_coefficient_table_uses_arrow_table_and_nullable_inference() -> None:
     assert table.to_polars().height == 2
     assert table.to_pyarrow().num_rows == 2
     with pytest.raises(ValueError, match="coefficient"):
-        econ.coefficient_table({**fit, "std_errors": []})
+        econ.LinearFit.from_json(json.dumps({**json.loads(fit.to_json()), "std_errors": []})).to_arrow()
 
 
 def test_linear_omits_only_unsupported_inference() -> None:
@@ -939,23 +944,23 @@ def test_linear_omits_only_unsupported_inference() -> None:
     spec: wire.LinearSpec = {**LINEAR, "names": ["flag", "trend"], "intercept": False, "covariance": "hc1"}
     fit = econ.linear(x, y, spec)
     _check_wire("linear_fit", fit)
-    assert fit["coefficients"] == pytest.approx([0, 10])
+    assert fit.coefficients == pytest.approx([0, 10])
     # The flag has zero residual on all rows carrying exposure.
-    assert fit["covariance"][0][0] == pytest.approx(0.0, abs=1e-24)
-    assert fit["std_errors"][0] == pytest.approx(0.0, abs=1e-12)
-    assert any("flag" in warning for warning in fit["warnings"])
-    columns = econ.coefficient_table(fit).to_dict()
+    assert fit.covariance[0][0] == pytest.approx(0.0, abs=1e-24)
+    assert fit.std_errors[0] == pytest.approx(0.0, abs=1e-12)
+    assert any("flag" in warning for warning in fit.warnings)
+    columns = fit.to_arrow().to_dict()
     for name, values in (
-        ("statistic", fit["statistics"]),
-        ("p_value", fit["p_values"]),
-        ("lower", fit["lower"]),
-        ("upper", fit["upper"]),
+        ("statistic", fit.statistics),
+        ("p_value", fit.p_values),
+        ("lower", fit.lower),
+        ("upper", fit.upper),
     ):
         assert columns[name] == values
         assert values[0] is None
         assert values[1] is not None
     with pytest.raises(ValueError, match="confidence bounds"):
-        econ.coefficient_table({**fit, "lower": [0.0, fit["lower"][1]]})
+        econ.LinearFit.from_json(json.dumps({**json.loads(fit.to_json()), "lower": [0.0, fit.lower[1]]})).to_arrow()
 
 
 def test_weighted_polars_fit_matches_r_reference() -> None:
@@ -970,14 +975,12 @@ def test_weighted_polars_fit_matches_r_reference() -> None:
         if method.startswith("cr"):
             spec["clusters"] = [1, 1, 1, 2, 2, 2, 3, 3]
         fit = econ.linear(x, y, spec)
-        assert fit["leverage"] is not None
-        assert fit["cooks_distance"] is not None
+        assert fit.leverage is not None
+        assert fit.cooks_distance is not None
         for key in ("covariance", "p_values", "lower", "leverage"):
-            np.testing.assert_allclose(np.asarray(fit[key], dtype=float), case[key], atol=tolerance, rtol=0)
-        np.testing.assert_allclose(fit["coefficients"], case["beta"], atol=tolerance, rtol=0)
-        np.testing.assert_allclose(
-            np.asarray(fit["cooks_distance"], dtype=float), case["cooks"], atol=tolerance, rtol=0
-        )
+            np.testing.assert_allclose(np.asarray(getattr(fit, key), dtype=float), case[key], atol=tolerance, rtol=0)
+        np.testing.assert_allclose(fit.coefficients, case["beta"], atol=tolerance, rtol=0)
+        np.testing.assert_allclose(np.asarray(fit.cooks_distance, dtype=float), case["cooks"], atol=tolerance, rtol=0)
 
 
 def test_matrix_order_and_singular_design() -> None:
@@ -985,7 +988,7 @@ def test_matrix_order_and_singular_design() -> None:
     y = [5, 7, 2, 4]
     spec: wire.LinearSpec = {**LINEAR, "names": ["a", "b"]}
     for matrix in (np.ascontiguousarray(x), np.asfortranarray(x)):
-        assert econ.linear(matrix, y, spec)["coefficients"] == pytest.approx([5, 2, -3])
+        assert econ.linear(matrix, y, spec).coefficients == pytest.approx([5, 2, -3])
     with pytest.raises(ValueError, match="columns"):
         econ.linear(x.T, y, spec)
     with pytest.raises(ValueError, match=r"ragged|rectangular"):
@@ -999,8 +1002,8 @@ def test_matrix_order_and_singular_design() -> None:
     with pytest.raises(TypeError):
         econ.linear(x, [1, True, 3, 4], spec)
     constant = econ.linear([[0], [0], [0], [1]], [5] * 4, LINEAR)
-    assert constant["statistics"] == constant["p_values"] == [None, None]
-    assert constant["warnings"]
+    assert constant.statistics == constant.p_values == [None, None]
+    assert constant.warnings
     _check_wire("linear_fit", constant)
 
 
@@ -1011,14 +1014,14 @@ def test_analytic_weights_and_cluster_reference_law() -> None:
     spec: wire.LinearSpec = {**LINEAR, "weights": weights, "clusters": [1, 1, 3, 3, 5, 5], "covariance": "cr1"}
     fit = econ.linear(x, y, spec)
     scaled = econ.linear(x, y, {**spec, "weights": [2, 8, 2, 8, 2, 8]})
-    assert fit["weighted"] is True
-    assert fit["cluster_count"] == 3
-    assert fit["reference_df"] == 2
+    assert fit.weighted is True
+    assert fit.cluster_count == 3
+    assert fit.reference_df == 2
     # NumPy weighted least squares and cluster sandwich with three
     # two-row groups and CR1 correction 15/8. Scale cancels.
     expected = [[0.16957655123376447, -0.01426558047179426], [-0.01426558047179426, 0.0063027024799459045]]
     for result in (fit, scaled):
-        np.testing.assert_allclose(result["covariance"], expected, atol=1e-12, rtol=0)
+        np.testing.assert_allclose(result.covariance, expected, atol=1e-12, rtol=0)
     with pytest.raises(ValueError, match="weight"):
         econ.linear(x, y, {**spec, "weights": [0] * 6})
     with pytest.raises(ValueError, match="invalid LinearSpec"):
@@ -1035,12 +1038,12 @@ def test_two_way_clustering_uses_all_three_group_counts() -> None:
     }
     y = [0, 0, 2, 2]
     fit = econ.linear([], y, spec)
-    assert fit["cluster_count"] == fit["other_cluster_count"] == 2
-    assert fit["intersection_count"] == 4
-    assert fit["reference_df"] == 1
-    assert fit["covariance"][0][0] == pytest.approx(0.25)
+    assert fit.cluster_count == fit.other_cluster_count == 2
+    assert fit.intersection_count == 4
+    assert fit.reference_df == 1
+    assert fit.covariance[0][0] == pytest.approx(0.25)
     corrected = econ.linear([], y, {**spec, "covariance": "cr1_two_way"})
-    assert corrected["covariance"][0][0] == pytest.approx(0.6666666666666666)
+    assert corrected.covariance[0][0] == pytest.approx(0.6666666666666666)
     _check_wire("linear_spec", spec)
     _check_wire("linear_fit", corrected)
     with pytest.raises(ValueError, match="covariance"):
@@ -1057,13 +1060,13 @@ def test_panel_dependence_uses_original_keys_and_retained_dates() -> None:
     }
     spec: wire.FeSpec = {"names": ["x"], "panel": panel, "covariance": "cr0_two_way", "level": 0.95}
     fit = econ.fixed_effects([[1], [-2], [1]] * 2 + [[0]], [0, -2, 2] * 2 + [99], spec)
-    assert fit["fit"]["other_cluster_count"] == 3
-    assert fit["fit"]["intersection_count"] == 6
-    assert fit["panel"]["singleton_rows"] == [6]
-    assert fit["entities"] == panel["entities"][:6]
-    assert fit["periods"] == panel["periods"][:6]
-    assert len(fit["residual_tolerances"]) == 6
-    result = econ.panel_dependence(json.loads(json.dumps(fit)))
+    assert fit.fit.other_cluster_count == 3
+    assert fit.fit.intersection_count == 6
+    assert fit.panel["singleton_rows"] == [6]
+    assert fit.entities == panel["entities"][:6]
+    assert fit.periods == panel["periods"][:6]
+    assert len(fit.residual_tolerances) == 6
+    result = econ.panel_dependence(econ.FeFit.from_json(fit.to_json()))
     assert result["valid_pairs"] == 1
     assert result["excluded_pairs"] == 0
     assert result["pairs"][0]["overlap"] == 3
@@ -1072,9 +1075,11 @@ def test_panel_dependence_uses_original_keys_and_retained_dates() -> None:
     assert result["p_value"] == pytest.approx(0.0832645166635504)
     _check_wire("panel_dependence", result)
     with pytest.raises(ValueError, match="period"):
-        econ.panel_dependence({**fit, "periods": [1, 2]})
+        econ.panel_dependence(econ.FeFit.from_json(json.dumps({**json.loads(fit.to_json()), "periods": [1, 2]})))
     with pytest.raises(ValueError, match="tolerance"):
-        econ.panel_dependence({**fit, "residual_tolerances": [-1.0] * 6})
+        econ.panel_dependence(
+            econ.FeFit.from_json(json.dumps({**json.loads(fit.to_json()), "residual_tolerances": [-1.0] * 6}))
+        )
 
 
 @pytest.mark.parametrize("y", [[1, 2, 3] * 10 + [2, 0, 4], [10, 20, 30] * 10 + [20, 0, 40]])
@@ -1103,24 +1108,24 @@ def test_fixed_effects_and_instrumented_panel_share_the_sample() -> None:
     iv_spec: wire.IvSpec = {**IV, "panel": panel, "intercept": False, "covariance": "cr1"}
     instruments = [[v] for v in z]
     fit = econ.iv([], y, d, instruments, iv_spec)
-    assert fe["fit"]["coefficients"] == pytest.approx([4])
-    assert fit["fit"]["coefficients"] == pytest.approx([3])
-    assert fit["partial_r_squared"] == pytest.approx(0.5)
-    assert fit["panel"] is not None
-    assert fe["panel"]["rows"] == fit["panel"]["rows"] == list(range(12))
-    assert fit["panel"]["absorbed_rank"] == 6
-    assert fit["first_stage"]["law"] == "chi_squared"
+    assert fe.fit.coefficients == pytest.approx([4])
+    assert fit.fit.coefficients == pytest.approx([3])
+    assert fit.partial_r_squared == pytest.approx(0.5)
+    assert fit.panel is not None
+    assert fe.panel["rows"] == fit.panel["rows"] == list(range(12))
+    assert fit.panel["absorbed_rank"] == 6
+    assert fit.first_stage["law"] == "chi_squared"
     diagnostic = econ.panel_dependence(fe)
     assert diagnostic["cd"] is None
     assert diagnostic["p_value"] is None
     assert diagnostic["reason"]
     for model, coefficient in [(fe, 4.0), (fit, 3.0)]:
-        table = econ.coefficient_table(model["fit"])
+        table = model.fit.to_arrow()
         columns = table.to_dict()
         assert columns["term"] == ["d"]
         assert columns["estimate"] == pytest.approx([coefficient])
         with pytest.raises(ValueError, match="linear fit"):
-            econ.predict(model["fit"], [[1]], ["d"])
+            econ.predict(model.fit, [[1]], ["d"])
     _check_wire("fe_fit", fe)
     _check_wire("iv_fit", fit)
     with pytest.raises(ValueError, match="Duplicate panel key"):
@@ -1132,10 +1137,10 @@ def test_iv_and_anderson_rubin() -> None:
     y = [-1, 7, 1, 5, 5, 13, 7, 11]
     z = [[0]] * 4 + [[1]] * 4
     fit = econ.iv([], y, d, z, IV)
-    assert fit["fit"]["coefficients"] == pytest.approx([0, 3])
-    assert fit["partial_r_squared"] == pytest.approx(0.5)
-    assert fit["first_stage"]["law"] == "f"
-    assert econ.coefficient_table(fit["fit"]).num_rows == 2
+    assert fit.fit.coefficients == pytest.approx([0, 3])
+    assert fit.partial_r_squared == pytest.approx(0.5)
+    assert fit.first_stage["law"] == "f"
+    assert fit.fit.to_arrow().num_rows == 2
     ar = econ.anderson_rubin([], y, d, z, IV, null=3.0)
     assert ar["p_value"] == pytest.approx(1.0)
     _check_wire("instrument_test", ar)
@@ -1148,17 +1153,17 @@ def test_adoption_effects_and_boolean_input() -> None:
     y = [0, 2, 4, 6, 0, 0, 10, 12, 0, 0, 0, 0]
     treated = np.array([False, True, True, True, False, False, True, True, False, False, False, False])
     fit = econ.did(y, treated, spec)
-    assert fit["simple"]["estimate"] == pytest.approx(6.8)
-    assert fit["simple"]["std_error"] is None
-    assert fit["simple"]["lower"] is None
-    assert fit["simple"]["upper"] is None
-    assert fit["simple"]["unavailable"]
-    assert fit["covariance"][-1][-1] == pytest.approx(5.6448)
-    reference = next(e["effect"] for e in fit["events"] if e["event_time"] == -1)
+    assert fit.simple["estimate"] == pytest.approx(6.8)
+    assert fit.simple["std_error"] is None
+    assert fit.simple["lower"] is None
+    assert fit.simple["upper"] is None
+    assert fit.simple["unavailable"]
+    assert fit.covariance[-1][-1] == pytest.approx(5.6448)
+    reference = next(e["effect"] for e in fit.events if e["event_time"] == -1)
     assert reference["std_error"] == 0
     assert reference["unavailable"] is None
-    assert [e["effect"]["estimate"] for e in fit["events"] if e["event_time"] >= 0] == pytest.approx([6, 8, 6])
-    assert np.shape(fit["covariance"]) == (len(fit["names"]),) * 2
+    assert [e["effect"]["estimate"] for e in fit.events if e["event_time"] >= 0] == pytest.approx([6, 8, 6])
+    assert np.shape(fit.covariance) == (len(fit.names),) * 2
     _check_wire("did_fit", fit)
     with pytest.raises(TypeError, match="boolean"):
         econ.did(y, treated.astype(int), spec)
@@ -1278,21 +1283,21 @@ def test_cutoff_ties_support_and_fuzzy_ratio() -> None:
 def test_forecasts_include_impact_then_positive_horizons() -> None:
     spec: wire.VarSpec = {"names": ["x"], "lags": 1, "intercept": True, "horizon": 2}
     fit = econ.var([[0], [1], [0], [2], [1], [2], [3]], spec)
-    assert fit["n_obs"] == 6
-    assert len(fit["irf"]) == 3
-    assert fit["fevd"] == pytest.approx([1, 1])
+    assert fit.n_obs == 6
+    assert len(fit.irf) == 3
+    assert fit.fevd == pytest.approx([1, 1])
     # Univariate OLS and ML residual variance 7/8. Zero initial
     # observation eliminates the initial-condition contribution.
-    assert fit["coefficients"] == pytest.approx([1.25, 0.25])
-    assert fit["forecasts"] == pytest.approx([2, 1.75])
-    assert fit["covariance"] == pytest.approx([0.875])
-    assert fit["forecast_covariance"] == pytest.approx([0.875, 0.9296875])
-    assert fit["granger"] == []
-    assert fit["initial"] == pytest.approx([0.0] * 6, abs=1e-12)
-    assert fit["deterministic"] == pytest.approx(
+    assert fit.coefficients == pytest.approx([1.25, 0.25])
+    assert fit.forecasts == pytest.approx([2, 1.75])
+    assert fit.covariance == pytest.approx([0.875])
+    assert fit.forecast_covariance == pytest.approx([0.875, 0.9296875])
+    assert fit.granger == []
+    assert fit.initial == pytest.approx([0.0] * 6, abs=1e-12)
+    assert fit.deterministic == pytest.approx(
         [1.25, 1.5625, 1.640625, 1.66015625, 1.6650390625, 1.666259765625], abs=1e-12
     )
-    assert fit["history"] == pytest.approx(
+    assert fit.history == pytest.approx(
         [-0.25, -1.5625, 0.359375, -0.66015625, 0.3349609375, 1.333740234375], abs=1e-12
     )
     _check_wire("var_fit", fit)
@@ -1311,10 +1316,10 @@ def test_missing_kalman_measurement_advances_the_clock() -> None:
         "horizon": 1,
     }
     fit = econ.kalman([4, None], spec)
-    assert fit["observed"] == 1
-    assert fit["filtered_mean"] == pytest.approx([1, 1])
-    assert fit["filtered_covariance"] == pytest.approx([0.75, 1.0])
-    assert fit["forecast_covariance"] == pytest.approx([4.25])
+    assert fit.observed == 1
+    assert fit.filtered_mean == pytest.approx([1, 1])
+    assert fit.filtered_covariance == pytest.approx([0.75, 1.0])
+    assert fit.forecast_covariance == pytest.approx([4.25])
     _check_wire("kalman_fit", fit)
     with pytest.raises(ValueError, match="finite"):
         econ.kalman([4, float("nan")], spec)
@@ -1402,10 +1407,10 @@ def test_var_lags_share_a_common_estimation_window() -> None:
 def test_arima_random_walk_with_drift() -> None:
     spec: wire.ArimaSpec = {"p": 0, "d": 1, "q": 0, "intercept": True, "select_p": False, "horizon": 2}
     fit = econ.arima(np.array([9, 7, 4, 3, 1])[::-1], spec)
-    assert fit["coefficients"] == pytest.approx([2])
-    assert fit["variance"] == pytest.approx(0.5)
-    assert fit["forecasts"] == pytest.approx([11, 13])
-    assert fit["forecast_variance"] == pytest.approx([0.5, 1.0])
+    assert fit.coefficients == pytest.approx([2])
+    assert fit.variance == pytest.approx(0.5)
+    assert fit.forecasts == pytest.approx([11, 13])
+    assert fit.forecast_variance == pytest.approx([0.5, 1.0])
     _check_wire("arima_fit", fit)
 
 
@@ -1546,19 +1551,19 @@ def test_correlogram_exact_calendar_pairs_and_long_run_covariance() -> None:
     y: list[float] = [1, 2, 1, 2, 1, 2]
     spec: wire.CorrelogramSpec = {"max_lag": 2, "fit_df": 0, "bandwidth": 1, "kernel": "bartlett", "demean": True}
     fit = econ.correlogram(y, spec)
-    assert fit["pair_counts"] == [6, 5, 4]
-    assert fit["acf"] == pytest.approx([1, -0.8333333333333334, 0.6666666666666666])
-    assert fit["long_run_covariance"][0][0] == pytest.approx(0.041666666666666664)
-    assert fit["p_value"] is not None
-    assert 0 <= fit["p_value"] <= 1
+    assert fit.pair_counts == [6, 5, 4]
+    assert fit.acf == pytest.approx([1, -0.8333333333333334, 0.6666666666666666])
+    assert fit.long_run_covariance[0][0] == pytest.approx(0.041666666666666664)
+    assert fit.p_value is not None
+    assert 0 <= fit.p_value <= 1
     _check_wire("correlogram_fit", fit)
     gapped = econ.correlogram(y, {**spec, "periods": [1, 2, 3, 5, 6, 7], "other": y})
-    assert gapped["pair_counts"] == [6, 4, 3]
-    assert gapped["cross_correlation"] is not None
-    assert gapped["cross_correlation"][2] == pytest.approx(1.0)
-    assert gapped["ljung_box"] is None
-    assert gapped["p_value"] is None
-    assert gapped["unavailable"]
+    assert gapped.pair_counts == [6, 4, 3]
+    assert gapped.cross_correlation is not None
+    assert gapped.cross_correlation[2] == pytest.approx(1.0)
+    assert gapped.ljung_box is None
+    assert gapped.p_value is None
+    assert gapped.unavailable
 
 
 def test_table_balance_matches_both_margins() -> None:
@@ -1578,9 +1583,9 @@ def test_output_decomposition_with_fixed_technology() -> None:
     base: wire.IoSpec = {"sectors": ["A"], "transactions": [[10]], "final_demand": [90]}
     current: wire.IoSpec = {"sectors": ["A"], "transactions": [[12]], "final_demand": [108]}
     fit = econ.decompose({"base": base, "current": current})
-    assert fit["change"] == pytest.approx([20])
-    assert fit["technology"] == pytest.approx([0])
-    assert fit["final_demand"] == pytest.approx([20])
+    assert fit.change == pytest.approx([20])
+    assert fit.technology == pytest.approx([0])
+    assert fit.final_demand == pytest.approx([20])
     _check_wire("decomposition_fit", fit)
 
 

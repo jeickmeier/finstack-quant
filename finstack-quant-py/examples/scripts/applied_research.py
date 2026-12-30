@@ -82,9 +82,9 @@ def _compare(quarter_ends, target, unit, scenario, paths, outcomes):
         "forecasts": forecasts,
         "actuals": actuals,
     })
-    assert_equal(result["matched"], len(outcomes))
-    assert_equal(result["summaries"][0]["tested_depth"], 2)
-    return result["summaries"][0]
+    assert_equal(result.matched, len(outcomes))
+    assert_equal(result.summaries[0].tested_depth, 2)
+    return result.summaries[0]
 
 
 def _credit(c):
@@ -101,13 +101,13 @@ def _credit(c):
     # Absorb issuer intercepts and cluster uncertainty by issuer and quarter.
     within = econ.fixed_effects(c["leverage"], c["spread_bp"], c["within"])
     cd = econ.panel_dependence(within)
-    slope = within["fit"]["coefficients"][0]
+    slope = within.fit.coefficients[0]
     assert_allclose(slope, 30.0)
-    assert_allclose(within["fit"]["covariance"][0][0], 223 / 14)
+    assert_allclose(within.fit.covariance[0][0], 223 / 14)
     assert_equal(cd["valid_pairs"], 3)
     print(
         f"Downgrade Brier {logit['brier']:.4f} vs {base['brier']:.4f}, "
-        f"spread {slope:.1f} bp per leverage turn, two-way SE {within['fit']['std_errors'][0]:.2f}, "
+        f"spread {slope:.1f} bp per leverage turn, two-way SE {within.fit.std_errors[0]:.2f}, "
         f"CD {cd['cd']:.2f}"
     )
 
@@ -141,23 +141,23 @@ def _cash(c, quarter_ends):
         "ols": econ.predict(econ.linear(x, y, c["ols"]), new_x, names)["mean"],
     }
     evaluation = _compare(quarter_ends, "cash_flow", "USD millions", "supplied_growth", paths, c["actual_m"])
-    scores = evaluation["scores"]
-    assert_equal(len(evaluation["comparisons"]), 6)
+    scores = evaluation.scores
+    assert_equal(len(evaluation.comparisons), 6)
     assert_allclose(scores["median"]["mae"], 10 / 6, atol=1e-6)
-    assert_allclose(evaluation["comparisons"][0]["mean_difference"], -2.0, atol=1e-6)
+    assert_allclose(evaluation.comparisons[0]["mean_difference"], -2.0, atol=1e-6)
     # For the two-step forecasts, the Bartlett variance is 23/3. R gives 2*pt(-sqrt(40/23), 5).
-    assert_allclose(evaluation["comparisons"][0]["p_value"], 0.244419000965796, atol=1e-6)
+    assert_allclose(evaluation.comparisons[0]["p_value"], 0.244419000965796, atol=1e-6)
     assert_allclose(scores["management"]["calibration"]["slope"], 17 / 12)
     print(
         "Cash flow MAE ($m) under supplied growth · "
         + ", ".join(f"{model} {scores[model]['mae']:.2f}" for model in paths)
         + f". Management calibration p {scores['management']['calibration']['p_value']:.3e}, "
-        f"median vs management DM p {evaluation['comparisons'][0]['p_value']:.3f}"
+        f"median vs management DM p {evaluation.comparisons[0]['p_value']:.3f}"
     )
     flat = econ.predict_quantile(quantiles, [[0.0] for _ in new_x], names)
     flat_paths = {"median": flat["predictions"][1], "management": c["management_m"]}
     sensitivity = _compare(quarter_ends, "cash_flow", "USD millions", "flat_growth", flat_paths, c["actual_m"])
-    flat_scores = sensitivity["scores"]
+    flat_scores = sensitivity.scores
     assert_allclose(flat_scores["median"]["mae"], 4.0, atol=1e-6)
     assert_allclose(flat_scores["management"]["mae"], scores["management"]["mae"])
     print(
@@ -170,17 +170,17 @@ def _portfolio(p, quarter_ends):
     # Estimate the common spread move on the training period alone. Cluster
     # adjacent training rows in pairs when fitting next period's excess return.
     factors = econ.pca(p["changes_bp"], p["pca"])
-    exposure = econ.linear(factors["scores"], p["next_return_bp"], p["exposure"])
+    exposure = econ.linear(factors.scores, p["next_return_bp"], p["exposure"])
     projected = econ.project_pca(factors, p["new_changes_bp"], p["pca"]["names"])
     common = econ.reconstruct_pca(factors, projected)
     assert_allclose(common[1][0], -6)
     forecast = econ.predict(exposure, projected, p["exposure"]["names"])
     paths = {"pc1": forecast["mean"], "flat": [0.0] * len(projected)}
-    scores = _compare(quarter_ends, "excess_return", "bp", "base", paths, p["actual_bp"])["scores"]
+    scores = _compare(quarter_ends, "excess_return", "bp", "base", paths, p["actual_bp"]).scores
     assert_allclose([scores["pc1"]["mae"], scores["flat"]["mae"]], [7 / 6, 17 / 6])
     print(
-        f"PC1 explains {factors['explained_variance'][0]:.1%} of training variance. "
-        f"Exposure {exposure['coefficients'][1]:.3f}, clustered SE {exposure['std_errors'][1]:.3f}. "
+        f"PC1 explains {factors.explained_variance[0]:.1%} of training variance. "
+        f"Exposure {exposure.coefficients[1]:.3f}, clustered SE {exposure.std_errors[1]:.3f}. "
         f"Holdout MAE {scores['pc1']['mae']:.2f} vs {scores['flat']['mae']:.2f} bp"
     )
 

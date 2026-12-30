@@ -42,6 +42,7 @@ export const statements_analytics = {
   evaluateCreditContext: wasm.evaluateCreditContext,
   scoreStatement: wasm.scoreStatement,
   scoreStatementSeries: wasm.scoreStatementSeries,
+  scoreSeries: wasm.scoreSeries,
   scoreSeriesTable: wasm.scoreSeriesTable,
   creditAssessment: wasm.creditAssessment,
   capitalStructureSummary: wasm.capitalStructureSummary,

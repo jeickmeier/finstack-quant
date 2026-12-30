@@ -10,6 +10,7 @@ from matplotlib.patches import Rectangle
 import numpy as np
 import pytest
 
+from finstack_quant import reporting
 from finstack_quant.core.market_data import (
     BaseCorrelationCurve,
     CreditIndexData,
@@ -81,8 +82,8 @@ def test_cds_spread_curve_orders_maturities_and_preserves_bp(market: MarketConte
     basket = price_instrument(index, market, _TODAY, metrics=_CDS_METRICS)
     fig = Figure()
     ax = fig.subplots()
-    assert plots.cds_spread_curve([(cds, single), (short, nearby)], ax=ax) is ax
-    plots.cds_spread_curve([(index, basket)], label="Index", ax=ax)
+    assert reporting.CdsSpreadCurve([(cds, single), (short, nearby)]).plot(ax=ax) is ax
+    reporting.CdsSpreadCurve([(index, basket)]).plot(label="Index", ax=ax)
     FigureCanvasAgg(fig).draw()
     assert [line.get_label() for line in ax.lines] == [cds.protection_leg.credit_curve_id, "Index"]
     assert list(np.asarray(ax.lines[0].get_xdata())) == [short.premium_leg.end, cds.premium_leg.end]
@@ -90,11 +91,11 @@ def test_cds_spread_curve_orders_maturities_and_preserves_bp(market: MarketConte
     np.testing.assert_allclose(np.asarray(ax.lines[1].get_ydata()), [basket["par_spread"]])
     assert "bp" in ax.get_ylabel()
     with pytest.raises(ValueError, match="credit curve"):
-        plots.cds_spread_curve([(cds, single), (index, basket)], ax=ax)
+        reporting.CdsSpreadCurve([(cds, single), (index, basket)]).plot(ax=ax)
     with pytest.raises(ValueError, match="maturity"):
-        plots.cds_spread_curve([(cds, single), (cds, single)], ax=ax)
+        reporting.CdsSpreadCurve([(cds, single), (cds, single)]).plot(ax=ax)
     with pytest.raises(ValueError, match="matching"):
-        plots.cds_spread_curve([(cds, basket)], ax=ax)
+        reporting.CdsSpreadCurve([(cds, basket)]).plot(ax=ax)
 
 
 def test_tranche_losses_show_amounts_by_attachment(market: MarketContext) -> None:
@@ -103,7 +104,7 @@ def test_tranche_losses_show_amounts_by_attachment(market: MarketContext) -> Non
     pairs = [(trade, price_instrument(trade, market, _TODAY, metrics=["expected_loss"])) for trade in [mezz, equity]]
     fig = Figure()
     ax = fig.subplots()
-    assert plots.tranche_losses(pairs, ax=ax) is ax
+    assert reporting.TrancheLosses(pairs).plot(ax=ax) is ax
     FigureCanvasAgg(fig).draw()
     assert [tick.get_text() for tick in ax.get_xticklabels()] == ["0-3%", "3-7%"]
     np.testing.assert_allclose(
@@ -112,7 +113,7 @@ def test_tranche_losses_show_amounts_by_attachment(market: MarketContext) -> Non
     )
     assert "USD" in ax.get_ylabel()
     with pytest.raises(ValueError, match="band"):
-        plots.tranche_losses([pairs[0], pairs[0]], ax=ax)
+        reporting.TrancheLosses([pairs[0], pairs[0]]).plot(ax=ax)
 
 
 def _quoted_option(option: CdsOption, market: MarketContext) -> tuple[CdsOption, ValuationResult]:
@@ -135,8 +136,13 @@ def test_option_smile_displays_spread_strikes_in_bp_and_prices_in_points(market:
     lower_pair, higher_pair, price_pair = [_quoted_option(t, market) for t in (option, higher, price)]
     fig = Figure()
     left, right = fig.subplots(1, 2)
-    assert plots.cds_option_smile([higher_pair, lower_pair], ax=left) is left
-    plots.cds_option_smile([price_pair], ax=right)
+    smile = reporting.CdsOptionSmile([higher_pair, lower_pair])
+    table = smile.to_pandas()
+    assert table["strike_kind"].tolist() == ["spread", "spread"]
+    assert table["strike"].tolist() == [0.014, 0.01]
+    assert table["metric::implied_vol"].tolist() == [higher_pair[1]["implied_vol"], lower_pair[1]["implied_vol"]]
+    assert smile.plot(ax=left) is left
+    reporting.CdsOptionSmile([price_pair]).plot(ax=right)
     FigureCanvasAgg(fig).draw()
     np.testing.assert_allclose(np.asarray(left.lines[0].get_xdata()), [0.01, 0.014])
     np.testing.assert_allclose(
@@ -147,15 +153,15 @@ def test_option_smile_displays_spread_strikes_in_bp_and_prices_in_points(market:
     assert np.asarray(right.lines[0].get_xdata())[0] == 99.5
     assert "points" in right.get_xlabel()
     with pytest.raises(ValueError, match="strike convention"):
-        plots.cds_option_smile([price_pair, higher_pair], ax=right)
+        reporting.CdsOptionSmile([price_pair, higher_pair]).plot(ax=right)
     with pytest.raises(ValueError, match="per strike"):
-        plots.cds_option_smile([lower_pair, lower_pair], ax=left)
+        reporting.CdsOptionSmile([lower_pair, lower_pair]).plot(ax=left)
 
 
 def test_empty_inputs_and_mixed_dates_fail_before_drawing(market: MarketContext) -> None:
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="at least one"):
-        plots.tranche_losses([], ax=ax)
+        reporting.TrancheLosses([]).plot(ax=ax)
     earlier = price_instrument(CreditDefaultSwap.example(), market, _TODAY, metrics=_CDS_METRICS)
     later = price_instrument(CdsIndex.example(), market, date(2025, 1, 16), metrics=_CDS_METRICS)
     with pytest.raises(ValueError, match="date"):

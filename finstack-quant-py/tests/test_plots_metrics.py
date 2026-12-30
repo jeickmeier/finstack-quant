@@ -7,6 +7,7 @@ from matplotlib.figure import Figure
 import numpy as np
 import pytest
 
+from finstack_quant import reporting
 from finstack_quant.core.market_data import DiscountCurve, MarketContext, PriceCurve
 from finstack_quant.reporting import plots
 from finstack_quant.valuations import ValuationResult
@@ -44,19 +45,19 @@ def test_history_uses_effective_dates_and_distinguishes_quote_from_rate() -> Non
 def test_risk_grid_and_slices_preserve_sparse_cells_and_coordinates() -> None:
     a, b = Figure().subplots(1, 2)
     marks = {(5, 20): _mark(rate=0.05), (-5, 20): _mark(rate=0.03), (5, 10): _mark()}
-    plots.metric_grid(marks, "ytm", xlabel="Rate (bp)", ylabel="Spread (bp)", ax=a)
+    reporting.MetricGrid(marks).plot("ytm", xlabel="Rate (bp)", ylabel="Spread (bp)", ax=a)
     matrix = a.images[0].get_array()
     assert matrix.mask[1, 0]
     assert matrix[1, 1] == pytest.approx(0.04044657420023534, abs=1e-10)
     assert matrix[0, 0] == pytest.approx(0.03025903947194286, abs=1e-10)
     assert a.texts[0].get_text() == "3.03%"
-    plots.price_profile({5: marks[5, 20], -5: marks[-5, 20]}, metric="ytm", xlabel="Rate (bp)", ax=b)
+    reporting.PriceProfile({5: marks[5, 20], -5: marks[-5, 20]}).plot(metric="ytm", xlabel="Rate (bp)", ax=b)
     np.testing.assert_array_equal(b.lines[0].get_ydata(), matrix[0])
     assert b.yaxis.get_major_formatter().xmax == 1
     with pytest.raises(ValueError, match="valuation date"):
-        plots.metric_grid({**marks, (0, 20): _mark("2025-01-16")}, xlabel="R", ylabel="S", ax=a)
+        reporting.MetricGrid({**marks, (0, 20): _mark("2025-01-16")}).plot(xlabel="R", ylabel="S", ax=a)
     with pytest.raises(ValueError, match="finite"):
-        plots.metric_grid({(0, np.nan): _mark()}, xlabel="R", ylabel="S", ax=a)
+        reporting.MetricGrid({(0, np.nan): _mark()}).plot(xlabel="R", ylabel="S", ax=a)
     assert len(a.images) == 1
 
 
@@ -156,8 +157,8 @@ def test_contract_strip_uses_quotes_instead_of_position_value() -> None:
         extrapolation="flat",
     )
     mark = price_instrument(future, MarketContext().insert(curve), day, metrics=["futures_price"])
-    ax = plots.futures_curve({future.expiry: mark}, label="Iron ore", ax=Figure().subplots())
+    ax = reporting.FuturesCurve({future.expiry: mark}).plot(label="Iron ore", ax=Figure().subplots())
     assert ax.lines[0].get_ydata()[0] == mark["futures_price"] != mark.price
     assert ax.get_ylabel() == "USD / unit"
     with pytest.raises(ValueError, match="distinct"):
-        plots.futures_curve({future.expiry: mark, day: mark}, label="Iron ore", ax=ax)
+        reporting.FuturesCurve({future.expiry: mark, day: mark}).plot(label="Iron ore", ax=ax)

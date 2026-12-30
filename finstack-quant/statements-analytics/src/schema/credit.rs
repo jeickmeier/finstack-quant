@@ -178,6 +178,20 @@ pub(super) fn credit_scoring_model_examples() -> Result<Vec<Value>> {
     Ok(examples)
 }
 
+/// A score from the statement-only model paired with its fiscal year.
+pub(super) fn score_series_examples() -> Result<Vec<Value>> {
+    use finstack_quant_models::credit::scoring::{ZmijewskiInput, zmijewski_score};
+    let score = zmijewski_score(&ZmijewskiInput {
+        net_income_to_total_assets: 0.05,
+        total_liabilities_to_total_assets: 0.5,
+        current_assets_to_current_liabilities: 1.5,
+    })?;
+    example(&crate::analysis::ScoreSeries::new(
+        vec![PeriodId::annual(2025)?],
+        vec![score],
+    )?)
+}
+
 // --- Credit assessment ---------------------------------------------------
 
 /// The Q4 assessment with its quarterly trend, read from the standard items

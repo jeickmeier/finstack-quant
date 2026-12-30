@@ -291,77 +291,112 @@ pub fn score_statement(
 pub fn score_statement_series(
     results: &StatementResult,
     rows: &[(PeriodId, CreditScoringModel)],
-) -> Result<Vec<ScoringResult>> {
-    let mut periods = std::collections::HashSet::with_capacity(rows.len());
-    rows.iter()
-        .map(|(period, model)| {
-            if !periods.insert(*period) {
-                return Err(Error::invalid_input(format!(
-                    "Credit score period {period} was selected twice"
-                )));
-            }
-            score_statement(results, period, model)
-        })
-        .collect()
+) -> Result<ScoreSeries> {
+    let periods: Vec<_> = rows.iter().map(|(period, _)| *period).collect();
+    check_periods(&periods)?;
+    let scores = rows
+        .iter()
+        .map(|(period, model)| score_statement(results, period, model))
+        .collect::<Result<_>>()?;
+    Ok(ScoreSeries { periods, scores })
 }
 
-/// Export a score series as one row per period, in the order given.
-///
-/// Columns: `period` (the scored period), `model` (the model that produced
-/// the score), `score` (the raw Z, Z', Z'', O or Zmijewski Y), `zone`
-/// (`safe`, `grey` or `distress`) and `implied_pd` (decimal probability of
-/// default, null for an Altman score without a calibration).
-///
-/// # Arguments
-/// * `periods` - The periods the scores belong to, one per score and in the
-///   same order, as passed to [`score_statement_series`].
-/// * `scores` - The scores [`score_statement_series`] returned.
-///
-/// # Errors
-/// Rejects a period count that differs from the score count, or a table
-/// that fails validation.
-pub fn score_series_table(
-    periods: &[PeriodId],
-    scores: &[ScoringResult],
-) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
-    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
-    if periods.len() != scores.len() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Score series table needs one period per score, got {} periods for {} scores",
-            periods.len(),
-            scores.len()
-        )));
+fn check_periods(periods: &[PeriodId]) -> Result<()> {
+    let mut seen = std::collections::HashSet::with_capacity(periods.len());
+    for period in periods {
+        if !seen.insert(*period) {
+            return Err(Error::invalid_input(format!(
+                "Credit score period {period} was selected twice"
+            )));
+        }
     }
-    let zone = |score: &ScoringResult| match score.zone {
-        ScoringZone::Safe => "safe",
-        ScoringZone::Grey => "grey",
-        ScoringZone::Distress => "distress",
-    };
-    TableEnvelope::new(
-        vec![
-            TableColumn::new(
-                "period",
-                TableColumnData::String(periods.iter().map(ToString::to_string).collect()),
-            ),
-            TableColumn::new(
-                "model",
-                TableColumnData::String(scores.iter().map(|s| s.model.clone()).collect()),
-            ),
-            TableColumn::new(
-                "score",
-                TableColumnData::Float64(scores.iter().map(|s| s.score).collect()),
-            ),
-            TableColumn::new(
-                "zone",
-                TableColumnData::String(scores.iter().map(|s| zone(s).to_owned()).collect()),
-            ),
-            TableColumn::new(
-                "implied_pd",
-                TableColumnData::NullableFloat64(scores.iter().map(|s| s.implied_pd).collect()),
-            ),
-        ],
-        Default::default(),
-    )
+    Ok(())
+}
+
+/// Per-period credit scores in request order, retaining each model and its reported zone.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ScoreSeries {
+    /// Distinct fiscal periods, one per score.
+    pub periods: Vec<PeriodId>,
+    /// Native scoring results in the same order as the fiscal periods.
+    pub scores: Vec<ScoringResult>,
+}
+
+impl ScoreSeries {
+    /// Pair existing credit scores with their fiscal periods without rescoring.
+    ///
+    /// # Arguments
+    ///
+    /// * `periods` - Distinct fiscal periods in the desired display order.
+    /// * `scores` - One model result per period, in the same order.
+    ///
+    /// # Errors
+    ///
+    /// Rejects duplicate periods or unequal lengths.
+    pub fn new(periods: Vec<PeriodId>, scores: Vec<ScoringResult>) -> Result<Self> {
+        let series = Self { periods, scores };
+        series.validate()?;
+        Ok(series)
+    }
+
+    /// Check the one-to-one association between fiscal periods and scores.
+    ///
+    /// # Errors
+    ///
+    /// Returns an input error for duplicate periods or unequal lengths.
+    pub fn validate(&self) -> Result<()> {
+        if self.periods.len() != self.scores.len() {
+            return Err(Error::invalid_input(
+                "Supply one distinct fiscal period per score.",
+            ));
+        }
+        check_periods(&self.periods)
+    }
+
+    /// Export one row per period in request order, with model, raw score, zone
+    /// and decimal implied PD (null for uncalibrated Altman scores).
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent periods, scores or table columns.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        self.validate()?;
+        let Self { periods, scores } = self;
+        let zone = |score: &ScoringResult| match score.zone {
+            ScoringZone::Safe => "safe",
+            ScoringZone::Grey => "grey",
+            ScoringZone::Distress => "distress",
+        };
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "period",
+                    TableColumnData::String(periods.iter().map(ToString::to_string).collect()),
+                ),
+                TableColumn::new(
+                    "model",
+                    TableColumnData::String(scores.iter().map(|s| s.model.clone()).collect()),
+                ),
+                TableColumn::new(
+                    "score",
+                    TableColumnData::Float64(scores.iter().map(|s| s.score).collect()),
+                ),
+                TableColumn::new(
+                    "zone",
+                    TableColumnData::String(scores.iter().map(|s| zone(s).to_owned()).collect()),
+                ),
+                TableColumn::new(
+                    "implied_pd",
+                    TableColumnData::NullableFloat64(scores.iter().map(|s| s.implied_pd).collect()),
+                ),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 #[cfg(test)]
@@ -524,7 +559,8 @@ mod tests {
             score(-1.5, ScoringZone::Safe, Some(0.06)),
             score(0.5, ScoringZone::Distress, None),
         ];
-        let table = score_series_table(&periods, &scores).unwrap();
+        let series = ScoreSeries::new(periods.to_vec(), scores.to_vec()).unwrap();
+        let table = series.to_table().unwrap();
         assert_eq!(
             table.column("period").unwrap().data,
             TableColumnData::String(vec!["2024".into(), "2025".into()])
@@ -537,6 +573,7 @@ mod tests {
             table.column("implied_pd").unwrap().data,
             TableColumnData::NullableFloat64(vec![Some(0.06), None])
         );
-        assert!(score_series_table(&periods[..1], &scores).is_err());
+        assert!(ScoreSeries::new(periods[..1].to_vec(), scores.to_vec()).is_err());
+        assert!(ScoreSeries::new(vec![periods[0], periods[0]], scores.to_vec()).is_err());
     }
 }

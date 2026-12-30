@@ -15,24 +15,23 @@ pub(super) fn pca<'py>(
     py: Python<'py>,
     x: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyPcaFit> {
     let spec: econ::PcaSpec = py_to_serde(py, spec, "PcaSpec")?;
     let x = model_rows(x, "x", spec.names.len())?;
     let fit = py.detach(|| econ::pca(&x, &spec)).map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyPcaFit { inner: fit })
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "project_pca")]
 #[pyfunction]
 pub(super) fn project_pca<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyDict>,
+    fit: &super::results::PyPcaFit,
     x: &Bound<'py, PyAny>,
     names: Vec<String>,
 ) -> PyResult<Vec<Vec<f64>>> {
-    let fit: econ::PcaFit = py_to_serde(py, fit, "PcaFit")?;
     let x = model_rows(x, "x", names.len())?;
-    py.detach(|| econ::project_pca(&fit, &x, &names))
+    py.detach(|| econ::project_pca(&fit.inner, &x, &names))
         .map_err(core_to_py)
 }
 
@@ -40,17 +39,16 @@ pub(super) fn project_pca<'py>(
 #[pyfunction]
 pub(super) fn reconstruct_pca<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyDict>,
+    fit: &super::results::PyPcaFit,
     scores: &Bound<'py, PyAny>,
 ) -> PyResult<Vec<Vec<f64>>> {
-    let fit: econ::PcaFit = py_to_serde(py, fit, "PcaFit")?;
     let (scores, _, width) = matrix(scores, "scores")?;
-    if width != fit.components {
+    if width != fit.inner.components {
         return Err(value_error(
             "scores must have one column per retained component",
         ));
     }
-    py.detach(|| econ::reconstruct_pca(&fit, &scores))
+    py.detach(|| econ::reconstruct_pca(&fit.inner, &scores))
         .map_err(core_to_py)
 }
 
@@ -69,10 +67,10 @@ pub(super) fn var<'py>(
     py: Python<'py>,
     x: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyVarFit> {
     let (x, spec) = var_inputs(x, spec)?;
     let fit = py.detach(|| econ::var(&x, &spec)).map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyVarFit { inner: fit })
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "select_lags")]
@@ -95,11 +93,11 @@ pub(super) fn arima<'py>(
     py: Python<'py>,
     y: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyArimaFit> {
     let spec: econ::ArimaSpec = py_to_serde(py, spec, "ArimaSpec")?;
     let y = vector(y, "y")?;
     let fit = py.detach(|| econ::arima(&y, &spec)).map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyArimaFit { inner: fit })
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "balance")]
@@ -126,13 +124,13 @@ pub(super) fn correlogram<'py>(
     py: Python<'py>,
     y: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyCorrelogramFit> {
     let spec: econ::CorrelogramSpec = py_to_serde(py, spec, "CorrelogramSpec")?;
     let y = vector(y, "y")?;
     let fit = py
         .detach(|| econ::correlogram(&y, &spec))
         .map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyCorrelogramFit { inner: fit })
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "decompose")]
@@ -140,8 +138,12 @@ pub(super) fn correlogram<'py>(
 pub(super) fn decompose<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
-    estimate(py, spec, "DecompositionSpec", econ::decompose)
+) -> PyResult<super::results::PyDecompositionFit> {
+    let spec = super::input::py_to_serde(py, spec, "DecompositionSpec")?;
+    let inner = py
+        .detach(move || econ::decompose(&spec))
+        .map_err(crate::errors::core_to_py)?;
+    Ok(super::results::PyDecompositionFit { inner })
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "kalman")]
@@ -150,11 +152,11 @@ pub(super) fn kalman<'py>(
     py: Python<'py>,
     y: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyKalmanFit> {
     let spec: econ::KalmanSpec = py_to_serde(py, spec, "KalmanSpec")?;
     let y = opt_vector(y, "y")?;
     let fit = py.detach(|| econ::kalman(&y, &spec)).map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyKalmanFit { inner: fit })
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "leontief")]
@@ -199,24 +201,6 @@ pub(super) fn inverse_transform(
     let anchors = vector(anchors, "anchors")?;
     py.detach(|| econ::inverse_transform(&values, code, &anchors))
         .map_err(core_to_py)
-}
-
-#[doc = pydoc!("finstack_quant.econ._models", "var_fevd_table")]
-#[pyfunction]
-pub(super) fn var_fevd_table(
-    py: Python<'_>,
-    fit: &Bound<'_, PyDict>,
-) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    super::input::table(py, fit, "VarFit", econ::VarFit::to_fevd_table)
-}
-
-#[doc = pydoc!("finstack_quant.econ._models", "pca_table")]
-#[pyfunction]
-pub(super) fn pca_table(
-    py: Python<'_>,
-    fit: &Bound<'_, PyDict>,
-) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    super::input::table(py, fit, "PcaFit", econ::PcaFit::to_table)
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "equilibrium_table")]

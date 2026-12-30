@@ -8,10 +8,10 @@ from matplotlib.figure import Figure
 import numpy as np
 import pytest
 
+from finstack_quant import reporting
 from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
 from finstack_quant.models import OptionMarketParams, delta_hedge
 from finstack_quant.models.monte_carlo import EuropeanPricer, LsmcPricer, PathDependentPricer, simulate_paths
-from finstack_quant.reporting import plots
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import FxForward, price_instrument
 
@@ -83,19 +83,55 @@ def _sparse_report() -> ValuationResult:
 def test_price_profile_orders_marks_and_rejects_different_dates() -> None:
     marks = {spot: _equity_mark(spot) for spot in (115.0, 95.0, 100.0)}
     ax = Figure().subplots()
-    assert plots.price_profile(marks, xlabel="Spot (USD)", ax=ax) is ax
+    assert reporting.PriceProfile(marks).plot(xlabel="Spot (USD)", ax=ax) is ax
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), sorted(marks))
     # One-year 120 put at 20% volatility, continuously compounded r=5%, q=2%.
     np.testing.assert_allclose(
         ax.lines[0].get_ydata(), [22.682988709922355, 18.83943973765841, 9.76584952776291], rtol=0, atol=1e-12
     )
     with pytest.raises(ValueError, match="valuation date"):
-        plots.price_profile({**marks, 80: _sparse_report()}, xlabel="Spot", ax=ax)
+        reporting.PriceProfile({**marks, 80: _sparse_report()}).plot(xlabel="Spot", ax=ax)
+
+
+def test_sweep_prices_once_in_input_order_and_reuses_the_marks() -> None:
+    calls = []
+
+    def reprice(spot: float) -> ValuationResult:
+        calls.append(spot)
+        return _equity_mark(spot)
+
+    profile = reporting.PriceProfile.sweep([115.0, 95.0, 100.0], reprice)
+    assert profile.to_arrow().to_dict()["level"] == [115.0, 95.0, 100.0]
+    assert profile.to_pandas()["pv"].tolist() == [mark.price for mark in profile.results.values()]
+    assert profile.to_polars()["level"].to_list() == [115.0, 95.0, 100.0]
+    profile.plot(xlabel="Spot", ax=Figure().subplots())
+    assert calls == [115.0, 95.0, 100.0]
+    with pytest.raises(ValueError, match="distinct"):
+        reporting.PriceProfile.sweep([115.0, 115.0], reprice)
+    with pytest.raises(ValueError, match="finite"):
+        reporting.PriceProfile.sweep([115.0, np.nan], reprice)
+    assert calls == [115.0, 95.0, 100.0]
+
+
+def test_grid_snapshots_the_supplied_coordinates() -> None:
+    points = [(115.0, 1.0), (95.0, 0.0)]
+    grid = reporting.MetricGrid.sweep(points, lambda pair: _equity_mark(pair[0], flat=bool(pair[1])))
+    points.clear()
+    assert list(grid.results) == [(115.0, 1.0), (95.0, 0.0)]
+    frame = grid.to_pyarrow().to_pydict()
+    assert frame["x"] == [115.0, 95.0]
+    assert frame["y"] == [1.0, 0.0]
+    marks = dict(grid.results)
+    copied = reporting.MetricGrid(marks)
+    marks.clear()
+    assert copied.results == grid.results
 
 
 def test_price_profile_draws_references_on_a_log_axis() -> None:
     marks = {spot: _equity_mark(spot) for spot in (95.0, 100.0, 115.0)}
-    ax = plots.price_profile(marks, xlabel="Spot", references={"Formula": 20.0}, logx=True, ax=Figure().subplots())
+    ax = reporting.PriceProfile(marks).plot(
+        xlabel="Spot", references={"Formula": 20.0}, logx=True, ax=Figure().subplots()
+    )
     assert ax.get_xscale() == "log"
     assert list(ax.lines[1].get_ydata()) == [20.0, 20.0]
     assert ax.get_legend_handles_labels()[1][1] == "Formula"
@@ -104,7 +140,9 @@ def test_price_profile_draws_references_on_a_log_axis() -> None:
 
 def test_estimate_profile_draws_engine_intervals_by_level() -> None:
     marks = {spot: EuropeanPricer(64, 7).price_gbm({**_CALL, "spot": spot}, _GRID).estimate for spot in (110.0, 90.0)}
-    ax = plots.estimate_profile(marks, xlabel="Spot", label="Call", references={"Exact": 10.0}, ax=Figure().subplots())
+    ax = reporting.EstimateProfile(marks).plot(
+        xlabel="Spot", label="Call", references={"Exact": 10.0}, ax=Figure().subplots()
+    )
     assert ax.get_ylabel() == "Price (USD)"
     np.testing.assert_array_equal(ax.lines[1].get_xdata(), [90.0, 110.0])
     np.testing.assert_array_equal(ax.lines[1].get_ydata(), [marks[90.0].mean.amount, marks[110.0].mean.amount])
@@ -113,7 +151,7 @@ def test_estimate_profile_draws_engine_intervals_by_level() -> None:
     )
     assert ax.get_legend_handles_labels()[1] == ["Exact", "Call · 95% pointwise CI"]
     with pytest.raises(ValueError, match="finite"):
-        plots.estimate_profile({}, xlabel="Spot", ax=Figure().subplots())
+        reporting.EstimateProfile({}).plot(xlabel="Spot", ax=Figure().subplots())
 
 
 def test_vega_heatmap_matches_nonlexicographic_strikes_and_marks_holes() -> None:
@@ -171,13 +209,17 @@ def test_fx_forward_curve_uses_outrights_in_quote_per_base_order() -> None:
     strip = [
         FxForward.example().to_builder().maturity(d).quoted_spot(1.10).build() for d in ("2025-02-15", "2025-11-15")
     ]
-    ax = plots.fx_forward_curve(strip[::-1], market, day, ax=Figure().subplots())
+    curve = reporting.FxForwardCurve(strip[::-1], market, day)
+    table = curve.to_pyarrow().to_pydict()
+    assert table["maturity"] == [strip[1].maturity, strip[0].maturity]
+    assert table["forward_rate"] == list(curve.rates)
+    ax = curve.plot(ax=Figure().subplots())
     assert ax.get_ylabel() == "USD per EUR"
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), [f.maturity for f in strip])
     # Covered interest parity with a 2% continuous USD-EUR spread, 31 and 304 days.
     np.testing.assert_allclose(ax.lines[0].get_ydata(), [1.101870080988996, 1.118476748978712], rtol=0, atol=1e-14)
     with pytest.raises(ValueError, match="maturities"):
-        plots.fx_forward_curve(strip * 2, market, day, ax=ax)
+        reporting.FxForwardCurve(strip * 2, market, day).plot(ax=ax)
 
 
 def test_paths_select_factor_and_keep_irregular_times() -> None:
@@ -253,7 +295,9 @@ def test_convergence_preserves_physical_path_counts_and_missing_intervals() -> N
         .price_asian(_CALL, schedule)
         .estimate
     )
-    ax = plots.mc_convergence([pair, sobol], ax=Figure().subplots())
+    curve = reporting.McConvergence([pair, sobol])
+    assert curve.to_arrow().to_dict()["paths"] == [32, 12]
+    ax = curve.plot(ax=Figure().subplots())
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), [32])
     np.testing.assert_array_equal(ax.lines[1].get_xdata(), [12])
     assert ax.lines[1].get_marker() == "x"
@@ -262,8 +306,8 @@ def test_convergence_preserves_physical_path_counts_and_missing_intervals() -> N
     )
     euro = EuropeanPricer(8, 7).price_gbm(_CALL, _GRID, currency="EUR").estimate
     with pytest.raises(ValueError, match="currency"):
-        plots.mc_convergence([pair, euro], ax=ax)
-    seeds = plots.mc_convergence([pair, pair], intervals=False, logx=True, ax=Figure().subplots())
+        reporting.McConvergence([pair, euro]).plot(ax=ax)
+    seeds = reporting.McConvergence([pair, pair]).plot(intervals=False, logx=True, ax=Figure().subplots())
     np.testing.assert_array_equal(seeds.lines[0].get_xdata(), [32, 32])
     np.testing.assert_array_equal(seeds.lines[0].get_ydata(), [pair.mean.amount, pair.mean.amount])
     assert not seeds.collections

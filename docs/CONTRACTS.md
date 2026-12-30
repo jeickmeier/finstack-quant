@@ -115,6 +115,13 @@ has no `schema` or `schema_version` field. Observations passed separately
 to the estimator stay separate from the specification. To reproduce a fit,
 retain those inputs, their order and units, and the specification together.
 
+The Python results that own econometric charts expose native fields as
+attributes. Pass a saved `LinearFit` back to prediction with
+`econ.LinearFit.from_json(payload)`. Its `to_json()` output uses the same
+fields as the WASM record. The chart guide lists the
+[result types](../finstack-quant-py/finstack_quant/reporting/README.md#econometrics).
+Specifications and the remaining wire records still use schema fields directly.
+
 The [Rust estimators](../finstack-quant/econ/src/lib.rs) check relationships
 between fields and arrays at calculation time. Names define coefficient,
 series or sector order. Flat matrices use row-major order. Original row

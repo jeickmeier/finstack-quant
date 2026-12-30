@@ -6,27 +6,22 @@ from finstack_quant.core.table import ArrowTable
 
 from collections.abc import Sequence
 
+from finstack_quant.econ._results import CorrelogramFit, PcaFit, KalmanFit, ArimaFit, VarFit, DecompositionFit
 from finstack_quant._wire.econ import (
-    ArimaFit,
     ArimaSpec,
     BalanceFit,
     BalanceSpec,
     BellmanFit,
     BellmanSpec,
-    CorrelogramFit,
     CorrelogramSpec,
-    DecompositionFit,
     DecompositionSpec,
     EconomySpec,
     EquilibriumFit,
     IoFit,
     IoSpec,
-    KalmanFit,
     KalmanSpec,
     LagSelection,
-    PcaFit,
     PcaSpec,
-    VarFit,
     VarSpec,
 )
 from finstack_quant.core.math.stats import MatrixInput, SeriesInput
@@ -74,7 +69,7 @@ def pca(x: MatrixInput, spec: PcaSpec) -> PcaFit:
     >>> spec = {"names": ["a", "b"], "standardize": False, "components": 1}
     >>> fit = econ.pca([[-1, -2], [0, 0], [1, 2]], spec)
     >>> import numpy as np
-    >>> np.testing.assert_allclose(fit["eigenvalues"][0], 5.0, atol=1e-10, rtol=0)
+    >>> np.testing.assert_allclose(fit.eigenvalues[0], 5.0, atol=1e-10, rtol=0)
     """
     ...
 
@@ -103,7 +98,7 @@ def project_pca(
     Raises
     ------
     TypeError
-        The fit is not a dictionary or a matrix, label or fit field has an incompatible type.
+        Expected a PcaFit, a numeric matrix and string labels.
     ValueError
         Observations are masked or the fitted record, data, shape or labels are invalid.
     RuntimeError
@@ -145,7 +140,7 @@ def reconstruct_pca(fit: PcaFit, scores: MatrixInput) -> list[list[float]]:
     Raises
     ------
     TypeError
-        The fit is not a dictionary or the fitted record or score matrix has incompatible types.
+        Expected a PcaFit and a numeric score matrix.
     ValueError
         The fit is invalid, scores are masked or nonfinite, or the score width is incorrect.
     RuntimeError
@@ -182,7 +177,7 @@ def var(
     Returns
     -------
     VarFit
-        Dictionary of flattened row-major arrays. Coefficients use one row per equation with
+        Result with flattened row-major arrays. Coefficients use one row per equation with
         the optional intercept first, then slopes grouped by lag. Innovation covariance divides
         by the number of fitted dates. Forecasts and variance shares cover steps 1 through H.
         Impulse responses cover 0 through H in date, response and shock order. Forecast error
@@ -209,7 +204,7 @@ def var(
     >>> from finstack_quant import econ
     >>> spec = {"names": ["x"], "lags": 1, "intercept": True, "horizon": 2}
     >>> fit = econ.var([[0], [1], [0], [2], [1], [2], [3]], spec)
-    >>> fit["n_obs"], len(fit["irf"]), len(fit["forecasts"])
+    >>> fit.n_obs, len(fit.irf), len(fit.forecasts)
     (6, 3, 2)
     """
     ...
@@ -276,7 +271,7 @@ def arima(
     Returns
     -------
     ArimaFit
-        Dictionary with the chosen order, optional constant followed by AR and positive-sign
+        Result with the chosen order, optional constant followed by AR and positive-sign
         MA coefficients, innovations, conditional fit diagnostics, forecasts and variances.
 
     Raises
@@ -298,7 +293,7 @@ def arima(
     >>> from finstack_quant import econ
     >>> spec = {"p": 0, "d": 1, "q": 0, "intercept": True, "select_p": False, "horizon": 2}
     >>> import numpy as np
-    >>> np.testing.assert_allclose(econ.arima([1, 3, 4, 7, 9], spec)["forecasts"], [11.0, 13.0], atol=1e-10, rtol=0)
+    >>> np.testing.assert_allclose(econ.arima([1, 3, 4, 7, 9], spec).forecasts, [11.0, 13.0], atol=1e-10, rtol=0)
     """
     ...
 
@@ -320,7 +315,7 @@ def correlogram(
     Returns
     -------
     CorrelogramFit
-        Dictionary with ACF and partial ACF from lag zero, pair counts, Ljung-Box statistics
+        Result with ACF and partial ACF from lag zero, pair counts, Ljung-Box statistics
         and long-run covariance. Cross-correlations pair y at t with other at t minus lag
         for signed lags from negative to positive. Calendar gaps suppress the portmanteau
         test. Check unavailable for details.
@@ -343,7 +338,7 @@ def correlogram(
     >>> from finstack_quant import econ
     >>> spec = {"max_lag": 2, "fit_df": 0, "bandwidth": 1, "kernel": "bartlett", "demean": True}
     >>> fit = econ.correlogram([1, 2, 1, 2, 1, 2], spec)
-    >>> fit["pair_counts"]
+    >>> fit.pair_counts
     [6, 5, 4]
     """
     ...
@@ -367,7 +362,7 @@ def kalman(
     Returns
     -------
     KalmanFit
-        Dictionary with chronological state means and covariance blocks before and after
+        Result with chronological state means and covariance blocks before and after
         observation, full-sample smoothed moments, observed-data log likelihood and future
         observation moments. A missing date advances the state without updating it.
 
@@ -401,10 +396,10 @@ def kalman(
     ...     "horizon": 1,
     ... }
     >>> fit = econ.kalman([4, None], spec)
-    >>> fit["observed"]
+    >>> fit.observed
     1
     >>> import numpy as np
-    >>> np.testing.assert_allclose(fit["forecast_covariance"][0], 4.25, atol=1e-10, rtol=0)
+    >>> np.testing.assert_allclose(fit.forecast_covariance[0], 4.25, atol=1e-10, rtol=0)
     """
     ...
 
@@ -517,7 +512,7 @@ def decompose(
     Returns
     -------
     DecompositionFit
-        Dictionary of base and current output, sector changes and contributions by factor.
+        Result with base and current output, sector changes and contributions by factor.
         Inspect residuals to check the reconciliation in sector order.
 
     Raises
@@ -540,7 +535,7 @@ def decompose(
     >>> current = {"sectors": ["A"], "transactions": [[12]], "final_demand": [108]}
     >>> import numpy as np
     >>> np.testing.assert_allclose(
-    ...     econ.decompose({"base": base, "current": current})["change"][0], 20.0, atol=1e-10, rtol=0
+    ...     econ.decompose({"base": base, "current": current}).change[0], 20.0, atol=1e-10, rtol=0
     ... )
     """
     ...
@@ -734,80 +729,6 @@ def inverse_transform(
     >>> from finstack_quant import econ
     >>> econ.inverse_transform([3, 5], 2, [5])
     [8.0, 13.0]
-    """
-    ...
-
-def var_fevd_table(fit: VarFit) -> ArrowTable:
-    """Tabulate a VAR variance decomposition: one row per horizon and response.
-
-    Parameters
-    ----------
-    fit : VarFit
-        Result of :func:`var`.
-
-    Returns
-    -------
-    ArrowTable
-        Columns ``horizon`` (forecast steps ahead, from one), ``response`` (series
-        whose forecast error is decomposed) and one column per shock, in
-        ``spec["names"]`` order, holding that orthogonalized shock's share of
-        the error variance (decimal; each row sums to one). Rows run by
-        horizon, then response in series order.
-
-    Raises
-    ------
-    TypeError
-        If ``fit`` is not a dictionary or contains an unserializable value.
-    ValueError
-        If ``fit`` does not match the ``VarFit`` schema, the shares are not whole
-        horizons of the series, or a series is named ``horizon`` or ``response``.
-
-    Examples
-    --------
-    >>> import json
-    >>> from finstack_quant import econ
-    >>> fit = json.loads(econ.schema.get("var_fit.schema.json"))["examples"][0]
-    >>> table = econ.var_fevd_table(fit).to_pandas()
-    >>> list(table.columns) == ["horizon", "response", *fit["spec"]["names"]]
-    True
-    >>> len(table) == fit["spec"]["horizon"] * len(fit["spec"]["names"])
-    True
-    """
-    ...
-
-def pca_table(fit: PcaFit) -> ArrowTable:
-    """Tabulate principal component loadings: one row per original series.
-
-    Parameters
-    ----------
-    fit : PcaFit
-        Result of :func:`pca`.
-
-    Returns
-    -------
-    ArrowTable
-        Columns ``name`` (series label, input order) and ``pc1`` through ``pcK``,
-        one per retained component in decreasing variance order, holding the
-        orthonormal direction weight of that series.
-
-    Raises
-    ------
-    TypeError
-        If ``fit`` is not a dictionary or contains an unserializable value.
-    ValueError
-        If ``fit`` does not match the ``PcaFit`` schema or a loading row does not
-        hold one value per retained component.
-
-    Examples
-    --------
-    >>> import json
-    >>> from finstack_quant import econ
-    >>> fit = json.loads(econ.schema.get("pca_fit.schema.json"))["examples"][0]
-    >>> table = econ.pca_table(fit).to_pandas()
-    >>> list(table.columns) == ["name", *(f"pc{c + 1}" for c in range(fit["components"]))]
-    True
-    >>> table["name"].tolist() == fit["names"]
-    True
     """
     ...
 

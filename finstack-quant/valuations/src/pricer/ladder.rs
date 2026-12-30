@@ -1,11 +1,103 @@
 //! One-factor full-revaluation risk ladders.
 
 use crate::results::ValuationResult;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::table::{TableColumn, TableEnvelope};
 use finstack_quant_core::{Error, FxHashMap};
 use std::iter::repeat_n;
 
 const SHOCKS: &[f64] = &[-50., -25., -10., -5., 0., 5., 10., 25., 50.];
+
+/// Full revaluation and local sensitivities for one position in ascending shock order.
+/// All series share the same grid. The unshocked mark is the P&L baseline even
+/// when zero is absent from the requested grid.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RiskLadder {
+    /// Identifier shared by all valuations.
+    pub instrument_id: String,
+    /// Valuation date shared by all shocks.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub as_of: Date,
+    /// Reporting currency of position values and changes.
+    pub currency: Currency,
+    /// Grid and step units, `percent` for relative spot shocks or `bp` for additive shifts.
+    pub shock_unit: String,
+    /// Distinct signed shocks measured from the original market.
+    pub shock: Vec<f64>,
+    /// Half-width of each central difference in shock units.
+    pub step: f64,
+    /// Shifted underlying levels, all absent for additive shocks.
+    pub spot: Vec<Option<f64>>,
+    /// Position values in reporting currency.
+    pub pv: Vec<f64>,
+    /// Changes from the unshocked position value in reporting currency.
+    pub pnl: Vec<f64>,
+    /// Signed local slope per spot unit or per basis point.
+    pub delta: Vec<f64>,
+    /// Full curvature per squared spot unit or squared basis point.
+    pub gamma: Vec<f64>,
+}
+
+impl RiskLadder {
+    /// Check the grid, units and series lengths of a stored ladder before use.
+    ///
+    /// # Errors
+    ///
+    /// Rejects nonfinite marks, inconsistent coordinates or missing observations.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        let n = self.shock.len();
+        if n == 0
+            || self.spot.len() != n
+            || !self.step.is_finite()
+            || self.step <= 0.
+            || !self.shock.iter().all(|x| x.is_finite())
+            || self.shock.windows(2).any(|pair| pair[0] >= pair[1])
+            || !self.spot.iter().all(|s| {
+                matches!((self.shock_unit.as_str(), s), ("bp", None))
+                    || (self.shock_unit == "percent" && s.is_some_and(|x| x.is_finite() && x > 0.))
+            })
+            || [&self.pv, &self.pnl, &self.delta, &self.gamma]
+                .iter()
+                .any(|values| values.len() != n || values.iter().any(|x| !x.is_finite()))
+        {
+            return Err(Error::Validation(
+                "invalid risk ladder grid, units or values".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Export one row per requested shock, repeating the common valuation metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent columns or invalid shock coordinates.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        self.validate()?;
+        let n = self.shock.len();
+        let text = |name: &str, value: String| {
+            TableColumn::nullable_string_values(name, repeat_n(value, n))
+        };
+        TableEnvelope::new(
+            vec![
+                text("instrument_id", self.instrument_id.clone()),
+                text("as_of", self.as_of.to_string()),
+                text("currency", self.currency.to_string()),
+                text("shock_unit", self.shock_unit.clone()),
+                TableColumn::nullable_finite_f64("shock", self.shock.iter().copied()),
+                TableColumn::nullable_finite_f64("step", repeat_n(self.step, n)),
+                TableColumn::nullable_finite_f64("spot", self.spot.iter().copied()),
+                TableColumn::nullable_finite_f64("pv", self.pv.iter().copied()),
+                TableColumn::nullable_finite_f64("pnl", self.pnl.iter().copied()),
+                TableColumn::nullable_finite_f64("delta", self.delta.iter().copied()),
+                TableColumn::nullable_finite_f64("gamma", self.gamma.iter().copied()),
+            ],
+            Default::default(),
+        )
+    }
+}
 
 /// Reprice a position across a shock grid and measure local slope and curvature.
 ///
@@ -37,7 +129,7 @@ pub fn risk_ladder<E: From<Error>>(
     spot: Option<f64>,
     shocks: Option<&[f64]>,
     step: Option<f64>,
-) -> Result<TableEnvelope, E> {
+) -> Result<RiskLadder, E> {
     let mut grid = shocks.unwrap_or(SHOCKS).to_vec();
     grid.sort_by(f64::total_cmp);
     if grid.is_empty() || grid.windows(2).any(|pair| pair[0] >= pair[1]) {
@@ -116,25 +208,19 @@ pub fn risk_ladder<E: From<Error>>(
         delta.push(slope);
         gamma.push(curvature);
     }
-    let text =
-        |name: &str, value: String| TableColumn::nullable_string_values(name, repeat_n(value, n));
-    TableEnvelope::new(
-        vec![
-            text("instrument_id", base.instrument_id),
-            text("as_of", base.as_of.to_string()),
-            text("currency", currency.to_string()),
-            text("shock_unit", unit.into()),
-            TableColumn::nullable_finite_f64("shock", grid.iter().copied()),
-            TableColumn::nullable_finite_f64("step", repeat_n(step, n)),
-            TableColumn::nullable_finite_f64("spot", grid.iter().map(|&x| spot.map(|_| level(x)))),
-            TableColumn::nullable_finite_f64("pv", pv),
-            TableColumn::nullable_finite_f64("pnl", pnl),
-            TableColumn::nullable_finite_f64("delta", delta),
-            TableColumn::nullable_finite_f64("gamma", gamma),
-        ],
-        Default::default(),
-    )
-    .map_err(E::from)
+    Ok(RiskLadder {
+        instrument_id: base.instrument_id,
+        as_of: base.as_of,
+        currency,
+        shock_unit: unit.into(),
+        step,
+        spot: grid.iter().map(|&x| spot.map(|_| level(x))).collect(),
+        shock: grid,
+        pv,
+        pnl,
+        delta,
+        gamma,
+    })
 }
 
 #[cfg(test)]
@@ -194,7 +280,7 @@ mod tests {
                 )?
                 .with_expiry_clock(clock),
             );
-        let table = risk_ladder(
+        let ladder = risk_ladder(
             |pct| {
                 let shifted = bump_scalar_price(
                     &market,
@@ -207,6 +293,8 @@ mod tests {
             Some(&[25., -50., 0.]),
             Some(0.5),
         )?;
+        assert_eq!(ladder.shock_unit, "percent");
+        let table = ladder.to_table()?;
         // Offline QuantLib 1.43 BlackCalculator. 365 days to expiry, USD
         // 4500 strike, 100 calls. Spot slopes and curvature use $22.50 steps.
         numbers(&table, "shock", &[-50., 0., 25.]);
@@ -257,7 +345,7 @@ mod tests {
             DayCount::Act365F,
         )?)?;
         let mut calls = vec![];
-        let table = risk_ladder(
+        let ladder = risk_ladder(
             |bp| {
                 calls.push(bp);
                 let shifted = bump_discount_curve_parallel(&market, &bond.discount_curve_id, bp)?;
@@ -267,6 +355,8 @@ mod tests {
             Some(&[1., -0., -1.]),
             None,
         )?;
+        assert_eq!(ladder.shock_unit, "bp");
+        let table = ladder.to_table()?;
         calls.sort_by(f64::total_cmp);
         assert_eq!(calls, [-2., -1., 0., 1., 2.]);
         assert_eq!(

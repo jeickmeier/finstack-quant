@@ -2,7 +2,7 @@
 
 A market curve, cashflow schedule, ``Performance`` or ``ValuationResult`` draws
 itself, as in ``curve.plot()``: see :mod:`~finstack_quant.reporting.accessors`.
-The functions here draw everything else.
+The functions here compare independent marks, histories, fits and tests.
 
 Each call draws into one axes and returns it. Omit ``ax`` for a new figure.
 Empty panels receive Finstack's cobalt theme. Drawing on an existing series
@@ -23,108 +23,35 @@ Examples:
 --------
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant import econ
->>> from finstack_quant.reporting import plots
+>>> from finstack_quant import reporting
 >>> fit = econ.linear(
 ...     [[1], [2], [3], [4]], [2, 3, 6, 7], {"names": ["x"], "intercept": True, "covariance": "hc1", "level": 0.95}
 ... )
 >>> left, right = Figure().subplots(1, 2)
->>> plots.coefficients(fit, ax=left) is left
+>>> fit.plot(ax=left) is left
 True
->>> plots.residuals(fit, ax=right) is right
+>>> fit.plot.residuals(ax=right) is right
 True
 """
 
-from ._credit_derivatives import cds_legs, cds_option_smile, cds_spread_curve, tranche_losses
-from ._derivatives import fx_forward_curve, price_profile
-from ._econometrics import (
-    forecast_errors,
-    forecast_path,
-    forecast_revision,
-    impulse_response,
-    kalman_state,
-    output_decomposition,
-    quantile_calibration,
-    variance_decomposition,
-)
-from ._fixed_income import pik_toggle, price_spread, price_yield, spread_duration
-from ._fundamentals import credit_scores
+from ._credit_derivatives import cds_legs
+from ._fixed_income import spread_duration
 from ._instruments import metric_comparison
-from ._ladders import delta_ladder, gamma_ladder, pnl_ladder
-from ._margin import vm_calls
-from ._metrics import futures_curve, metric_grid, metric_history
-from ._models import conditional_variance, pca_loadings, pca_scree, regime_probability
-from ._payments import projected_fixings
-from ._portfolio import execution_cost
+from ._metrics import metric_history
 from ._private_markets import fund_multiples, property_coverage
-from ._regression import coefficients, correlogram, event_study, influence, metric_tests, residuals, rolling_coefficient
-from ._research import (
-    information_coefficient,
-    quantile_returns,
-    signal_decay,
-    spread_history,
-    spread_zscore,
-    var_backtest,
-)
-from ._scenarios import horizon_sweep, quantile_fan, scenario_comparison, tornado
-from ._securitized import prepayment_sensitivity
-from ._simulation import estimate_profile, mc_convergence
+from ._regression import coefficients, metric_tests
+from ._scenarios import scenario_comparison
 from ._valuation import cs01
 
 __all__ = [
     "cds_legs",
-    "cds_option_smile",
-    "cds_spread_curve",
     "coefficients",
-    "conditional_variance",
-    "correlogram",
-    "credit_scores",
     "cs01",
-    "delta_ladder",
-    "estimate_profile",
-    "event_study",
-    "execution_cost",
-    "forecast_errors",
-    "forecast_path",
-    "forecast_revision",
     "fund_multiples",
-    "futures_curve",
-    "fx_forward_curve",
-    "gamma_ladder",
-    "horizon_sweep",
-    "impulse_response",
-    "influence",
-    "information_coefficient",
-    "kalman_state",
-    "mc_convergence",
     "metric_comparison",
-    "metric_grid",
     "metric_history",
     "metric_tests",
-    "output_decomposition",
-    "pca_loadings",
-    "pca_scree",
-    "pik_toggle",
-    "pnl_ladder",
-    "prepayment_sensitivity",
-    "price_profile",
-    "price_spread",
-    "price_yield",
-    "projected_fixings",
     "property_coverage",
-    "quantile_calibration",
-    "quantile_fan",
-    "quantile_returns",
-    "regime_probability",
-    "residuals",
-    "rolling_coefficient",
     "scenario_comparison",
-    "signal_decay",
     "spread_duration",
-    "spread_history",
-    "spread_zscore",
-    "tornado",
-    "tranche_losses",
-    "var_backtest",
-    "variance_decomposition",
-    "vm_calls",
 ]

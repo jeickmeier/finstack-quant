@@ -1836,8 +1836,7 @@ These 137 functions left `reporting.plots`:
 `ylabel` is a string, "Scenario" by default. `ScenarioPnl.plot()` has no `currency`
 option, because the result carries its own.
 
-`plots.tornado` takes a sequence of `TornadoEntry` only, and its first parameter is
-`entries`. `CovenantForecast.plot.headroom()` has no `covenant_id` option, because a
+`CovenantForecast.plot.headroom()` has no `covenant_id` option, because a
 forecast covers one covenant. `RecoveryWaterfallReport.plot(case)` requires the case
 and has no `currency` option, and `RecoveryWaterfallResult.plot()` has no `case`.
 
@@ -1849,11 +1848,71 @@ first. `grid` is an option of `PathDataset.plot()` only, because only a pricing
 capture has a second time grid. The `SimulatedPaths` of a `MertonModel` hold one
 state, so their `plot()` has no `factor`.
 
+### ARDL simulation forecasts
+
+Python's `econ.simulate_ardl` returns an `ArdlSimulation`. Read
+`sim.steps[0].distribution.draws`, export the forecast using `sim.to_arrow()`
+and draw its P10 to P90 fan with `sim.plot()`. This replaces dictionary
+lookups, `econ.ardl_simulation_table` and `plots.quantile_fan`. Pass a label
+per step to display calendar quarters in place of fiscal ordinals.
+
+### Credit scores by fiscal period
+
+`score_statement_series` now returns a `ScoreSeries` with `periods` and
+`scores`. In Python, use `series.to_arrow()` in place of `score_series_table`
+and `series.plot()` in place of `plots.credit_scores`. Pair individual results
+with `ScoreSeries(periods, scores)`. WASM exposes `scoreStatementSeries`,
+`scoreSeries(periods, scores)` and `scoreSeriesTable(series)`.
+
+### Variation margin call schedules
+
+Python's `VmCalculator.generate_margin_calls` returns a `MarginCallSchedule`.
+Inspect individual transfers through `schedule.calls`, draw settlement bars
+with `schedule.plot()` in place of `plots.vm_calls`, and use
+`schedule.to_arrow()` for the flat table. WASM still returns `MarginCall[]`.
+
+### Tornado charts on sensitivity results
+
+Use `result.plot.tornado(metric_node, period)` in place of
+`plots.tornado(entries)`. The chart takes the same metric and period as
+`generate_tornado_entries`, which remains available for reading the ranked
+rows. Full-grid runs have no one-at-a-time ranking.
+
+### Python econometric results and reporting sweeps
+
+- **Breaking change.** Chartable econometric estimates now have typed fields,
+  table exports and bound charts. Use `fit.coefficients`, `fit.plot()` and
+  `fit.plot.residuals()`. Save with `fit.to_json()` and restore with
+  `econ.LinearFit.from_json(payload)` before prediction. IV and fixed effects
+  results expose `.fit`. Signal evaluations expose `.horizons[i].study`.
+- The former Python coefficient, PCA, VAR variance decomposition, forecast
+  score, forecast explanation and signal tables are available through
+  `result.to_arrow()`. Use `evaluation.to_errors_table()` for forecast attempts.
+  WASM retains plain records and adds matching table functions for the new
+  native projections.
+- Use `reporting.PriceProfile.sweep(levels, reprice)` or pass precomputed
+  marks to `reporting.PriceProfile(marks)`. Draw `profile.plot(xlabel="Spot")`.
+  Contract curves keep the relevant terms with the observations.
+  The [chart guide](../finstack-quant-py/finstack_quant/reporting/README.md#chart-index)
+  lists every replacement. The remaining free charts compare independent results,
+  including date histories and labelled coefficients.
+
+### Projected fixings on cashflow schedules
+
+Replace `plots.projected_fixings(schedule.get_meta().projected_fixings, ...)`
+with `schedule.plot.projected_fixings(...)`. The chart keeps the same
+`series_id`, `rate` and `ax` options.
+
 ### Instrument risk diagnostics
 
 Use `risk_ladder` in Rust and Python or `riskLadder` in WASM to reprice
-one position across percentage or basis-point shocks. The returned table
-feeds independent delta, gamma and P&L panels. The
+one position across percentage or basis-point shocks. The result is now a
+`RiskLadder` with ordered series such as `ladder.pnl` and `ladder.delta`.
+Use `ladder.to_table()` in Rust, `ladder.to_arrow()` or `ladder.to_pandas()`
+in Python, and `valuations.instruments.riskLadderTable(ladder)` in WASM for
+one row per shock. In Python, replace `plots.pnl_ladder(ladder)` with
+`ladder.plot()`, `plots.delta_ladder(ladder)` with `ladder.plot.delta()`
+and `plots.gamma_ladder(ladder)` with `ladder.plot.gamma()`. The
 [callable bond example](../finstack-quant-py/examples/notebooks/02_pricing/fixed_income/callable_bonds_and_oas.ipynb)
 shows the pricing tree at the solved OAS.
 
@@ -5090,7 +5149,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   installed wheel and npm package checks run the same borrower case.
 - **examples:** new `10_capstone/credit_pilot` works through a pilot of the credit workflow on
   six invented borrowers: a baseline year, a blind replay and a live shadow quarter. Its 38
-  cases are in `docs/examples/credit-pilot.csv` for `measure_credit_coverage.py`.
+  cases are in `scripts/tests/fixtures/credit-pilot.csv` for `measure_credit_coverage.py`.
 - **econ:** `releases_as_of` (Python `econ.releases_as_of`, WASM `econ.releasesAsOf`)
   returns the values, source IDs and publication days of chosen series visible at one
   cutoff, one row per quarter. The quarterly borrower examples use it to replay every
@@ -5221,7 +5280,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **statements:** `SourceTable::to_table` (Python `to_pandas` / `to_arrow`, WASM
   `sourceTableTable`) tabulates the layout by section; `MappingDiff::to_table` (Python
   `to_pandas` / `to_arrow`, WASM `mappingDiffTable`) lists every change as a row.
-- **econ:** `EvaluateSignalsFit::to_table` (Python `econ.signals_table`, WASM
+- **econ:** `EvaluateSignalsFit::to_table` (Python `EvaluateSignalsFit.to_arrow`, WASM
   `signalsTable`) and `NowcastFit::to_table` (Python `econ.nowcast_table`, WASM
   `nowcastTable`) tabulate signal evaluations by horizon and delay and nowcasts by target.
 - **reporting (Python):** `WeightedEclResult.plot()` and its `profile()` label amounts with
@@ -5234,9 +5293,9 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   percent; `StressAttribution.plot()` names tail rows by their `scenario_id` (such as a
   date) when the source carried one;
   the `PortfolioLossResult.plot()` exceedance legend sits beside the panel.
-- **reporting (Python):** new `plots.pik_toggle` (PIK share and default rate across a sweep
-  of `Bond.price_merton_mc` results), `plots.horizon_sweep` (total return across a sweep of
-  `compute_horizon_return` results, to read a breakeven) and `plots.quantile_fan`
+- **reporting (Python):** new `PikToggle.plot` (PIK share and default rate across a sweep
+  of `Bond.price_merton_mc` results), `HorizonSweep.plot` (total return across a sweep of
+  `compute_horizon_return` results, to read a breakeven) and `ArdlSimulation.plot()`
   (median and quantile band by period, overlaying scenarios with reference levels).
 - **reporting (Python):** `tables.show(scale=...)` divides displayed amounts by one divisor
   or per-column divisors, such as `1e6` for millions, in the text and notebook views.
@@ -5347,14 +5406,14 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **rates:** `InterestRateFutureOption::rate_shifted(shift_bp)` (Python `rate_shifted`,
   WASM `rateShifted`) moves the stored futures price by the contract's price change per
   bp for a parallel rate shift.
-- **econ:** table views of econometric results, each a Rust `to_table` with a Python
-  free function and WASM twin: `ConditionalVarFit::to_table` (`conditional_var_table`,
+- **econ:** table views of econometric results, each a Rust `to_table` with Python
+  and WASM bindings: `ConditionalVarFit::to_table` (`conditional_var_table`,
   `conditionalVarTable`: driver means per path and quarter), `ArdlSimulation::to_table`
-  (`ardl_simulation_table`: P10/P50/P90 per quarter), `ForecastEvaluation::to_scores_table`
-  and `to_errors_table` (`forecast_scores_table`, `forecast_errors_table`),
+  (`simulation.to_arrow()` and `ardlSimulationTable` for P10/P50/P90 per quarter), `ForecastEvaluation::to_scores_table`
+  and `to_errors_table` (`ForecastEvaluation.to_arrow`, `ForecastEvaluation.to_errors_table`),
   `EventEvaluation::to_table` (`event_reviews_table`), `VecmFit::to_table` (`vecm_table`),
   `VarianceRatioTest::to_table` (`variance_ratio_table`), `ReversionReport::to_table`
-  (`reversion_table`), `SignalStudy::to_table` (`signal_study_table`),
+  (`reversion_table`), `SignalStudy::to_table` (`SignalStudy.to_arrow`),
   `FamaMacBethFit::to_table` (`fama_macbeth_table`), `PredictiveFit::to_table`
   (`predictive_table`) and `EventStudyFit::to_table` (`event_study_table`).
 - **econ (breaking wire):** `Sample.exclusions` lists only the left-out releases, in input
@@ -5373,9 +5432,8 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   no longer joins the warning flags into one text column; the new
   `FinancialReview::to_flags_table` (Python `financial_review_flags_table`, WASM
   `statements_analytics.financialReviewFlagsTable`) lists one row per quarter and flag.
-- **statements analytics:** `score_series_table` (Python `score_series_table`, WASM
-  `statements_analytics.scoreSeriesTable`) tabulates a `score_statement_series`
-  result with its periods: `period`, `model`, `score`, `zone`, `implied_pd`.
+- **statements analytics:** `ScoreSeries::to_table` exports `period`, `model`,
+  `score`, `zone` and `implied_pd` in request order.
 - **statements analytics:** `DcfShockReport::to_table` reports `enterprise_value` and
   `change` as floats in the baseline currency, like the DCF grid, instead of decimal text.
 - **reporting plots:** `ExposureProfile.plot()` and `XvaResult.plot.effective_exposure()`
@@ -5395,17 +5453,17 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `beginning_balance`, from the earliest accrual start), such as a revolver's opening draw.
 - **reporting tables:** `tables.show` writes `na_rep` (default an em dash) for `pd.NA` in
   nullable columns in the plain-text view too, not `<NA>`.
-- **reporting plots:** `plots.quantile_fan(references=)` accepts a `(period, level)` pair
+- **reporting plots:** `ArdlSimulation.plot(references=)` accepts a `(period, level)` pair
   to mark a level on one period, and `legend_loc=`; `DcfDistributionResult.plot(references=)`
-  and `plots.price_profile(references=)` mark labelled levels.
-- **reporting plots:** `logx=` on `plots.mc_convergence` and `plots.price_profile`;
-  `plots.mc_convergence` accepts repeated path counts and `intervals=False` to show the
+  and `PriceProfile.plot(references=)` mark labelled levels.
+- **reporting plots:** `logx=` on `McConvergence.plot` and `PriceProfile.plot`;
+  `McConvergence.plot` accepts repeated path counts and `intervals=False` to show the
   spread of seeded runs; `paths.plot()` on simulated paths takes `color=` and `alpha=`.
 - **reporting plots:** `plots.scenario_comparison` takes `currency=` to scale plain amounts
   to millions or billions; `ScenarioPnl.plot()` draws one scenario's P&L by position.
 - **reporting plots:** `plots.coefficients` compares one coefficient across a mapping of
   labelled fits (`term=`, `reference=`, `xlabel=`).
-- **reporting plots:** new `plots.estimate_profile` (Monte Carlo estimates with their 95%
+- **reporting plots:** new `EstimateProfile.plot` (Monte Carlo estimates with their 95%
   intervals against an input level), `plots.metric_tests` (forest plot of
   `econ.metric_test` results), `SabrSmile.plot(strikes)` (fitted SABR smile with its
   quotes), `YieldForecast.plot()` (Diebold-Li forecast with its band and the last observed
@@ -5437,10 +5495,10 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `models.liquidity.liquidation_table`, `lvar_bangia_table`) tabulate days to exit with the
   liquidity tier, and Bangia LVaR, for several positions at once.
 - **econ:** new result tables (Python `econ.<name>`, WASM `econ.<camelName>`, Rust method on the
-  result): `var_fevd_table` (`VarFit::to_fevd_table`), `penalized_table`, `encompassing_table`
+  result): `VarFit.to_arrow` (`VarFit::to_fevd_table`), `penalized_table`, `encompassing_table`
   (adds a Holm `adjusted_p_value` per group), `model_confidence_set_table`, `mixed_effects_table`,
   `news_table`, `dynamic_factor_table` (release id per month and series), `quantile_table`,
-  `pca_table`, `equilibrium_table`, `balance_table`, `explain_forecast_table`, `dcc_scores_table`
+  `PcaFit.to_arrow`, `equilibrium_table`, `balance_table`, `ForecastExplanation.to_arrow`, `dcc_scores_table`
   (`DccFit::to_scores_table`, mean holdout losses per model) and `joint_metric_table`.
 - **econ:** `DynamicFactorFit` carries `names` and `first_month` (wire fields) so its release ids
   can be read as a month-by-series grid.

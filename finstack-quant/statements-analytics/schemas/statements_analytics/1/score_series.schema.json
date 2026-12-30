@@ -1,0 +1,101 @@
+{
+  "$defs": {
+    "PeriodId": {
+      "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
+      "type": "string"
+    },
+    "ScoringResult": {
+      "description": "Result from any academic scoring model.\n\nProvides a uniform interface across Altman Z-Score, Ohlson O-Score,\nand Zmijewski probit models. The `score` field contains the raw\ndiscriminant or regression output, `zone` classifies credit risk,\nand `implied_pd` contains a probability only when the model has a native\nprobability transform or an explicit calibration was requested.",
+      "properties": {
+        "implied_pd": {
+          "description": "Optional implied probability of default.\n\nAltman score results leave this as `None` unless an explicit,\nversioned heuristic calibration is requested. Ohlson and Zmijewski\nretain their native logistic and probit probabilities.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "Name of the model that produced this result.",
+          "type": "string"
+        },
+        "score": {
+          "description": "The raw score value (Z, Z', Z'', O, or Zmijewski Y).",
+          "format": "double",
+          "type": "number"
+        },
+        "zone": {
+          "$ref": "#/$defs/ScoringZone",
+          "description": "Risk zone classification (Safe/Grey/Distress)."
+        }
+      },
+      "required": [
+        "score",
+        "zone",
+        "model"
+      ],
+      "type": "object"
+    },
+    "ScoringZone": {
+      "description": "Zone classification across all scoring models.\n\nRepresents the risk category derived from a model's score:\n- `Safe`: low bankruptcy probability.\n- `Grey`: ambiguous / requires further analysis.\n- `Distress`: high bankruptcy probability.",
+      "oneOf": [
+        {
+          "const": "safe",
+          "description": "Safe zone (low bankruptcy probability).",
+          "type": "string"
+        },
+        {
+          "const": "grey",
+          "description": "Grey zone (ambiguous).",
+          "type": "string"
+        },
+        {
+          "const": "distress",
+          "description": "Distress zone (high bankruptcy probability).",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/score_series.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fiscal periods and their native credit scores in request order.",
+  "examples": [
+    {
+      "periods": [
+        "2025"
+      ],
+      "scores": [
+        {
+          "implied_pd": 0.0430672959215,
+          "model": "Zmijewski Probit (1984)",
+          "score": -1.71615,
+          "zone": "safe"
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "periods": {
+      "description": "Distinct fiscal periods, one per score.",
+      "items": {
+        "$ref": "#/$defs/PeriodId"
+      },
+      "type": "array"
+    },
+    "scores": {
+      "description": "Native scoring results in the same order as the fiscal periods.",
+      "items": {
+        "$ref": "#/$defs/ScoringResult"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "scores"
+  ],
+  "title": "ScoreSeries",
+  "type": "object"
+}

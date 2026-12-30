@@ -27,7 +27,7 @@ where
     serde_to_py(py, &result)
 }
 
-// Every result table converts the wire dict back to its Rust result and calls
+// Standalone table functions convert their wire dict to a Rust result and call
 // the Rust table export, so Python and WASM read the same columns.
 pub(super) fn table<T: serde::de::DeserializeOwned + Send>(
     py: Python<'_>,

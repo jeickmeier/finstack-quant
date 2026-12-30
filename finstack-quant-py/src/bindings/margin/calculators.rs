@@ -1,7 +1,7 @@
 //! Python wrappers for margin calculators (VM + IM result types).
 
 use super::frame::money;
-use super::types::{PyCsaSpec, PyImMethodology};
+use super::types::{PyCollateralAssetClass, PyCsaSpec, PyImMethodology, PyMarginCallType};
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
@@ -54,6 +54,70 @@ tabular_methods!(
     "VmResult",
     module = "finstack_quant.margin._calculators",
     table = to_table
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "MarginCall")]
+#[pyclass(name = "MarginCall", module = "finstack_quant.margin", frozen)]
+#[derive(Clone)]
+pub struct PyMarginCall {
+    inner: fm::types::MarginCall,
+}
+
+serde_repr!(PyMarginCall, "MarginCall");
+wire_methods!(
+    PyMarginCall,
+    fm::types::MarginCall,
+    "MarginCall",
+    module = "finstack_quant.margin._calculators"
+);
+
+py_getters!(PyMarginCall("MarginCall", module = "finstack_quant.margin._calculators") |s| {
+    call_type -> PyMarginCallType = PyMarginCallType { inner: s.inner.call_type };
+    amount -> PyMoney = PyMoney::from_inner(s.inner.amount);
+    mtm_trigger -> PyMoney = PyMoney::from_inner(s.inner.mtm_trigger);
+    threshold -> PyMoney = PyMoney::from_inner(s.inner.threshold);
+    mta_applied -> PyMoney = PyMoney::from_inner(s.inner.mta_applied);
+    collateral_type -> Option<PyCollateralAssetClass> = s.inner.collateral_type.map(|inner| PyCollateralAssetClass { inner });
+});
+py_py_getters!(PyMarginCall("MarginCall", module = "finstack_quant.margin._calculators") |s, py, 'py| {
+    call_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.call_date);
+    settlement_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.settlement_date);
+});
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "MarginCallSchedule")]
+#[pyclass(name = "MarginCallSchedule", module = "finstack_quant.margin", frozen)]
+pub struct PyMarginCallSchedule {
+    inner: Vec<fm::types::MarginCall>,
+}
+
+serde_repr!(PyMarginCallSchedule, "MarginCallSchedule");
+wire_methods!(
+    PyMarginCallSchedule,
+    Vec<fm::types::MarginCall>,
+    "MarginCallSchedule",
+    module = "finstack_quant.margin._calculators"
+);
+
+py_getters!(PyMarginCallSchedule("MarginCallSchedule", module = "finstack_quant.margin._calculators") |s| {
+    calls -> Vec<PyMarginCall> = s.inner.iter().cloned().map(|inner| PyMarginCall { inner }).collect();
+});
+plot_accessor!(
+    PyMarginCallSchedule,
+    "MarginCallSchedule",
+    module = "finstack_quant.margin._calculators"
+);
+
+impl PyMarginCallSchedule {
+    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        let table = fm::types::MarginCall::to_table(&self.inner).map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+}
+
+tabular_methods!(
+    PyMarginCallSchedule,
+    "MarginCallSchedule",
+    module = "finstack_quant.margin._calculators"
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmCalculator")]
@@ -116,17 +180,14 @@ impl PyVmCalculator {
         py: Python<'_>,
         exposures: &Bound<'_, PyAny>,
         initial_collateral: f64,
-    ) -> PyResult<PyArrowTable> {
+    ) -> PyResult<PyMarginCallSchedule> {
         let currency = self.inner.get_csa().base_currency;
         let exposures = extract_dated_exposures(exposures, currency)?;
         let initial = money(initial_collateral, currency)?;
-        let table = py
-            .detach(|| {
-                let calls = self.inner.generate_margin_calls(&exposures, initial)?;
-                fm::types::MarginCall::to_table(&calls)
-            })
+        let inner = py
+            .detach(|| self.inner.generate_margin_calls(&exposures, initial))
             .map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
+        Ok(PyMarginCallSchedule { inner })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmCalculator.margin_call_dates")]
@@ -225,6 +286,8 @@ tabular_methods!(
 
 /// Register calculator classes.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyMarginCall>()?;
+    m.add_class::<PyMarginCallSchedule>()?;
     m.add_class::<PyVmResult>()?;
     m.add_class::<PyVmCalculator>()?;
     m.add_class::<PyImResult>()?;

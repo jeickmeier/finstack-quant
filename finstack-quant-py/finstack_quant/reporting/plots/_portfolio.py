@@ -13,7 +13,7 @@ Examples:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from math import isfinite
 from typing import TYPE_CHECKING, Literal
 
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from finstack_quant.analytics import CorrelationResult
     from finstack_quant.models.correlation import PortfolioLossResult
     from finstack_quant.models.factor.risk import PositionRiskDecomposition, StressAttribution
-    from finstack_quant.models.liquidity import ImpactEstimate
+    from finstack_quant.reporting import ExecutionCost
     from finstack_quant.valuations import VarResult
 
 
@@ -246,67 +246,6 @@ class PortfolioLossResultPlots(_ObjectPlots):
         return ax
 
 
-def execution_cost(
-    estimates: Mapping[float, ImpactEstimate], *, currency: str | None = None, ax: Axes | None = None
-) -> Axes:
-    """Trade off expected market-impact cost against timing risk across liquidation horizons.
-
-    Parameters
-    ----------
-    estimates : mapping of float to ImpactEstimate
-        Liquidation horizon in trading days mapped to the model's estimate for
-        that horizon, for example AlmgrenChrissModel.estimate_cost of the same
-        order at each horizon. Each line plots the engine's amounts as given.
-    currency : str or None
-        Currency code of the traded instrument for the axis label, such as
-        "USD". The estimates carry no currency.
-    ax : Axes or None
-        Existing axes. Omit for a new figure.
-
-    Returns:
-    -------
-    Axes
-        Expected total cost, its permanent part and the one-sigma execution
-        risk against the horizon. Amounts from one million read in millions or
-        billions, as the axis label states.
-
-    Raises:
-    ------
-    ValueError
-        If there are no estimates or a horizon is not finite and positive.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
-    >>> from finstack_quant.reporting import plots
-    >>> model = AlmgrenChrissModel(1e-7, 1e-4, 0.5)
-    >>> plans = {days: model.estimate_cost(TradeParams(10_000.0, days, 0.02, 100.0)) for days in (1, 5)}
-    >>> ax = plots.execution_cost(plans, currency="USD", ax=Figure().subplots())
-    >>> [line.get_label() for line in ax.lines], ax.get_ylabel()
-    (['Expected cost', 'Permanent impact', 'Execution risk (1 sd)'], 'Cost (USD)')
-    """
-    if not estimates or any(not (isfinite(days) and days > 0) for days in estimates):
-        raise ValueError("Map finite positive horizons in days to impact estimates.")
-    days = sorted(estimates)
-    rows = [estimates[d] for d in days]
-    series = {
-        "Expected cost": [r.total_cost for r in rows],
-        "Permanent impact": [r.permanent_impact for r in rows],
-        "Execution risk (1 sd)": [r.execution_risk for r in rows],
-    }
-    factor, suffix = _scale(v for values in series.values() for v in values)
-    unit = f"{currency}{suffix}" if currency else suffix.strip()
-    ax = _axes(ax, title="Execution cost and risk", xlabel="Days to trade", ylabel=f"Cost ({unit})" if unit else "Cost")
-    _money_axis(ax, factor)
-    for (name, values), style in zip(series.items(), ("o-", "o:", "s--"), strict=True):
-        ax.plot(days, values, style, label=name)
-    _legend(ax)
-    return ax
-
-
 class CorrelationResultPlots(_ObjectPlots):
     """Charts of a ``CorrelationResult``, reached as ``correlation.plot``.
 
@@ -501,3 +440,79 @@ class StressAttributionPlots(_ObjectPlots):
             ylabel="Scenario (weight)",
         )
         return _heatmap(ax, values, positions, rows, limit=limit, fmt=".3g")
+
+
+class ExecutionCostPlots(_ObjectPlots):
+    """Trade off expected market-impact cost against timing risk across liquidation horizons.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
+    >>> from finstack_quant import reporting
+    >>> model = AlmgrenChrissModel(1e-7, 1e-4, 0.5)
+    >>> plans = {days: model.estimate_cost(TradeParams(10_000.0, days, 0.02, 100.0)) for days in (1, 5)}
+    >>> ax = reporting.ExecutionCost(plans).plot(currency="USD", ax=Figure().subplots())
+    >>> [line.get_label() for line in ax.lines], ax.get_ylabel()
+    (['Expected cost', 'Permanent impact', 'Execution risk (1 sd)'], 'Cost (USD)')
+    """
+
+    __slots__ = ()
+    _obj: ExecutionCost
+
+    def __call__(self, *, currency: str | None = None, ax: Axes | None = None) -> Axes:
+        """Trade off expected market-impact cost against timing risk across liquidation horizons.
+
+        Parameters
+        ----------
+        currency : str or None
+            Currency code of the traded instrument for the axis label, such as
+            "USD". The estimates carry no currency.
+        ax : Axes or None
+            Existing axes. Omit for a new figure.
+
+        Returns:
+        -------
+        Axes
+            Expected total cost, its permanent part and the one-sigma execution
+            risk against the horizon. Amounts from one million read in millions or
+            billions, as the axis label states.
+
+        Raises:
+        ------
+        ValueError
+            If there are no estimates or a horizon is not finite and positive.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
+        >>> from finstack_quant import reporting
+        >>> model = AlmgrenChrissModel(1e-7, 1e-4, 0.5)
+        >>> plans = {days: model.estimate_cost(TradeParams(10_000.0, days, 0.02, 100.0)) for days in (1, 5)}
+        >>> ax = reporting.ExecutionCost(plans).plot(currency="USD", ax=Figure().subplots())
+        >>> [line.get_label() for line in ax.lines], ax.get_ylabel()
+        (['Expected cost', 'Permanent impact', 'Execution risk (1 sd)'], 'Cost (USD)')
+        """
+        estimates = self._obj.results
+        if not estimates or any(not (isfinite(days) and days > 0) for days in estimates):
+            raise ValueError("Map finite positive horizons in days to impact estimates.")
+        days = sorted(estimates)
+        rows = [estimates[d] for d in days]
+        series = {
+            "Expected cost": [r.total_cost for r in rows],
+            "Permanent impact": [r.permanent_impact for r in rows],
+            "Execution risk (1 sd)": [r.execution_risk for r in rows],
+        }
+        factor, suffix = _scale(v for values in series.values() for v in values)
+        unit = f"{currency}{suffix}" if currency else suffix.strip()
+        ax = _axes(
+            ax, title="Execution cost and risk", xlabel="Days to trade", ylabel=f"Cost ({unit})" if unit else "Cost"
+        )
+        _money_axis(ax, factor)
+        for (name, values), style in zip(series.items(), ("o-", "o:", "s--"), strict=True):
+            ax.plot(days, values, style, label=name)
+        _legend(ax)
+        return ax

@@ -32,101 +32,13 @@ from ._style import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from matplotlib.axes import Axes
 
     from finstack_quant.cashflows.builder import DefaultModelSpec
-    from finstack_quant.valuations import ValuationResult
+    from finstack_quant.reporting import PrepaymentSensitivity
     from finstack_quant.valuations.instruments import (
         FacilityProjection,
     )
-
-
-def prepayment_sensitivity(
-    results: Mapping[float, ValuationResult],
-    *,
-    metric: Literal["wal", "duration_mod", "convexity", "pv"] = "wal",
-    label: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
-    """Compare separately priced mortgage scenarios across annual prepayment assumptions.
-
-    Parameters
-    ----------
-    results : mapping of float to ValuationResult
-        Annual constant CPR as a decimal in [0, 1] mapped to the result priced
-        at that speed. Use one instrument ID, currency and valuation date.
-        The caller supplies the CPR coordinates and holds the other inputs fixed.
-    metric : str
-        "wal" (default) for weighted average life in years, "duration_mod" for
-        agency MBS effective duration in years, "convexity" for reported effective
-        convexity or "pv" for instrument value in the result currency.
-    label : str or None
-        Name of the scenario series. Defaults to the instrument ID.
-    ax : Axes or None
-        Existing panel. Omit for a new figure.
-
-    Returns:
-    -------
-    Axes
-        One point per priced CPR in ascending order, with no revaluation.
-
-    Raises:
-    ------
-    ValueError
-        If the selection is empty, speeds are outside [0, 1], the metric is
-        unknown, or instruments, dates or currencies differ.
-    KeyError
-        If a scenario lacks the requested metric.
-    ImportError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.cashflows.builder import PrepaymentModelSpec
-    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
-    >>> from finstack_quant.valuations.instruments import AgencyMbsPassthrough, price_instrument
-    >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", "2024-01-01", 0.04, "act_365f"))
-    >>> results = {}
-    >>> for cpr in [0.05, 0.10]:
-    ...     pool = (
-    ...         AgencyMbsPassthrough
-    ...         .example()
-    ...         .to_builder()
-    ...         .prepayment_spec(PrepaymentModelSpec.constant_cpr(cpr))
-    ...         .build()
-    ...     )
-    ...     results[cpr] = price_instrument(pool, market, "2024-01-01", metrics=["wal"])
-    >>> ax = plots.prepayment_sensitivity(results, ax=Figure().subplots())
-    >>> list(ax.lines[0].get_ydata()) == [result["wal"] for result in results.values()]
-    True
-    """
-    if not results or any(isinstance(speed, bool) or not 0 <= speed <= 1 for speed in results):
-        raise ValueError("Supply at least one priced scenario with annual CPR in [0, 1].")
-    identities = {(v.instrument_id, v.as_of, v.currency) for v in results.values()}
-    if len(identities) != 1:
-        raise ValueError("Use one instrument, valuation date and currency per prepayment curve.")
-    instrument, as_of, currency = identities.pop()
-    labels = {
-        "wal": "Weighted average life (years)",
-        "duration_mod": "Effective duration (years)",
-        "convexity": "Effective convexity",
-        "pv": f"Present value ({currency})",
-    }
-    if metric not in labels:
-        raise ValueError("Choose wal, duration_mod, convexity or pv.")
-    speeds = sorted(results)
-    values = [results[s].price if metric == "pv" else results[s][metric] for s in speeds]
-    ax = _axes(ax, title=f"{labels[metric]} vs. CPR · {as_of}", xlabel="Annual CPR", ylabel=labels[metric])
-    from matplotlib.ticker import PercentFormatter
-
-    ax.plot(speeds, values, marker="o", label=label or instrument)
-    ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
-    _legend(ax)
-    return ax
 
 
 class DefaultModelSpecPlots(_ObjectPlots):
@@ -272,3 +184,115 @@ class FacilityProjectionPlots(_ObjectPlots):
             label="Net lender cash",
         )
         return _format_path(ax, percent=False)
+
+
+class PrepaymentSensitivityPlots(_ObjectPlots):
+    """Compare separately priced mortgage scenarios across annual prepayment assumptions.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.cashflows.builder import PrepaymentModelSpec
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant import reporting
+    >>> from finstack_quant.valuations.instruments import AgencyMbsPassthrough, price_instrument
+    >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", "2024-01-01", 0.04, "act_365f"))
+    >>> results = {}
+    >>> for cpr in [0.05, 0.10]:
+    ...     pool = (
+    ...         AgencyMbsPassthrough
+    ...         .example()
+    ...         .to_builder()
+    ...         .prepayment_spec(PrepaymentModelSpec.constant_cpr(cpr))
+    ...         .build()
+    ...     )
+    ...     results[cpr] = price_instrument(pool, market, "2024-01-01", metrics=["wal"])
+    >>> ax = reporting.PrepaymentSensitivity(results).plot(ax=Figure().subplots())
+    >>> list(ax.lines[0].get_ydata()) == [result["wal"] for result in results.values()]
+    True
+    """
+
+    __slots__ = ()
+    _obj: PrepaymentSensitivity
+
+    def __call__(
+        self,
+        *,
+        metric: Literal["wal", "duration_mod", "convexity", "pv"] = "wal",
+        label: str | None = None,
+        ax: Axes | None = None,
+    ) -> Axes:
+        """Compare separately priced mortgage scenarios across annual prepayment assumptions.
+
+        Parameters
+        ----------
+        metric : str
+            "wal" (default) for weighted average life in years, "duration_mod" for
+            agency MBS effective duration in years, "convexity" for reported effective
+            convexity or "pv" for instrument value in the result currency.
+        label : str or None
+            Name of the scenario series. Defaults to the instrument ID.
+        ax : Axes or None
+            Existing panel. Omit for a new figure.
+
+        Returns:
+        -------
+        Axes
+            One point per priced CPR in ascending order, with no revaluation.
+
+        Raises:
+        ------
+        ValueError
+            If the selection is empty, speeds are outside [0, 1], the metric is
+            unknown, or instruments, dates or currencies differ.
+        KeyError
+            If a scenario lacks the requested metric.
+        ImportError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.cashflows.builder import PrepaymentModelSpec
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant import reporting
+        >>> from finstack_quant.valuations.instruments import AgencyMbsPassthrough, price_instrument
+        >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", "2024-01-01", 0.04, "act_365f"))
+        >>> results = {}
+        >>> for cpr in [0.05, 0.10]:
+        ...     pool = (
+        ...         AgencyMbsPassthrough
+        ...         .example()
+        ...         .to_builder()
+        ...         .prepayment_spec(PrepaymentModelSpec.constant_cpr(cpr))
+        ...         .build()
+        ...     )
+        ...     results[cpr] = price_instrument(pool, market, "2024-01-01", metrics=["wal"])
+        >>> ax = reporting.PrepaymentSensitivity(results).plot(ax=Figure().subplots())
+        >>> list(ax.lines[0].get_ydata()) == [result["wal"] for result in results.values()]
+        True
+        """
+        results = self._obj.results
+        if not results or any(isinstance(speed, bool) or not 0 <= speed <= 1 for speed in results):
+            raise ValueError("Supply at least one priced scenario with annual CPR in [0, 1].")
+        identities = {(v.instrument_id, v.as_of, v.currency) for v in results.values()}
+        if len(identities) != 1:
+            raise ValueError("Use one instrument, valuation date and currency per prepayment curve.")
+        instrument, as_of, currency = identities.pop()
+        labels = {
+            "wal": "Weighted average life (years)",
+            "duration_mod": "Effective duration (years)",
+            "convexity": "Effective convexity",
+            "pv": f"Present value ({currency})",
+        }
+        if metric not in labels:
+            raise ValueError("Choose wal, duration_mod, convexity or pv.")
+        speeds = sorted(results)
+        values = [results[s].price if metric == "pv" else results[s][metric] for s in speeds]
+        ax = _axes(ax, title=f"{labels[metric]} vs. CPR · {as_of}", xlabel="Annual CPR", ylabel=labels[metric])
+        from matplotlib.ticker import PercentFormatter
+
+        ax.plot(speeds, values, marker="o", label=label or instrument)
+        ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
+        _legend(ax)
+        return ax

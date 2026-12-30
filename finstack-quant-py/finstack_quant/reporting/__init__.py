@@ -3,8 +3,8 @@
 An object that can draw itself has a ``plot``: ``curve.plot()`` draws its main
 chart and ``curve.plot.discount_factors()`` another one. Tab completion after
 ``curve.plot.`` lists them, and :mod:`~finstack_quant.reporting.accessors`
-documents them. Charts of several objects, plain dictionaries or generic
-tables are functions in :mod:`~finstack_quant.reporting.plots`.
+documents them. Use a sweep such as PriceProfile to collect valuations by scenario.
+Charts comparing independent results are functions in :mod:`~finstack_quant.reporting.plots`.
 
 Examples:
 --------
@@ -19,5 +19,41 @@ True
 """
 
 from . import accessors, plots, tables
+from ._sweeps import (
+    CdsOptionSmile,
+    CdsSpreadCurve,
+    EstimateProfile,
+    ExecutionCost,
+    FuturesCurve,
+    FxForwardCurve,
+    HorizonSweep,
+    McConvergence,
+    MetricGrid,
+    PikToggle,
+    PrepaymentSensitivity,
+    PriceProfile,
+    PriceSpread,
+    PriceYield,
+    TrancheLosses,
+)
 
-__all__ = ["accessors", "plots", "tables"]
+__all__ = [
+    "CdsOptionSmile",
+    "CdsSpreadCurve",
+    "EstimateProfile",
+    "ExecutionCost",
+    "FuturesCurve",
+    "FxForwardCurve",
+    "HorizonSweep",
+    "McConvergence",
+    "MetricGrid",
+    "PikToggle",
+    "PrepaymentSensitivity",
+    "PriceProfile",
+    "PriceSpread",
+    "PriceYield",
+    "TrancheLosses",
+    "accessors",
+    "plots",
+    "tables",
+]

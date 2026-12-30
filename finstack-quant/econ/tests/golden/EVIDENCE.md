@@ -157,6 +157,23 @@ after building WASM. Serve the workspace root over HTTP to run the
 [browser worker](../../../../finstack-quant-wasm/tests/browser/vintage-forecast.html)
 with access to the same fixture.
 
+## Credit capstone replay · 2026-12-14
+
+The development checkout based on `d7dd2bd6ed` used synthetic data. The input
+SHA-256 was `f7b68eb15cdc44f379cad70c41fe483860c5675daee4537cce901bb563a911b4`.
+The workspace generated-artifact digest was
+`114babfb20483b77ffe6689df7dcea207ad9dc7b24863915745e8eb7cbe0f3d7`.
+Both refer to this replay only.
+
+The installed development wheel and packed npm module matched on 57 calls
+across all 25 Econ operations. The comparison checked keys, shapes, discrete
+outcomes and nulls; the largest absolute numeric difference was `2.67e-15`
+rounded up. Chromium ran the borrower case, 21 Econ test groups, 39 schema
+examples in each profile (canonical and bundled), and the vintage forecast
+worker. A separate Rust consumer verified a saved Python fit and its WASM
+prediction using the packaged crates. Six operations ran on the shared study.
+Live suitability, operational coverage and release approval were not tested.
+
 ## Quarterly borrower forecasts · 2026-12-14
 
 The [Juniper generator](quarterly_borrower.py) uses independent Python

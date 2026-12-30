@@ -2,6 +2,9 @@
 
 use super::input::{estimate, py_to_serde};
 use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_econ as econ;
@@ -105,13 +108,128 @@ pub(super) fn combine_forecasts<'py>(
     estimate(py, spec, "CombinationSpec", econ::combine_forecasts)
 }
 
+#[doc = pydoc!("finstack_quant.econ._evaluation", "ArdlSimulation")]
+#[pyclass(name = "ArdlSimulation", module = "finstack_quant.econ", frozen, eq)]
+#[derive(PartialEq)]
+pub(super) struct PyArdlSimulation {
+    inner: econ::ArdlSimulation,
+}
+
+serde_repr!(PyArdlSimulation, "ArdlSimulation");
+wire_methods!(
+    PyArdlSimulation,
+    econ::ArdlSimulation,
+    "ArdlSimulation",
+    module = "finstack_quant.econ._evaluation"
+);
+py_getters!(PyArdlSimulation("ArdlSimulation", module = "finstack_quant.econ._evaluation") |s| {
+    steps -> Vec<PyArdlSimulationStep> = s.inner.steps.iter().cloned().map(|inner| PyArdlSimulationStep { inner }).collect();
+    residual_dependence -> Option<PyResidualDependence> = s.inner.residual_dependence.map(|inner| PyResidualDependence { inner });
+});
+plot_accessor!(
+    PyArdlSimulation,
+    "ArdlSimulation",
+    module = "finstack_quant.econ._evaluation"
+);
+tabular_methods!(
+    PyArdlSimulation,
+    "ArdlSimulation",
+    module = "finstack_quant.econ._evaluation",
+    table = to_table
+);
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "ArdlSimulationStep")]
+#[pyclass(
+    name = "ArdlSimulationStep",
+    module = "finstack_quant.econ",
+    frozen,
+    eq
+)]
+#[derive(PartialEq)]
+pub(super) struct PyArdlSimulationStep {
+    inner: econ::ArdlSimulationStep,
+}
+
+serde_repr!(PyArdlSimulationStep, "ArdlSimulationStep");
+wire_methods!(
+    PyArdlSimulationStep,
+    econ::ArdlSimulationStep,
+    "ArdlSimulationStep",
+    module = "finstack_quant.econ._evaluation"
+);
+py_getters!(PyArdlSimulationStep("ArdlSimulationStep", module = "finstack_quant.econ._evaluation") |s| {
+    period -> i32 = s.inner.period;
+    p10 -> Option<f64> = s.inner.p10;
+    p50 -> Option<f64> = s.inner.p50;
+    p90 -> Option<f64> = s.inner.p90;
+    distribution -> PyPredictiveDistribution = PyPredictiveDistribution { inner: s.inner.distribution.clone() };
+});
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "PredictiveDistribution")]
+#[pyclass(
+    name = "PredictiveDistribution",
+    module = "finstack_quant.econ",
+    frozen,
+    eq
+)]
+#[derive(PartialEq)]
+pub(super) struct PyPredictiveDistribution {
+    inner: econ::PredictiveDistribution,
+}
+
+serde_repr!(PyPredictiveDistribution, "PredictiveDistribution");
+wire_methods!(
+    PyPredictiveDistribution,
+    econ::PredictiveDistribution,
+    "PredictiveDistribution",
+    module = "finstack_quant.econ._evaluation"
+);
+py_getters!(PyPredictiveDistribution("PredictiveDistribution", module = "finstack_quant.econ._evaluation") |s| {
+    negative_frequency -> Option<f64> = s.inner.negative_frequency;
+    seed -> Option<u32> = s.inner.seed;
+    replications -> usize = s.inner.replications;
+    successful -> usize = s.inner.successful;
+    blocks -> usize = s.inner.blocks;
+    failures -> std::collections::BTreeMap<String, usize> = s.inner.failures.clone();
+    draws -> Option<Vec<f64>> = s.inner.draws.clone();
+});
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "ResidualDependence")]
+#[pyclass(
+    name = "ResidualDependence",
+    module = "finstack_quant.econ",
+    frozen,
+    eq
+)]
+#[derive(PartialEq)]
+pub(super) struct PyResidualDependence {
+    inner: econ::ResidualDependence,
+}
+
+serde_repr!(PyResidualDependence, "ResidualDependence");
+wire_methods!(
+    PyResidualDependence,
+    econ::ResidualDependence,
+    "ResidualDependence",
+    module = "finstack_quant.econ._evaluation"
+);
+py_getters!(PyResidualDependence("ResidualDependence", module = "finstack_quant.econ._evaluation") |s| {
+    n_obs -> usize = s.inner.n_obs;
+    pairs -> usize = s.inner.pairs;
+    max_absolute_correlation -> Option<f64> = s.inner.max_absolute_correlation;
+});
+
 #[doc = pydoc!("finstack_quant.econ._evaluation", "simulate_ardl")]
 #[pyfunction]
-pub(super) fn simulate_ardl<'py>(
-    py: Python<'py>,
-    spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
-    estimate(py, spec, "ArdlSimulationSpec", econ::simulate_ardl)
+pub(super) fn simulate_ardl(
+    py: Python<'_>,
+    spec: &Bound<'_, PyDict>,
+) -> PyResult<PyArdlSimulation> {
+    let spec = py_to_serde(py, spec, "ArdlSimulationSpec")?;
+    let inner = py
+        .detach(move || econ::simulate_ardl(&spec))
+        .map_err(core_to_py)?;
+    Ok(PyArdlSimulation { inner })
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "explain_forecast")]
@@ -119,8 +237,12 @@ pub(super) fn simulate_ardl<'py>(
 pub(super) fn explain_forecast<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
-    estimate(py, spec, "ExplanationSpec", econ::explain_forecast)
+) -> PyResult<super::results::PyForecastExplanation> {
+    let spec = super::input::py_to_serde(py, spec, "ExplanationSpec")?;
+    let inner = py
+        .detach(move || econ::explain_forecast(&spec))
+        .map_err(crate::errors::core_to_py)?;
+    Ok(super::results::PyForecastExplanation { inner })
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "evaluate_forecasts")]
@@ -128,8 +250,12 @@ pub(super) fn explain_forecast<'py>(
 pub(super) fn evaluate_forecasts<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
-    estimate(py, spec, "ForecastEvaluationSpec", econ::evaluate_forecasts)
+) -> PyResult<super::results::PyForecastEvaluation> {
+    let spec = super::input::py_to_serde(py, spec, "ForecastEvaluationSpec")?;
+    let inner = py
+        .detach(move || econ::evaluate_forecasts(&spec))
+        .map_err(crate::errors::core_to_py)?;
+    Ok(super::results::PyForecastEvaluation { inner })
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "evaluate_events")]
@@ -155,48 +281,6 @@ pub(super) fn conditional_var_table(
     )
 }
 
-#[doc = pydoc!("finstack_quant.econ._evaluation", "ardl_simulation_table")]
-#[pyfunction]
-pub(super) fn ardl_simulation_table(
-    py: Python<'_>,
-    simulation: &Bound<'_, PyDict>,
-) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    super::input::table(
-        py,
-        simulation,
-        "ArdlSimulation",
-        econ::ArdlSimulation::to_table,
-    )
-}
-
-#[doc = pydoc!("finstack_quant.econ._evaluation", "forecast_scores_table")]
-#[pyfunction]
-pub(super) fn forecast_scores_table(
-    py: Python<'_>,
-    evaluation: &Bound<'_, PyDict>,
-) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    super::input::table(
-        py,
-        evaluation,
-        "ForecastEvaluation",
-        econ::ForecastEvaluation::to_scores_table,
-    )
-}
-
-#[doc = pydoc!("finstack_quant.econ._evaluation", "forecast_errors_table")]
-#[pyfunction]
-pub(super) fn forecast_errors_table(
-    py: Python<'_>,
-    evaluation: &Bound<'_, PyDict>,
-) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    super::input::table(
-        py,
-        evaluation,
-        "ForecastEvaluation",
-        econ::ForecastEvaluation::to_errors_table,
-    )
-}
-
 #[doc = pydoc!("finstack_quant.econ._evaluation", "event_reviews_table")]
 #[pyfunction]
 pub(super) fn event_reviews_table(
@@ -208,19 +292,5 @@ pub(super) fn event_reviews_table(
         evaluation,
         "EventEvaluation",
         econ::EventEvaluation::to_table,
-    )
-}
-
-#[doc = pydoc!("finstack_quant.econ._evaluation", "explain_forecast_table")]
-#[pyfunction]
-pub(super) fn explain_forecast_table(
-    py: Python<'_>,
-    fit: &Bound<'_, PyDict>,
-) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    super::input::table(
-        py,
-        fit,
-        "ForecastExplanation",
-        econ::ForecastExplanation::to_table,
     )
 }

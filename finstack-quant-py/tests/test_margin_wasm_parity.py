@@ -517,7 +517,8 @@ def compute() -> dict[str, Any]:
         "net_margin": _wire(vm_result.net_margin),
         "requires_call": vm_result.requires_call,
         "calls": [
-            {k: v.isoformat() if isinstance(v, date) else v for k, v in row.items()} for row in calls.to_records()
+            {k: v.isoformat() if isinstance(v, date) else v for k, v in row.items()}
+            for row in calls.to_arrow().to_records()
         ],
         "call_dates": [d.isoformat() for d in vm.margin_call_dates("2024-06-17", "2024-06-21")],
     }

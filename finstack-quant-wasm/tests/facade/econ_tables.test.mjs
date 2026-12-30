@@ -1054,11 +1054,75 @@ test('econ: vecmTable unstacks horizon-major forecasts', () => {
   assert.deepEqual(column(table, 'index'), [399, 407, 413]);
 });
 
-test('econ: all 29 table exports reject non-plain-object inputs with invalid_type', () => {
+test('econ: rollingLinearTable preserves the end_period column', () => {
+  const fit = schemaExample('rolling_fit');
+  assert.deepEqual(column(econ.rollingLinearTable(fit), 'end_period'), fit.end_periods);
+});
+
+test('econ: didTable preserves the event_time column', () => {
+  const fit = schemaExample('did_fit');
+  assert.deepEqual(
+    column(econ.didTable(fit), 'event_time'),
+    fit.events.map((event) => event.event_time)
+  );
+});
+
+test('econ: correlogramTable preserves the acf column', () => {
+  const fit = schemaExample('correlogram_fit');
+  assert.deepEqual(column(econ.correlogramTable(fit), 'acf'), fit.acf);
+});
+
+test('econ: garchTable preserves the variance column', () => {
+  const fit = schemaExample('garch_fit');
+  assert.deepEqual(column(econ.garchTable(fit), 'variance'), fit.variance);
+});
+
+test('econ: regimeTable preserves the filtered_0 column', () => {
+  const fit = schemaExample('regime_fit');
+  assert.deepEqual(
+    column(econ.regimeTable(fit), 'filtered_0'),
+    fit.filtered.map((row) => row[0])
+  );
+});
+
+test('econ: kalmanTable preserves the filtered column', () => {
+  const fit = schemaExample('kalman_fit');
+  assert.deepEqual(column(econ.kalmanTable(fit), 'filtered'), fit.filtered_mean);
+});
+
+test('econ: arimaTable preserves the forecast column', () => {
+  const fit = schemaExample('arima_fit');
+  assert.deepEqual(column(econ.arimaTable(fit), 'forecast'), fit.forecasts);
+});
+
+test('econ: forecastSummaryTable preserves the model column', () => {
+  const fit = schemaExample('forecast_evaluation').summaries[0];
+  assert.deepEqual(column(econ.forecastSummaryTable(fit), 'model'), Object.keys(fit.scores).sort());
+});
+
+test('econ: decomposeTable preserves the change column', () => {
+  const fit = schemaExample('decomposition_fit');
+  assert.deepEqual(column(econ.decomposeTable(fit), 'change'), fit.change);
+});
+
+test('econ: spreadStudyTable preserves the period column', () => {
+  const fit = schemaExample('spread_study');
+  assert.deepEqual(column(econ.spreadStudyTable(fit), 'period'), fit.spec.periods);
+});
+
+test('econ: riskReplayTable preserves the actual column', () => {
+  const fit = schemaExample('risk_replay');
+  assert.deepEqual(
+    column(econ.riskReplayTable(fit), 'actual'),
+    fit.forecasts.map((row) => row.actual)
+  );
+});
+
+test('econ: all 40 table exports reject non-plain-object inputs with invalid_type', () => {
   const tableExports = Object.keys(econ)
     .filter((key) => key.endsWith('Table'))
     .sort();
-  assert.equal(tableExports.length, 29);
+  assert.equal(tableExports.length, 40);
   for (const name of tableExports) {
     for (const badInput of ['{}', [], new Float64Array([1]), 1]) {
       assert.throws(

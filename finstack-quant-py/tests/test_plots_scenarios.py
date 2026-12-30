@@ -9,7 +9,7 @@ from matplotlib.figure import Figure
 import numpy as np
 import pytest
 
-from finstack_quant import statements as st, statements_analytics as sa
+from finstack_quant import econ, reporting, statements as st, statements_analytics as sa
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio import Portfolio, Position, ScenarioPnl, scenario_pnl
@@ -124,10 +124,34 @@ def test_tornado_preserves_low_high_direction_unavailable_endpoints_and_rank(pla
     )
     assert [t.get_text() for t in ax.texts] == ["N/A"]
     assert "USD" in ax.get_xlabel()
-    entry = sa.TornadoEntry.from_json('{"parameter_id":"cost","downside":6,"upside":2}')
-    row = plots.tornado([entry], unit="Δ margin", ax=Figure().subplots())
-    assert [p.get_width() for p in row.patches] == [6, 2]
-    assert row.get_xlabel() == "Δ margin"
+
+
+def test_statement_tornado_keeps_signed_impacts_and_rejects_combined_shocks() -> None:
+    builder = st.ModelBuilder("margin").periods("2025Q1..Q2", "2025Q1")
+    builder.value("cost", {"2025Q1": 9.0, "2025Q2": 10.0})
+    builder.value("sales", {"2025Q1": 18.0, "2025Q2": 20.0})
+    builder.compute("margin", "sales - cost")
+    model = builder.build()
+    drivers = [
+        sa.ParameterSpec("sales", "2025Q2", 20.0, [19.0, 21.0]),
+        sa.ParameterSpec("cost", "2025Q2", 10.0, [4.0, 8.0]),
+    ]
+    result = sa.run_sensitivity(model, sa.SensitivityConfig("diagonal", drivers, ["margin"]))
+    ax = Figure().subplots()
+    assert result.plot.tornado("margin", "2025Q2", unit="Δ margin", ax=ax) is ax
+    # The base margin is 10. Both lower costs lift it, to 16 and 12.
+    assert [tick.get_text() for tick in ax.get_yticklabels()] == ["cost@2025Q2", "sales@2025Q2"]
+    assert [p.get_width() for p in ax.patches] == [6, -1, 2, 1]
+    assert ax.get_xlabel() == "Δ margin"
+    assert not hasattr(plots, "tornado")
+
+    empty = Figure().subplots()
+    grid = sa.run_sensitivity(model, sa.SensitivityConfig("full_grid", drivers, ["margin"]))
+    with pytest.raises(ValueError, match="full-grid"):
+        grid.plot.tornado("margin", "2025Q2", ax=empty)
+    with pytest.raises(ValueError, match=r"(?i)period"):
+        result.plot.tornado("margin", "invalid", ax=empty)
+    assert not empty.has_data()
 
 
 def test_fan_and_distribution_read_configured_quantiles(plan: _Plan) -> None:
@@ -371,7 +395,7 @@ def test_horizon_sweep_plots_engine_total_returns_against_the_shock() -> None:
         )
         for shock in (25.0, 0.0)
     }
-    ax = plots.horizon_sweep(results, xlabel="Rates (bp)", ax=Figure().subplots())
+    ax = reporting.HorizonSweep(results).plot(xlabel="Rates (bp)", ax=Figure().subplots())
     line = ax.lines[0]
     assert line.get_xdata().tolist() == [0.0, 25.0]
     # Same 25 bp instantaneous shock as test_horizon_and_batch_keep_return_and_pnl_scales_separate.
@@ -379,18 +403,36 @@ def test_horizon_sweep_plots_engine_total_returns_against_the_shock() -> None:
     assert ax.get_xlabel() == "Rates (bp)"
     assert "%" in ax.yaxis.get_major_formatter()(0.05)
     with pytest.raises(ValueError, match="horizon result"):
-        plots.horizon_sweep({}, ax=Figure().subplots())
+        reporting.HorizonSweep({}).plot(ax=Figure().subplots())
+
+
+def _simulation(rows: list[tuple[int, float | None, float | None, float | None]]) -> econ.ArdlSimulation:
+    """Load stored forecast summaries through the native result decoder."""
+    distribution = {
+        "negative_frequency": None,
+        "seed": 7,
+        "replications": 8,
+        "successful": 8,
+        "blocks": 4,
+        "failures": {},
+        "draws": None,
+    }
+    steps = [
+        {"period": period, "p10": lo, "p50": mid, "p90": hi, "distribution": distribution}
+        for period, lo, mid, hi in rows
+    ]
+    return econ.ArdlSimulation.from_json(json.dumps({"steps": steps, "residual_dependence": None}))
 
 
 def test_quantile_fan_overlays_scenarios_with_a_reference_level() -> None:
     ax = Figure().subplots()
     periods = ["2025Q4", "2026Q1"]
-    plots.quantile_fan(periods, [4e6, 3e6], [8e6, 8.5e6], [14e6, 15e6], label="base", currency="USD", ax=ax)
-    plots.quantile_fan(
+    base = _simulation([(13, 4e6, 8e6, 14e6), (14, 3e6, 8.5e6, 15e6)])
+    downside = _simulation([(13, -0.3e6, 3.5e6, 8e6), (14, 0.5e6, 4e6, 9e6)])
+    assert not hasattr(plots, "quantile_fan")
+    assert base.plot(periods, label="base", currency="USD", ax=ax) is ax
+    downside.plot(
         periods,
-        [-0.3e6, 0.5e6],
-        [3.5e6, 4e6],
-        [8e6, 9e6],
         label="downside",
         currency="USD",
         references={"Budget": 10e6},
@@ -408,16 +450,14 @@ def test_quantile_fan_overlays_scenarios_with_a_reference_level() -> None:
         "Budget",
     ]
     with pytest.raises(ValueError, match="per period"):
-        plots.quantile_fan(periods, [1.0], [2.0, 3.0], [4.0, 5.0], ax=Figure().subplots())
+        base.plot(["2025Q4"], ax=Figure().subplots())
 
 
 def test_quantile_fan_marks_a_reference_on_one_period_and_places_the_legend_outside() -> None:
     periods = ["2025Q3", "2025Q4"]
-    ax = plots.quantile_fan(
+    simulation = _simulation([(12, 4e6, 8e6, 14e6), (13, 3e6, 8.5e6, 15e6)])
+    ax = simulation.plot(
         periods,
-        [4e6, 3e6],
-        [8e6, 8.5e6],
-        [14e6, 15e6],
         currency="USD",
         references={"Budget (Q4)": ("2025Q4", 10e6)},
         legend_loc="outside",
@@ -426,7 +466,16 @@ def test_quantile_fan_marks_a_reference_on_one_period_and_places_the_legend_outs
     np.testing.assert_array_equal(ax.collections[-1].get_offsets(), [[1, 10e6]])
     assert ax.get_legend().get_bbox_to_anchor() is not None
     with pytest.raises(ValueError, match="reference period"):
-        plots.quantile_fan(periods, [1.0] * 2, [2.0] * 2, [3.0] * 2, references={"X": ("2026Q1", 1.0)})
+        simulation.plot(periods, references={"X": ("2026Q1", 1.0)})
+
+
+def test_simulation_fan_defaults_to_ordinals_and_rejects_missing_quantiles() -> None:
+    ax = Figure().subplots()
+    with pytest.raises(ValueError, match="Missing forecast quantiles"):
+        _simulation([(13, None, None, None)]).plot(ax=ax)
+    assert not ax.has_data()
+    _simulation([(13, 1.0, 2.0, 3.0)]).plot(ax=ax)
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["13"]
 
 
 def test_scenario_comparison_scales_plain_amounts_and_breaks_one_scenario_down_by_position() -> None:

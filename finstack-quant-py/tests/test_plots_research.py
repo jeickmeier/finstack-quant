@@ -14,16 +14,17 @@ import numpy as np
 import pytest
 
 from finstack_quant import econ
-from finstack_quant.reporting import plots
 
 if TYPE_CHECKING:
-    from finstack_quant._wire.econ import SignalStudy
+    from finstack_quant.econ import SignalStudy
 
 
 def test_missing_optional_plot_dependency(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "matplotlib", None)
     with pytest.raises(ModuleNotFoundError, match=r"finstack-quant-py\[plots\]"):
-        plots.var_backtest({"forecasts": [{"period": 1, "actual": 0.0, "failure": "missing"}]})
+        econ.risk_replay(
+            [2, 0, -4], {"periods": [1, 2, 3], "window": 2, "model": "historical", "confidence": 0.95}
+        ).plot()
 
 
 def test_replay_gaps_breaches_and_ties_match_engine() -> None:
@@ -32,9 +33,9 @@ def test_replay_gaps_breaches_and_ties_match_engine() -> None:
     replay = econ.risk_replay([-0.02, -0.04, -0.05, 0.02, 0.0], spec)
     fig = Figure()
     first, second = fig.subplots(2, 1, sharex=True)
-    assert plots.var_backtest(replay, ax=first) is first
+    assert replay.plot(ax=first) is first
     assert isinstance(first.yaxis.get_major_formatter(), PercentFormatter)
-    assert [row["breached"] for row in replay["forecasts"]] == [False, True, None, False, False]
+    assert [row["breached"] for row in replay.forecasts] == [False, True, None, False, False]
     curves = {line.get_label(): line for line in first.lines}
     for name, value in (("VaR", -0.02), ("ES", -0.03)):
         np.testing.assert_array_equal(curves[name].get_xdata(), spec["periods"])
@@ -43,7 +44,7 @@ def test_replay_gaps_breaches_and_ties_match_engine() -> None:
     np.testing.assert_array_equal(points["Breach"], [[3, -0.04]])
     np.testing.assert_array_equal(points["Unscored"], [[4, -0.05]])
     missing = econ.risk_replay([2, 0, -4, 1, 1], {**spec, "model": {"external": []}})
-    plots.var_backtest(missing, currency="EUR", ax=second)
+    missing.plot(currency="EUR", ax=second)
     assert second.get_title() == "No matched forecasts"
     assert second.get_ylabel() == "P&L (EUR)"
     assert "VaR" not in second.get_legend_handles_labels()[1]
@@ -55,13 +56,13 @@ def test_axes_creation_does_not_show_or_modify_an_existing_panel(monkeypatch: py
     spec = {"periods": [0, 1, 2, 3], "window": 2, "model": "historical", "confidence": 0.95}
     replay = econ.risk_replay([0.02, 0.03, 0.04, -0.04], spec)
     before = set(plt.get_fignums())
-    first = plots.var_backtest(replay)
+    first = replay.plot()
     try:
         assert len(set(plt.get_fignums()) - before) == 1
         other = Figure().subplots()
         other.set_title("My own title")
         line = other.axhline(0.001)
-        assert plots.var_backtest(replay, ax=other) is other
+        assert replay.plot(ax=other) is other
         assert other.lines[0] is line
         assert other.get_title() == "My own title"
         assert len(set(plt.get_fignums()) - before) == 1
@@ -83,11 +84,11 @@ def study() -> SignalStudy:
 
 
 def test_short_signal_study_shows_mean_without_an_interval(study: SignalStudy) -> None:
-    summary = study["delays"][0]["rank_ic"]
+    summary = study.delays[0]["rank_ic"]
     assert summary["disjoint_windows"] == 3
     assert summary["lower"] is None
     assert summary["upper"] is None
-    ax = plots.signal_decay(study, metric="rank_ic", ax=Figure().subplots())
+    ax = study.plot.signal_decay(metric="rank_ic", ax=Figure().subplots())
     assert ax.lines[1].get_ydata()[0] == summary["mean"]
     assert not ax.collections
     assert "CI unavailable" in ax.get_legend_handles_labels()[1]
@@ -97,48 +98,52 @@ def test_signal_estimates_use_engine_limits_and_quantile_order() -> None:
     study = _signal_study(6)
     fig = Figure()
     left, middle, right = fig.subplots(1, 3)
-    profile = study["delays"][0]
-    plots.signal_decay(study, metric="rank_ic", ax=left)
+    record = json.loads(study.to_json())
+    profile = record["delays"][0]
+    study.plot.signal_decay(metric="rank_ic", ax=left)
     assert left.lines[1].get_ydata()[0] == profile["rank_ic"]["mean"]
     limits = left.collections[0].get_segments()[0][:, 1]
     np.testing.assert_allclose(limits, [profile["rank_ic"]["lower"], profile["rank_ic"]["upper"]])
-    plots.quantile_returns(study, ax=middle)
+    study.plot.quantile_returns(ax=middle)
     np.testing.assert_allclose([p.get_height() for p in middle.patches], [q["mean"] for q in profile["quantiles"]])
     assert isinstance(middle.yaxis.get_major_formatter(), PercentFormatter)
     profile["dates"][1]["rank_ic"] = None
-    plots.information_coefficient(study, ax=right)
+    econ.SignalStudy.from_json(json.dumps(record)).plot(ax=right)
     assert np.isnan(right.lines[-1].get_ydata()[1])
     assert right.lines[1].get_ydata()[1] == profile["dates"][1]["ic"]
     FigureCanvasAgg(fig).draw()
 
 
 def test_missing_signal_data_never_appears_as_zero(study: SignalStudy) -> None:
-    profile = study["delays"][0]
+    record = json.loads(study.to_json())
+    profile = record["delays"][0]
     profile["quantiles"][0]["mean"] = None
     profile["quantiles"][1]["upper"] = None
-    ax = plots.quantile_returns(study, ax=Figure().subplots())
+    study = econ.SignalStudy.from_json(json.dumps(record))
+    ax = study.plot.quantile_returns(ax=Figure().subplots())
     assert ax.texts[0].get_text() == "N/A"
     assert len(ax.patches) == 1
     assert "CI unavailable" in ax.get_legend_handles_labels()[1]
     with pytest.raises(ValueError, match="Delay"):
-        plots.information_coefficient(study, delay=100, ax=ax)
+        study.plot(delay=100, ax=ax)
     with pytest.raises(ValueError, match="Choose"):
-        plots.signal_decay(study, metric="wrong", ax=ax)
-    for delay in study["delays"]:
+        study.plot.signal_decay(metric="wrong", ax=ax)
+    for delay in record["delays"]:
         delay["ic"]["mean"] = None
     empty = Figure().subplots()
     with pytest.raises(ValueError, match="supported dates"):
-        plots.signal_decay(study, ax=empty)
+        econ.SignalStudy.from_json(json.dumps(record)).plot.signal_decay(ax=empty)
     assert not empty.get_title()
     assert not empty.has_data()
 
 
 def test_unsupported_delays_remain_visible_on_long_axes(study: SignalStudy) -> None:
-    first = study["delays"][0]
-    study["delays"] = [first, {**first, "delay": 1}]
+    first = study.delays[0]
+    record = json.loads(study.to_json())
+    record["delays"] = [first, {**first, "delay": 1}]
     for delay in range(2, 13):
-        study["delays"].append({**first, "delay": delay, "ic": {**first["ic"], "mean": None}})
-    ax = plots.signal_decay(study, ax=Figure().subplots())
+        record["delays"].append({**first, "delay": delay, "ic": {**first["ic"], "mean": None}})
+    ax = econ.SignalStudy.from_json(json.dumps(record)).plot.signal_decay(ax=Figure().subplots())
     assert ax.get_xlim()[1] > 12
     assert len(ax.texts) == 11
 
@@ -146,10 +151,11 @@ def test_unsupported_delays_remain_visible_on_long_axes(study: SignalStudy) -> N
 def test_spread_training_cutoff_preserves_periods_and_frozen_scores() -> None:
     study = json.loads(econ.schema.get("spread_study.schema.json"))["examples"][0]
     first, second = Figure().subplots(2, 1)
-    plots.spread_history(study, unit="bp", ax=first)
-    plots.spread_zscore(study, ax=second)
-    assert first.lines[0].get_xdata()[-1] == study["spec"]["train_end"]
-    assert first.lines[1].get_xdata()[0] == study["spec"]["train_end"] + 1
+    study = econ.SpreadStudy.from_json(json.dumps(study))
+    study.plot(unit="bp", ax=first)
+    study.plot.spread_zscore(ax=second)
+    assert first.lines[0].get_xdata()[-1] == study.spec["train_end"]
+    assert first.lines[1].get_xdata()[0] == study.spec["train_end"] + 1
     np.testing.assert_array_equal(first.lines[1].get_xdata(), second.lines[0].get_xdata())
-    np.testing.assert_array_equal(second.lines[0].get_ydata(), study["holdout_z_scores"])
+    np.testing.assert_array_equal(second.lines[0].get_ydata(), study.holdout_z_scores)
     assert first.get_ylabel() == "bp"

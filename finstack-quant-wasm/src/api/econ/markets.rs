@@ -18,7 +18,7 @@ pub fn evaluate_signals(
 
 /// Tabulate a signal evaluation: one row per holding period and entry delay.
 ///
-/// Free-function twin of Python `econ.signals_table` (Rust
+/// Free-function twin of Python `EvaluateSignalsFit.to_arrow` (Rust
 /// `EvaluateSignalsFit::to_table`).
 /// @param fit - `EvaluateSignalsFit` returned by `evaluateSignals`.
 /// @returns `TableEnvelope` with columns `horizon`, `delay`, `dates`, `ic`, `rank_ic`, `bottom`, `top`, `spread` (decimal returns per holding period) and `spread_p_value`; absent estimates are `null`.

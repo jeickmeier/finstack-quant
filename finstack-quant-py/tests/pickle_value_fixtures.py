@@ -16,6 +16,7 @@ from finstack_quant.covenants import (
     FutureBreach,
     forecast_breaches,
 )
+from finstack_quant.margin import CsaSpec, MarginCall, MarginCallSchedule, VmCalculator
 from finstack_quant.models.correlation import CorrelatedBernoulli, LatentSingleFactor, LatentTwoFactor
 from finstack_quant.models.monte_carlo import Estimate, ExerciseBoundaryPoint, LsmcPricer
 from finstack_quant.portfolio import CandidatePosition, PositionVolContribution
@@ -63,6 +64,9 @@ RESULT_GETTERS: dict[str, str] = {
     "finstack_quant.models.volatility.SabrCalibrationOutcome": "winning_iterations",
     "finstack_quant.valuations.instruments.MertonMcResult": "num_paths",
     "finstack_quant.valuations.instruments.PathStatistics": "default_rate",
+    "finstack_quant.valuations.instruments.RiskLadder": "shock",
+    "finstack_quant.statements_analytics.ScoreSeries": "periods",
+    "finstack_quant.margin.MarginCall": "settlement_date",
     "finstack_quant.margin.ImCollateralResult": "gross_initial_margin",
     "finstack_quant.margin.MvaResult": "mva",
     "finstack_quant.margin.XvaResult": "cva",
@@ -161,7 +165,14 @@ def _parametric_curve_params() -> ParametricCurveParams:
     )
 
 
+def _margin_schedule() -> MarginCallSchedule:
+    vm = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
+    return vm.generate_margin_calls([("2024-06-17", 1e6), ("2024-06-18", 4e5)], 0.0)
+
+
 EXTRA_PICKLE_FACTORIES: dict[type, Callable[[], object]] = {
+    MarginCallSchedule: _margin_schedule,
+    MarginCall: lambda: _margin_schedule().calls[0],
     ReturnContributionResult: _return_contribution_result,
     FxPairConvention: lambda: FxPairConvention("USD", "JPY", 0.01),
     CorrelatedBernoulli: lambda: CorrelatedBernoulli(0.2, 0.35, 0.4),

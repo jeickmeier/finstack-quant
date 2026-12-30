@@ -41,12 +41,12 @@ from ._style import (
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from finstack_quant.models.credit.scoring import ScoringResult
     from finstack_quant.statements import CapitalStructureCashflows, CheckReport, NormalizationResult, StatementResult
     from finstack_quant.statements_analytics import (
         CapitalStructureSummary,
         CreditAssessment,
         CreditContextReport,
+        ScoreSeries,
         VarianceReport,
     )
 
@@ -696,66 +696,66 @@ class CapitalStructureSummaryPlots(_ObjectPlots):
         return ax
 
 
-def credit_scores(scores: Sequence[ScoringResult], periods: Sequence[str], *, ax: Axes | None = None) -> Axes:
-    """Follow one credit model's raw scores and reported risk zones over time.
-
-    Parameters
-    ----------
-    scores : sequence of ScoringResult
-        Results from score_statement_series or one academic scoring model.
-        The engine provides both the score and the zone for each observation.
-        Raw scores are model-specific and do not represent probabilities.
-    periods : sequence of str
-        Distinct fiscal labels in the same order as the scores. The native
-        scores do not carry dates, so use the periods submitted for scoring.
-    ax : Axes or None
-        Existing panel. Omit to create a figure.
-
-    Returns:
-    -------
-    Axes
-        Raw score path with separate markers for safe, grey and distress zones.
-
-    Raises:
-    ------
-    ValueError
-        If there are no scores, the score and period counts differ, a period
-        repeats, or scores come from more than one model.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+class ScoreSeriesPlots(_ObjectPlots):
+    """Follow one credit model's scores and reported risk zones over time.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.models.credit import scoring
-    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.statements_analytics import ScoreSeries
     >>> inputs = scoring.ZmijewskiInput(
     ...     net_income_to_total_assets=0.05,
     ...     total_liabilities_to_total_assets=0.5,
     ...     current_assets_to_current_liabilities=1.5,
     ... )
     >>> score = scoring.zmijewski_score(inputs)
-    >>> ax = plots.credit_scores([score], ["2025"], ax=Figure().subplots())
+    >>> ax = ScoreSeries(["2025"], [score]).plot(ax=Figure().subplots())
     >>> ax.lines[0].get_ydata().tolist() == [score.score]
     True
     """
-    if not scores or isinstance(periods, str) or len(scores) != len(periods) or len(set(periods)) != len(periods):
-        raise ValueError("Supply one distinct fiscal period per score.")
-    if len({s.model for s in scores}) != 1:
-        raise ValueError("Select scores from a single model to keep the scale consistent.")
-    ax = _axes(ax, title=scores[0].model, xlabel="Fiscal period", ylabel="Raw score")
-    ax.plot(range(len(scores)), [s.score for s in scores], color=_MUTED)
-    for zone, color, marker in (("safe", _COBALT, "o"), ("grey", _MUTED, "s"), ("distress", _ADVERSE, "X")):
-        positions = [i for i, score in enumerate(scores) if score.zone == zone]
-        if positions:
-            ax.scatter(
-                positions,
-                [scores[i].score for i in positions],
-                marker=marker,
-                color=color,
-                label=zone.title(),
-                zorder=3,
-            )
-    _period_ticks(ax, list(periods))
-    _legend(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: ScoreSeries
+
+    def __call__(self, *, ax: Axes | None = None) -> Axes:
+        """Draw model-specific raw scores and risk zones in fiscal period order.
+
+        Parameters
+        ----------
+        ax : Axes or None
+            Existing panel. Omit to create a figure.
+
+        Returns:
+        -------
+        Axes
+            Raw score path with separate markers for safe, grey and distress zones.
+
+        Raises:
+        ------
+        ValueError
+            The series is empty or combines scores from different models.
+        ModuleNotFoundError
+            Matplotlib is unavailable.
+        """
+        scores = self._obj.scores
+        if not scores:
+            raise ValueError("Provide at least one credit score.")
+        if len({s.model for s in scores}) != 1:
+            raise ValueError("Select scores from a single model to keep the scale consistent.")
+        ax = _axes(ax, title=scores[0].model, xlabel="Fiscal period", ylabel="Raw score")
+        ax.plot(range(len(scores)), [s.score for s in scores], color=_MUTED)
+        for zone, color, marker in (("safe", _COBALT, "o"), ("grey", _MUTED, "s"), ("distress", _ADVERSE, "X")):
+            positions = [i for i, score in enumerate(scores) if score.zone == zone]
+            if positions:
+                ax.scatter(
+                    positions,
+                    [scores[i].score for i in positions],
+                    marker=marker,
+                    color=color,
+                    label=zone.title(),
+                    zorder=3,
+                )
+        _period_ticks(ax, self._obj.periods)
+        _legend(ax)
+        return ax

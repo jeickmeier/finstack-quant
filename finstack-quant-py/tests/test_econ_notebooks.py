@@ -1,6 +1,7 @@
 """Keep the Jupyter guide aligned with the installed Econ API and its worked examples."""
 
 import ast
+import inspect
 import json
 from pathlib import Path
 import re
@@ -19,16 +20,18 @@ def _calls(path: Path) -> set[str]:
         if cell["cell_type"] != "code":
             continue
         for node in ast.walk(ast.parse("".join(cell["source"]))):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                name = ast.unparse(node.func)
-                if name.startswith("econ."):
-                    calls.add(name.removeprefix("econ."))
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and ast.unparse(node.func.value) in {"econ", "econ.schema"}
+            ):
+                calls.add(ast.unparse(node.func).removeprefix("econ."))
     return calls
 
 
 def test_econ_notebook_coverage() -> None:
     """Every public function needs a linked example that directly calls it."""
-    expected = set(econ.__all__) - {"schema"}
+    expected = {name for name in econ.__all__ if inspect.isroutine(getattr(econ, name))}
     expected.update(f"schema.{name}" for name in econ.schema.__all__)
     covered = set()
     for line in _GUIDE.read_text(encoding="utf-8").splitlines():

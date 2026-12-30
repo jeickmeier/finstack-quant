@@ -1,7 +1,8 @@
 //! Dated signal, return and announcement studies.
 
-use super::input::estimate;
+use super::input::{estimate, py_to_serde};
 use crate::bindings::pydoc::pydoc;
+use crate::errors::core_to_py;
 use finstack_quant_econ as econ;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -11,22 +12,12 @@ use pyo3::types::PyDict;
 pub(super) fn evaluate_signals<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
-    estimate(py, spec, "EvaluateSignalsSpec", econ::evaluate_signals)
-}
-
-#[doc = pydoc!("finstack_quant.econ._markets", "signals_table")]
-#[pyfunction]
-pub(super) fn signals_table(
-    py: Python<'_>,
-    fit: &Bound<'_, PyDict>,
-) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    super::input::table(
-        py,
-        fit,
-        "EvaluateSignalsFit",
-        econ::EvaluateSignalsFit::to_table,
-    )
+) -> PyResult<super::results::PyEvaluateSignalsFit> {
+    let spec = py_to_serde(py, spec, "EvaluateSignalsSpec")?;
+    let inner = py
+        .detach(|| econ::evaluate_signals(&spec))
+        .map_err(core_to_py)?;
+    Ok(super::results::PyEvaluateSignalsFit { inner })
 }
 
 #[doc = pydoc!("finstack_quant.econ._markets", "event_study")]

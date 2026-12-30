@@ -7019,6 +7019,15 @@ export type UnmodelledReason =
  */
 export type SchemeSpec = "default" | "euler" | "log_euler" | "milstein";
 /**
+ * Zone classification across all scoring models.
+ *
+ * Represents the risk category derived from a model's score:
+ * - `Safe`: low bankruptcy probability.
+ * - `Grey`: ambiguous / requires further analysis.
+ * - `Distress`: high bankruptcy probability.
+ */
+export type ScoringZone = "safe" | "grey" | "distress";
+/**
  * Risk classes for SIMM categorization.
  */
 export type SimmRiskClass =

@@ -13,9 +13,9 @@ from matplotlib.ticker import PercentFormatter
 import numpy as np
 import pytest
 
+from finstack_quant import reporting
 from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
-from finstack_quant.reporting import plots
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import (
     AgencyMbsPassthrough,
@@ -82,7 +82,7 @@ def test_cpr_curve_orders_native_results_on_the_annual_grid(
         spec = PrepaymentModelSpec.constant_cpr(speed)
         mbs = AgencyMbsPassthrough.example().to_builder().prepayment_spec(spec).build()
         priced[speed] = price_instrument(mbs, market, AS_OF, metrics=["wal", "duration_mod", "convexity"])
-    ax = plots.prepayment_sensitivity(priced, metric=metric, ax=Figure().subplots())
+    ax = reporting.PrepaymentSensitivity(priced).plot(metric=metric, ax=Figure().subplots())
     coordinates = sorted(priced)
     expected = [priced[c].price if metric == "pv" else priced[c].metrics[metric] for c in coordinates]
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), coordinates)
@@ -97,11 +97,11 @@ def test_mbs_comparisons_require_compatible_scenarios_before_drawing(market: Mar
     second = price_instrument(other, market, AS_OF)
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="one instrument"):
-        plots.prepayment_sensitivity({0.01: first, 0.02: second}, ax=ax)
+        reporting.PrepaymentSensitivity({0.01: first, 0.02: second}).plot(ax=ax)
     with pytest.raises(ValueError, match="annual CPR"):
-        plots.prepayment_sensitivity({float("nan"): first}, ax=ax)
+        reporting.PrepaymentSensitivity({float("nan"): first}).plot(ax=ax)
     with pytest.raises(KeyError, match="wal"):
-        plots.prepayment_sensitivity({0.01: first}, ax=ax)
+        reporting.PrepaymentSensitivity({0.01: first}).plot(ax=ax)
     assert not ax.has_data()
     assert not ax.get_title()
 

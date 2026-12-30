@@ -10,6 +10,7 @@ from matplotlib.ticker import PercentFormatter
 import numpy as np
 import pytest
 
+from finstack_quant import reporting
 from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, HazardCurve, MarketContext, ScalarTimeSeries
 from finstack_quant.core.money import Money
 from finstack_quant.models.credit import MertonModel, ToggleExerciseModel
@@ -46,8 +47,8 @@ def test_sorted_quotes_retain_signed_basis_points_and_decimal_yields() -> None:
     bond = Bond.example()
     quotes = [compute_quotes(bond, MARKET, DAY, {"clean_price_pct": p}) for p in (95.0, 105.0, 100.0)]
     left, right = Figure().subplots(1, 2)
-    assert plots.price_yield(quotes, ax=left, label="Treasury") is left
-    assert plots.price_spread(quotes, ax=right) is right
+    assert reporting.PriceYield(quotes).plot(ax=left, label="Treasury") is left
+    assert reporting.PriceSpread(quotes).plot(ax=right) is right
     assert left.lines[0].get_label() == "Treasury"
     assert isinstance(left.xaxis.get_major_formatter(), PercentFormatter)
     # Offline semiannual DCF for the 4.25% Treasury at 18 March settlement.
@@ -61,7 +62,7 @@ def test_sorted_quotes_retain_signed_basis_points_and_decimal_yields() -> None:
     )
     assert right.lines[0].get_ydata() == pytest.approx([105, 100, 95])
     assert np.asarray(right.lines[0].get_xdata())[0] < 0
-    plots.price_yield(quotes, measure="ytw", label="Worst", ax=left)
+    reporting.PriceYield(quotes).plot(measure="ytw", label="Worst", ax=left)
     assert left.lines[1].get_xdata() == pytest.approx(yields, abs=1e-10)
     assert left.get_legend_handles_labels()[1] == ["Treasury", "Worst"]
 
@@ -76,8 +77,8 @@ def test_floating_term_loan_uses_input_quotes_and_solved_margins() -> None:
         for p in [95.0, 100.0, 105.0]
     }
     left, right = Figure().subplots(1, 2)
-    plots.price_spread(grid, spread="discount_margin", ax=left)
-    plots.price_yield(grid, ax=right)
+    reporting.PriceSpread(grid).plot(spread="discount_margin", ax=left)
+    reporting.PriceYield(grid).plot(ax=right)
     assert left.get_xlabel() == "Discount margin (bp)"
     assert left.lines[0].get_label() == loan.id
     # Quarterly DCF on $14.6m drawn at 19 March settlement. QuantLib SOFR calendar,
@@ -97,21 +98,21 @@ def test_inconsistent_or_unavailable_quotes_are_rejected() -> None:
     ax = Figure().subplots()
     quote = compute_quotes(Bond.example(), MARKET, DAY, {"clean_price_pct": 99.0})
     with pytest.raises(ValueError, match="unavailable"):
-        plots.price_spread([quote], spread="discount_margin", ax=ax)
+        reporting.PriceSpread([quote]).plot(spread="discount_margin", ax=ax)
     with pytest.raises(ValueError, match="distinct"):
-        plots.price_yield([quote, quote], ax=ax)
+        reporting.PriceYield([quote, quote]).plot(ax=ax)
     with pytest.raises(ValueError, match="yield"):
-        plots.price_yield([quote], measure="z_spread", ax=ax)
+        reporting.PriceYield([quote]).plot(measure="z_spread", ax=ax)
     with pytest.raises(ValueError, match="at least"):
-        plots.price_spread([], ax=ax)
+        reporting.PriceSpread([]).plot(ax=ax)
     bond = price_instrument(Bond.example(), MARKET, DAY, metrics=["ytm"], extras=_quote(98))
     loan = price_instrument(TermLoan.example(), MARKET, DAY, metrics=["ytm"], extras=_quote(99))
     with pytest.raises(ValueError, match="one instrument"):
-        plots.price_yield({98: bond, 99: loan}, ax=ax)
+        reporting.PriceYield({98: bond, 99: loan}).plot(ax=ax)
     with pytest.raises(KeyError, match="z_spread"):
-        plots.price_spread({98: bond}, ax=ax)
+        reporting.PriceSpread({98: bond}).plot(ax=ax)
     with pytest.raises(ValueError, match="finite"):
-        plots.price_yield({np.nan: bond}, ax=ax)
+        reporting.PriceYield({np.nan: bond}).plot(ax=ax)
     assert not ax.has_data()
 
 
@@ -255,7 +256,7 @@ def test_pik_toggle_plots_engine_shares_in_ascending_sweep_order() -> None:
         )
         for assets in (180.0, 90.0)
     }
-    ax = plots.pik_toggle(runs, currency="USD", ax=Figure().subplots())
+    ax = reporting.PikToggle(runs).plot(currency="USD", ax=Figure().subplots())
     pik, default = ax.lines
     assert pik.get_xdata().tolist() == [90.0, 180.0]
     assert pik.get_ydata().tolist() == [runs[90.0].average_pik_fraction, runs[180.0].average_pik_fraction]
@@ -266,4 +267,4 @@ def test_pik_toggle_plots_engine_shares_in_ascending_sweep_order() -> None:
     assert ax.get_xlabel() == "Firm asset value (USD)"
     assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
     with pytest.raises(ValueError, match="toggle run"):
-        plots.pik_toggle({}, ax=Figure().subplots())
+        reporting.PikToggle({}).plot(ax=Figure().subplots())

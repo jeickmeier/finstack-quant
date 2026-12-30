@@ -190,3 +190,14 @@ pub fn dcc_scores_table(
 ) -> Result<JsValue, JsValue> {
     super::input::table(&fit, "fit", econ::DccFit::to_scores_table)
 }
+
+/// Tabulate two-state probabilities by modeled row, starting after the lag history.
+/// @param fit - Complete RegimeFit record with the original ordering and units.
+/// @returns A TableEnvelope of two-state probabilities by modeled row, starting after the lag history.
+/// @throws Error - Throws for a malformed RegimeFit or incompatible table dimensions.
+#[wasm_bindgen(js_name = regimeTable, unchecked_return_type = "TableEnvelope")]
+pub fn regime_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.RegimeFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::RegimeFit::to_table)
+}

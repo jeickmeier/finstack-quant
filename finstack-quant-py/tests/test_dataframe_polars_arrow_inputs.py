@@ -732,14 +732,14 @@ def test_margin_polars_and_arrow_inputs() -> None:
     # VmCalculator.generate_margin_calls & MarginFundingSpread.dated with 2-col frames
     calc = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
     calls_pl = pl.DataFrame({"date": ["2024-06-17", "2024-06-18"], "exposure": [1e6, 4e5]})
-    expected_calls = calc.generate_margin_calls(calls_pl, 0.0).to_dict()
+    expected_calls = calc.generate_margin_calls(calls_pl, 0.0).to_arrow().to_dict()
     assert expected_calls["call_type"] == [
         "variation_margin_collect",
         "variation_margin_post",
     ]
     arrow_calls = calls_pl.to_arrow()
     for tbl in (calls_pl.to_pandas(), arrow_calls, arrow_calls.to_reader()):
-        assert calc.generate_margin_calls(tbl, 0.0).to_dict() == expected_calls
+        assert calc.generate_margin_calls(tbl, 0.0).to_arrow().to_dict() == expected_calls
 
     spread = pa.table({"date": ["2024-06-17", "2025-06-17"], "spread_bp": [40.0, 50.0]})
     for tbl in (spread.to_pandas(), spread, spread.to_reader()):

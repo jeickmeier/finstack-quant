@@ -20,6 +20,7 @@ export const instruments = {
   priceInstrument: wasm.priceInstrument,
   standardOptionGreeks: wasm.standardOptionGreeks,
   riskLadder: wasm.riskLadder,
+  riskLadderTable: wasm.riskLadderTable,
   instrumentCashflows: wasm.instrumentCashflows,
   nativePvByPeriod: wasm.nativePvByPeriod,
   calendarYearLadderByCurrency: wasm.calendarYearLadderByCurrency,

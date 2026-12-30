@@ -39,7 +39,21 @@ test('riskLadder accepts percentage shifts and reports derivatives per spot unit
       );
       return equity.price(JSON.stringify(shifted.market), '2025-01-02');
     };
-    const cells = columns(instruments.riskLadder(reprice, spot, new Float64Array([5, -5, 0])));
+    const ladder = instruments.riskLadder(reprice, spot, new Float64Array([5, -5, 0]));
+    assert.equal(ladder.instrument_id, equity.id);
+    assert.equal(ladder.as_of, '2025-01-02');
+    assert.equal(ladder.currency, 'USD');
+    assert.equal(ladder.shock_unit, 'percent');
+    assert.equal(ladder.step, 0.1);
+    assert.deepEqual(ladder.shock, [-5, 0, 5]);
+    assert.deepEqual(ladder.pnl, [-1000, 0, 1000]);
+    const cells = columns(instruments.riskLadderTable(ladder));
+    assert.throws(() => instruments.riskLadderTable({ ...ladder, gamma: [] }), {
+      kind: 'validation',
+    });
+    assert.throws(() => instruments.riskLadderTable({ ...ladder, shock_unit: 'bp' }), {
+      kind: 'validation',
+    });
     assert.deepEqual(cells.instrument_id, Array(3).fill(equity.id));
     assert.deepEqual(cells.as_of, Array(3).fill('2025-01-02'));
     assert.deepEqual(cells.currency, Array(3).fill('USD'));
@@ -101,12 +115,15 @@ test('riskLadder defaults to bp and permits a local step independent of the grid
         });
       }
     };
-    const grid = columns(instruments.riskLadder(reprice));
+    const ladder = instruments.riskLadder(reprice);
+    assert.deepEqual(ladder.spot, Array(9).fill(null));
+    const grid = columns(instruments.riskLadderTable(ladder));
     assert.deepEqual(grid.shock, [-50, -25, -10, -5, 0, 5, 10, 25, 50]);
     assert.deepEqual(grid.shock_unit, Array(9).fill('bp'));
     assert.deepEqual(grid.step, Array(9).fill(1));
     assert.deepEqual(grid.spot, Array(9).fill(null));
-    const cells = columns(instruments.riskLadder(reprice, null, [-5, 0, 5], 5));
+    const custom = instruments.riskLadder(reprice, null, [-5, 0, 5], 5);
+    const cells = columns(instruments.riskLadderTable(custom));
     assert.deepEqual(cells.step, [5, 5, 5]);
     check(grid, {
       pv: [

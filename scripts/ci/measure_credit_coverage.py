@@ -1,6 +1,6 @@
 """Measure decision coverage on a frozen holdout and a later live shadow cycle.
 
-Run "uv run --no-sync python scripts/ci/measure_credit_coverage.py docs/examples/credit-coverage.csv".
+Run "uv run --no-sync python scripts/ci/measure_credit_coverage.py scripts/tests/fixtures/credit-coverage.csv".
 The example is synthetic. Keep live files outside the repository. Use the same
 header, one row per unique task, anonymous T-number keys and no personal data.
 

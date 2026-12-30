@@ -119,13 +119,13 @@ pub(super) fn spread_study<'py>(
     py: Python<'py>,
     data: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PySpreadStudy> {
     let spec: econ::SpreadStudySpec = py_to_serde(py, spec, "SpreadStudySpec")?;
     let data = model_rows(data, "data", spec.names.len())?;
     let result = py
         .detach(|| econ::spread_study(&data, &spec))
         .map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    Ok(super::results::PySpreadStudy { inner: result })
 }
 
 #[doc = pydoc!("finstack_quant.econ._spreads", "variance_ratio_table")]

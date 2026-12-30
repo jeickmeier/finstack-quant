@@ -80,8 +80,12 @@ pub(super) fn panel_projection<'py>(
 pub(super) fn regime<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
-    estimate(py, spec, "RegimeSpec", econ::regime)
+) -> PyResult<super::results::PyRegimeFit> {
+    let spec = super::input::py_to_serde(py, spec, "RegimeSpec")?;
+    let inner = py
+        .detach(move || econ::regime(&spec))
+        .map_err(crate::errors::core_to_py)?;
+    Ok(super::results::PyRegimeFit { inner })
 }
 
 #[doc = pydoc!("finstack_quant.econ._dynamics", "threshold")]

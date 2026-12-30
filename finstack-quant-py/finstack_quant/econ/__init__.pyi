@@ -2,9 +2,16 @@
 
 Supply design matrices with observations in rows. All arrays are paired by
 position. A dataframe's index does not realign a separate outcome vector.
-Pass specifications and saved fits as dictionaries with the field names
-in the schema namespace. Positional sequences and JSON strings in their
-place raise TypeError. Unknown fields raise ValueError.
+Pass specifications as dictionaries using the fields in the schema namespace.
+Estimators such as linear, pca and garch return immutable results. Read fields
+as attributes and use to_arrow(), to_pandas(), to_polars() or to_pyarrow()
+for the default table. Use fit.plot() for a chart, iv_result.fit.plot() for
+the fitted regression or evaluation.summaries[0].plot() for forecast errors.
+
+Save typed results with to_json() and restore them with the corresponding
+class, for example LinearFit.from_json(payload). Prediction and diagnostics
+that accept a typed fit raise TypeError on raw dictionaries. Other functions
+that return wire records use the schema's dictionary shape directly.
 
 An active NumPy mask on a vector, matrix or individual matrix row raises
 ValueError. Resolve missing observations explicitly before calling Econ.
@@ -22,12 +29,35 @@ Examples
 >>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
 >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
 >>> import numpy as np
->>> np.testing.assert_allclose(fit["coefficients"], [2.0, 1.3], atol=1e-10, rtol=0)
+>>> np.testing.assert_allclose(fit.coefficients, [2.0, 1.3], atol=1e-10, rtol=0)
 """
 
 from __future__ import annotations
 
 from finstack_quant.econ import schema as schema
+from finstack_quant.econ._results import (
+    LinearFit as LinearFit,
+    IvFit as IvFit,
+    FeFit as FeFit,
+    RollingFit as RollingFit,
+    CorrelogramFit as CorrelogramFit,
+    DidFit as DidFit,
+    GarchFit as GarchFit,
+    RegimeFit as RegimeFit,
+    PcaFit as PcaFit,
+    KalmanFit as KalmanFit,
+    ArimaFit as ArimaFit,
+    VarFit as VarFit,
+    ForecastEvaluation as ForecastEvaluation,
+    ForecastExplanation as ForecastExplanation,
+    DecompositionFit as DecompositionFit,
+    SignalStudy as SignalStudy,
+    SpreadStudy as SpreadStudy,
+    RiskReplay as RiskReplay,
+    ForecastSummary as ForecastSummary,
+    SignalHorizon as SignalHorizon,
+    EvaluateSignalsFit as EvaluateSignalsFit,
+)
 from finstack_quant.econ._diagnostics import (
     adf as adf,
     hurst as hurst,
@@ -37,7 +67,6 @@ from finstack_quant.econ._diagnostics import (
 )
 from finstack_quant.econ._estimators import (
     anderson_rubin as anderson_rubin,
-    coefficient_table as coefficient_table,
     did as did,
     fixed_effects as fixed_effects,
     gmm as gmm,
@@ -56,7 +85,10 @@ from finstack_quant.econ._estimators import (
 )
 from finstack_quant.econ._evaluation import (
     ardl as ardl,
-    ardl_simulation_table as ardl_simulation_table,
+    ArdlSimulation as ArdlSimulation,
+    ArdlSimulationStep as ArdlSimulationStep,
+    PredictiveDistribution as PredictiveDistribution,
+    ResidualDependence as ResidualDependence,
     combine_forecasts as combine_forecasts,
     conditional_var as conditional_var,
     conditional_var_table as conditional_var_table,
@@ -64,9 +96,6 @@ from finstack_quant.econ._evaluation import (
     evaluate_forecasts as evaluate_forecasts,
     event_reviews_table as event_reviews_table,
     explain_forecast as explain_forecast,
-    explain_forecast_table as explain_forecast_table,
-    forecast_errors_table as forecast_errors_table,
-    forecast_scores_table as forecast_scores_table,
     nowcast as nowcast,
     nowcast_table as nowcast_table,
     predict_ardl as predict_ardl,
@@ -88,13 +117,11 @@ from finstack_quant.econ._models import (
     kalman as kalman,
     leontief as leontief,
     pca as pca,
-    pca_table as pca_table,
     project_pca as project_pca,
     reconstruct_pca as reconstruct_pca,
     select_lags as select_lags,
     transform as transform,
     var as var,
-    var_fevd_table as var_fevd_table,
 )
 
 from finstack_quant.econ._research import (
@@ -110,7 +137,6 @@ from finstack_quant.econ._research import (
     reality_check as reality_check,
     rolling_linear as rolling_linear,
     signal_study as signal_study,
-    signal_study_table as signal_study_table,
     spa_test as spa_test,
     trial_std_dev as trial_std_dev,
     wald_test as wald_test,
@@ -148,7 +174,6 @@ from finstack_quant.econ._validation import (
 )
 from finstack_quant.econ._markets import (
     evaluate_signals as evaluate_signals,
-    signals_table as signals_table,
     event_study as event_study,
     event_study_table as event_study_table,
     predictive as predictive,
@@ -203,7 +228,6 @@ __all__ = [
     "breaks",
     "bvar",
     "chow_test",
-    "coefficient_table",
     "combine_forecasts",
     "competing_risks",
     "conditional_var",
@@ -225,8 +249,6 @@ __all__ = [
     "evaluate_events",
     "event_reviews_table",
     "evaluate_forecasts",
-    "forecast_errors_table",
-    "forecast_scores_table",
     "evaluate_migration",
     "evaluate_signals",
     "evaluate_survival",
@@ -298,10 +320,32 @@ __all__ = [
     "select_lags",
     "sharpe_test",
     "signal_study",
-    "signal_study_table",
-    "signals_table",
     "simulate_ardl",
-    "ardl_simulation_table",
+    "LinearFit",
+    "IvFit",
+    "FeFit",
+    "RollingFit",
+    "CorrelogramFit",
+    "DidFit",
+    "GarchFit",
+    "RegimeFit",
+    "PcaFit",
+    "KalmanFit",
+    "ArimaFit",
+    "VarFit",
+    "ForecastEvaluation",
+    "ForecastExplanation",
+    "DecompositionFit",
+    "SignalStudy",
+    "SpreadStudy",
+    "RiskReplay",
+    "ForecastSummary",
+    "SignalHorizon",
+    "EvaluateSignalsFit",
+    "ArdlSimulation",
+    "ArdlSimulationStep",
+    "PredictiveDistribution",
+    "ResidualDependence",
     "spa_test",
     "splice_drivers",
     "spread_study",
@@ -315,7 +359,6 @@ __all__ = [
     "vecm_table",
     "volatility_forecast",
     "wald_test",
-    "var_fevd_table",
     "penalized_table",
     "encompassing_table",
     "model_confidence_set_table",
@@ -323,10 +366,8 @@ __all__ = [
     "news_table",
     "dynamic_factor_table",
     "quantile_table",
-    "pca_table",
     "equilibrium_table",
     "balance_table",
-    "explain_forecast_table",
     "dcc_scores_table",
     "joint_metric_table",
     "trial_std_dev",

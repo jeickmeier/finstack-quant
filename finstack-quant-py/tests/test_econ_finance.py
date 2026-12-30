@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 
 def _check_wire(name: str, result: object) -> None:
-    payload = json.dumps(result, allow_nan=False)
+    payload = result.to_json() if hasattr(result, "to_json") else json.dumps(result, allow_nan=False)
     assert json.loads(econ.schema.validate(f"{name}.schema.json", payload)) == []
 
 
@@ -151,9 +151,9 @@ def test_rolling_hac_and_joint_restrictions_reuse_saved_fit() -> None:
         "periods": periods,
     }
     fit = econ.linear(x, y, spec)
-    test = econ.wald_test(json.loads(json.dumps(fit)), {"restrictions": [[0, 1]], "targets": [1]})
+    test = econ.wald_test(econ.LinearFit.from_json(fit.to_json()), {"restrictions": [[0, 1]], "targets": [1]})
     # Independent least squares with a Bartlett lag-one calendar kernel.
-    assert fit["coefficients"] == pytest.approx([0.035714285714286, 1.547619047619048])
+    assert fit.coefficients == pytest.approx([0.035714285714286, 1.547619047619048])
     assert test["differences"] == pytest.approx([0.547619047619048])
     _check_wire("wald_test", test)
     rolling = econ.rolling_linear(
@@ -169,9 +169,9 @@ def test_rolling_hac_and_joint_restrictions_reuse_saved_fit() -> None:
             "periods": periods,
         },
     )
-    assert rolling["end_periods"] == [9]
-    assert fit["std_errors"] == pytest.approx([0.531536049344267, 0.105453796021851])
-    assert rolling["std_errors"][0] == pytest.approx([0.531536049344267, 0.105453796021851])
+    assert rolling.end_periods == [9]
+    assert fit.std_errors == pytest.approx([0.531536049344267, 0.105453796021851])
+    assert rolling.std_errors[0] == pytest.approx([0.531536049344267, 0.105453796021851])
     classical: wire.LinearSpec = {"names": ["x"], "intercept": True, "level": 0.95, "covariance": "classical"}
     _check_wire("chow_test", econ.chow_test(x, y, 4, classical))
     _check_wire("cusum_test", econ.cusum_test(econ.linear(x, y, classical)))
@@ -277,10 +277,10 @@ def test_reversion_components_match_report_and_frozen_weights() -> None:
         data, {"names": ["y", "x"], "periods": list(range(64)), "train_end": 31, "report": options}
     )
     pair = econ.engle_granger(data[:32, 0], data[:32, 1], {"lags": 1, "regression": "constant"})
-    assert study["engle_granger"] == pair
+    assert study.engle_granger == pair
     # NumPy least squares on the 32 training pairs. Hold out the final 32 rows.
-    assert study["weights"] == pytest.approx([1.0, -1.9463082688889133])
-    assert study["holdout_spread"] == pytest.approx([
+    assert study.weights == pytest.approx([1.0, -1.9463082688889133])
+    assert study.holdout_spread == pytest.approx([
         7.825518857776942,
         13.771827126665855,
         12.879210588888029,
@@ -320,9 +320,9 @@ def test_reversion_components_match_report_and_frozen_weights() -> None:
         {"names": ["y", "x"], "periods": list(range(64)), "train_end": 31, "report": options, "weights": [1.0, -2.0]},
     )
     # Fixed hedge y - 2x on the first holdout rows (74, 34) and (78, 33): 6 and 12.
-    assert fixed["weights"] == [1.0, -2.0]
-    assert fixed["holdout_spread"][:2] == [6.0, 12.0]
-    assert fixed["engle_granger"] == pair
+    assert fixed.weights == [1.0, -2.0]
+    assert fixed.holdout_spread[:2] == [6.0, 12.0]
+    assert fixed.engle_granger == pair
     with pytest.raises(ValueError, match="Fixed hedge weights"):
         econ.spread_study(
             data,
@@ -364,7 +364,7 @@ def test_frozen_signal_study_consumes_third_party_and_dated_panels() -> None:
         0.05,
         0.02,
     ])
-    assert [r["ic"] for r in results["delays"][0]["dates"]] == pytest.approx([
+    assert [r["ic"] for r in results.delays[0]["dates"]] == pytest.approx([
         0.8,
         0.8366600265340756,
         0.37796447300922725,
@@ -386,16 +386,16 @@ def test_risk_diagnostics_and_saved_volatility_forecast() -> None:
     assert not hasattr(econ, "markov_switching")
     regime = econ.regime({"y": y, "names": [], "x": [], "lags": 0, "train_rows": len(y)})
     _check_wire("regime_fit", regime)
-    assert regime["durations"][0] * regime["transition"][0][1] == pytest.approx(1.0)
-    assert regime["durations"][1] * regime["transition"][1][0] == pytest.approx(1.0)
+    assert regime.durations[0] * regime.transition[0][1] == pytest.approx(1.0)
+    assert regime.durations[1] * regime.transition[1][0] == pytest.approx(1.0)
     shocks = [0.2, -0.1, 0.1, -0.3, 0.2, -0.2, 2.0, -1.5, 1.7, -1.9, 1.2, -1.0]
     shocks += [0.4, -0.3, 0.3, -0.2, 0.3, -0.2, 1.6, -1.3, 1.9, -1.6, 1.3, -1.0]
     shocks += [0.3, -0.5, 0.2, -0.2, 0.3, -0.2, 0.2, -0.3]
     fit = econ.garch(shocks, {})
-    forecast = econ.volatility_forecast(json.loads(json.dumps(fit)), {"horizon": 2, "seed": 42})
+    forecast = econ.volatility_forecast(econ.GarchFit.from_json(fit.to_json()), {"horizon": 2, "seed": 42})
     # Independent Newton solution on the beta=0 face, with positive
     # profile derivative into the interior. Allow 1 ppm solver error.
-    assert fit["next_variance"] == pytest.approx(0.439415032889543, rel=1e-6)
+    assert fit.next_variance == pytest.approx(0.439415032889543, rel=1e-6)
     assert forecast["variance"] == pytest.approx([0.439415032889543, 0.636187498563894], rel=1e-6)
     _check_wire("garch_fit", fit)
     _check_wire("volatility_forecast", forecast)
@@ -408,8 +408,8 @@ def test_signed_risk_replay_matches_prepared_forecasts() -> None:
     replay = econ.risk_replay(
         actual, {"periods": list(range(1, 9)), "confidence": 0.95, "window": 4, "model": "historical"}
     )
-    assert replay["failed"] == 0
-    forecasts = replay["forecasts"]
+    assert replay.failed == 0
+    forecasts = replay.forecasts
     assert [row["breached"] for row in forecasts] == [False, False, False, True]
     # Four-point type-7 5th percentiles. Each lower 5% tail lies entirely
     # in its minimum observation (-5%).
@@ -426,10 +426,10 @@ def test_signed_risk_replay_matches_prepared_forecasts() -> None:
     assert tails == pytest.approx(es)
     direct = econ.risk_backtest(actual[4:], var, es, {"confidence": 0.95})
     assert direct["mean_exceedance"] == pytest.approx(0.019, abs=1e-15)
-    assert replay["backtest"] is not None
-    assert replay["backtest"]["mean_exceedance"] == pytest.approx(0.019, abs=1e-15)
+    assert replay.backtest is not None
+    assert replay.backtest["mean_exceedance"] == pytest.approx(0.019, abs=1e-15)
     # Check lossless routing of the already verified, unrounded inputs.
-    assert econ.risk_backtest(actual[4:], estimates, tails, {"confidence": 0.95}) == replay["backtest"]
+    assert econ.risk_backtest(actual[4:], estimates, tails, {"confidence": 0.95}) == replay.backtest
     _check_wire("risk_replay", replay)
     coverage = econ.risk_backtest(actual[4:], var, None, {"confidence": 0.95})
     assert coverage["joint_calibration"]["unavailable"]

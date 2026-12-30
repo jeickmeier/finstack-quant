@@ -65,6 +65,8 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "ImProjectionSpec",
             "MarginFundingSpread",
             "ImResult",
+            "MarginCall",
+            "MarginCallSchedule",
             "MarginCallType",
             "MarginFundingCost",
             "MarginTenor",

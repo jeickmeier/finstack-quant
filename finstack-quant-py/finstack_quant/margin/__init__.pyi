@@ -32,7 +32,13 @@ from finstack_quant.margin._types.enums import (
     MarginTenor as MarginTenor,
     NettingSetId as NettingSetId,
 )
-from finstack_quant.margin._calculators import ImResult as ImResult, VmCalculator as VmCalculator, VmResult as VmResult
+from finstack_quant.margin._calculators import (
+    ImResult as ImResult,
+    MarginCall as MarginCall,
+    MarginCallSchedule as MarginCallSchedule,
+    VmCalculator as VmCalculator,
+    VmResult as VmResult,
+)
 from finstack_quant.margin._im_curvature import SimmCurvatureSensitivity as SimmCurvatureSensitivity
 from finstack_quant.margin._im import (
     HaircutImCalculator as HaircutImCalculator,
@@ -79,6 +85,8 @@ from finstack_quant.margin._regulatory.saccr import (
 __all__ = [
     "ImMethodology",
     "MarginTenor",
+    "MarginCall",
+    "MarginCallSchedule",
     "MarginCallType",
     "ClearingStatus",
     "CollateralAssetClass",

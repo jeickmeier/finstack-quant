@@ -1,0 +1,134 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/results/1/risk_ladder.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Position values, P&L and local sensitivities on an ordered shock grid.",
+  "examples": [
+    {
+      "as_of": "2025-01-02",
+      "currency": "USD",
+      "delta": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "gamma": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "instrument_id": "EQUITY",
+      "pnl": [
+        -1000.0,
+        0.0,
+        1000.0
+      ],
+      "pv": [
+        19000.0,
+        20000.0,
+        21000.0
+      ],
+      "shock": [
+        -5.0,
+        0.0,
+        5.0
+      ],
+      "shock_unit": "percent",
+      "spot": [
+        190.0,
+        200.0,
+        210.0
+      ],
+      "step": 0.1
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "description": "Valuation date shared by all shocks."
+    },
+    "currency": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+      "description": "Reporting currency of position values and changes."
+    },
+    "delta": {
+      "description": "Signed local slope per spot unit or per basis point.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "gamma": {
+      "description": "Full curvature per squared spot unit or squared basis point.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "instrument_id": {
+      "description": "Identifier shared by all valuations.",
+      "type": "string"
+    },
+    "pnl": {
+      "description": "Changes from the unshocked position value in reporting currency.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "pv": {
+      "description": "Position values in reporting currency.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "shock": {
+      "description": "Distinct signed shocks measured from the original market.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "shock_unit": {
+      "description": "Grid and step units, `percent` for relative spot shocks or `bp` for additive shifts.",
+      "type": "string"
+    },
+    "spot": {
+      "description": "Shifted underlying levels, all absent for additive shocks.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "step": {
+      "description": "Half-width of each central difference in shock units.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "instrument_id",
+    "as_of",
+    "currency",
+    "shock_unit",
+    "shock",
+    "step",
+    "spot",
+    "pv",
+    "pnl",
+    "delta",
+    "gamma"
+  ],
+  "title": "RiskLadder",
+  "type": "object"
+}

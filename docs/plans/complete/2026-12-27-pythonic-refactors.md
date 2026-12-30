@@ -1,6 +1,15 @@
 # Pythonic results: spec
 
-**Status:** Draft, not approved. Follow-up to the plot accessors work (PR 254).
+**Status:** Complete. Groups A through F were implemented on 29 December 2026
+as a follow-up to the plot accessors work (PR 254). Ten comparison functions
+remain in `reporting.plots`.
+
+All 121 baseline figures checked for groups C through F matched byte for byte.
+The vintage forecast notebook adds a separate ARIMA chart. Full verification
+remains open because the OSV audit could not resolve `api.osv.dev` and the
+sandbox blocked Jupyter IPC sockets.
+
+The original specification follows.
 
 ## Problem
 

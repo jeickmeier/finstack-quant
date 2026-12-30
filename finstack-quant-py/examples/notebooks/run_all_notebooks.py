@@ -88,10 +88,15 @@ def _public_charts() -> dict[str, str]:
                 charts[owner] = member
             elif inspect.isfunction(member) and not name.startswith("_"):
                 charts[f"{owner}.{name}"] = member
-    return {
-        f"{chart.__code__.co_filename}:{chart.__code__.co_qualname}": name
-        for name, chart in charts.items()
-    }
+    # The kernel records the function that ran, so aliases would silently
+    # credit the last public name even when the notebook used the first.
+    by_code: dict[str, str] = {}
+    for name, chart in charts.items():
+        code = f"{chart.__code__.co_filename}:{chart.__code__.co_qualname}"
+        if code in by_code:
+            raise ValueError(f"Chart has two public names: {by_code[code]} and {name}")
+        by_code[code] = name
+    return by_code
 
 
 def _chart_index() -> list[tuple[str, Path]]:

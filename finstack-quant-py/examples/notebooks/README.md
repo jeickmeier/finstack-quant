@@ -484,6 +484,9 @@ Complete workflows from market inputs to a decision.
 | [`10_capstone/credit_review`](10_capstone/credit_review.ipynb) | Review a borrower and size a loan: Juniper Packaging |
 | [`10_capstone/credit_pilot`](10_capstone/credit_pilot.ipynb) | Pilot a credit workflow before relying on it |
 
+See the [credit capstone guide](10_capstone/README.md) for cross-host
+reconciliation and the coverage reporter.
+
 ## Related
 
 - [`../README.md`](../README.md): the rest of `examples/`, standalone scripts

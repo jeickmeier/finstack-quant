@@ -29,10 +29,8 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
 
-    from finstack_quant.core.market_data import DateLike, MarketContext
     from finstack_quant.models import DeltaHedgeLedger, OptionMarketParams
-    from finstack_quant.valuations import ValuationResult
-    from finstack_quant.valuations.instruments import FxForward
+    from finstack_quant.reporting import FxForwardCurve, PriceProfile
 
 
 class OptionMarketParamsPlots(_ObjectPlots):
@@ -197,142 +195,125 @@ class DeltaHedgeLedgerPlots(_ObjectPlots):
         return ax
 
 
-def price_profile(
-    results: Mapping[float, ValuationResult],
-    *,
-    xlabel: str,
-    metric: str | None = None,
-    unit: str | None = None,
-    label: str | None = None,
-    references: Mapping[str, float] | None = None,
-    logx: bool = False,
-    ax: Axes | None = None,
-) -> Axes:
+class PriceProfilePlots(_ObjectPlots):
     """Plot an instrument's repriced PV or metric against one scenario coordinate.
-
-    Parameters
-    ----------
-    results : Mapping[float, ValuationResult]
-        Finite levels mapped to native valuations of the same instrument, on
-        one date in one currency. Supply full pricing results, including any
-        position quantity. Levels are displayed in increasing order.
-    xlabel : str
-        Scenario variable and units, such as "Barrier level (USD)".
-    metric : str or None
-        Exact metric key on each revaluation. Omit for present value.
-    unit : str or None
-        Optional native axis unit including the sensitivity bump if relevant.
-        Required for undeclared metrics. Does not convert or scale values; a
-        declared fraction under a supplied unit keeps decimal ticks.
-    label : str or None
-        Series name. Omit for the instrument ID.
-    references : mapping of str to float or None
-        Labelled horizontal levels in the same units as the measure, such
-        as a closed-form price to compare the repricings with. Omit for none.
-    logx : bool
-        Draw the scenario coordinate on a logarithmic scale with plain
-        number ticks, for coordinates that grow geometrically such as
-        fixing or observation counts. Levels must then be positive.
-    ax : Axes or None
-        Destination axes. Omit for a new figure.
-
-    Returns:
-    -------
-    Axes
-        Trade PV or the selected measure in native units at each level.
-
-    Raises:
-    ------
-    ValueError
-        If the mapping is empty, coordinates are nonfinite (or nonpositive
-        with ``logx``), or instrument,
-        valuation date, currency or metric units differ across marks, or
-        the measure is nonfinite or lacks both a known unit and a label.
-    KeyError
-        A result lacks the requested metric.
-    TypeError
-        If a coordinate is nonnumeric.
-    ImportError
-        If Matplotlib is unavailable.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant import reporting
     >>> from finstack_quant.valuations.instruments import Bond, price_instrument
     >>> bond = Bond.example()
     >>> def mark(rate):
     ...     curve = DiscountCurve.flat(bond.discount_curve_id, bond.issue_date, rate, "act_365f")
     ...     return price_instrument(bond, MarketContext().insert(curve), bond.issue_date)
     >>> grid = {rate: mark(rate) for rate in [0.03, 0.04, 0.05]}
-    >>> ax = plots.price_profile(grid, xlabel="Continuous rate (decimal)", ax=Figure().subplots())
+    >>> ax = reporting.PriceProfile(grid).plot(xlabel="Continuous rate (decimal)", ax=Figure().subplots())
     >>> ax.get_ylabel()
     'PV (USD)'
     """
-    if not results or not all(isfinite(x) for x in results):
-        raise ValueError("Supply a nonempty mapping of finite scenario levels to valuations.")
-    levels = sorted(results)
-    if logx and levels[0] <= 0:
-        raise ValueError("A logarithmic axis needs positive levels.")
-    marks = [results[x] for x in levels]
-    _same_trade(marks, same_date=True)
-    values, units, kind = _measure(marks, metric, unit)
-    ax = _axes(ax, title=f"Repricing · {marks[0].as_of}", xlabel=xlabel, ylabel=f"{metric or 'PV'} ({units})")
-    ax.plot(levels, values, marker="o", markersize=3, label=label or marks[0].instrument_id)
-    for name, level in (references or {}).items():
-        ax.axhline(level, color=_MUTED, linestyle=":", linewidth=1.2, label=name)
-    if logx:
-        _log_axis(ax, levels)
-    _format_measure(ax, kind, unit)
-    _legend(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: PriceProfile
+
+    def __call__(
+        self,
+        *,
+        xlabel: str,
+        metric: str | None = None,
+        unit: str | None = None,
+        label: str | None = None,
+        references: Mapping[str, float] | None = None,
+        logx: bool = False,
+        ax: Axes | None = None,
+    ) -> Axes:
+        """Plot an instrument's repriced PV or metric against one scenario coordinate.
+
+        Parameters
+        ----------
+        xlabel : str
+            Scenario variable and units, such as "Barrier level (USD)".
+        metric : str or None
+            Exact metric key on each revaluation. Omit for present value.
+        unit : str or None
+            Optional native axis unit including the sensitivity bump if relevant.
+            Required for undeclared metrics. Does not convert or scale values; a
+            declared fraction under a supplied unit keeps decimal ticks.
+        label : str or None
+            Series name. Omit for the instrument ID.
+        references : mapping of str to float or None
+            Labelled horizontal levels in the same units as the measure, such
+            as a closed-form price to compare the repricings with. Omit for none.
+        logx : bool
+            Draw the scenario coordinate on a logarithmic scale with plain
+            number ticks, for coordinates that grow geometrically such as
+            fixing or observation counts. Levels must then be positive.
+        ax : Axes or None
+            Destination axes. Omit for a new figure.
+
+        Returns:
+        -------
+        Axes
+            Trade PV or the selected measure in native units at each level.
+
+        Raises:
+        ------
+        ValueError
+            If the mapping is empty, coordinates are nonfinite (or nonpositive
+            with ``logx``), or instrument,
+            valuation date, currency or metric units differ across marks, or
+            the measure is nonfinite or lacks both a known unit and a label.
+        KeyError
+            A result lacks the requested metric.
+        TypeError
+            If a coordinate is nonnumeric.
+        ImportError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant import reporting
+        >>> from finstack_quant.valuations.instruments import Bond, price_instrument
+        >>> bond = Bond.example()
+        >>> def mark(rate):
+        ...     curve = DiscountCurve.flat(bond.discount_curve_id, bond.issue_date, rate, "act_365f")
+        ...     return price_instrument(bond, MarketContext().insert(curve), bond.issue_date)
+        >>> grid = {rate: mark(rate) for rate in [0.03, 0.04, 0.05]}
+        >>> ax = reporting.PriceProfile(grid).plot(xlabel="Continuous rate (decimal)", ax=Figure().subplots())
+        >>> ax.get_ylabel()
+        'PV (USD)'
+        """
+        results = self._obj.results
+        if not results or not all(isfinite(x) for x in results):
+            raise ValueError("Supply a nonempty mapping of finite scenario levels to valuations.")
+        levels = sorted(results)
+        if logx and levels[0] <= 0:
+            raise ValueError("A logarithmic axis needs positive levels.")
+        marks = [results[x] for x in levels]
+        _same_trade(marks, same_date=True)
+        values, units, kind = _measure(marks, metric, unit)
+        ax = _axes(ax, title=f"Repricing · {marks[0].as_of}", xlabel=xlabel, ylabel=f"{metric or 'PV'} ({units})")
+        ax.plot(levels, values, marker="o", markersize=3, label=label or marks[0].instrument_id)
+        for name, level in (references or {}).items():
+            ax.axhline(level, color=_MUTED, linestyle=":", linewidth=1.2, label=name)
+        if logx:
+            _log_axis(ax, levels)
+        _format_measure(ax, kind, unit)
+        _legend(ax)
+        return ax
 
 
-def fx_forward_curve(
-    forwards: Sequence[FxForward],
-    market: MarketContext,
-    as_of: DateLike,
-    *,
-    label: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
+class FxForwardCurvePlots(_ObjectPlots):
     """Draw the outright FX forward term structure at contract maturities.
-
-    Parameters
-    ----------
-    forwards : Sequence[FxForward]
-        Contracts for one ordered currency pair at distinct maturities.
-        Market rates use each contract's spot basis, any quoted spot and its
-        discount curves. Contracted delivery rates do not affect the line.
-    market : MarketContext
-        Market with the domestic and foreign curves and FX quotes where needed.
-    as_of : datetime.date or str
-        Valuation date or ISO date used for every forward calculation.
-    label : str or None
-        Legend label for comparing markets. Defaults to the pair and valuation date.
-    ax : Axes or None
-        Destination axes. Omit for a new figure.
-
-    Returns:
-    -------
-    Axes
-        Outright quote-currency units per base unit in maturity order.
-
-    Raises:
-    ------
-    ValueError
-        If contracts are absent, pairs differ, dates repeat or an input is invalid.
-    KeyError
-        If a discount curve or required FX quote is missing.
-    ImportError
-        If Matplotlib is unavailable.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant import reporting
     >>> from finstack_quant.valuations.instruments import FxForward
     >>> day = "2025-01-15"
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", day, 0.04, "act_365f"))
@@ -340,26 +321,68 @@ def fx_forward_curve(
     >>> strip = [
     ...     FxForward.example().to_builder().quoted_spot(1.10).maturity(d).build() for d in ["2025-03-15", "2025-09-15"]
     ... ]
-    >>> ax = plots.fx_forward_curve(strip, market, day, ax=Figure().subplots())
+    >>> ax = reporting.FxForwardCurve(strip, market, day).plot(ax=Figure().subplots())
     >>> ax.get_ylabel()
     'USD per EUR'
     """
-    pairs = {(f.base_currency, f.quote_currency) for f in forwards}
-    if len(pairs) != 1:
-        raise ValueError("Specify forwards for one ordered currency pair.")
-    base, quote = next(iter(pairs))
-    strip = sorted(forwards, key=lambda f: f.maturity)
-    dates = [f.maturity for f in strip]
-    if len(set(dates)) != len(dates):
-        raise ValueError("Supply distinct forward maturities.")
-    rates = [f.market_forward_rate(market, as_of) for f in strip]
-    ax = _axes(ax, title="Outright forwards", xlabel="Maturity", ylabel=f"{quote} per {base}")
-    from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
-    import numpy as np
 
-    ax.plot(np.asarray(dates), rates, marker="o", label=label or f"{base}/{quote} · {as_of}")
-    locator = AutoDateLocator(minticks=3, maxticks=6)
-    ax.xaxis.set_major_locator(locator)
-    ax.xaxis.set_major_formatter(ConciseDateFormatter(locator))
-    _legend(ax)
-    return ax
+    __slots__ = ()
+    _obj: FxForwardCurve
+
+    def __call__(self, *, label: str | None = None, ax: Axes | None = None) -> Axes:
+        """Draw the outright FX forward term structure at contract maturities.
+
+        Parameters
+        ----------
+        label : str or None
+            Legend label for comparing markets. Defaults to the pair and valuation date.
+        ax : Axes or None
+            Destination axes. Omit for a new figure.
+
+        Returns:
+        -------
+        Axes
+            Outright quote-currency units per base unit in maturity order.
+
+        Raises:
+        ------
+        ValueError
+            If contracts are absent, pairs differ, dates repeat or an input is invalid.
+        KeyError
+            If a discount curve or required FX quote is missing.
+        ImportError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant import reporting
+        >>> from finstack_quant.valuations.instruments import FxForward
+        >>> day = "2025-01-15"
+        >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", day, 0.04, "act_365f"))
+        >>> _ = market.insert(DiscountCurve.flat("EUR-OIS", day, 0.02, "act_365f"))
+        >>> strip = [
+        ...     FxForward.example().to_builder().quoted_spot(1.10).maturity(d).build()
+        ...     for d in ["2025-03-15", "2025-09-15"]
+        ... ]
+        >>> ax = reporting.FxForwardCurve(strip, market, day).plot(ax=Figure().subplots())
+        >>> ax.get_ylabel()
+        'USD per EUR'
+        """
+        forwards = self._obj.forwards
+        base, quote = forwards[0].base_currency, forwards[0].quote_currency
+        as_of = self._obj.as_of
+        strip = sorted(zip(forwards, self._obj.rates, strict=True), key=lambda point: point[0].maturity)
+        dates = [f.maturity for f, _ in strip]
+        rates = [rate for _, rate in strip]
+        ax = _axes(ax, title="Outright forwards", xlabel="Maturity", ylabel=f"{quote} per {base}")
+        from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
+        import numpy as np
+
+        ax.plot(np.asarray(dates), rates, marker="o", label=label or f"{base}/{quote} · {as_of}")
+        locator = AutoDateLocator(minticks=3, maxticks=6)
+        ax.xaxis.set_major_locator(locator)
+        ax.xaxis.set_major_formatter(ConciseDateFormatter(locator))
+        _legend(ax)
+        return ax

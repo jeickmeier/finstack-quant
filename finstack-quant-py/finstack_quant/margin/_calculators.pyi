@@ -12,8 +12,8 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.csa import CsaSpec
-from finstack_quant.margin._types.enums import ImMethodology
-from finstack_quant.reporting.accessors import ImResultPlots
+from finstack_quant.margin._types.enums import CollateralAssetClass, ImMethodology, MarginCallType
+from finstack_quant.reporting.accessors import ImResultPlots, MarginCallSchedulePlots
 
 class VmResult(_FactoryOnly):
     """
@@ -505,6 +505,351 @@ class VmResult(_FactoryOnly):
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
 
+class MarginCall(_FactoryOnly):
+    """One variation margin transfer in the CSA currency.
+
+    Examples
+    --------
+    >>> vm = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
+    >>> call = vm.generate_margin_calls([("2024-06-17", 1e6)], 0.0).calls[0]
+    >>> call.call_type
+    MarginCallType.VARIATION_MARGIN_COLLECT
+    """
+
+    def __repr__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize this MarginCall to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> MarginCall:
+        """Read a MarginCall from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        MarginCall
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the MarginCall contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import MarginCall
+        >>> try:
+        ...     MarginCall.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def call_date(self) -> datetime.date:
+        """Read the issue date for this call.
+
+        Returns
+        -------
+        datetime.date
+            CSA business date on which the transfer was requested.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def settlement_date(self) -> datetime.date:
+        """Read the payment date for the agreed transfer.
+
+        Returns
+        -------
+        datetime.date
+            Settlement date after applying the CSA business-day lag.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def call_type(self) -> MarginCallType:
+        """Identify who pays the margin.
+
+        Returns
+        -------
+        MarginCallType
+            Transfer direction from the desk perspective, either post or collect.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def amount(self) -> Money:
+        """Read the transfer size before assigning a direction.
+
+        Returns
+        -------
+        Money
+            Nonnegative transfer magnitude in the CSA base currency.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def collateral_type(self) -> CollateralAssetClass | None:
+        """Identify any restriction on eligible collateral.
+
+        Returns
+        -------
+        CollateralAssetClass | None
+            Requested collateral class, or None for an unrestricted transfer.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def mtm_trigger(self) -> Money:
+        """Read the exposure that prompted the call.
+
+        Returns
+        -------
+        Money
+            Signed mark-to-market exposure in the CSA currency, positive when owed to the desk.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def threshold(self) -> Money:
+        """Read the applicable collateral threshold.
+
+        Returns
+        -------
+        Money
+            CSA threshold in force on the call date in the base currency.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def mta_applied(self) -> Money:
+        """Read the CSA minimum transfer amount.
+
+        Returns
+        -------
+        Money
+            Minimum transfer amount applied to this call in the base currency.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+class MarginCallSchedule(_FactoryOnly):
+    """Variation margin transfers generated from a dated exposure path.
+
+    Examples
+    --------
+    >>> vm = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
+    >>> schedule = vm.generate_margin_calls([("2024-06-17", 1e6)], 0.0)
+    >>> schedule.calls[0].call_date.isoformat()
+    '2024-06-17'
+    """
+
+    def __repr__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize this MarginCallSchedule to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> MarginCallSchedule:
+        """Read a MarginCallSchedule from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        MarginCallSchedule
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the MarginCallSchedule contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import MarginCallSchedule
+        >>> try:
+        ...     MarginCallSchedule.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def calls(self) -> list[MarginCall]:
+        """Read the individual transfers in call order.
+
+        Returns
+        -------
+        list[MarginCall]
+            A fresh list, empty when no transfer was required.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def plot(self) -> MarginCallSchedulePlots:
+        """Show margin postings and collections by settlement date.
+
+        Returns
+        -------
+        MarginCallSchedulePlots
+            Call ``schedule.plot()`` for outflows from the desk's perspective.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """
+        Export the calls with civil call and settlement dates (Arrow date32).
+
+        Returns
+        -------
+        ArrowTable
+            One row per call: ``call_date``, ``settlement_date`` (civil dates,
+        Arrow ``date32`` / ``datetime.date``), ``call_type``
+        (``"variation_margin_post"`` or ``"variation_margin_collect"``),
+        ``amount``, ``mtm_trigger``, ``threshold``, ``mta_applied`` (floats
+        in ``currency``) and ``currency``. Dates without a call produce no
+        row.
+
+        Raises
+        ------
+        ValueError
+            If the result cannot be serialized into an Arrow table.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """
+        Export the transfers as a pandas ``DataFrame``.
+
+        Returns
+        -------
+        pd.DataFrame
+            One row per transfer in call order.
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """
+        Export the transfers as a Polars ``DataFrame``.
+
+        Returns
+        -------
+        pl.DataFrame
+            One row per transfer in call order.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """
+        Export the transfers as a ``pyarrow.Table``.
+
+        Returns
+        -------
+        pyarrow.Table
+            One row per transfer in call order.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
+
 class VmCalculator:
     """
     Variation margin calculator following ISDA CSA rules.
@@ -623,7 +968,7 @@ class VmCalculator:
         self,
         exposures: Sequence[tuple[datetime.date | str, float]] | pd.Series | pd.DataFrame | pl.DataFrame | Any,
         initial_collateral: float,
-    ) -> ArrowTable:
+    ) -> MarginCallSchedule:
         """
         Run an exposure time series into a margin-call schedule.
 
@@ -650,13 +995,9 @@ class VmCalculator:
 
         Returns
         -------
-        ArrowTable
-            One row per call: ``call_date``, ``settlement_date`` (civil dates,
-            Arrow ``date32`` / ``datetime.date``), ``call_type``
-            (``"variation_margin_post"`` or ``"variation_margin_collect"``),
-            ``amount``, ``mtm_trigger``, ``threshold``, ``mta_applied`` (floats
-            in ``currency``) and ``currency``. Dates without a call produce no
-            row.
+        MarginCallSchedule
+            Ordered calls with amounts in the CSA base currency. Dates without
+            a transfer are omitted. Use ``to_arrow()`` for the flat table.
 
         Raises
         ------
@@ -670,7 +1011,7 @@ class VmCalculator:
         --------
         >>> calc = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
         >>> calls = calc.generate_margin_calls([("2024-06-17", 1e6), ("2024-06-18", 4e5)], 0.0)
-        >>> calls.to_dict()["call_type"]
+        >>> calls.to_arrow().to_dict()["call_type"]
         ['variation_margin_collect', 'variation_margin_post']
         """
         ...

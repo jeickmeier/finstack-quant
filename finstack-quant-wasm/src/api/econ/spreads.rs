@@ -155,3 +155,14 @@ pub fn reversion_table(
 ) -> Result<JsValue, JsValue> {
     super::input::table(&report, "report", econ::ReversionReport::to_table)
 }
+
+/// Tabulate training and holdout spreads by period with nullable holdout z-scores.
+/// @param fit - Complete SpreadStudy record with the original ordering and units.
+/// @returns A TableEnvelope of training and holdout spreads by period with nullable holdout z-scores.
+/// @throws Error - Throws for a malformed SpreadStudy or incompatible table dimensions.
+#[wasm_bindgen(js_name = spreadStudyTable, unchecked_return_type = "TableEnvelope")]
+pub fn spread_study_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.SpreadStudy")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::SpreadStudy::to_table)
+}

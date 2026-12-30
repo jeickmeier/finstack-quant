@@ -38,9 +38,12 @@ def test_each_helper_serves_exactly_one_engine_class() -> None:
 @pytest.mark.parametrize(("module", "owner"), _classes_with_plot(), ids=lambda value: getattr(value, "__name__", value))
 def test_stub_and_help_name_the_helper(module: str, owner: Any) -> None:
     helper = f"{owner.__name__}Plots"
-    returns = _stub_plot(module, owner.__name__).returns
-    assert returns is not None
-    assert ast.unparse(returns) == helper
+    if module == "finstack_quant.reporting":
+        assert inspect.signature(owner.plot.fget).return_annotation == helper
+    else:
+        returns = _stub_plot(module, owner.__name__).returns
+        assert returns is not None
+        assert ast.unparse(returns) == helper
     assert helper in owner.plot.__doc__
 
 

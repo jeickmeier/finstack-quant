@@ -19,14 +19,15 @@ from __future__ import annotations
 from math import isfinite, nan
 from typing import TYPE_CHECKING
 
+from ._accessor import _ObjectPlots
 from ._style import _axes, _date_ticks, _heatmap, _legend, _money_axis
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-    from datetime import date
+    from collections.abc import Sequence
 
     from matplotlib.axes import Axes
 
+    from finstack_quant.reporting import FuturesCurve, MetricGrid
     from finstack_quant.valuations import ValuationResult
 
 
@@ -158,122 +159,111 @@ def metric_history(
     return ax
 
 
-def metric_grid(
-    results: Mapping[tuple[float, float], ValuationResult],
-    metric: str | None = None,
-    *,
-    xlabel: str,
-    ylabel: str,
-    unit: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
+class MetricGridPlots(_ObjectPlots):
     """Show a two-factor repricing matrix of PV or a single reported metric.
-
-    Parameters
-    ----------
-    results : mapping of (float, float) to ValuationResult
-        Finite (horizontal, vertical) scenario coordinates mapped to native
-        valuations for one trade, date and currency. Missing combinations stay
-        blank. Each distinct coordinate occupies one column or row.
-    metric : str or None
-        Exact key such as "delta" or "cs01::ACME-HZD". Omit for PV.
-        Cells show levels, without subtracting a reference case.
-    xlabel : str
-        Horizontal shock or market variable and its units.
-    ylabel : str
-        Vertical shock or market variable and its units.
-    unit : str or None
-        Display unit for the cell values. Defaults to the engine convention.
-        Required when the engine reports an unknown unit. No rescaling occurs.
-    ax : Axes or None
-        Existing panel. Omit for a new figure.
-
-    Returns:
-    -------
-    Axes
-        Heatmap with ascending x and descending y labels and a symmetric
-        color range for values of both signs. Add a colorbar via ax.images[-1].
-
-    Raises:
-    ------
-    ValueError
-        The grid is empty, coordinates or marks are nonfinite, observations
-        are incompatible or the metric has no declared or supplied unit.
-    TypeError
-        Coordinates are not numerical pairs.
-    KeyError
-        A supplied valuation lacks the requested measure.
-    ImportError
-        Matplotlib is unavailable.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
     >>> from finstack_quant.valuations.instruments import Bond, price_instrument
-    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant import reporting
     >>> bond = Bond.example()
     >>> day = bond.issue_date
     >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
     >>> mark = price_instrument(bond, market, day, metrics=["dv01"])
-    >>> ax = plots.metric_grid({(0, 0): mark}, "dv01", xlabel="Rate (bp)", ylabel="Spread (bp)", ax=Figure().subplots())
+    >>> ax = reporting.MetricGrid({(0, 0): mark}).plot(
+    ...     "dv01", xlabel="Rate (bp)", ylabel="Spread (bp)", ax=Figure().subplots()
+    ... )
     >>> float(ax.images[0].get_array()[0, 0]) == mark["dv01"]
     True
     """
-    marks = list(results.values())
-    _same_trade(marks, same_date=True)
-    if not all(isfinite(x) and isfinite(y) for x, y in results):
-        raise ValueError("Supply finite scenario coordinates.")
-    values, units, kind = _measure(marks, metric, unit)
-    grid = dict(zip(results, values, strict=True))
-    xs = sorted({x for x, _ in grid})
-    ys = sorted({y for _, y in grid}, reverse=True)
-    rows = [[grid.get((x, y), nan) for x in xs] for y in ys]
-    limit = max(map(abs, values)) if min(values) < 0 < max(values) else None
-    title = f"{marks[0].instrument_id} · {metric or 'PV'} ({units})"
-    ax = _axes(ax, title=title, xlabel=xlabel, ylabel=ylabel)
-    fmt = ".2%" if kind == "decimal" else ",.4g"
-    if kind == "currency" and all(v == 0 or abs(v) >= 100 for v in values):
-        fmt = ",.0f"
-    return _heatmap(ax, rows, [str(x) for x in xs], [str(y) for y in ys], limit=limit, fmt=fmt)
+
+    __slots__ = ()
+    _obj: MetricGrid
+
+    def __call__(
+        self, metric: str | None = None, *, xlabel: str, ylabel: str, unit: str | None = None, ax: Axes | None = None
+    ) -> Axes:
+        """Show a two-factor repricing matrix of PV or a single reported metric.
+
+        Parameters
+        ----------
+        metric : str or None
+            Exact key such as "delta" or "cs01::ACME-HZD". Omit for PV.
+            Cells show levels, without subtracting a reference case.
+        xlabel : str
+            Horizontal shock or market variable and its units.
+        ylabel : str
+            Vertical shock or market variable and its units.
+        unit : str or None
+            Display unit for the cell values. Defaults to the engine convention.
+            Required when the engine reports an unknown unit. No rescaling occurs.
+        ax : Axes or None
+            Existing panel. Omit for a new figure.
+
+        Returns:
+        -------
+        Axes
+            Heatmap with ascending x and descending y labels and a symmetric
+            color range for values of both signs. Add a colorbar via ax.images[-1].
+
+        Raises:
+        ------
+        ValueError
+            The grid is empty, coordinates or marks are nonfinite, observations
+            are incompatible or the metric has no declared or supplied unit.
+        TypeError
+            Coordinates are not numerical pairs.
+        KeyError
+            A supplied valuation lacks the requested measure.
+        ImportError
+            Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant.valuations.instruments import Bond, price_instrument
+        >>> from finstack_quant import reporting
+        >>> bond = Bond.example()
+        >>> day = bond.issue_date
+        >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
+        >>> mark = price_instrument(bond, market, day, metrics=["dv01"])
+        >>> ax = reporting.MetricGrid({(0, 0): mark}).plot(
+        ...     "dv01", xlabel="Rate (bp)", ylabel="Spread (bp)", ax=Figure().subplots()
+        ... )
+        >>> float(ax.images[0].get_array()[0, 0]) == mark["dv01"]
+        True
+        """
+        results = self._obj.results
+        marks = list(results.values())
+        _same_trade(marks, same_date=True)
+        if not all(isfinite(x) and isfinite(y) for x, y in results):
+            raise ValueError("Supply finite scenario coordinates.")
+        values, units, kind = _measure(marks, metric, unit)
+        grid = dict(zip(results, values, strict=True))
+        xs = sorted({x for x, _ in grid})
+        ys = sorted({y for _, y in grid}, reverse=True)
+        rows = [[grid.get((x, y), nan) for x in xs] for y in ys]
+        limit = max(map(abs, values)) if min(values) < 0 < max(values) else None
+        title = f"{marks[0].instrument_id} · {metric or 'PV'} ({units})"
+        ax = _axes(ax, title=title, xlabel=xlabel, ylabel=ylabel)
+        fmt = ".2%" if kind == "decimal" else ",.4g"
+        if kind == "currency" and all(v == 0 or abs(v) >= 100 for v in values):
+            fmt = ",.0f"
+        return _heatmap(ax, rows, [str(x) for x in xs], [str(y) for y in ys], limit=limit, fmt=fmt)
 
 
-def futures_curve(contracts: Mapping[date, ValuationResult], *, label: str, ax: Axes | None = None) -> Axes:
+class FuturesCurvePlots(_ObjectPlots):
     """Plot the listed futures strip in contract quote units by expiry.
-
-    Parameters
-    ----------
-    contracts : mapping of date to ValuationResult
-        Contract expiries and marks for one underlying on a common valuation
-        date. Request futures_price at pricing. Use one quote convention and
-        currency throughout. Missing expiries are not interpolated into the data.
-    label : str
-        Market and quote convention for the legend, such as "WTI · USD/bbl".
-    ax : Axes or None
-        Destination axes. Omit to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        Expiry-ordered contract quotes. These are exchange levels independent
-        of position size and the contract's mark-to-market PV.
-
-    Raises:
-    ------
-    ValueError
-        If the strip is empty, dates or currencies differ, instrument IDs
-        repeat, or marks have incompatible, nonfinite or unknown quote units.
-    KeyError
-        A contract lacks the futures_price metric.
-    ImportError
-        Matplotlib is unavailable.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import MarketContext, PriceCurve
     >>> from finstack_quant.valuations.instruments import CommodityFuture, price_instrument
-    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant import reporting
     >>> contract = CommodityFuture.example()
     >>> curve = PriceCurve(
     ...     contract.forward_curve_id,
@@ -285,21 +275,73 @@ def futures_curve(contracts: Mapping[date, ValuationResult], *, label: str, ax: 
     ...     extrapolation="flat",
     ... )
     >>> mark = price_instrument(contract, MarketContext().insert(curve), "2025-01-02", metrics=["futures_price"])
-    >>> ax = plots.futures_curve({contract.expiry: mark}, label="Iron ore", ax=Figure().subplots())
+    >>> ax = reporting.FuturesCurve({contract.expiry: mark}).plot(label="Iron ore", ax=Figure().subplots())
     >>> float(ax.lines[0].get_ydata()[0]) == mark["futures_price"]
     True
     """
-    import numpy as np
 
-    dates = sorted(contracts)
-    marks = [contracts[d] for d in dates]
-    if len({(r.as_of, r.currency) for r in marks}) != 1:
-        raise ValueError("Supply futures on one valuation date in one currency.")
-    if len({r.instrument_id for r in marks}) != len(marks):
-        raise ValueError("Supply distinct futures contracts.")
-    values, units, _ = _measure(marks, "futures_price")
-    ax = _axes(ax, title=f"Futures strip · {marks[0].as_of}", xlabel="Contract expiry", ylabel=units)
-    ax.plot(np.asarray(dates, dtype="datetime64[D]"), values, marker="o", label=label)
-    _date_ticks(ax)
-    _legend(ax)
-    return ax
+    __slots__ = ()
+    _obj: FuturesCurve
+
+    def __call__(self, *, label: str, ax: Axes | None = None) -> Axes:
+        """Plot the listed futures strip in contract quote units by expiry.
+
+        Parameters
+        ----------
+        label : str
+            Market and quote convention for the legend, such as "WTI · USD/bbl".
+        ax : Axes or None
+            Destination axes. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Expiry-ordered contract quotes. These are exchange levels independent
+            of position size and the contract's mark-to-market PV.
+
+        Raises:
+        ------
+        ValueError
+            If the strip is empty, dates or currencies differ, instrument IDs
+            repeat, or marks have incompatible, nonfinite or unknown quote units.
+        KeyError
+            A contract lacks the futures_price metric.
+        ImportError
+            Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import MarketContext, PriceCurve
+        >>> from finstack_quant.valuations.instruments import CommodityFuture, price_instrument
+        >>> from finstack_quant import reporting
+        >>> contract = CommodityFuture.example()
+        >>> curve = PriceCurve(
+        ...     contract.forward_curve_id,
+        ...     "2025-01-02",
+        ...     [(0, 100), (2, 98)],
+        ...     kind="price",
+        ...     day_count="act_365f",
+        ...     interp="linear",
+        ...     extrapolation="flat",
+        ... )
+        >>> mark = price_instrument(contract, MarketContext().insert(curve), "2025-01-02", metrics=["futures_price"])
+        >>> ax = reporting.FuturesCurve({contract.expiry: mark}).plot(label="Iron ore", ax=Figure().subplots())
+        >>> float(ax.lines[0].get_ydata()[0]) == mark["futures_price"]
+        True
+        """
+        contracts = self._obj.contracts
+        import numpy as np
+
+        dates = sorted(contracts)
+        marks = [contracts[d] for d in dates]
+        if len({(r.as_of, r.currency) for r in marks}) != 1:
+            raise ValueError("Supply futures on one valuation date in one currency.")
+        if len({r.instrument_id for r in marks}) != len(marks):
+            raise ValueError("Supply distinct futures contracts.")
+        values, units, _ = _measure(marks, "futures_price")
+        ax = _axes(ax, title=f"Futures strip · {marks[0].as_of}", xlabel="Contract expiry", ylabel=units)
+        ax.plot(np.asarray(dates, dtype="datetime64[D]"), values, marker="o", label=label)
+        _date_ticks(ax)
+        _legend(ax)
+        return ax

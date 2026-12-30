@@ -15,7 +15,7 @@ use crate::errors::{core_to_py, type_error};
 use finstack_quant_valuations::instruments::cashflow_export::InstrumentCashflowEnvelope;
 use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
 use finstack_quant_valuations::metrics::risk::{MarketHistory, MarketScenario};
-use finstack_quant_valuations::pricer::PriceExtras;
+use finstack_quant_valuations::pricer::{PriceExtras, RiskLadder};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -343,6 +343,55 @@ fn price_instrument(
     Ok(PyValuationResult { inner })
 }
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "RiskLadder")]
+#[pyclass(
+    name = "RiskLadder",
+    module = "finstack_quant.valuations.instruments",
+    frozen
+)]
+pub(crate) struct PyRiskLadder {
+    pub(crate) inner: RiskLadder,
+}
+
+crate::bindings::macros::serde_repr!(PyRiskLadder, "RiskLadder");
+crate::bindings::macros::wire_methods!(
+    PyRiskLadder,
+    RiskLadder,
+    "RiskLadder",
+    module = "finstack_quant.valuations.instruments._pricing",
+    validate
+);
+
+crate::bindings::macros::py_getters!(PyRiskLadder("RiskLadder", module = "finstack_quant.valuations.instruments._pricing") |s| {
+    instrument_id -> String = s.inner.instrument_id.clone();
+    currency -> String = s.inner.currency.to_string();
+    shock_unit -> String = s.inner.shock_unit.clone();
+    step -> f64 = s.inner.step;
+    shock -> Vec<f64> = s.inner.shock.clone();
+    spot -> Vec<Option<f64>> = s.inner.spot.clone();
+    pv -> Vec<f64> = s.inner.pv.clone();
+    pnl -> Vec<f64> = s.inner.pnl.clone();
+    delta -> Vec<f64> = s.inner.delta.clone();
+    gamma -> Vec<f64> = s.inner.gamma.clone();
+});
+
+crate::bindings::macros::py_py_getters!(PyRiskLadder("RiskLadder", module = "finstack_quant.valuations.instruments._pricing") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.as_of);
+});
+
+crate::bindings::macros::plot_accessor!(
+    PyRiskLadder,
+    "RiskLadder",
+    module = "finstack_quant.valuations.instruments._pricing"
+);
+
+crate::bindings::macros::tabular_methods!(
+    PyRiskLadder,
+    "RiskLadder",
+    module = "finstack_quant.valuations.instruments._pricing",
+    table = to_table
+);
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "risk_ladder")]
 #[pyfunction]
 #[pyo3(signature = (reprice, *, spot=None, shocks=None, step=None))]
@@ -351,8 +400,8 @@ fn risk_ladder(
     spot: Option<f64>,
     shocks: Option<Vec<f64>>,
     step: Option<f64>,
-) -> PyResult<PyArrowTable> {
-    let table = finstack_quant_valuations::pricer::risk_ladder(
+) -> PyResult<PyRiskLadder> {
+    let inner = finstack_quant_valuations::pricer::risk_ladder(
         |shock| {
             let result = reprice.call1((shock,)).map_err(DetachError::Py)?;
             let valuation = result.cast::<PyValuationResult>().map_err(|_| {
@@ -365,7 +414,7 @@ fn risk_ladder(
         step,
     )
     .map_err(DetachError::into_py)?;
-    PyArrowTable::from_envelope(&table)
+    Ok(PyRiskLadder { inner })
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "standard_option_greeks")]
@@ -641,6 +690,7 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyMetricPricingOverrides>()?;
     m.add_class::<PyMarketHistory>()?;
     m.add_class::<PyPriceExtras>()?;
+    m.add_class::<PyRiskLadder>()?;
     m.add_class::<PyInstrumentCashflowEnvelope>()?;
     m.add_function(pyo3::wrap_pyfunction!(instrument_cashflows, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(price_instrument, m)?)?;
@@ -665,6 +715,7 @@ pub(crate) const EXPORTS: &[&str] = &[
     "MarketHistory",
     "MetricPricingOverrides",
     "PriceExtras",
+    "RiskLadder",
     "instrument_cashflows",
     "list_models",
     "list_models_grouped",

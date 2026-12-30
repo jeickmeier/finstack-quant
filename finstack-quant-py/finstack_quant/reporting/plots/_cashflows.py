@@ -625,7 +625,7 @@ class CashFlowSchedulePlots(_ObjectPlots):
     """Charts of a ``CashFlowSchedule``, reached as ``schedule.plot``.
 
     ``schedule.plot()`` shows each payment by date and kind. The other charts group
-    payments by period and trace principal and coupon rates.
+    payments by period and trace principal, coupon rates and projected fixings.
 
     Examples:
     --------
@@ -819,6 +819,74 @@ class CashFlowSchedulePlots(_ObjectPlots):
             for f in self._obj.coupons()
         ]
         return _coupons(rows, currency, on_reset, ax)
+
+    def projected_fixings(
+        self,
+        *,
+        series_id: str | None = None,
+        rate: bool = False,
+        ax: Axes | None = None,
+    ) -> Axes:
+        """Show projected observations on their contractual fixing dates.
+
+        Read the schedule's raw index or FX values before coupon adjustments.
+
+        Parameters
+        ----------
+        series_id : str or None
+            Exact series key, including the FIXING: prefix. Required when several
+            indices or FX quote orientations are present.
+        rate : bool
+            False displays native quote units, including quote currency per base
+            currency for FX. True formats an annual decimal interest rate as percent.
+        ax : Axes or None
+            Destination axes. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Raw observations in date order. Gaps mark unavailable projections.
+
+        Raises:
+        ------
+        ValueError
+            If the selected series is ambiguous, absent or has no projected values.
+        ImportError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule, Notional
+        >>> from finstack_quant.cashflows.fixings import ProjectedFixing
+        >>> from finstack_quant.core.dates import DayCount
+        >>> fixing = ProjectedFixing("FIXING:USD-SOFR", "2025-01-03", 0.03)
+        >>> meta = CashFlowMeta(projected_fixings=[fixing])
+        >>> schedule = CashFlowSchedule.from_flows([], Notional.par(1000, "USD"), DayCount.ACT_360, meta)
+        >>> ax = schedule.plot.projected_fixings(rate=True, ax=Figure().subplots())
+        >>> float(ax.lines[0].get_ydata()[0])
+        0.03
+        """
+        observations = self._obj.get_meta().projected_fixings
+        keys = {f.series_id for f in observations}
+        if series_id is None and len(keys) == 1:
+            series_id = next(iter(keys))
+        if series_id is None or series_id not in keys:
+            raise ValueError(f"Choose one fixing series from {sorted(keys)}.")
+        points = sorted((f for f in observations if f.series_id == series_id), key=lambda f: f.date)
+        if not any(f.value is not None for f in points):
+            raise ValueError(f"No projected values for {series_id}.")
+        ax = _axes(
+            ax, title="Projected fixings", xlabel="Observation date", ylabel="Annual rate" if rate else "Raw quote"
+        )
+        ax.plot(
+            [f.date for f in points],
+            [f.value if f.value is not None else nan for f in points],
+            marker="o",
+            label=series_id,
+        )
+        ax.margins(y=0.2)
+        return _format_path(ax, percent=rate)
 
 
 def _envelope_settlements(envelope: InstrumentCashflowEnvelope) -> list[_Settlement]:

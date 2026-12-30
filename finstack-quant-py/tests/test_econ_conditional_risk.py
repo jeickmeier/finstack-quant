@@ -37,9 +37,9 @@ def test_gjr_active_constraints() -> None:
         0.007,
     ]
     fit = econ.garch(sample, {"model": "gjr_garch"})
-    assert fit["log_likelihood"] == pytest.approx(89.5011802648649, rel=0, abs=1e-9)
-    assert fit["next_variance"] == pytest.approx(5.069066681934672e-5, rel=0, abs=1e-10)
-    assert fit["std_errors"] is None
+    assert fit.log_likelihood == pytest.approx(89.5011802648649, rel=0, abs=1e-9)
+    assert fit.next_variance == pytest.approx(5.069066681934672e-5, rel=0, abs=1e-10)
+    assert fit.std_errors is None
 
 
 @pytest.mark.parametrize("seed", [1, 2])

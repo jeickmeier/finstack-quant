@@ -6,6 +6,7 @@ from finstack_quant.core.table import ArrowTable
 
 from collections.abc import Sequence
 
+from finstack_quant.econ._results import SpreadStudy
 from finstack_quant._wire.econ import (
     EngleGrangerSpec,
     EngleGrangerTest,
@@ -18,7 +19,6 @@ from finstack_quant._wire.econ import (
     OuFit,
     ReversionReport,
     ReversionSpec,
-    SpreadStudy,
     SpreadStudySpec,
     VarianceRatioTest,
 )
@@ -464,7 +464,7 @@ def spread_study(data: MatrixInput, spec: SpreadStudySpec) -> SpreadStudy:
     >>> study = econ.spread_study(
     ...     rows, {"names": ["y", "x"], "periods": list(range(64)), "train_end": 31, "report": spec}
     ... )
-    >>> len(study["holdout_spread"])
+    >>> len(study.holdout_spread)
     32
     """
     ...

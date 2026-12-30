@@ -68,7 +68,7 @@ def main() -> None:
 
     econ = packages["econ"]
     stored = json.loads(econ.schema.get("linear_fit.schema.json"))["examples"][0]
-    prediction = econ.predict(stored, [[2.0]], ["x"])
+    prediction = econ.predict(econ.LinearFit.from_json(json.dumps(stored)), [[2.0]], ["x"])
     _require(math.isclose(prediction["mean"][0], 4.6, rel_tol=1e-12), "Econ saved-fit prediction changed")
     _require(prediction["level"] == stored["level"], "Econ prediction lost the fit's confidence level")
 

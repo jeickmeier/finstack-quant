@@ -4,9 +4,8 @@ Examples:
 --------
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.margin import CsaSpec, VmCalculator
->>> from finstack_quant.reporting import plots
 >>> calls = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).generate_margin_calls([("2025-01-02", 1e6)], 0.0)
->>> _ = plots.vm_calls(calls, ax=Figure().subplots())
+>>> _ = calls.plot(ax=Figure().subplots())
 """
 
 from __future__ import annotations
@@ -31,72 +30,70 @@ from ._style import (
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from finstack_quant.core.table import ArrowTable
-    from finstack_quant.margin import EadResult, FrtbSbaResult, FrtbSensitivities, ImResult
+    from finstack_quant.margin import EadResult, FrtbSbaResult, FrtbSensitivities, ImResult, MarginCallSchedule
     from finstack_quant.portfolio import PortfolioMarginResult
 
 
-def vm_calls(calls: ArrowTable, *, ax: Axes | None = None) -> Axes:
+class MarginCallSchedulePlots(_ObjectPlots):
     """Show variation margin transfers by settlement date from the desk's perspective.
-
-    Parameters
-    ----------
-    calls : ArrowTable
-        Output of ``VmCalculator.generate_margin_calls`` in one currency.
-        Positive bars are postings, negative bars collections. Each transfer
-        retains its own bar even when several settle on the same day.
-    ax : Axes or None
-        Existing panel to draw on. Omit to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        Cash outflows in schedule order with no bars for dates without calls.
-
-    Raises:
-    ------
-    KeyError
-        A required call schedule column is absent.
-    ValueError
-        The schedule is empty or mixes currencies or unsupported call types.
-    ImportError
-        Matplotlib is unavailable.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.margin import CsaSpec, VmCalculator
-    >>> from finstack_quant.reporting import plots
     >>> vm = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
     >>> calls = vm.generate_margin_calls([("2024-06-17", 1e6), ("2024-06-18", 4e5)], 0.0)
-    >>> ax = plots.vm_calls(calls, ax=Figure().subplots())
+    >>> ax = calls.plot(ax=Figure().subplots())
     >>> [float(bar.get_height()) for bar in ax.patches]
     [-1000000.0, 600000.0]
     """
-    data = calls.to_dict()
-    currencies = set(data["currency"])
-    if len(currencies) != 1:
-        raise ValueError("Provide a nonempty VM schedule in one currency")
-    signs = {"variation_margin_post": 1, "variation_margin_collect": -1}
-    if not set(data["call_type"]).issubset(signs):
-        raise ValueError("Expected only VM post and collect calls")
-    amounts = [signs[kind] * amount for kind, amount in zip(data["call_type"], data["amount"], strict=True)]
-    ax = _axes(
-        ax,
-        title="Variation margin · post (+) / collect (-)",
-        xlabel="Settlement date",
-        ylabel=f"Outflow ({currencies.pop()})",
-    )
-    ax.bar(range(len(amounts)), amounts, color=[_MUTED if v > 0 else _COBALT for v in amounts])
-    step = max(1, (len(amounts) + 7) // 8)
-    ax.set_xticks(
-        range(0, len(amounts), step),
-        [str(d) for d in data["settlement_date"][::step]],
-        rotation=30,
-        ha="right",
-    )
-    ax.axhline(0, color=_MUTED, linewidth=0.8)
-    return ax
+
+    __slots__ = ()
+    _obj: MarginCallSchedule
+
+    def __call__(self, *, ax: Axes | None = None) -> Axes:
+        """Draw one bar per transfer, positive for postings and negative for collections.
+
+        Parameters
+        ----------
+        ax : Axes or None
+            Existing panel to draw on. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Cash outflows in call order, including separate bars for shared settlement dates.
+
+        Raises:
+        ------
+        ValueError
+            The schedule is empty or combines transfers in different currencies.
+        ImportError
+            Matplotlib is unavailable.
+        """
+        from finstack_quant.margin import MarginCallType
+
+        calls = self._obj.calls
+        if len({call.amount.currency for call in calls}) != 1:
+            raise ValueError("Provide a nonempty VM schedule in one currency")
+        signs = {MarginCallType.VARIATION_MARGIN_POST: 1, MarginCallType.VARIATION_MARGIN_COLLECT: -1}
+        amounts = [signs[call.call_type] * call.amount.amount for call in calls]
+        ax = _axes(
+            ax,
+            title="Variation margin · post (+) / collect (-)",
+            xlabel="Settlement date",
+            ylabel=f"Outflow ({calls[0].amount.currency})",
+        )
+        ax.bar(range(len(amounts)), amounts, color=[_MUTED if v > 0 else _COBALT for v in amounts])
+        step = max(1, (len(amounts) + 7) // 8)
+        ax.set_xticks(
+            range(0, len(amounts), step),
+            [str(call.settlement_date) for call in calls[::step]],
+            rotation=30,
+            ha="right",
+        )
+        ax.axhline(0, color=_MUTED, linewidth=0.8)
+        return ax
 
 
 class ImResultPlots(_ObjectPlots):

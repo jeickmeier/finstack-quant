@@ -1,6 +1,6 @@
 //! Regression, instrument, policy adoption and cutoff study adapters.
 
-use super::input::{bool_vector, estimate, matrix, py_to_serde, vector};
+use super::input::{bool_vector, matrix, py_to_serde, vector};
 use crate::bindings::dataframe_utils::real;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
@@ -33,14 +33,14 @@ pub(super) fn linear<'py>(
     x: &Bound<'py, PyAny>,
     y: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyLinearFit> {
     let spec: econ::LinearSpec = py_to_serde(py, spec, "LinearSpec")?;
     let y = vector(y, "y")?;
     let x = design(x, "x", y.len(), spec.names.len())?;
     let fit = py
         .detach(|| econ::linear(&x, &y, &spec))
         .map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyLinearFit { inner: fit })
 }
 
 #[doc = pydoc!("finstack_quant.econ._estimators", "logit")]
@@ -109,14 +109,13 @@ fn prediction_design(x: &Bound<'_, PyAny>, columns: usize) -> PyResult<Vec<f64>>
 #[pyfunction]
 pub(super) fn predict<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyDict>,
+    fit: &super::results::PyLinearFit,
     x: &Bound<'py, PyAny>,
     names: Vec<String>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let fit: econ::LinearFit = py_to_serde(py, fit, "LinearFit")?;
     let x = prediction_design(x, names.len())?;
     let prediction = py
-        .detach(|| econ::predict(&fit, &x, &names))
+        .detach(|| econ::predict(&fit.inner, &x, &names))
         .map_err(core_to_py)?;
     serde_to_py(py, &prediction)
 }
@@ -165,15 +164,6 @@ pub(super) fn predict_robust<'py>(
         .map_err(core_to_py)
 }
 
-#[doc = pydoc!("finstack_quant.econ._estimators", "coefficient_table")]
-#[pyfunction]
-pub(super) fn coefficient_table(
-    py: Python<'_>,
-    fit: &Bound<'_, PyDict>,
-) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    super::input::table(py, fit, "LinearFit", econ::coefficient_table)
-}
-
 #[doc = pydoc!("finstack_quant.econ._estimators", "fixed_effects")]
 #[pyfunction]
 pub(super) fn fixed_effects<'py>(
@@ -181,23 +171,26 @@ pub(super) fn fixed_effects<'py>(
     x: &Bound<'py, PyAny>,
     y: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyFeFit> {
     let spec: econ::FeSpec = py_to_serde(py, spec, "FeSpec")?;
     let y = vector(y, "y")?;
     let x = design(x, "x", y.len(), spec.names.len())?;
     let fit = py
         .detach(|| econ::fixed_effects(&x, &y, &spec))
         .map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyFeFit { inner: fit })
 }
 
 #[doc = pydoc!("finstack_quant.econ._estimators", "panel_dependence")]
 #[pyfunction]
 pub(super) fn panel_dependence<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyDict>,
+    fit: &super::results::PyFeFit,
 ) -> PyResult<Bound<'py, PyAny>> {
-    estimate(py, fit, "FeFit", econ::panel_dependence)
+    let result = py
+        .detach(|| econ::panel_dependence(&fit.inner))
+        .map_err(core_to_py)?;
+    serde_to_py(py, &result)
 }
 
 #[doc = pydoc!("finstack_quant.econ._estimators", "gmm")]
@@ -254,7 +247,7 @@ pub(super) fn iv<'py>(
     treatment: &Bound<'py, PyAny>,
     instruments: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyIvFit> {
     let data = iv_inputs(controls, y, treatment, instruments, spec)?;
     let fit = py
         .detach(|| {
@@ -267,7 +260,7 @@ pub(super) fn iv<'py>(
             )
         })
         .map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyIvFit { inner: fit })
 }
 
 #[doc = pydoc!("finstack_quant.econ._estimators", "anderson_rubin")]
@@ -304,14 +297,14 @@ pub(super) fn did<'py>(
     y: &Bound<'py, PyAny>,
     treated: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyDidFit> {
     let spec: econ::DidSpec = py_to_serde(py, spec, "DidSpec")?;
     let y = vector(y, "y")?;
     let treated = bool_vector(treated, "treated")?;
     let fit = py
         .detach(|| econ::did(&y, &treated, &spec))
         .map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    Ok(super::results::PyDidFit { inner: fit })
 }
 
 #[doc = pydoc!("finstack_quant.econ._estimators", "rd")]

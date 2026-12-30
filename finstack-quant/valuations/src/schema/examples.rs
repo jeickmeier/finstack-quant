@@ -268,6 +268,16 @@ pub(super) fn bond_breakeven_ladder() -> Result<Vec<Value>> {
     }))
 }
 
+/// A hundred shares at USD 200, repriced across relative spot shocks.
+pub(super) fn risk_ladder() -> Result<Vec<Value>> {
+    example_from_json::<crate::pricer::RiskLadder>(json!({
+        "instrument_id": "EQUITY", "as_of": "2025-01-02", "currency": "USD",
+        "shock_unit": "percent", "step": 0.1, "shock": [-5., 0., 5.],
+        "spot": [190., 200., 210.], "pv": [19000., 20000., 21000.],
+        "pnl": [-1000., 0., 1000.], "delta": [100., 100., 100.], "gamma": [0., 0., 0.]
+    }))
+}
+
 /// The workout ladder of the example callable bond at 108 clean on a flat curve.
 pub(super) fn bond_workout_ladder() -> Result<Vec<Value>> {
     use crate::instruments::fixed_income::bond::Bond;

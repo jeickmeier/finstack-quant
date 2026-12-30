@@ -5,6 +5,7 @@ Examples:
 >>> from datetime import date
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
+>>> from finstack_quant import reporting
 >>> from finstack_quant.reporting import plots
 >>> from finstack_quant.valuations.instruments import CreditDefaultSwap, price_instrument
 >>> today = date(2025, 1, 15)
@@ -14,13 +15,14 @@ Examples:
 >>> result = price_instrument(cds, market, today, metrics=["premium_leg_pv", "protection_leg_pv", "par_spread"])
 >>> left, right = Figure().subplots(1, 2)
 >>> _ = plots.cds_legs([result], ax=left)
->>> _ = plots.cds_spread_curve([(cds, result)], ax=right)
+>>> _ = reporting.CdsSpreadCurve([(cds, result)]).plot(ax=right)
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ._accessor import _ObjectPlots
 from ._style import _INK, _MUTED, _amount, _axes, _date_ticks, _font, _legend, _money_axis, _percent, _scale
 
 if TYPE_CHECKING:
@@ -28,6 +30,7 @@ if TYPE_CHECKING:
 
     from matplotlib.axes import Axes
 
+    from finstack_quant.reporting import CdsOptionSmile, CdsSpreadCurve, TrancheLosses
     from finstack_quant.valuations import ValuationResult
     from finstack_quant.valuations.instruments import CdsIndex, CdsOption, CdsTranche, CreditDefaultSwap
 
@@ -110,97 +113,87 @@ def cds_legs(results: Sequence[ValuationResult], *, ax: Axes | None = None) -> A
     return ax
 
 
-def cds_spread_curve(
-    pairs: Sequence[tuple[CreditDefaultSwap | CdsIndex, ValuationResult]],
-    *,
-    label: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
+class CdsSpreadCurvePlots(_ObjectPlots):
     """Plot the term structure of single-name or index CDS par spreads.
-
-    Parameters
-    ----------
-    pairs : sequence of (CreditDefaultSwap or CdsIndex, ValuationResult)
-        Contracts for one credit curve paired with valuations by instrument ID.
-        Use one contract per premium-leg end date. Request par_spread in basis points.
-    label : str or None
-        Series legend for overlays. Defaults to the credit curve ID.
-    ax : Axes or None
-        Destination axes. Omit to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        Par spreads in native basis points, ordered by contractual maturity.
-
-    Raises:
-    ------
-    ValueError
-        If pairs are empty, IDs mismatch, dates of valuation, currencies or
-        credit curves differ, or maturities repeat.
-    KeyError
-        If par_spread is missing.
-    ImportError
-        If Matplotlib is unavailable.
 
     Examples:
     --------
     >>> from datetime import date
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant import reporting
     >>> from finstack_quant.valuations.instruments import CreditDefaultSwap, price_instrument
     >>> today = date(2025, 1, 15)
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", today, 0.04, "act_365f"))
     >>> _ = market.insert(HazardCurve.flat("CORP-HAZARD", today, 0.02, 0.4, "act_365f"))
     >>> cds = CreditDefaultSwap.example()
     >>> result = price_instrument(cds, market, today, metrics=["par_spread"])
-    >>> ax = plots.cds_spread_curve([(cds, result)], ax=Figure().subplots())
+    >>> ax = reporting.CdsSpreadCurve([(cds, result)]).plot(ax=Figure().subplots())
     >>> float(ax.lines[0].get_ydata()[0]) == result["par_spread"]
     True
     """
-    _check_pairs(pairs)
-    curves = {trade.protection_leg.credit_curve_id for trade, _ in pairs}
-    if len(curves) != 1:
-        raise ValueError("Select CDS trades referencing a single credit curve.")
-    points = sorted((trade.premium_leg.end, result["par_spread"]) for trade, result in pairs)
-    dates, spreads = zip(*points, strict=True)
-    if len(set(dates)) != len(dates):
-        raise ValueError("Provide one par spread per maturity.")
-    ax = _axes(ax, title=f"CDS par spreads · {pairs[0][1].as_of}", xlabel="Maturity", ylabel="Par spread (bp)")
-    ax.plot(dates, spreads, marker="o", label=label or curves.pop())
-    _date_ticks(ax)
-    _legend(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: CdsSpreadCurve
+
+    def __call__(self, *, label: str | None = None, ax: Axes | None = None) -> Axes:
+        """Plot the term structure of single-name or index CDS par spreads.
+
+        Parameters
+        ----------
+        label : str or None
+            Series legend for overlays. Defaults to the credit curve ID.
+        ax : Axes or None
+            Destination axes. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Par spreads in native basis points, ordered by contractual maturity.
+
+        Raises:
+        ------
+        ValueError
+            If pairs are empty, IDs mismatch, dates of valuation, currencies or
+            credit curves differ, or maturities repeat.
+        KeyError
+            If par_spread is missing.
+        ImportError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from datetime import date
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
+        >>> from finstack_quant import reporting
+        >>> from finstack_quant.valuations.instruments import CreditDefaultSwap, price_instrument
+        >>> today = date(2025, 1, 15)
+        >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", today, 0.04, "act_365f"))
+        >>> _ = market.insert(HazardCurve.flat("CORP-HAZARD", today, 0.02, 0.4, "act_365f"))
+        >>> cds = CreditDefaultSwap.example()
+        >>> result = price_instrument(cds, market, today, metrics=["par_spread"])
+        >>> ax = reporting.CdsSpreadCurve([(cds, result)]).plot(ax=Figure().subplots())
+        >>> float(ax.lines[0].get_ydata()[0]) == result["par_spread"]
+        True
+        """
+        pairs = self._obj.pairs
+        curves = {trade.protection_leg.credit_curve_id for trade, _ in pairs}
+        if len(curves) != 1:
+            raise ValueError("Select CDS trades referencing a single credit curve.")
+        points = sorted((trade.premium_leg.end, result["par_spread"]) for trade, result in pairs)
+        dates, spreads = zip(*points, strict=True)
+        if len(set(dates)) != len(dates):
+            raise ValueError("Provide one par spread per maturity.")
+        ax = _axes(ax, title=f"CDS par spreads · {pairs[0][1].as_of}", xlabel="Maturity", ylabel="Par spread (bp)")
+        ax.plot(dates, spreads, marker="o", label=label or curves.pop())
+        _date_ticks(ax)
+        _legend(ax)
+        return ax
 
 
-def tranche_losses(pairs: Sequence[tuple[CdsTranche, ValuationResult]], *, ax: Axes | None = None) -> Axes:
+class TrancheLossesPlots(_ObjectPlots):
     """Compare expected loss through maturity across CDS index tranches.
-
-    Parameters
-    ----------
-    pairs : sequence of (CdsTranche, ValuationResult)
-        One index series, version and maturity, paired by instrument ID.
-        Request expected_loss for each trade. The native amount excludes prior
-        losses and reflects each trade's notional. Use equal notionals to compare
-        the effect of subordination alone.
-    ax : Axes or None
-        Destination axes. Omit to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        Currency loss bars sorted by attachment and detachment in percentage points.
-
-    Raises:
-    ------
-    ValueError
-        If pairs are empty, IDs mismatch, valuation dates, currencies, index
-        series, versions or maturities differ, or tranche bands repeat.
-    KeyError
-        If expected_loss is missing.
-    ImportError
-        If Matplotlib is unavailable.
 
     Examples:
     --------
@@ -208,7 +201,7 @@ def tranche_losses(pairs: Sequence[tuple[CdsTranche, ValuationResult]], *, ax: A
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData
     >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant import reporting
     >>> from finstack_quant.valuations.instruments import CdsTranche, price_instrument
     >>> trade = CdsTranche.example()
     >>> today = date(2025, 1, 15)
@@ -218,77 +211,92 @@ def tranche_losses(pairs: Sequence[tuple[CdsTranche, ValuationResult]], *, ax: A
     >>> data = CreditIndexData(125, 0.4, hazard, corr)
     >>> _ = market.insert(hazard).insert(corr).insert_credit_index(trade.credit_index_id, data)
     >>> result = price_instrument(trade, market, today, metrics=["expected_loss"])
-    >>> ax = plots.tranche_losses([(trade, result)], ax=Figure().subplots())
+    >>> ax = reporting.TrancheLosses([(trade, result)]).plot(ax=Figure().subplots())
     >>> float(ax.patches[0].get_height()) == result["expected_loss"]
     True
     """
-    _check_pairs(pairs)
-    if len({(t.index_name, t.series, t.index_version, t.maturity) for t, _ in pairs}) > 1:
-        raise ValueError("Select one index series, version and maturity.")
-    points = sorted((t.attach_pct, t.detach_pct, r["expected_loss"]) for t, r in pairs)
-    if len({(a, d) for a, d, _ in points}) != len(points):
-        raise ValueError("Provide one loss per tranche band.")
-    trade, result = pairs[0]
-    factor, suffix = _scale(loss for _, _, loss in points)
-    ax = _axes(
-        ax,
-        title=f"{trade.index_name} S{trade.series} · expected loss to {trade.maturity}",
-        xlabel="Attachment and detachment",
-        ylabel=f"Expected loss ({result.currency}{suffix})",
-    )
-    factor = _money_axis(ax, factor)
-    labels = [f"{a:g}-{d:g}%" for a, d, _ in points]
-    bars = ax.bar(labels, [loss for _, _, loss in points])
-    if len(labels) > 5:
-        ax.tick_params(axis="x", labelrotation=30)
-    else:
-        labels = [_amount(loss, factor=factor) for _, _, loss in points]
-        ax.bar_label(bars, labels=labels, padding=3, fontsize=8, color=_INK, fontfamily=_font(mono=True))
-        ax.margins(y=0.12)
-    return ax
+
+    __slots__ = ()
+    _obj: TrancheLosses
+
+    def __call__(self, *, ax: Axes | None = None) -> Axes:
+        """Compare expected loss through maturity across CDS index tranches.
+
+        Parameters
+        ----------
+        ax : Axes or None
+            Destination axes. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Currency loss bars sorted by attachment and detachment in percentage points.
+
+        Raises:
+        ------
+        ValueError
+            If pairs are empty, IDs mismatch, valuation dates, currencies, index
+            series, versions or maturities differ, or tranche bands repeat.
+        KeyError
+            If expected_loss is missing.
+        ImportError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from datetime import date
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData
+        >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
+        >>> from finstack_quant import reporting
+        >>> from finstack_quant.valuations.instruments import CdsTranche, price_instrument
+        >>> trade = CdsTranche.example()
+        >>> today = date(2025, 1, 15)
+        >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", today, 0.04, "act_365f"))
+        >>> hazard = HazardCurve.flat(trade.credit_index_id, today, 0.02, 0.4, "act_365f")
+        >>> corr = BaseCorrelationCurve("BC", [(3.0, 0.20), (7.0, 0.25), (100.0, 0.50)])
+        >>> data = CreditIndexData(125, 0.4, hazard, corr)
+        >>> _ = market.insert(hazard).insert(corr).insert_credit_index(trade.credit_index_id, data)
+        >>> result = price_instrument(trade, market, today, metrics=["expected_loss"])
+        >>> ax = reporting.TrancheLosses([(trade, result)]).plot(ax=Figure().subplots())
+        >>> float(ax.patches[0].get_height()) == result["expected_loss"]
+        True
+        """
+        pairs = self._obj.pairs
+        if len({(t.index_name, t.series, t.index_version, t.maturity) for t, _ in pairs}) > 1:
+            raise ValueError("Select one index series, version and maturity.")
+        points = sorted((t.attach_pct, t.detach_pct, r["expected_loss"]) for t, r in pairs)
+        if len({(a, d) for a, d, _ in points}) != len(points):
+            raise ValueError("Provide one loss per tranche band.")
+        trade, result = pairs[0]
+        factor, suffix = _scale(loss for _, _, loss in points)
+        ax = _axes(
+            ax,
+            title=f"{trade.index_name} S{trade.series} · expected loss to {trade.maturity}",
+            xlabel="Attachment and detachment",
+            ylabel=f"Expected loss ({result.currency}{suffix})",
+        )
+        factor = _money_axis(ax, factor)
+        labels = [f"{a:g}-{d:g}%" for a, d, _ in points]
+        bars = ax.bar(labels, [loss for _, _, loss in points])
+        if len(labels) > 5:
+            ax.tick_params(axis="x", labelrotation=30)
+        else:
+            labels = [_amount(loss, factor=factor) for _, _, loss in points]
+            ax.bar_label(bars, labels=labels, padding=3, fontsize=8, color=_INK, fontfamily=_font(mono=True))
+            ax.margins(y=0.12)
+        return ax
 
 
-def cds_option_smile(
-    pairs: Sequence[tuple[CdsOption, ValuationResult]],
-    *,
-    label: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
+class CdsOptionSmilePlots(_ObjectPlots):
     """Plot CDS option implied volatility against spread or clean-price strike.
-
-    Parameters
-    ----------
-    pairs : sequence of (CdsOption, ValuationResult)
-        One option expiry, underlying credit curve and maturity, paired by ID.
-        Request implied_vol with a quoted premium for each strike. Use either
-        decimal spread strikes or index clean-price strikes in points throughout.
-    label : str or None
-        Legend text. Defaults to the credit curve ID and underlying maturity.
-    ax : Axes or None
-        Destination axes. Omit to create a new figure. Overlay only like strike units.
-
-    Returns:
-    -------
-    Axes
-        Lognormal volatility in decimals with percentage labels. Spread strikes
-        stay in decimals with basis-point labels. Clean prices stay in points.
-
-    Raises:
-    ------
-    ValueError
-        If pairs are empty, IDs mismatch, valuation dates, currencies, expiries,
-        underlying curves, maturities or strike conventions differ, or strikes repeat.
-    KeyError
-        If implied_vol is missing.
-    ImportError
-        If Matplotlib is unavailable.
 
     Examples:
     --------
     >>> from datetime import date
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext, VolSurface
-    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant import reporting
     >>> from finstack_quant.valuations.instruments import CdsOption, price_instrument
     >>> today = date(2025, 1, 15)
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", today, 0.04, "act_365f"))
@@ -299,30 +307,82 @@ def cds_option_smile(
     >>> result = price_instrument(
     ...     trade, market, today, metrics=["implied_vol"], extras={"instrument_pricing_overrides": quote}
     ... )
-    >>> ax = plots.cds_option_smile([(trade, result)], ax=Figure().subplots())
+    >>> ax = reporting.CdsOptionSmile([(trade, result)]).plot(ax=Figure().subplots())
     >>> float(ax.lines[0].get_ydata()[0]) == result["implied_vol"]
     True
     """
-    _check_pairs(pairs)
-    if len({(t.expiry, t.credit_curve_id, t.underlying_maturity, t.underlying_is_index) for t, _ in pairs}) > 1:
-        raise ValueError("Select one option expiry and underlying.")
-    trade = pairs[0][0]
-    kind = next(iter(trade.strike))
-    if any(kind not in t.strike for t, _ in pairs):
-        raise ValueError("Use a single strike convention.")
-    points = sorted((float(t.strike[kind]), r["implied_vol"]) for t, r in pairs)
-    strikes, vols = zip(*points, strict=True)
-    if len(set(strikes)) != len(strikes):
-        raise ValueError("Provide one implied volatility per strike.")
-    ax = _axes(
-        ax,
-        title=f"CDS option smile · expiry {trade.expiry}",
-        xlabel="Spread strike (bp)" if kind == "spread" else "Clean price strike (points)",
-        ylabel="Implied volatility",
-    )
-    ax.plot(strikes, vols, marker="o", label=label or f"{trade.credit_curve_id} · {trade.underlying_maturity}")
-    if kind == "spread":
-        ax.xaxis.set_major_formatter(lambda value, _: f"{value * 10_000:g}")
-    _percent(ax)
-    _legend(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: CdsOptionSmile
+
+    def __call__(self, *, label: str | None = None, ax: Axes | None = None) -> Axes:
+        """Plot CDS option implied volatility against spread or clean-price strike.
+
+        Parameters
+        ----------
+        label : str or None
+            Legend text. Defaults to the credit curve ID and underlying maturity.
+        ax : Axes or None
+            Destination axes. Omit to create a new figure. Overlay only like strike units.
+
+        Returns:
+        -------
+        Axes
+            Lognormal volatility in decimals with percentage labels. Spread strikes
+            stay in decimals with basis-point labels. Clean prices stay in points.
+
+        Raises:
+        ------
+        ValueError
+            If pairs are empty, IDs mismatch, valuation dates, currencies, expiries,
+            underlying curves, maturities or strike conventions differ, or strikes repeat.
+        KeyError
+            If implied_vol is missing.
+        ImportError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from datetime import date
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext, VolSurface
+        >>> from finstack_quant import reporting
+        >>> from finstack_quant.valuations.instruments import CdsOption, price_instrument
+        >>> today = date(2025, 1, 15)
+        >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", today, 0.04, "act_365f"))
+        >>> _ = market.insert(HazardCurve.flat("CORP-HAZARD", today, 0.02, 0.4, "act_365f"))
+        >>> _ = market.insert(
+        ...     VolSurface.flat("CDSOPT-VOL", 0.40, secondary_axis="strike", quote_type="black_lognormal")
+        ... )
+        >>> trade = CdsOption.example()
+        >>> quote = {"market_quotes": {"quoted_premium": price_instrument(trade, market, today).price}}
+        >>> result = price_instrument(
+        ...     trade, market, today, metrics=["implied_vol"], extras={"instrument_pricing_overrides": quote}
+        ... )
+        >>> ax = reporting.CdsOptionSmile([(trade, result)]).plot(ax=Figure().subplots())
+        >>> float(ax.lines[0].get_ydata()[0]) == result["implied_vol"]
+        True
+        """
+        pairs = self._obj.pairs
+        if len({(t.expiry, t.credit_curve_id, t.underlying_maturity, t.underlying_is_index) for t, _ in pairs}) > 1:
+            raise ValueError("Select one option expiry and underlying.")
+        trade = pairs[0][0]
+        kind = next(iter(trade.strike))
+        if any(kind not in t.strike for t, _ in pairs):
+            raise ValueError("Use a single strike convention.")
+        points = sorted((float(t.strike[kind]), r["implied_vol"]) for t, r in pairs)
+        strikes, vols = zip(*points, strict=True)
+        if len(set(strikes)) != len(strikes):
+            raise ValueError("Provide one implied volatility per strike.")
+        ax = _axes(
+            ax,
+            title=f"CDS option smile · expiry {trade.expiry}",
+            xlabel="Spread strike (bp)" if kind == "spread" else "Clean price strike (points)",
+            ylabel="Implied volatility",
+        )
+        ax.plot(strikes, vols, marker="o", label=label or f"{trade.credit_curve_id} · {trade.underlying_maturity}")
+        if kind == "spread":
+            ax.xaxis.set_major_formatter(lambda value, _: f"{value * 10_000:g}")
+        _percent(ax)
+        _legend(ax)
+        return ax

@@ -9,9 +9,9 @@ rows are `planned`, and that column is the frozen scope, not progress. No
 parity evidence has been added under `econ/tests/golden/` since the closeout.
 Recent Econ commits are numerical fixes outside this plan (`cd39be32f4`,
 `21979ab035`). For the Python exhibits in 13.7, plots belong on result
-classes as `.plot` methods. Whether Econ returns classes rather than
-dictionaries is decision D1 of the
-[Pythonic results spec](2026-12-27-pythonic-refactors.md).
+classes as `.plot` methods. The
+[Pythonic results refactor](../complete/2026-12-27-pythonic-refactors.md)
+implemented typed results for those charts under decision D1.
 
 [First release, stages 0–7](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md) ·
 [Statistical and numerical audit](../complete/ECON-2026-12-13-NUMERICAL-AUDIT.md) ·

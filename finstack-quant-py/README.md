@@ -150,7 +150,8 @@ Each chart returns a Matplotlib Axes. Omit `ax` to get a new figure, or
 pass a panel to build your own layout. Keep working with the returned axes
 to add reference lines, annotations or another series.
 
-Several objects, a plain dictionary or a table use a function in `plots`. The
+Compare independent results with `reporting.plots`. For repricing, use
+`reporting.PriceProfile.sweep(levels, reprice)` and draw the resulting profile. The
 [chart index](finstack_quant/reporting/README.md#chart-index) lists every chart of
 both kinds with an example notebook.
 
@@ -158,7 +159,6 @@ both kinds with an example notebook.
 import matplotlib.pyplot as plt
 
 from finstack_quant import econ
-from finstack_quant.reporting import plots
 
 fit = econ.linear(
     [[-2], [-1], [0], [1], [2]],
@@ -166,8 +166,8 @@ fit = econ.linear(
     {"names": ["market"], "intercept": True, "covariance": "hc1", "level": 0.95},
 )
 fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
-plots.coefficients(fit, ax=left)
-plots.influence(fit, ax=right)
+fit.plot(ax=left)
+fit.plot.influence(ax=right)
 plt.show()
 ```
 

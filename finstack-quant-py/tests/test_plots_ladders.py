@@ -8,18 +8,17 @@ import pytest
 
 from finstack_quant.core.dates import DayCount, VolatilityClock
 from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
-from finstack_quant.core.table import ArrowTable
 from finstack_quant.reporting import plots
 from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario
 from finstack_quant.valuations import ValuationResult
-from finstack_quant.valuations.instruments import Bond, EquityOption, price_instrument, risk_ladder
+from finstack_quant.valuations.instruments import Bond, EquityOption, RiskLadder, price_instrument, risk_ladder
 
 _DAY = date(2024, 2, 1)
 _SHOCKS = [-25.0, -5.0, 0.0, 5.0, 10.0, 25.0]
 
 
 @pytest.fixture(scope="module")
-def option_ladder() -> ArrowTable:
+def option_ladder() -> RiskLadder:
     option = EquityOption.example()
     market = MarketContext().insert(DiscountCurve.flat(option.discount_curve_id, _DAY, 0.04, "act_365f"))
     market.insert(
@@ -45,12 +44,11 @@ def option_ladder() -> ArrowTable:
     return risk_ladder(reprice, spot=4500.0, shocks=_SHOCKS)
 
 
-def test_equity_ladder_against_black_scholes(option_ladder: ArrowTable) -> None:
+def test_equity_ladder_against_black_scholes(option_ladder: RiskLadder) -> None:
     # Independent Black-Scholes worksheet. 141 ACT/365 days, 100 calls, 1.5% dividend yield.
     # Neighbours are USD 4.50 apart from each mark. Allow cancellation in second differences.
-    rows = option_ladder.to_dict()
     np.testing.assert_allclose(
-        rows["pv"],
+        option_ladder.pv,
         [
             210.6255434332418,
             13670.653222239274,
@@ -63,13 +61,13 @@ def test_equity_ladder_against_black_scholes(option_ladder: ArrowTable) -> None:
         atol=1e-8,
     )
     np.testing.assert_allclose(
-        rows["pnl"],
+        option_ladder.pnl,
         [-24072.043705767974, -10612.016026961941, 0.0, 14124.212082946906, 31197.680302138404, 92600.11814297145],
         rtol=0,
         atol=1e-8,
     )
     np.testing.assert_allclose(
-        rows["delta"],
+        option_ladder.delta,
         [
             1.4751220616095868,
             39.02395142609849,
@@ -82,7 +80,7 @@ def test_equity_ladder_against_black_scholes(option_ladder: ArrowTable) -> None:
         atol=1e-9,
     )
     np.testing.assert_allclose(
-        rows["gamma"],
+        option_ladder.gamma,
         [
             0.008890188565393696,
             0.0719122084257923,
@@ -97,7 +95,7 @@ def test_equity_ladder_against_black_scholes(option_ladder: ArrowTable) -> None:
 
 
 @pytest.fixture(scope="module")
-def bond_ladder() -> ArrowTable:
+def bond_ladder() -> RiskLadder:
     bond = Bond.example()
     market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, _DAY, 0.04, "act_365f"))
 
@@ -111,18 +109,17 @@ def bond_ladder() -> ArrowTable:
 
 @pytest.mark.parametrize("field", ["gamma", "delta", "pnl"])
 def test_ladder_preserves_irregular_shocks_signs_and_units(
-    field: str, option_ladder: ArrowTable, bond_ladder: ArrowTable
+    field: str, option_ladder: RiskLadder, bond_ladder: RiskLadder
 ) -> None:
-    plot = getattr(plots, f"{field}_ladder")
-    for table, xlabel, unit in [(option_ladder, "Spot shock (%)", "spot unit"), (bond_ladder, "Shock (bp)", "bp")]:
-        values = table.to_dict()
+    for ladder, xlabel, unit in [(option_ladder, "Spot shock (%)", "spot unit"), (bond_ladder, "Shock (bp)", "bp")]:
+        plot = ladder.plot if field == "pnl" else getattr(ladder.plot, field)
         figure = Figure()
         ax = figure.subplots()
-        assert plot(table, ax=ax) is ax
+        assert plot(ax=ax) is ax
         assert figure.axes == [ax]
         np.testing.assert_array_equal(ax.lines[0].get_xdata(), _SHOCKS)
-        np.testing.assert_array_equal(ax.lines[0].get_ydata(), values[field])
-        assert ax.lines[0].get_label() == values["instrument_id"][0]
+        np.testing.assert_array_equal(ax.lines[0].get_ydata(), getattr(ladder, field))
+        assert ax.lines[0].get_label() == ladder.instrument_id
         assert ax.get_xlabel() == xlabel
         ylabel = {"delta": f"Delta (USD / {unit})", "gamma": f"Gamma (USD / {unit}²)", "pnl": "P&L (USD)"}
         assert ax.get_ylabel() == ylabel[field]
@@ -135,29 +132,27 @@ def test_ladder_preserves_irregular_shocks_signs_and_units(
             assert ax.lines[0].get_ydata()[2] == 0.0
 
 
-def test_bond_signed_delta_is_not_inverted_or_compressed_by_the_origin(bond_ladder: ArrowTable) -> None:
-    ax = plots.delta_ladder(bond_ladder, ax=Figure().subplots())
-    assert max(bond_ladder.to_dict()["delta"]) < 0.0
+def test_bond_signed_delta_is_not_inverted_or_compressed_by_the_origin(bond_ladder: RiskLadder) -> None:
+    ax = bond_ladder.plot.delta(ax=Figure().subplots())
+    assert max(bond_ladder.delta) < 0.0
     assert ax.get_ylim()[1] < 0.0
 
 
-def test_overlay_preserves_existing_labels_and_does_not_duplicate_zero_lines(option_ladder: ArrowTable) -> None:
+def test_overlay_preserves_existing_labels_and_does_not_duplicate_zero_lines(option_ladder: RiskLadder) -> None:
     ax = Figure().subplots()
     ax.set_title("Scenario comparison")
     ax.set_xlabel("Move from initial spot (%)")
-    plots.pnl_ladder(option_ladder, ax=ax, label="First run")
-    plots.pnl_ladder(option_ladder, ax=ax, label="Second run")
+    option_ladder.plot(ax=ax, label="First run")
+    option_ladder.plot(ax=ax, label="Second run")
     assert ax.get_title() == "Scenario comparison"
     assert ax.get_xlabel() == "Move from initial spot (%)"
     assert ax.get_legend_handles_labels()[1] == ["First run", "Second run"]
     assert len(ax.lines) == 4
 
 
-def test_unrelated_arrow_table_is_rejected_before_drawing() -> None:
-    bond = Bond.example()
-    market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, _DAY, 0.04, "act_365f"))
-    result = price_instrument(bond, market, _DAY)
-    ax = Figure().subplots()
-    with pytest.raises(ValueError, match="risk_ladder"):
-        plots.gamma_ladder(result.to_arrow(), ax=ax)
-    assert not ax.has_data()
+def test_ladder_charts_have_one_route(option_ladder: RiskLadder) -> None:
+    for name in ("pnl_ladder", "delta_ladder", "gamma_ladder"):
+        assert name not in plots.__all__
+        assert not hasattr(plots, name)
+    assert not hasattr(option_ladder.plot, "pnl")
+    assert not hasattr(option_ladder.to_arrow(), "plot")

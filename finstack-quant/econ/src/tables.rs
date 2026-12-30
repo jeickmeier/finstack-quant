@@ -5,12 +5,13 @@
 //! nested records. Absent estimates are nulls; units are those of the result.
 
 use crate::{
-    ArdlSimulation, BalanceFit, ConditionalVarFit, DccFit, DccLoss, DynamicFactorFit,
-    EncompassingFit, EquilibriumFit, EvaluateSignalsFit, EventEvaluation, EventMetrics,
-    EventStudyFit, FamaMacBethFit, ForecastEvaluation, ForecastExplanation, JointMetricTest,
+    ArdlSimulation, ArimaFit, BalanceFit, ConditionalVarFit, CorrelogramFit, DccFit, DccLoss,
+    DecompositionFit, DidFit, DynamicFactorFit, EncompassingFit, EquilibriumFit,
+    EvaluateSignalsFit, EventEvaluation, EventMetrics, EventStudyFit, FamaMacBethFit,
+    ForecastEvaluation, ForecastExplanation, ForecastSummary, GarchFit, JointMetricTest, KalmanFit,
     MixedEffectsFit, ModelConfidenceSetFit, NewsFit, NowcastFit, PcaFit, PenalizedFit,
-    PredictiveFit, QuantileFit, ReversionReport, ReviewMetrics, SignalDelay, SignalStudy, VarFit,
-    VarianceRatioTest, VecmFit,
+    PredictiveFit, QuantileFit, RegimeFit, ReversionReport, ReviewMetrics, RiskReplay, RollingFit,
+    SignalDelay, SignalStudy, SpreadStudy, VarFit, VarianceRatioTest, VecmFit,
 };
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
@@ -1067,6 +1068,233 @@ impl NowcastFit {
             ),
             nullable("std_error", std_error),
             nullable_text("reason", self.rows.iter().map(|r| r.reason.clone())),
+        ])
+    }
+}
+
+impl RollingFit {
+    /// Export coefficient estimates by window end period in original units.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent column lengths or invalid table dimensions.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let mut columns = vec![int(
+            "end_period",
+            self.end_periods.iter().copied().map(i64::from),
+        )];
+        columns.extend(wide_rows(
+            &self.names,
+            &self.coefficients,
+            "rolling coefficients",
+        )?);
+        table(columns)
+    }
+}
+
+impl CorrelogramFit {
+    /// Export pair counts, covariance and correlations by calendar lag including zero.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent column lengths or invalid table dimensions.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        table(vec![
+            int("lag", 0..self.acf.len() as i64),
+            int("pairs", self.pair_counts.iter().map(|&n| n as i64)),
+            float("acf", self.acf.iter().copied()),
+            float("pacf", self.pacf.iter().copied()),
+            float("autocovariance", self.autocovariance.iter().copied()),
+        ])
+    }
+}
+
+impl DidFit {
+    /// Export event-time contrasts with nullable uncertainty in outcome units.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent column lengths or invalid table dimensions.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        table(vec![
+            int(
+                "event_time",
+                self.events.iter().map(|e| i64::from(e.event_time)),
+            ),
+            float("estimate", self.events.iter().map(|e| e.effect.estimate)),
+            nullable("std_error", self.events.iter().map(|e| e.effect.std_error)),
+            nullable("lower", self.events.iter().map(|e| e.effect.lower)),
+            nullable("upper", self.events.iter().map(|e| e.effect.upper)),
+        ])
+    }
+}
+
+impl GarchFit {
+    /// Export in-sample conditional variances and standardized residuals by observation.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent column lengths or invalid table dimensions.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        if self.n_obs != self.variance.len() {
+            return Err(Error::Validation(
+                "Expected one variance per observation".into(),
+            ));
+        }
+        table(vec![
+            int("row", 0..self.variance.len() as i64),
+            float("variance", self.variance.iter().copied()),
+            float(
+                "standardized_residual",
+                self.standardized_residuals.iter().copied(),
+            ),
+        ])
+    }
+}
+
+impl RegimeFit {
+    /// Export two-state probabilities by zero-based modeled row.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent column lengths or invalid table dimensions.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let end = self
+            .first
+            .checked_add(self.filtered.len())
+            .and_then(|n| i64::try_from(n).ok())
+            .ok_or_else(|| Error::Validation("Regime row index overflow".into()))?;
+        let mut columns = vec![int("row", self.first as i64..end)];
+        for (name, rows) in [
+            ("predicted", &self.predicted),
+            ("filtered", &self.filtered),
+            ("smoothed", &self.smoothed),
+        ] {
+            for state in 0..2 {
+                columns.push(float(
+                    &format!("{name}_{state}"),
+                    rows.iter().map(|pair| pair[state]),
+                ));
+            }
+        }
+        table(columns)
+    }
+}
+
+impl KalmanFit {
+    /// Export predicted, filtered and smoothed means by zero-based period and state.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent column lengths or invalid table dimensions.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        if self.states == 0
+            || checked_product(self.periods, self.states, "state means")?
+                != self.filtered_mean.len()
+        {
+            return Err(Error::Validation("Invalid state mean dimensions".into()));
+        }
+        let count = self.filtered_mean.len();
+        table(vec![
+            int("period", (0..count).map(|i| (i / self.states) as i64)),
+            int("state", (0..count).map(|i| (i % self.states) as i64)),
+            float("filtered", self.filtered_mean.iter().copied()),
+            float("smoothed", self.smoothed_mean.iter().copied()),
+            float("predicted", self.predicted_mean.iter().copied()),
+        ])
+    }
+}
+
+impl ArimaFit {
+    /// Export forecasts and variances by one-based horizon.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent column lengths or invalid table dimensions.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        table(vec![
+            int("horizon", 1..=self.forecasts.len() as i64),
+            float("forecast", self.forecasts.iter().copied()),
+            float("variance", self.forecast_variance.iter().copied()),
+        ])
+    }
+}
+
+impl ForecastSummary {
+    /// Export accuracy by model in target units with fractional coverage.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent column lengths or invalid table dimensions.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        table(vec![
+            text("model", self.scores.keys().cloned()),
+            float("bias", self.scores.values().map(|s| s.bias)),
+            float("mae", self.scores.values().map(|s| s.mae)),
+            float("rmse", self.scores.values().map(|s| s.rmse)),
+            nullable("coverage", self.scores.values().map(|s| s.coverage)),
+        ])
+    }
+}
+
+impl DecompositionFit {
+    /// Export output levels and contributions by sector in output units.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent column lengths or invalid table dimensions.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        table(vec![
+            text("sector", self.sectors.iter().cloned()),
+            float("base_output", self.base_output.iter().copied()),
+            float("current_output", self.current_output.iter().copied()),
+            float("change", self.change.iter().copied()),
+            float("technology", self.technology.iter().copied()),
+            float("final_demand", self.final_demand.iter().copied()),
+            float("residual", self.residual.iter().copied()),
+        ])
+    }
+}
+
+impl SpreadStudy {
+    /// Export all spreads by period, with standardized deviations only for the holdout.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent column lengths or invalid table dimensions.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        table(vec![
+            int("period", self.spec.periods.iter().copied().map(i64::from)),
+            float(
+                "spread",
+                self.training_spread
+                    .iter()
+                    .chain(&self.holdout_spread)
+                    .copied(),
+            ),
+            nullable(
+                "z_score",
+                std::iter::repeat_n(None, self.training_spread.len())
+                    .chain(self.holdout_z_scores.iter().copied().map(Some)),
+            ),
+        ])
+    }
+}
+
+impl RiskReplay {
+    /// Export realizations and tail-risk forecasts by period including failed attempts.
+    ///
+    /// # Errors
+    ///
+    /// Rejects inconsistent column lengths or invalid table dimensions.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        table(vec![
+            int("period", self.forecasts.iter().map(|r| i64::from(r.period))),
+            float("actual", self.forecasts.iter().map(|r| r.actual)),
+            nullable("var", self.forecasts.iter().map(|r| r.var)),
+            nullable("es", self.forecasts.iter().map(|r| r.es)),
+            nullable_bool("breached", self.forecasts.iter().map(|r| r.breached)),
+            nullable_text("failure", self.forecasts.iter().map(|r| r.failure.clone())),
         ])
     }
 }

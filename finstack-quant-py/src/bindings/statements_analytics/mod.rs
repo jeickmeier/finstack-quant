@@ -78,7 +78,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "CreditScoringModel",
             "score_statement",
             "score_statement_series",
-            "score_series_table",
+            "ScoreSeries",
             "CreditAssessment",
             "CreditAssessmentPoint",
             "CreditPolicy",

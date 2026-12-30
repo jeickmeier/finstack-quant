@@ -810,6 +810,17 @@ test('statement credit scores use annual monetary sources and a string period', 
     const score = sa.scoreStatement(results, '2025', model);
     // Zmijewski worksheet with ROA 7.5%, leverage 50%, current ratio 1.6.
     assert.ok(Math.abs(score.score - -1.828575) < 1e-12);
+    const series = sa.scoreStatementSeries(results, [['2025', model]]);
+    assert.deepEqual(series.periods, ['2025']);
+    assert.deepEqual(series.scores, [score]);
+    assert.deepEqual(sa.scoreSeries(['2025'], [score]), series);
+    const table = sa.scoreSeriesTable(series);
+    const columns = Object.fromEntries(table.columns.map(({ name, data }) => [name, data.values]));
+    assert.deepEqual(columns.period, ['2025']);
+    assert.deepEqual(columns.score, [score.score]);
+    assert.deepEqual(columns.implied_pd, [score.implied_pd]);
+    assert.throws(() => sa.scoreSeries(['2025', '2025'], [score, score]), /twice/);
+    assert.throws(() => sa.scoreSeriesTable({ ...series, periods: [] }), /distinct fiscal period/);
     assert.throws(() => sa.scoreStatement(results, 2025, model), /period/);
     assert.throws(
       () => sa.scoreStatement(results, '2025Q4', model),

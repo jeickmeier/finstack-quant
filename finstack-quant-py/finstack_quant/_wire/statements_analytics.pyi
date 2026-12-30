@@ -92,6 +92,7 @@ from finstack_quant.statements_analytics import RentStepSpec as _host_RentStepSp
 from finstack_quant.statements_analytics import ScenarioDiff as _host_ScenarioDiff
 from finstack_quant.statements_analytics import ScenarioResults as _host_ScenarioResults
 from finstack_quant.statements_analytics import ScenarioSet as _host_ScenarioSet
+from finstack_quant.statements_analytics import ScoreSeries as _host_ScoreSeries
 from finstack_quant.statements_analytics import ScorecardConfig as _host_ScorecardConfig
 from finstack_quant.statements_analytics import ScorecardMetric as _host_ScorecardMetric
 from finstack_quant.statements_analytics import ScorecardReport as _host_ScorecardReport
@@ -207,6 +208,8 @@ from finstack_quant._wire._common import (
     RoundingMode as RoundingMode,
     RunProvenance as RunProvenance,
     SamplingEndpointFlag as SamplingEndpointFlag,
+    ScoringResult as ScoringResult,
+    ScoringZone as ScoringZone,
     SeasonalMode as SeasonalMode,
     SeasonalParams as SeasonalParams,
     SeedWire as SeedWire,
@@ -3075,6 +3078,20 @@ path and the univariate z-score path. The default,
 `HigherIsCheap`, matches the historical regression-path convention
 (positive residual = actual spread above fitted fair spread = cheap).
 """
+
+class ScoreSeriesDict(TypedDict):
+    """
+    Fiscal periods and their native credit scores in request order.
+    """
+
+    periods: list[PeriodId]
+    """
+    Distinct fiscal periods, one per score.
+    """
+    scores: list[ScoringResult]
+    """
+    Native scoring results in the same order as the fiscal periods.
+    """
 
 class ScorecardMetricDict(TypedDict):
     """
@@ -6985,6 +7002,8 @@ ScenarioDiff: TypeAlias = _host_ScenarioDiff | ScenarioDiffDict
 
 ScenarioSet: TypeAlias = _host_ScenarioSet | ScenarioSetDict
 
+ScoreSeries: TypeAlias = _host_ScoreSeries | ScoreSeriesDict
+
 ScorecardConfig: TypeAlias = _host_ScorecardConfig | ScorecardConfigDict
 
 ScorecardMetric: TypeAlias = _host_ScorecardMetric | ScorecardMetricDict
@@ -7286,11 +7305,14 @@ __all__ = [
     "ScenarioResults",
     "ScenarioSet",
     "ScoreDirection",
+    "ScoreSeries",
     "ScorecardConfig",
     "ScorecardMetric",
     "ScorecardReport",
     "ScorecardStatus",
     "ScoringDimension",
+    "ScoringResult",
+    "ScoringZone",
     "SeasonalMode",
     "SeasonalParams",
     "SeedWire",

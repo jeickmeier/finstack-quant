@@ -12,6 +12,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import PercentFormatter
 import pytest
 
+from finstack_quant import reporting
 from finstack_quant.attribution import PnlAttribution
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
@@ -268,12 +269,12 @@ def test_yield_curve_smooth_forwards_read_the_engine_rate_table() -> None:
 def test_execution_cost_orders_horizons_and_plots_engine_amounts() -> None:
     model = AlmgrenChrissModel(1e-7, 1e-4, 0.5)
     estimates = {days: model.estimate_cost(TradeParams(10_000.0, days, 0.02, 100.0)) for days in (5.0, 1.0)}
-    ax = plots.execution_cost(estimates, currency="USD", ax=Figure().subplots())
+    ax = reporting.ExecutionCost(estimates).plot(currency="USD", ax=Figure().subplots())
     assert list(ax.lines[0].get_xdata()) == [1.0, 5.0]
     assert list(ax.lines[0].get_ydata()) == [estimates[1.0].total_cost, estimates[5.0].total_cost]
     assert list(ax.lines[2].get_ydata()) == [estimates[1.0].execution_risk, estimates[5.0].execution_risk]
     with pytest.raises(ValueError, match="positive horizons"):
-        plots.execution_cost({0.0: estimates[1.0]}, ax=Figure().subplots())
+        reporting.ExecutionCost({0.0: estimates[1.0]}).plot(ax=Figure().subplots())
 
 
 def test_pool_balances_draw_collateral_and_only_funded_accounts() -> None:

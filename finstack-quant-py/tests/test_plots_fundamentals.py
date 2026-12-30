@@ -27,6 +27,7 @@ from finstack_quant.reporting import plots
 from finstack_quant.statements import Evaluator, ModelBuilder, MonteCarloConfig, StatementResult
 from finstack_quant.statements_analytics import (
     CreditContextSpec,
+    ScoreSeries,
     StatementCovenantSpec,
     VarianceConfig,
     assess_statement_covenants,
@@ -249,12 +250,23 @@ def test_credit_scores_keep_order_and_native_zones() -> None:
         for net_income in (0.05, -0.5)
     ]
     periods = ["2025", "2026"]
-    ax = plots.credit_scores(scores, periods, ax=Figure().subplots())
+    series = ScoreSeries(periods, scores)
+    assert series.periods == periods
+    assert series.to_pandas()["period"].tolist() == periods
+    assert series.to_polars()["period"].to_list() == periods
+    assert series.to_pyarrow()["period"].to_pylist() == periods
+    assert series.to_arrow().to_dict()["period"] == periods
+    assert not hasattr(plots, "credit_scores")
+    ax = series.plot(ax=Figure().subplots())
     assert ax.get_title() == scores[0].model
     np.testing.assert_allclose(ax.lines[0].get_ydata(), [s.score for s in scores])
     assert set(ax.get_legend_handles_labels()[1]) == {s.zone.title() for s in scores}
     with pytest.raises(ValueError, match="distinct fiscal period"):
-        plots.credit_scores(scores, ["2025"], ax=ax)
+        ScoreSeries(["2025"], scores)
+    with pytest.raises(ValueError, match="twice"):
+        ScoreSeries(["2025", "2025"], scores)
+    with pytest.raises(ValueError, match="at least one"):
+        ScoreSeries([], []).plot(ax=ax)
 
 
 def test_check_summary_distinguishes_missing_evidence_and_failed_checks() -> None:

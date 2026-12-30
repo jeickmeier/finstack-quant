@@ -4,15 +4,15 @@ Examples:
 --------
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
->>> from finstack_quant.reporting import plots
+>>> from finstack_quant import reporting
 >>> from finstack_quant.valuations.instruments import Bond, compute_quotes
 >>> bond = Bond.example()
 >>> day = bond.issue_date
 >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
 >>> quotes = [compute_quotes(bond, market, day, {"ytm": y}) for y in (0.03, 0.04, 0.05)]
 >>> left, right = Figure().subplots(1, 2)
->>> _ = plots.price_yield(quotes, ax=left)
->>> _ = plots.price_spread(quotes, ax=right)
+>>> _ = reporting.PriceYield(quotes).plot(ax=left)
+>>> _ = reporting.PriceSpread(quotes).plot(ax=right)
 """
 
 from __future__ import annotations
@@ -31,13 +31,13 @@ if TYPE_CHECKING:
 
     from matplotlib.axes import Axes
 
+    from finstack_quant.reporting import PikToggle, PriceSpread, PriceYield
     from finstack_quant.valuations import ValuationResult
     from finstack_quant.valuations.instruments import (
         BondBreakevenLadder,
         BondQuoteSet,
         BondWorkoutLadder,
         ConvertibleSpotLadder,
-        MertonMcResult,
     )
 
 _YIELDS = {
@@ -122,135 +122,6 @@ def _quote_curve(
     )
     _legend(ax)
     return ax
-
-
-def price_yield(
-    quotes: Sequence[BondQuoteSet] | Mapping[float, ValuationResult],
-    *,
-    measure: str = "ytm",
-    label: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
-    """Trace clean price against the quoted yield for a bond or loan.
-
-    Parameters
-    ----------
-    quotes : sequence of BondQuoteSet or mapping of float to ValuationResult
-        Outputs of compute_quotes for one bond on one date, or clean quote
-        levels mapped to price_instrument results for the same instrument,
-        date and currency. For the mapping, use the quoted_clean_price_pct
-        passed to each valuation (98.5 means 98.5% of outstanding par).
-        BondQuoteSet carries no instrument or date, so group it before plotting.
-    measure : str
-        "ytm" (default) or "ytw". Loan valuations can also supply "ytc",
-        "yt2y", "yt3y" or "yt4y". Each yield retains its quote convention.
-    label : str or None
-        Legend name. Defaults to the instrument ID for valuations and no
-        label for bond quote sets.
-    ax : Axes or None
-        Destination for one curve. Omit to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        Clean prices in percent points at increasing decimal yields, labeled
-        as percentages. Markers show the supplied observations.
-
-    Raises:
-    ------
-    ValueError
-        If the grid is empty, values are nonfinite, yields repeat, the
-        measure is unsupported or unavailable on a quote, or valuations
-        mix instruments, dates, currencies or incompatible units.
-    KeyError
-        If a valuation lacks the requested yield.
-    TypeError
-        If a supplied price level is nonnumeric.
-    ImportError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
-    >>> from finstack_quant.valuations.instruments import Bond, compute_quotes
-    >>> bond = Bond.example()
-    >>> day = bond.issue_date
-    >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
-    >>> grid = [compute_quotes(bond, market, day, {"ytm": y}) for y in (0.03, 0.05)]
-    >>> ax = plots.price_yield(grid, ax=Figure().subplots())
-    >>> ax.get_xlabel()
-    'Yield to maturity'
-    """
-    if measure not in _YIELDS:
-        raise ValueError(f"Choose a yield from {list(_YIELDS)}.")
-    return _quote_curve(quotes, measure, label, ax)
-
-
-def price_spread(
-    quotes: Sequence[BondQuoteSet] | Mapping[float, ValuationResult],
-    *,
-    spread: str = "z_spread",
-    label: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
-    """Trace a bond's or loan's clean price against spread in basis points.
-
-    Parameters
-    ----------
-    quotes : sequence of BondQuoteSet or mapping of float to ValuationResult
-        Bond quotes from compute_quotes or clean quote levels mapped to
-        price_instrument results. Supply one instrument, date and currency.
-        Mapping keys must be the quoted_clean_price_pct used for each mark
-        (100 means par). BondQuoteSet carries no instrument or date.
-    spread : str
-        "z_spread" (default), "discount_margin" for floating debt, "oas",
-        "i_spread" or "asw_market". Valuations can also supply "g_spread",
-        and loan valuations "dm3y" or "dm4y".
-        Only select measures available for the instrument.
-    label : str or None
-        Legend name. Defaults to the instrument ID for valuations and no
-        label for bond quote sets.
-    ax : Axes or None
-        Destination for one curve. Omit to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        Clean prices in percent points at increasing spreads. Decimal
-        spreads are converted to signed basis points for display.
-
-    Raises:
-    ------
-    ValueError
-        If the grid is empty, values are nonfinite, spreads repeat, the
-        spread is unsupported or unavailable on a quote, or valuations
-        mix instruments, dates, currencies or incompatible units.
-    KeyError
-        If a valuation lacks the requested spread.
-    TypeError
-        If a supplied price level is nonnumeric.
-    ImportError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
-    >>> from finstack_quant.valuations.instruments import Bond, compute_quotes
-    >>> bond = Bond.example()
-    >>> day = bond.issue_date
-    >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
-    >>> grid = [compute_quotes(bond, market, day, {"clean_price_pct": p}) for p in (97.0, 103.0)]
-    >>> ax = plots.price_spread(grid, ax=Figure().subplots())
-    >>> ax.get_xlabel()
-    'Z-spread (bp)'
-    """
-    if spread not in _SPREADS:
-        raise ValueError(f"Choose a spread from {list(_SPREADS)}.")
-    return _quote_curve(quotes, spread, label, ax)
 
 
 def spread_duration(
@@ -589,52 +460,165 @@ class ConvertibleSpotLadderPlots(_ObjectPlots):
         return ax
 
 
-def pik_toggle(
-    runs: Mapping[float, MertonMcResult],
-    *,
-    xlabel: str = "Firm asset value",
-    currency: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
+class PriceYieldPlots(_ObjectPlots):
+    """Trace clean price against the quoted yield for a bond or loan.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant import reporting
+    >>> from finstack_quant.valuations.instruments import Bond, compute_quotes
+    >>> bond = Bond.example()
+    >>> day = bond.issue_date
+    >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
+    >>> grid = [compute_quotes(bond, market, day, {"ytm": y}) for y in (0.03, 0.05)]
+    >>> ax = reporting.PriceYield(grid).plot(ax=Figure().subplots())
+    >>> ax.get_xlabel()
+    'Yield to maturity'
+    """
+
+    __slots__ = ()
+    _obj: PriceYield
+
+    def __call__(self, *, measure: str = "ytm", label: str | None = None, ax: Axes | None = None) -> Axes:
+        """Trace clean price against the quoted yield for a bond or loan.
+
+        Parameters
+        ----------
+        measure : str
+            "ytm" (default) or "ytw". Loan valuations can also supply "ytc",
+            "yt2y", "yt3y" or "yt4y". Each yield retains its quote convention.
+        label : str or None
+            Legend name. Defaults to the instrument ID for valuations and no
+            label for bond quote sets.
+        ax : Axes or None
+            Destination for one curve. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Clean prices in percent points at increasing decimal yields, labeled
+            as percentages. Markers show the supplied observations.
+
+        Raises:
+        ------
+        ValueError
+            If the grid is empty, values are nonfinite, yields repeat, the
+            measure is unsupported or unavailable on a quote, or valuations
+            mix instruments, dates, currencies or incompatible units.
+        KeyError
+            If a valuation lacks the requested yield.
+        TypeError
+            If a supplied price level is nonnumeric.
+        ImportError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant import reporting
+        >>> from finstack_quant.valuations.instruments import Bond, compute_quotes
+        >>> bond = Bond.example()
+        >>> day = bond.issue_date
+        >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
+        >>> grid = [compute_quotes(bond, market, day, {"ytm": y}) for y in (0.03, 0.05)]
+        >>> ax = reporting.PriceYield(grid).plot(ax=Figure().subplots())
+        >>> ax.get_xlabel()
+        'Yield to maturity'
+        """
+        quotes = self._obj.quotes
+        if measure not in _YIELDS:
+            raise ValueError(f"Choose a yield from {list(_YIELDS)}.")
+        return _quote_curve(quotes, measure, label, ax)
+
+
+class PriceSpreadPlots(_ObjectPlots):
+    """Trace a bond's or loan's clean price against spread in basis points.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant import reporting
+    >>> from finstack_quant.valuations.instruments import Bond, compute_quotes
+    >>> bond = Bond.example()
+    >>> day = bond.issue_date
+    >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
+    >>> grid = [compute_quotes(bond, market, day, {"clean_price_pct": p}) for p in (97.0, 103.0)]
+    >>> ax = reporting.PriceSpread(grid).plot(ax=Figure().subplots())
+    >>> ax.get_xlabel()
+    'Z-spread (bp)'
+    """
+
+    __slots__ = ()
+    _obj: PriceSpread
+
+    def __call__(self, *, spread: str = "z_spread", label: str | None = None, ax: Axes | None = None) -> Axes:
+        """Trace a bond's or loan's clean price against spread in basis points.
+
+        Parameters
+        ----------
+        spread : str
+            "z_spread" (default), "discount_margin" for floating debt, "oas",
+            "i_spread" or "asw_market". Valuations can also supply "g_spread",
+            and loan valuations "dm3y" or "dm4y".
+            Only select measures available for the instrument.
+        label : str or None
+            Legend name. Defaults to the instrument ID for valuations and no
+            label for bond quote sets.
+        ax : Axes or None
+            Destination for one curve. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Clean prices in percent points at increasing spreads. Decimal
+            spreads are converted to signed basis points for display.
+
+        Raises:
+        ------
+        ValueError
+            If the grid is empty, values are nonfinite, spreads repeat, the
+            spread is unsupported or unavailable on a quote, or valuations
+            mix instruments, dates, currencies or incompatible units.
+        KeyError
+            If a valuation lacks the requested spread.
+        TypeError
+            If a supplied price level is nonnumeric.
+        ImportError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant import reporting
+        >>> from finstack_quant.valuations.instruments import Bond, compute_quotes
+        >>> bond = Bond.example()
+        >>> day = bond.issue_date
+        >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
+        >>> grid = [compute_quotes(bond, market, day, {"clean_price_pct": p}) for p in (97.0, 103.0)]
+        >>> ax = reporting.PriceSpread(grid).plot(ax=Figure().subplots())
+        >>> ax.get_xlabel()
+        'Z-spread (bp)'
+        """
+        quotes = self._obj.quotes
+        if spread not in _SPREADS:
+            raise ValueError(f"Choose a spread from {list(_SPREADS)}.")
+        return _quote_curve(quotes, spread, label, ax)
+
+
+class PikTogglePlots(_ObjectPlots):
     """Compare how often a toggle bond pays in kind with how often its issuer defaults across a sweep.
-
-    Parameters
-    ----------
-    runs : mapping of float to MertonMcResult
-        Swept input mapped to the ``Bond.price_merton_mc`` result priced with
-        it, for example firm asset value to the run with that asset value.
-        Each point plots the engine's ``average_pik_fraction`` (share of
-        coupon decisions paid in kind) and ``path_statistics.default_rate``
-        as given. Keys are drawn in ascending order.
-    xlabel : str
-        Name of the swept input for the horizontal axis. Defaults to
-        ``"Firm asset value"``.
-    currency : str or None
-        Currency code when the swept input is an amount, such as ``"USD"``.
-        The axis then reads with thousands separators, in millions or
-        billions from one million. Omit for a unitless input.
-    ax : Axes or None
-        Destination axes. Omit to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        Two decimal shares on a percentage scale. The PIK share counts coupon
-        decisions; it is not a default probability.
-
-    Raises:
-    ------
-    ValueError
-        If ``runs`` is empty.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.models.credit import MertonModel, ToggleExerciseModel
-    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant import reporting
     >>> from finstack_quant.valuations.instruments import Bond, MertonMcConfig, PikMode, PikSchedule
     >>> bond = Bond.fixed("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
     >>> runs = {
@@ -648,26 +632,84 @@ def pik_toggle(
     ...     )
     ...     for assets in (90.0, 180.0)
     ... }
-    >>> ax = plots.pik_toggle(runs, currency="USD", ax=Figure().subplots())
+    >>> ax = reporting.PikToggle(runs).plot(currency="USD", ax=Figure().subplots())
     >>> [line.get_label() for line in ax.lines]
     ['Coupons paid in kind', 'Paths that default']
     """
-    if not runs:
-        raise ValueError("Supply at least one toggle run.")
-    keys = sorted(runs)
-    factor, suffix = _scale(keys) if currency else (1.0, "")
-    label = f"{xlabel} ({currency}{suffix})" if currency else xlabel
-    ax = _axes(ax, title="PIK toggle exercise and default", xlabel=label, ylabel="Share")
-    if currency:
-        _money_axis(ax, factor, axis="x")
-    ax.plot(keys, [runs[k].average_pik_fraction for k in keys], marker="o", label="Coupons paid in kind")
-    ax.plot(
-        keys,
-        [runs[k].path_statistics.default_rate for k in keys],
-        marker="o",
-        color=_ADVERSE,
-        label="Paths that default",
-    )
-    _percent(ax)
-    _legend(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: PikToggle
+
+    def __call__(
+        self, *, xlabel: str = "Firm asset value", currency: str | None = None, ax: Axes | None = None
+    ) -> Axes:
+        """Compare how often a toggle bond pays in kind with how often its issuer defaults across a sweep.
+
+        Parameters
+        ----------
+        xlabel : str
+            Name of the swept input for the horizontal axis. Defaults to
+            ``"Firm asset value"``.
+        currency : str or None
+            Currency code when the swept input is an amount, such as ``"USD"``.
+            The axis then reads with thousands separators, in millions or
+            billions from one million. Omit for a unitless input.
+        ax : Axes or None
+            Destination axes. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Two decimal shares on a percentage scale. The PIK share counts coupon
+            decisions; it is not a default probability.
+
+        Raises:
+        ------
+        ValueError
+            If ``runs`` is empty.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.models.credit import MertonModel, ToggleExerciseModel
+        >>> from finstack_quant import reporting
+        >>> from finstack_quant.valuations.instruments import Bond, MertonMcConfig, PikMode, PikSchedule
+        >>> bond = Bond.fixed("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
+        >>> runs = {
+        ...     assets: bond.price_merton_mc(
+        ...         MertonMcConfig(MertonModel(assets, 0.25, 80.0, 0.04), 0.4)
+        ...         .steps_per_year(4)
+        ...         .pik_schedule(PikSchedule.uniform(PikMode.toggle(0.08, 0.10)))
+        ...         .toggle_model(ToggleExerciseModel.threshold("leverage", 0.8, "above")),
+        ...         0.04,
+        ...         "2025-01-15",
+        ...     )
+        ...     for assets in (90.0, 180.0)
+        ... }
+        >>> ax = reporting.PikToggle(runs).plot(currency="USD", ax=Figure().subplots())
+        >>> [line.get_label() for line in ax.lines]
+        ['Coupons paid in kind', 'Paths that default']
+        """
+        runs = self._obj.results
+        if not runs:
+            raise ValueError("Supply at least one toggle run.")
+        keys = sorted(runs)
+        factor, suffix = _scale(keys) if currency else (1.0, "")
+        label = f"{xlabel} ({currency}{suffix})" if currency else xlabel
+        ax = _axes(ax, title="PIK toggle exercise and default", xlabel=label, ylabel="Share")
+        if currency:
+            _money_axis(ax, factor, axis="x")
+        ax.plot(keys, [runs[k].average_pik_fraction for k in keys], marker="o", label="Coupons paid in kind")
+        ax.plot(
+            keys,
+            [runs[k].path_statistics.default_rate for k in keys],
+            marker="o",
+            color=_ADVERSE,
+            label="Paths that default",
+        )
+        _percent(ax)
+        _legend(ax)
+        return ax

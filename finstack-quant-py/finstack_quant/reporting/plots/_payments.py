@@ -1,13 +1,12 @@
-"""Inspect raw fixing projections and accrued interest.
+"""Trace accrued interest over a set of settlement dates.
 
 Examples:
 --------
->>> from matplotlib.figure import Figure
->>> from finstack_quant.cashflows.fixings import ProjectedFixing
->>> from finstack_quant.reporting import plots
->>> fixings = [ProjectedFixing("SOFR", "2025-01-01", 0.04), ProjectedFixing("SOFR", "2025-04-01", 0.038)]
->>> ax = Figure().subplots()
->>> plots.projected_fixings(fixings, rate=True, ax=ax) is ax
+>>> from finstack_quant.cashflows.accrual import AccrualIndex
+>>> from finstack_quant.cashflows.builder import CashFlowSchedule
+>>> from finstack_quant.core.money import Money
+>>> schedule = CashFlowSchedule.builder().principal(Money(1000, "USD"), "2025-01-15", "2026-01-15").build()
+>>> callable(AccrualIndex.build(schedule).plot)
 True
 """
 
@@ -15,7 +14,6 @@ from __future__ import annotations
 
 from datetime import date
 from itertools import pairwise
-from math import nan
 from typing import TYPE_CHECKING
 
 from ._accessor import _ObjectPlots
@@ -27,68 +25,6 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
     from finstack_quant.cashflows.accrual import AccrualIndex
-    from finstack_quant.cashflows.fixings import ProjectedFixing
-
-
-def projected_fixings(
-    observations: Sequence[ProjectedFixing],
-    *,
-    series_id: str | None = None,
-    rate: bool = False,
-    ax: Axes | None = None,
-) -> Axes:
-    """Show the raw observations a schedule retains for future fixing dates.
-
-    Parameters
-    ----------
-    observations : sequence of ProjectedFixing
-        The schedule metadata's projected_fixings. Each observation uses its
-        contractual fixing date and precedes any coupon adjustment.
-    series_id : str or None
-        Exact series key, including the FIXING: prefix. Required when several
-        indices or FX quote orientations are present.
-    rate : bool
-        False displays native quote units, including quote currency per base
-        currency for FX. True formats an annual decimal interest rate as percent.
-    ax : Axes or None
-        Destination axes. Omit to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        Raw observations in date order. Gaps mark unavailable projections.
-
-    Raises:
-    ------
-    ValueError
-        If the selected series is ambiguous, absent or has no projected values.
-    ImportError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.cashflows.fixings import ProjectedFixing
-    >>> from finstack_quant.reporting import plots
-    >>> fixing = ProjectedFixing("FIXING:USD-SOFR", "2025-01-03", 0.03)
-    >>> ax = plots.projected_fixings([fixing], rate=True, ax=Figure().subplots())
-    >>> float(ax.lines[0].get_ydata()[0])
-    0.03
-    """
-    keys = {f.series_id for f in observations}
-    if series_id is None and len(keys) == 1:
-        series_id = next(iter(keys))
-    if series_id is None or series_id not in keys:
-        raise ValueError(f"Choose one fixing series from {sorted(keys)}.")
-    points = sorted((f for f in observations if f.series_id == series_id), key=lambda f: f.date)
-    if not any(f.value is not None for f in points):
-        raise ValueError(f"No projected values for {series_id}.")
-    ax = _axes(ax, title="Projected fixings", xlabel="Observation date", ylabel="Annual rate" if rate else "Raw quote")
-    ax.plot(
-        [f.date for f in points], [f.value if f.value is not None else nan for f in points], marker="o", label=series_id
-    )
-    ax.margins(y=0.2)
-    return _format_path(ax, percent=rate)
 
 
 class AccrualIndexPlots(_ObjectPlots):

@@ -106,9 +106,8 @@ was run locally for this review.
 | D4 | Approve the new credit API in slices 4 to 6? | Yes: `covenant_bridge`, `credit_watchlist`, `credit_policies` and a `first_constraint` field. Each fills a gap no existing function covers. | Slices 4 to 6 |
 | D5 | What is a "feasible equal allocation"? | Equal currency amounts across every eligible new facility, reduced by one common factor until the whole book meets the mandate. If that takes any ticket below its minimum, report the policy as infeasible. | Slice 6 |
 
-The [Python refactor draft](../todo/2026-12-27-pythonic-refactors.md) would turn Econ
-dictionaries into classes. Finish this plan first, using today's conventions,
-so the refactor converts one settled surface.
+The subsequent [Pythonic results refactor](2026-12-27-pythonic-refactors.md)
+introduced typed classes for econometric results that own charts.
 
 ## Part A: engineering
 
@@ -246,7 +245,7 @@ lacks:
 - the chosen loan repriced as an instrument, with sizing rerun on the repriced
   inputs. The committee note must follow the rerun result.
 
-Then update [the worked example](../../examples/credit-review.md), its fixture,
+Then update [the worked example](../../../finstack-quant-py/examples/notebooks/10_capstone/README.md), its fixture,
 the Rust `credit_review` test and the WASM facade and browser cases. Add one
 short borrower-to-ticket case to the installed wheel smoke test
 (`scripts/release/smoke_python_wheel.py`) and to `wasm-consumer-check`; today

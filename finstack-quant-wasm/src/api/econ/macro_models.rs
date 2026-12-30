@@ -316,7 +316,7 @@ pub fn equilibrium(
 
 /// Tabulate a VAR variance decomposition: one row per horizon and response.
 ///
-/// Free-function twin of Python `econ.var_fevd_table` (Rust `VarFit::to_fevd_table`).
+/// Free-function twin of Python `VarFit.to_arrow` (Rust `VarFit::to_fevd_table`).
 /// @param fit - `VarFit` returned by `var`.
 /// @returns `TableEnvelope` with columns `horizon` (from one), `response` and one column per shock in `spec.names` order holding its decimal share of the response's forecast error variance.
 /// @throws Error - Throws if `fit` does not match the `VarFit` schema, the shares are not whole horizons, or a series is named `horizon` or `response`.
@@ -329,7 +329,7 @@ pub fn var_fevd_table(
 
 /// Tabulate principal component loadings: one row per original series.
 ///
-/// Free-function twin of Python `econ.pca_table` (Rust `PcaFit::to_table`).
+/// Free-function twin of Python `PcaFit.to_arrow` (Rust `PcaFit::to_table`).
 /// @param fit - `PcaFit` returned by `pca`.
 /// @returns `TableEnvelope` with `name` and `pc1` through `pcK` loadings in decreasing variance order.
 /// @throws Error - Throws if `fit` does not match the `PcaFit` schema or a loading row does not hold one value per component.
@@ -364,4 +364,48 @@ pub fn balance_table(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.BalanceFit")] fit: JsValue,
 ) -> Result<JsValue, JsValue> {
     super::input::table(&fit, "fit", econ::BalanceFit::to_table)
+}
+
+/// Tabulate autocorrelations, covariances and pair counts by lag, starting at zero.
+/// @param fit - Complete CorrelogramFit record with the original ordering and units.
+/// @returns A TableEnvelope of autocorrelations, covariances and pair counts by lag, starting at zero.
+/// @throws Error - Throws for a malformed CorrelogramFit or incompatible table dimensions.
+#[wasm_bindgen(js_name = correlogramTable, unchecked_return_type = "TableEnvelope")]
+pub fn correlogram_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.CorrelogramFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::CorrelogramFit::to_table)
+}
+
+/// Tabulate predicted, filtered and smoothed means in state units by period and state.
+/// @param fit - Complete KalmanFit record with the original ordering and units.
+/// @returns A TableEnvelope of predicted, filtered and smoothed means in state units by period and state.
+/// @throws Error - Throws for a malformed KalmanFit or incompatible table dimensions.
+#[wasm_bindgen(js_name = kalmanTable, unchecked_return_type = "TableEnvelope")]
+pub fn kalman_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.KalmanFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::KalmanFit::to_table)
+}
+
+/// Tabulate conditional means and variances by forecast horizon, starting at one.
+/// @param fit - Complete ArimaFit record with the original ordering and units.
+/// @returns A TableEnvelope of conditional means and variances by forecast horizon, starting at one.
+/// @throws Error - Throws for a malformed ArimaFit or incompatible table dimensions.
+#[wasm_bindgen(js_name = arimaTable, unchecked_return_type = "TableEnvelope")]
+pub fn arima_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ArimaFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::ArimaFit::to_table)
+}
+
+/// Tabulate sector output changes split into demand and technology effects in output units.
+/// @param fit - Complete DecompositionFit record with the original ordering and units.
+/// @returns A TableEnvelope of sector output changes split into demand and technology effects in output units.
+/// @throws Error - Throws for a malformed DecompositionFit or incompatible table dimensions.
+#[wasm_bindgen(js_name = decomposeTable, unchecked_return_type = "TableEnvelope")]
+pub fn decompose_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.DecompositionFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::DecompositionFit::to_table)
 }

@@ -44,24 +44,23 @@ pub(super) fn garch<'py>(
     py: Python<'py>,
     y: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyGarchFit> {
     let y = vector(y, "y")?;
     let spec: econ::GarchSpec = py_to_serde(py, spec, "GarchSpec")?;
     let result = py.detach(|| econ::garch(&y, &spec)).map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    Ok(super::results::PyGarchFit { inner: result })
 }
 
 #[doc = pydoc!("finstack_quant.econ._risk", "volatility_forecast")]
 #[pyfunction]
 pub(super) fn volatility_forecast<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyDict>,
+    fit: &super::results::PyGarchFit,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let fit: econ::GarchFit = py_to_serde(py, fit, "GarchFit")?;
     let spec: econ::VolatilitySpec = py_to_serde(py, spec, "VolatilitySpec")?;
     let result = py
-        .detach(|| econ::volatility_forecast(&fit, &spec))
+        .detach(|| econ::volatility_forecast(&fit.inner, &spec))
         .map_err(core_to_py)?;
     serde_to_py(py, &result)
 }
@@ -92,11 +91,11 @@ pub(super) fn risk_replay<'py>(
     py: Python<'py>,
     actual: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyRiskReplay> {
     let actual = vector(actual, "actual")?;
     let spec: econ::RiskReplaySpec = py_to_serde(py, spec, "RiskReplaySpec")?;
     let result = py
         .detach(|| econ::risk_replay(&actual, &spec))
         .map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    Ok(super::results::PyRiskReplay { inner: result })
 }

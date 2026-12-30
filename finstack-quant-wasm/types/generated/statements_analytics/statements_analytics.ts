@@ -92,6 +92,8 @@ export type {
   RoundingMode,
   RunProvenance,
   SamplingEndpointFlag,
+  ScoringResult,
+  ScoringZone,
   SeasonalMode,
   SeasonalParams,
   SeedWire,
@@ -5743,6 +5745,19 @@ export interface ScenarioSet {
   scenarios: {
     [k: string]: ScenarioDefinition;
   };
+}
+/**
+ * Fiscal periods and their native credit scores in request order.
+ */
+export interface ScoreSeries {
+  /**
+   * Distinct fiscal periods, one per score.
+   */
+  periods: _common.PeriodId[];
+  /**
+   * Native scoring results in the same order as the fiscal periods.
+   */
+  scores: _common.ScoringResult[];
 }
 /**
  * Configuration for credit scorecard analysis.

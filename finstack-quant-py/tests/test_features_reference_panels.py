@@ -101,7 +101,7 @@ def test_neutralize_on_one_date_equals_fixed_effects() -> None:
     panel = {"entities": [codes[sector] for sector in sectors], "periods": rows, "time_effects": False}
     spec = {"names": ["duration", "leverage"], "panel": panel, "covariance": "classical", "level": 0.95}
     fit = econ.fixed_effects(list(zip(*exposures, strict=True)), values, spec)
-    assert residual == pytest.approx(fit["fit"]["residuals"], abs=1e-10)
+    assert residual == pytest.approx(fit.fit.residuals, abs=1e-10)
 
 
 def test_rolling_regression_equals_rolling_linear_on_one_full_series() -> None:
@@ -122,7 +122,7 @@ def test_rolling_regression_equals_rolling_linear_on_one_full_series() -> None:
     }
     other = econ.rolling_linear(list(zip(*factors.values(), strict=True)), values, settings)
     for at, name in enumerate(["intercept", "beta_mkt", "beta_size"]):
-        expected = [window[at] for window in other["coefficients"]]
+        expected = [window[at] for window in other.coefficients]
         assert fit.get_column(name)[7:] == pytest.approx(expected, abs=1e-12)
 
 

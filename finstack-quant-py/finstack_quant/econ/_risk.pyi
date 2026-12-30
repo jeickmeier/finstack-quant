@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
+from finstack_quant.econ._results import GarchFit, RiskReplay
 from finstack_quant._wire.econ import (
     ArchLmSpec,
     ArchLmTest,
     DistributionFit,
     DistributionSpec,
-    GarchFit,
     GarchSpec,
     RiskBacktest,
-    RiskReplay,
     RiskReplaySpec,
     RiskSpec,
     VolatilityForecast,
@@ -145,7 +144,7 @@ def garch(y: SeriesInput, spec: GarchSpec) -> GarchFit:
     >>> y += [0.4, -0.3, 0.3, -0.2, 0.3, -0.2, 1.6, -1.3, 1.9, -1.6, 1.3, -1.0]
     >>> y += [0.3, -0.5, 0.2, -0.2, 0.3, -0.2, 0.2, -0.3]
     >>> fit = econ.garch(y, {})
-    >>> len(fit["variance"]), fit["next_variance"] > 0
+    >>> len(fit.variance), fit.next_variance > 0
     (32, True)
     """
     ...
@@ -172,7 +171,7 @@ def volatility_forecast(fit: GarchFit, spec: VolatilitySpec) -> VolatilityForeca
     Raises
     ------
     TypeError
-        The saved fit or forecast specification is not a dictionary.
+        Expected a GarchFit and a forecast specification dictionary.
     ValueError
         The supplied fit is inconsistent, the horizon or simulation count is invalid or a requested
         variance moment is undefined.
@@ -187,7 +186,8 @@ def volatility_forecast(fit: GarchFit, spec: VolatilitySpec) -> VolatilityForeca
     --------
     >>> from finstack_quant import econ
     >>> import json
-    >>> fit = json.loads(econ.schema.get("garch_fit.schema.json"))["examples"][0]
+    >>> record = json.loads(econ.schema.get("garch_fit.schema.json"))["examples"][0]
+    >>> fit = econ.GarchFit.from_json(json.dumps(record))
     >>> forecast = econ.volatility_forecast(fit, {"horizon": 2, "seed": 42})
     >>> len(forecast["volatility"]), forecast["paths"]
     (2, 0)
@@ -286,7 +286,7 @@ def risk_replay(actual: SeriesInput, spec: RiskReplaySpec) -> RiskReplay:
     >>> actual = [-0.04, 0.01, 0.02, -0.05, 0.01, 0.02, 0.03, -0.06]
     >>> settings = {"periods": list(range(1, 9)), "confidence": 0.95, "window": 4, "model": "historical"}
     >>> replay = econ.risk_replay(actual, settings)
-    >>> len(replay["forecasts"]), replay["failed"]
+    >>> len(replay.forecasts), replay.failed
     (4, 0)
     """
     ...

@@ -7,7 +7,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.reporting.accessors import BridgeChartPlots, VarianceReportPlots
+from finstack_quant.reporting.accessors import BridgeChartPlots, SensitivityResultPlots, VarianceReportPlots
 from finstack_quant.statements import StatementResult
 from finstack_quant.statements_analytics._analysis.config import ParameterSpec, ScenarioSet, SensitivityConfig
 
@@ -131,6 +131,24 @@ class SensitivityResult(_FactoryOnly):
     Traceback (most recent call last):
     ValueError: ...
     """
+    @property
+    def plot(self) -> SensitivityResultPlots:
+        """Compare the effects of individual changes on a statement metric.
+
+        Use ``result.plot.tornado(metric_node, period)`` for one-at-a-time runs.
+        See :class:`~finstack_quant.reporting.accessors.SensitivityResultPlots`.
+
+        Returns
+        -------
+        SensitivityResultPlots
+            Chart helper bound to this sensitivity result.
+
+        Notes
+        -----
+        This accessor does not raise. Drawing a chart imports Matplotlib.
+        """
+        ...
+
     @staticmethod
     def from_json(json: str) -> SensitivityResult:
         """

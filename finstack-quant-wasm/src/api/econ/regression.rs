@@ -424,3 +424,25 @@ pub fn quantile_table(
 ) -> Result<JsValue, JsValue> {
     super::input::table(&fit, "fit", econ::QuantileFit::to_table)
 }
+
+/// Tabulate coefficient estimates in original units by window end period.
+/// @param fit - Complete RollingFit record with the original ordering and units.
+/// @returns A TableEnvelope of coefficient estimates in original units by window end period.
+/// @throws Error - Throws for a malformed RollingFit or incompatible table dimensions.
+#[wasm_bindgen(js_name = rollingLinearTable, unchecked_return_type = "TableEnvelope")]
+pub fn rolling_linear_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.RollingFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::RollingFit::to_table)
+}
+
+/// Tabulate event-time effects and nullable intervals in outcome units.
+/// @param fit - Complete DidFit record with the original ordering and units.
+/// @returns A TableEnvelope of event-time effects and nullable intervals in outcome units.
+/// @throws Error - Throws for a malformed DidFit or incompatible table dimensions.
+#[wasm_bindgen(js_name = didTable, unchecked_return_type = "TableEnvelope")]
+pub fn did_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.DidFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::DidFit::to_table)
+}

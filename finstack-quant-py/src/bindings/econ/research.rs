@@ -128,13 +128,12 @@ pub(super) fn spa_test<'py>(
 #[pyfunction]
 pub(super) fn wald_test<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyDict>,
+    fit: &super::results::PyLinearFit,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let fit: econ::LinearFit = py_to_serde(py, fit, "LinearFit")?;
     let spec: econ::WaldSpec = py_to_serde(py, spec, "WaldSpec")?;
     let result = py
-        .detach(|| econ::wald_test(&fit, &spec))
+        .detach(|| econ::wald_test(&fit.inner, &spec))
         .map_err(core_to_py)?;
     serde_to_py(py, &result)
 }
@@ -146,14 +145,14 @@ pub(super) fn rolling_linear<'py>(
     x: &Bound<'py, PyAny>,
     y: &Bound<'py, PyAny>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PyRollingFit> {
     let y = vector(y, "y")?;
     let spec: econ::RollingSpec = py_to_serde(py, spec, "RollingSpec")?;
     let x = design(x, "x", y.len(), spec.names.len())?;
     let result = py
         .detach(|| econ::rolling_linear(&x, &y, &spec))
         .map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    Ok(super::results::PyRollingFit { inner: result })
 }
 
 #[doc = pydoc!("finstack_quant.econ._research", "chow_test")]
@@ -178,9 +177,12 @@ pub(super) fn chow_test<'py>(
 #[pyfunction]
 pub(super) fn cusum_test<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyDict>,
+    fit: &super::results::PyLinearFit,
 ) -> PyResult<Bound<'py, PyAny>> {
-    estimate(py, fit, "LinearFit", econ::cusum_test)
+    let result = py
+        .detach(|| econ::cusum_test(&fit.inner))
+        .map_err(core_to_py)?;
+    serde_to_py(py, &result)
 }
 
 #[doc = pydoc!("finstack_quant.econ._research", "forward_returns")]
@@ -198,13 +200,13 @@ pub(super) fn signal_study<'py>(
     py: Python<'py>,
     panel: &Bound<'py, PyDict>,
     spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<super::results::PySignalStudy> {
     let panel: econ::ForwardReturns = py_to_serde(py, panel, "ForwardReturns")?;
     let spec: econ::SignalSpec = py_to_serde(py, spec, "SignalSpec")?;
     let result = py
         .detach(|| econ::signal_study(&panel, &spec))
         .map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    Ok(super::results::PySignalStudy { inner: result })
 }
 
 #[doc = pydoc!("finstack_quant.econ._research", "fama_macbeth")]
@@ -220,15 +222,6 @@ pub(super) fn fama_macbeth<'py>(
         .detach(|| econ::fama_macbeth(&panel, &spec))
         .map_err(core_to_py)?;
     serde_to_py(py, &result)
-}
-
-#[doc = pydoc!("finstack_quant.econ._research", "signal_study_table")]
-#[pyfunction]
-pub(super) fn signal_study_table(
-    py: Python<'_>,
-    study: &Bound<'_, PyDict>,
-) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    super::input::table(py, study, "SignalStudy", econ::SignalStudy::to_table)
 }
 
 #[doc = pydoc!("finstack_quant.econ._research", "fama_macbeth_table")]

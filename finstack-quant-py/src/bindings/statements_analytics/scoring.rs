@@ -2,6 +2,9 @@
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::py_to_date;
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::models::credit::PyScoringResult;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
@@ -107,7 +110,7 @@ fn score_statement_series(
     py: Python<'_>,
     results: PyRef<'_, PyStatementResult>,
     rows: Vec<(String, PyCreditScoringModel)>,
-) -> PyResult<Vec<PyScoringResult>> {
+) -> PyResult<PyScoreSeries> {
     let results = &results.inner;
     let requested = rows
         .into_iter()
@@ -118,34 +121,66 @@ fn score_statement_series(
             ))
         })
         .collect::<PyResult<Vec<_>>>()?;
-    Ok(py
+    let inner = py
         .detach(|| analysis::score_statement_series(results, &requested))
-        .map_err(statements_to_py)?
-        .into_iter()
-        .map(PyScoringResult::from_inner)
-        .collect())
+        .map_err(statements_to_py)?;
+    Ok(PyScoreSeries { inner })
 }
 
-#[pyfunction]
-#[doc = pydoc!("finstack_quant.statements_analytics._scoring", "score_series_table")]
-fn score_series_table(
-    periods: Vec<String>,
-    scores: Vec<PyRef<'_, PyScoringResult>>,
-) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    let periods = periods
-        .iter()
-        .map(|period| crate::bindings::statements::parse_period_id(period))
-        .collect::<PyResult<Vec<_>>>()?;
-    let scores: Vec<_> = scores.iter().map(|score| score.inner.clone()).collect();
-    let table =
-        analysis::score_series_table(&periods, &scores).map_err(crate::errors::core_to_py)?;
-    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+#[doc = pydoc!("finstack_quant.statements_analytics._scoring", "ScoreSeries")]
+#[pyclass(
+    name = "ScoreSeries",
+    module = "finstack_quant.statements_analytics",
+    frozen
+)]
+struct PyScoreSeries {
+    inner: analysis::ScoreSeries,
 }
+
+#[pymethods]
+impl PyScoreSeries {
+    #[new]
+    #[doc = pydoc!("finstack_quant.statements_analytics._scoring", "ScoreSeries.__init__")]
+    fn new(periods: Vec<String>, scores: Vec<PyRef<'_, PyScoringResult>>) -> PyResult<Self> {
+        let periods = periods
+            .iter()
+            .map(|period| crate::bindings::statements::parse_period_id(period))
+            .collect::<PyResult<Vec<_>>>()?;
+        let scores = scores.iter().map(|score| score.inner.clone()).collect();
+        let inner = analysis::ScoreSeries::new(periods, scores).map_err(statements_to_py)?;
+        Ok(Self { inner })
+    }
+}
+
+serde_repr!(PyScoreSeries, "ScoreSeries");
+wire_methods!(
+    PyScoreSeries,
+    analysis::ScoreSeries,
+    "ScoreSeries",
+    module = "finstack_quant.statements_analytics._scoring",
+    validate_with = crate::errors::statements_to_py
+);
+
+py_getters!(PyScoreSeries("ScoreSeries", module = "finstack_quant.statements_analytics._scoring") |s| {
+    periods -> Vec<String> = s.inner.periods.iter().map(ToString::to_string).collect();
+    scores -> Vec<PyScoringResult> = s.inner.scores.iter().cloned().map(PyScoringResult::from_inner).collect();
+});
+plot_accessor!(
+    PyScoreSeries,
+    "ScoreSeries",
+    module = "finstack_quant.statements_analytics._scoring"
+);
+tabular_methods!(
+    PyScoreSeries,
+    "ScoreSeries",
+    module = "finstack_quant.statements_analytics._scoring",
+    table = to_table
+);
 
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyCreditScoringModel>()?;
     module.add_function(wrap_pyfunction!(score_statement, module)?)?;
     module.add_function(wrap_pyfunction!(score_statement_series, module)?)?;
-    module.add_function(wrap_pyfunction!(score_series_table, module)?)?;
+    module.add_class::<PyScoreSeries>()?;
     Ok(())
 }

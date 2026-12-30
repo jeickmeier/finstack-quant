@@ -6072,6 +6072,13 @@
             "bytes": 2972
           },
           {
+            "path": "schemas/results/1/risk_ladder.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/results/1/risk_ladder.schema.json",
+            "type_name": "RiskLadder",
+            "kind": "output",
+            "bytes": 3100
+          },
+          {
             "path": "schemas/results/1/scenario_table.schema.json",
             "$id": "https://finstack_quant.dev/schemas/results/1/scenario_table.schema.json",
             "type_name": "ScenarioTable",
@@ -11069,6 +11076,14 @@
           },
           {
             "domain": "statements_analytics",
+            "path": "schemas/statements_analytics/1/score_series.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/score_series.schema.json",
+            "type_name": "ScoreSeries",
+            "kind": "output",
+            "bytes": 3345
+          },
+          {
+            "domain": "statements_analytics",
             "path": "schemas/statements_analytics/1/scorecard_config.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_config.schema.json",
             "type_name": "ScorecardConfig",
@@ -12394,6 +12409,14 @@
             "type_name": "PoolStats",
             "kind": "output",
             "bytes": 2972
+          },
+          {
+            "domain": "valuations",
+            "path": "schemas/results/1/risk_ladder.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/results/1/risk_ladder.schema.json",
+            "type_name": "RiskLadder",
+            "kind": "output",
+            "bytes": 3100
           },
           {
             "domain": "valuations",

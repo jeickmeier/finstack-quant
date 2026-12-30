@@ -35,10 +35,12 @@ from ._style import (
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
+    from finstack_quant.econ import ArdlSimulation
     from finstack_quant.portfolio import ScenarioPnl, ScenarioPnlBatchItem
+    from finstack_quant.reporting import HorizonSweep
     from finstack_quant.scenarios import HorizonResult
     from finstack_quant.statements import MonteCarloResults
-    from finstack_quant.statements_analytics import BridgeChart, DcfShockReport, TornadoEntry
+    from finstack_quant.statements_analytics import BridgeChart, DcfShockReport, SensitivityResult
 
 # Horizon bucket returns within this distance of zero are round-off, not P&L.
 _ZERO_RETURN = 1e-12
@@ -76,48 +78,68 @@ def _driver_bars(
     return ax
 
 
-def tornado(entries: Sequence[TornadoEntry], *, unit: str | None = None, ax: Axes | None = None) -> Axes:
-    """Compare signed target changes at low and high input levels in engine ranking order.
-
-    A single DCF shock report draws its own chart with ``report.plot()``.
-
-    Parameters
-    ----------
-    entries : sequence of TornadoEntry
-        Output of generate_tornado_entries. Each bar starts at the baseline and
-        ends at the signed change. Low inputs can have a positive effect.
-    unit : str or None
-        Horizontal axis label, for example "Change in EBITDA (USD)". Defaults to
-        "Change from baseline". Ticks stay in the entries' units.
-    ax : Axes or None
-        Destination axes. Omit to create a figure.
-
-    Returns:
-    -------
-    Axes
-        Paired horizontal bars with one row per driver, preserving
-        same-direction impacts. Ticks carry thousands separators.
-
-    Raises:
-    ------
-    ValueError
-        If there are no entries.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+class SensitivityResultPlots(_ObjectPlots):
+    """Charts of a statement sensitivity run, reached as ``result.plot``.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.reporting import plots
-    >>> from finstack_quant.statements_analytics import TornadoEntry
-    >>> row = TornadoEntry.from_json('{"parameter_id":"cost","downside":5,"upside":-2}')
-    >>> ax = plots.tornado([row], ax=Figure().subplots())
-    >>> [float(p.get_width()) for p in ax.patches]
-    [5.0, -2.0]
+    >>> from finstack_quant.statements import ModelBuilder
+    >>> from finstack_quant.statements_analytics import ParameterSpec, SensitivityConfig, run_sensitivity
+    >>> model = ModelBuilder("plan").periods("2025Q1..Q2", "2025Q1")
+    >>> _ = model.value("revenue", {"2025Q1": 100.0, "2025Q2": 110.0})
+    >>> _ = model.compute("profit", "revenue * 0.5")
+    >>> driver = ParameterSpec("revenue", "2025Q2", 110.0, [99.0, 121.0])
+    >>> result = run_sensitivity(model.build(), SensitivityConfig("diagonal", [driver], ["profit"]))
+    >>> ax = result.plot.tornado("profit", "2025Q2", ax=Figure().subplots())
+    >>> [tick.get_text() for tick in ax.get_yticklabels()]
+    ['revenue@2025Q2']
     """
-    return _driver_bars(
-        [(row.parameter_id, row.downside, row.upside) for row in entries], unit or "Change from baseline", 1.0, ax
-    )
+
+    __slots__ = ()
+    _obj: SensitivityResult
+
+    def tornado(self, metric_node: str, period: str, *, unit: str | None = None, ax: Axes | None = None) -> Axes:
+        """Rank drivers by the swing in one metric at a selected period.
+
+        Each pair shows signed changes from baseline at the lowest and
+        highest input values. Both changes can have the same sign.
+
+        Parameters
+        ----------
+        metric_node : str
+            Exact statement node to read from the baseline and every scenario.
+        period : str
+            Reporting period for that node, for example "2025Q3". This may
+            differ from the period in which an input was shocked.
+        unit : str or None
+            Horizontal axis label in the metric's native units. Defaults to
+            "Change from baseline".
+        ax : Axes or None
+            Destination axes. Omit to create a figure.
+
+        Returns:
+        -------
+        Axes
+            Paired bars in the order supplied by the engine.
+
+        Raises:
+        ------
+        ValueError
+            If the run combines drivers in a full grid, the period is invalid,
+            the metric or baseline is missing, the impacts are nonfinite or
+            no individual drivers can be ranked.
+        ImportError
+            If Matplotlib is unavailable.
+        """
+        from finstack_quant.statements_analytics import generate_tornado_entries
+
+        entries = generate_tornado_entries(self._obj, metric_node, period)
+        if entries is None:
+            raise ValueError("A full-grid run combines drivers. Use a one-at-a-time sensitivity run.")
+        return _driver_bars(
+            [(row.parameter_id, row.downside, row.upside) for row in entries], unit or "Change from baseline", 1.0, ax
+        )
 
 
 class DcfShockReportPlots(_ObjectPlots):
@@ -467,129 +489,133 @@ class MonteCarloResultsPlots(_ObjectPlots):
         return ax
 
 
-def quantile_fan(
-    periods: Sequence[str],
-    lower: Sequence[float],
-    median: Sequence[float],
-    upper: Sequence[float],
-    *,
-    label: str | None = None,
-    band: str = "P10 to P90",
-    ylabel: str = "Forecast",
-    currency: str | None = None,
-    references: Mapping[str, float | tuple[str, float]] | None = None,
-    legend_loc: str = "best",
-    ax: Axes | None = None,
-) -> Axes:
-    """Show a forecast's median and a pointwise quantile band by period, overlaying scenarios on one axes.
-
-    Parameters
-    ----------
-    periods : sequence of str
-        Forecast period labels in display order, such as ``"2025Q4"``.
-    lower : sequence of float
-        Engine lower quantile per period, such as the P10 of a simulated
-        forecast. Drawn as given.
-    median : sequence of float
-        Engine median per period, such as the P50. Drawn as given.
-    upper : sequence of float
-        Engine upper quantile per period, such as the P90. Drawn as given.
-    label : str or None
-        Scenario name for the legend, used to tell overlays apart.
-    band : str
-        Legend text for the shaded band. Defaults to ``"P10 to P90"``.
-    ylabel : str
-        Name of the forecast variable for the vertical axis. Defaults to
-        ``"Forecast"``.
-    currency : str or None
-        Currency code when the values are amounts, such as ``"USD"``. The axis
-        then reads with thousands separators, in millions or billions from one
-        million. Omit for a unitless variable.
-    references : mapping of str to float or (str, float), or None
-        Labelled reference levels in the same units as the quantiles, such
-        as a management budget. A level draws a horizontal line across the
-        horizon; a ``(period, level)`` pair marks the level on that one
-        period only, such as a budget for the fourth quarter. Omit for none.
-        When overlaying scenarios, a reference whose label is already on the
-        axes is not drawn again.
-    legend_loc : str
-        Matplotlib legend location, "best" by default, or "outside" to place
-        the legend to the right of the plotting area, clear of the bands.
-    ax : Axes or None
-        Destination axes. Omit to create a figure. Pass the same axes and
-        periods to overlay another scenario.
-
-    Returns:
-    -------
-    Axes
-        Median line with markers and a shaded band, or one vertical interval
-        for a single period. Successive medians need not belong to one path.
-
-    Raises:
-    ------
-    ValueError
-        If there are no periods, a quantile sequence has a different length
-        or a reference names a period outside ``periods``.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+class ArdlSimulationPlots(_ObjectPlots):
+    """Plot the simulated median and pointwise P10 to P90 interval for each quarter.
 
     Examples:
     --------
+    >>> import json
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.reporting import plots
-    >>> ax = plots.quantile_fan(
-    ...     ["2025Q4", "2026Q1"],
-    ...     [4e6, 3e6],
-    ...     [8e6, 8.5e6],
-    ...     [14e6, 15e6],
-    ...     label="base",
-    ...     ylabel="Quarterly FCF",
-    ...     currency="USD",
-    ...     references={"Budget": 10e6},
-    ...     ax=Figure().subplots(),
-    ... )
+    >>> from finstack_quant import econ
+    >>> data = json.loads(econ.schema.get("ardl_simulation.schema.json"))["examples"][0]
+    >>> sim = econ.ArdlSimulation.from_json(json.dumps(data))
+    >>> ax = sim.plot(["2025Q4"], ylabel="Sales", ax=Figure().subplots())
     >>> ax.get_ylabel()
-    'Quarterly FCF (USD m)'
+    'Sales'
     """
-    if not periods:
-        raise ValueError("Supply at least one forecast period.")
-    if not len(lower) == len(median) == len(upper) == len(periods):
-        raise ValueError("Supply one lower, median and upper value per period.")
-    marks = {name: ref if isinstance(ref, tuple) else (None, ref) for name, ref in (references or {}).items()}
-    if any(period is not None and period not in periods for period, _ in marks.values()):
-        raise ValueError("A reference period must be one of the forecast periods.")
-    factor, suffix = _scale([*lower, *upper, *(level for _, level in marks.values())]) if currency else (1.0, "")
-    axis_label = f"{ylabel} ({currency}{suffix})" if currency else ylabel
-    ax = _axes(ax, title="Forecast distribution", xlabel="Forecast period", ylabel=axis_label)
-    if currency:
-        _money_axis(ax, factor)
-    x = range(len(periods))
-    prefix = f"{label} · " if label else ""
-    (line,) = ax.plot(x, median, marker="o", markersize=4, label=f"{prefix}median")
-    if len(periods) == 1:
-        ax.vlines(x, lower, upper, color=line.get_color(), label=f"{prefix}{band}")
-    else:
-        ax.fill_between(x, lower, upper, color=line.get_color(), alpha=0.18, label=f"{prefix}{band}")
-    drawn = set(ax.get_legend_handles_labels()[1])
-    for name, (period, level) in marks.items():
-        if name in drawn:
-            continue
-        if period is None:
-            ax.axhline(level, color=_INK, linestyle="--", linewidth=1, label=name)
+
+    __slots__ = ()
+    _obj: ArdlSimulation
+
+    def __call__(
+        self,
+        periods: Sequence[str] | None = None,
+        *,
+        label: str | None = None,
+        band: str = "P10 to P90",
+        ylabel: str = "Forecast",
+        currency: str | None = None,
+        references: Mapping[str, float | tuple[str, float]] | None = None,
+        legend_loc: str = "best",
+        ax: Axes | None = None,
+    ) -> Axes:
+        """Show a forecast's median and a pointwise quantile band by period, overlaying scenarios on one axes.
+
+        Parameters
+        ----------
+        periods : sequence of str or None
+            One display label per simulated step, such as ``"2025Q4"``. Defaults
+            to the fiscal quarter ordinals on the simulation. Labels change
+            only the ticks and the keys used for reference markers.
+        label : str or None
+            Scenario name for the legend, used to tell overlays apart.
+        band : str
+            Legend text for the shaded band. Defaults to ``"P10 to P90"``.
+        ylabel : str
+            Name of the forecast variable for the vertical axis. Defaults to
+            ``"Forecast"``.
+        currency : str or None
+            Currency code when the values are amounts, such as ``"USD"``. The axis
+            then reads with thousands separators, in millions or billions from one
+            million. Omit for a unitless variable.
+        references : mapping of str to float or (str, float), or None
+            Labelled reference levels in the same units as the quantiles, such
+            as a management budget. A level draws a horizontal line across the
+            horizon; a ``(period, level)`` pair marks the level on that one
+            period only, such as a budget for the fourth quarter. Omit for none.
+            When overlaying scenarios, a reference whose label is already on the
+            axes is not drawn again.
+        legend_loc : str
+            Matplotlib legend location, "best" by default, or "outside" to place
+            the legend to the right of the plotting area, clear of the bands.
+        ax : Axes or None
+            Destination axes. Omit to create a figure. Pass the same axes and
+            periods to overlay another scenario.
+
+        Returns:
+        -------
+        Axes
+            Median line with markers and a shaded band, or one vertical interval
+            for a single period. Successive medians need not belong to one path.
+
+        Raises:
+        ------
+        ValueError
+            The path is empty, a replication failed and quantiles are missing,
+            a label is missing or repeated, or a reference names an unknown period.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+        """
+        steps = self._obj.steps
+        if not steps:
+            raise ValueError("Supply at least one forecast period.")
+        if periods is None:
+            periods = [str(step.period) for step in steps]
+        if isinstance(periods, str) or len(periods) != len(steps) or len(set(periods)) != len(steps):
+            raise ValueError("Supply one distinct label per period.")
+        lower, median, upper = [], [], []
+        for step in steps:
+            lo, mid, hi = step.p10, step.p50, step.p90
+            if lo is None or mid is None or hi is None:
+                raise ValueError(f"Missing forecast quantiles for period {step.period}.")
+            lower.append(lo)
+            median.append(mid)
+            upper.append(hi)
+        marks = {name: ref if isinstance(ref, tuple) else (None, ref) for name, ref in (references or {}).items()}
+        if any(period is not None and period not in periods for period, _ in marks.values()):
+            raise ValueError("A reference period must be one of the forecast periods.")
+        factor, suffix = _scale([*lower, *upper, *(level for _, level in marks.values())]) if currency else (1.0, "")
+        axis_label = f"{ylabel} ({currency}{suffix})" if currency else ylabel
+        ax = _axes(ax, title="Forecast distribution", xlabel="Forecast period", ylabel=axis_label)
+        if currency:
+            _money_axis(ax, factor)
+        x = range(len(periods))
+        prefix = f"{label} · " if label else ""
+        (line,) = ax.plot(x, median, marker="o", markersize=4, label=f"{prefix}median")
+        if len(periods) == 1:
+            ax.vlines(x, lower, upper, color=line.get_color(), label=f"{prefix}{band}")
         else:
-            ax.scatter(
-                [list(periods).index(period)],
-                [level],
-                marker="_",
-                s=900,
-                linewidths=2,
-                color=_INK,
-                label=name,
-                zorder=4,
-            )
-    _period_ticks(ax, list(periods))
-    _legend(ax, legend_loc)
-    return ax
+            ax.fill_between(x, lower, upper, color=line.get_color(), alpha=0.18, label=f"{prefix}{band}")
+        drawn = set(ax.get_legend_handles_labels()[1])
+        for name, (period, level) in marks.items():
+            if name in drawn:
+                continue
+            if period is None:
+                ax.axhline(level, color=_INK, linestyle="--", linewidth=1, label=name)
+            else:
+                ax.scatter(
+                    [list(periods).index(period)],
+                    [level],
+                    marker="_",
+                    s=900,
+                    linewidths=2,
+                    color=_INK,
+                    label=name,
+                    zorder=4,
+                )
+        _period_ticks(ax, list(periods))
+        _legend(ax, legend_loc)
+        return ax
 
 
 class BridgeChartPlots(_ObjectPlots):
@@ -732,44 +758,14 @@ class HorizonResultPlots(_ObjectPlots):
         return ax
 
 
-def horizon_sweep(
-    results: Mapping[float, HorizonResult], *, xlabel: str = "Spread widening (bp)", ax: Axes | None = None
-) -> Axes:
+class HorizonSweepPlots(_ObjectPlots):
     """Trace the holding-period total return across a sweep of one scenario shock to read the breakeven.
-
-    Parameters
-    ----------
-    results : mapping of float to HorizonResult
-        Shock size mapped to the ``scenarios.compute_horizon_return`` result
-        under that shock, for example spread widening in basis points over a
-        three-month hold. Each point plots the engine's ``total_return``, a
-        decimal return on the opening value without annualization. Keys are
-        drawn in ascending order.
-    xlabel : str
-        Name and unit of the swept shock. Defaults to
-        ``"Spread widening (bp)"``.
-    ax : Axes or None
-        Destination axes. Omit to create a figure.
-
-    Returns:
-    -------
-    Axes
-        Total returns on a percentage scale with a zero line. The breakeven
-        shock is where the line crosses zero.
-
-    Raises:
-    ------
-    ValueError
-        If ``results`` is empty or a total return is undefined, for example
-        on a nonpositive opening value.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import MarketContext, DiscountCurve
-    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant import reporting
     >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec, compute_horizon_return
     >>> from finstack_quant.valuations.instruments import Bond
     >>> bond = Bond.example()
@@ -778,22 +774,71 @@ def horizon_sweep(
     >>> def shocked(bp):
     ...     op = OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, bp)
     ...     return compute_horizon_return(bond, market, day, ScenarioSpec(f"up-{bp}", [op]))
-    >>> ax = plots.horizon_sweep({bp: shocked(bp) for bp in (0, 25, 50)}, xlabel="Rates (bp)", ax=Figure().subplots())
+    >>> ax = reporting.HorizonSweep({bp: shocked(bp) for bp in (0, 25, 50)}).plot(
+    ...     xlabel="Rates (bp)", ax=Figure().subplots()
+    ... )
     >>> ax.lines[0].get_xdata().tolist()
     [0, 25, 50]
     """
-    if not results:
-        raise ValueError("Supply at least one horizon result.")
-    keys = sorted(results)
-    returns = [results[k].total_return for k in keys]
-    if not all(isfinite(value) for value in returns):
-        raise ValueError("Undefined holding-period return. Check initial value and currency.")
-    days = {results[k].horizon_days for k in keys}
-    title = "Horizon total return"
-    if len(days) == 1 and (common := days.pop()) is not None:
-        title += f" · {common} days"
-    ax = _axes(ax, title=title, xlabel=xlabel, ylabel="Return")
-    ax.plot(keys, returns, marker="o")
-    ax.axhline(0, color=_MUTED, linewidth=0.85)
-    _percent(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: HorizonSweep
+
+    def __call__(self, *, xlabel: str = "Spread widening (bp)", ax: Axes | None = None) -> Axes:
+        """Trace the holding-period total return across a sweep of one scenario shock to read the breakeven.
+
+        Parameters
+        ----------
+        xlabel : str
+            Name and unit of the swept shock. Defaults to
+            ``"Spread widening (bp)"``.
+        ax : Axes or None
+            Destination axes. Omit to create a figure.
+
+        Returns:
+        -------
+        Axes
+            Total returns on a percentage scale with a zero line. The breakeven
+            shock is where the line crosses zero.
+
+        Raises:
+        ------
+        ValueError
+            If ``results`` is empty or a total return is undefined, for example
+            on a nonpositive opening value.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import MarketContext, DiscountCurve
+        >>> from finstack_quant import reporting
+        >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec, compute_horizon_return
+        >>> from finstack_quant.valuations.instruments import Bond
+        >>> bond = Bond.example()
+        >>> day = "2025-01-15"
+        >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
+        >>> def shocked(bp):
+        ...     op = OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, bp)
+        ...     return compute_horizon_return(bond, market, day, ScenarioSpec(f"up-{bp}", [op]))
+        >>> ax = reporting.HorizonSweep.sweep((0, 25, 50), shocked).plot(xlabel="Rates (bp)", ax=Figure().subplots())
+        >>> ax.lines[0].get_xdata().tolist()
+        [0, 25, 50]
+        """
+        results = self._obj.results
+        if not results:
+            raise ValueError("Supply at least one horizon result.")
+        keys = sorted(results)
+        returns = [results[k].total_return for k in keys]
+        if not all(isfinite(value) for value in returns):
+            raise ValueError("Undefined holding-period return. Check initial value and currency.")
+        days = {results[k].horizon_days for k in keys}
+        title = "Horizon total return"
+        if len(days) == 1 and (common := days.pop()) is not None:
+            title += f" · {common} days"
+        ax = _axes(ax, title=title, xlabel=xlabel, ylabel="Return")
+        ax.plot(keys, returns, marker="o")
+        ax.axhline(0, color=_MUTED, linewidth=0.85)
+        _percent(ax)
+        return ax

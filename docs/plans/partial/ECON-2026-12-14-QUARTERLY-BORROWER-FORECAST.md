@@ -39,7 +39,8 @@ testing, valuation and allocation remain with their owners.
 ## One case from first forecast to final review
 
 Use the synthetic [Juniper inputs](../../../finstack-quant/tests/fixtures/credit_review.json)
-and [credit review](../../examples/credit-review.md) as reconciliation anchors.
+and [credit review](../../../finstack-quant-py/examples/notebooks/10_capstone/credit_review.ipynb)
+as reconciliation anchors.
 Create a self-contained `finstack-quant/econ/examples/quarterly_borrower.json`
 with a deterministic generator and independent expected values under
 `econ/tests/golden/`. Cross-check the shared dates and amounts in a workspace
@@ -489,6 +490,6 @@ reconciliation errors block acceptance.
 Report forecast availability, errors versus the incumbent, downside
 calibration and actual time saved separately. Freeze materiality thresholds
 and the model-switch rule with the credit team before the blind replay.
-The [existing time log](../../examples/credit-coverage.csv) is synthetic
+The [existing time log](../../../scripts/tests/fixtures/credit-coverage.csv) is synthetic
 and spans other business activities. It supplies no observed coverage
 estimate for this work.

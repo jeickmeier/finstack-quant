@@ -35,6 +35,7 @@ from finstack_quant.valuations.instruments import PoolStats as _host_PoolStats
 from finstack_quant.valuations.instruments import PriceExtras as _host_PriceExtras
 from finstack_quant.valuations.instruments import RiskFactorShift as _host_RiskFactorShift
 from finstack_quant.valuations.instruments import RiskFactorType as _host_RiskFactorType
+from finstack_quant.valuations.instruments import RiskLadder as _host_RiskLadder
 from finstack_quant.valuations.instruments import ScenarioTable as _host_ScenarioTable
 from finstack_quant.valuations.instruments import SimulationDiagnostics as _host_SimulationDiagnostics
 from finstack_quant.valuations.instruments import SimulationRun as _host_SimulationRun
@@ -2731,6 +2732,56 @@ Each risk factor represents a market variable that can shift and impact
 portfolio valuations. Rate changes carry exact source-year coordinates.
 """
 
+class RiskLadderDict(TypedDict):
+    """
+    Position values, P&L and local sensitivities on an ordered shock grid.
+    """
+
+    as_of: DateWire
+    """
+    Valuation date shared by all shocks.
+    """
+    currency: Currency
+    """
+    Reporting currency of position values and changes.
+    """
+    delta: list[float]
+    """
+    Signed local slope per spot unit or per basis point.
+    """
+    gamma: list[float]
+    """
+    Full curvature per squared spot unit or squared basis point.
+    """
+    instrument_id: str
+    """
+    Identifier shared by all valuations.
+    """
+    pnl: list[float]
+    """
+    Changes from the unshocked position value in reporting currency.
+    """
+    pv: list[float]
+    """
+    Position values in reporting currency.
+    """
+    shock: list[float]
+    """
+    Distinct signed shocks measured from the original market.
+    """
+    shock_unit: str
+    """
+    Grid and step units, `percent` for relative spot shocks or `bp` for additive shifts.
+    """
+    spot: list[float | None]
+    """
+    Shifted underlying levels, all absent for additive shocks.
+    """
+    step: float
+    """
+    Half-width of each central difference in shock units.
+    """
+
 class ScenarioCell(TypedDict):
     """
     One evaluated cell of the scenario table.
@@ -4984,6 +5035,8 @@ RateIndexConventions: TypeAlias = _host_RateIndexConventions | RateIndexConventi
 
 RiskFactorShift: TypeAlias = _host_RiskFactorShift | RiskFactorShiftDict
 
+RiskLadder: TypeAlias = _host_RiskLadder | RiskLadderDict
+
 ScenarioTable: TypeAlias = _host_ScenarioTable | ScenarioTableDict
 
 SimulationDiagnostics: TypeAlias = _host_SimulationDiagnostics | SimulationDiagnosticsDict
@@ -5476,6 +5529,7 @@ __all__ = [
     "RevolvingCreditValuationDetails",
     "RiskFactorShift",
     "RiskFactorType",
+    "RiskLadder",
     "RollRule",
     "RoughHestonControls",
     "RoundingContext",

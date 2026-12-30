@@ -220,7 +220,7 @@ impl From<finstack_quant_core::Error> for LadderError {
 /// @param spot - Positive finite base spot for percentage shocks (5 means +5%). Omit or pass null for basis-point shocks (5 means +5 bp).
 /// @param shocks - Nonempty list of distinct finite shifts in percentage points or bp. Defaults to [-50, -25, -10, -5, 0, 5, 10, 25, 50].
 /// @param step - Positive finite central difference half-width in shock units. Defaults to 0.1 percentage point or 1 bp.
-/// @returns TableEnvelope in ascending shock order with instrument_id, ISO date as_of, currency, shock_unit ("percent" or "bp"), shock, step, shifted spot (null for bp), pv and pnl from zero shock in valuation currency. Signed delta and gamma are currency per spot unit and squared spot unit, or per bp and squared bp.
+/// @returns A RiskLadder with instrument_id, ISO date as_of, currency, shock_unit ("percent" or "bp") and step. The shock, shifted spot (nulls for bp), pv, pnl, delta and gamma arrays follow ascending shocks. P&L is relative to zero shock. Signed delta and gamma are currency per spot unit and squared spot unit, or per bp and squared bp.
 /// @throws TypeError - A parameter has the wrong type, the callback is asynchronous or a generator, or its return value is not a plain object.
 /// @throws Error - Invalid grid, nonpositive stressed spot, indistinguishable bumps, malformed or inconsistent valuations, or nonfinite results. Exceptions thrown by reprice propagate unchanged.
 /// @example
@@ -234,9 +234,10 @@ impl From<finstack_quant_core::Error> for LadderError {
 ///   market.insertPrice("AAPL-SPOT", spot * (1 + shock / 100), "USD");
 ///   return equity.price(market.toJson(), "2025-01-02");
 /// }, spot, [-5, 0, 5]);
-/// console.log(ladder.columns.find(column => column.name === "pnl")?.data.values);
+/// console.log(ladder.pnl);
+/// const table = valuations.instruments.riskLadderTable(ladder);
 /// ```
-#[wasm_bindgen(js_name = riskLadder, unchecked_return_type = "TableEnvelope")]
+#[wasm_bindgen(js_name = riskLadder, unchecked_return_type = "generated.valuations.RiskLadder")]
 pub fn risk_ladder(
     #[wasm_bindgen(unchecked_param_type = "(shock: number) => ValuationResult")] reprice: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "number | null")] spot: Option<JsValue>,
@@ -260,13 +261,25 @@ pub fn risk_ladder(
         }
         from_js_json(&result, "reprice result").map_err(LadderError::Callback)
     };
-    let table =
+    let ladder =
         finstack_quant_valuations::pricer::risk_ladder(evaluate, spot, shocks.as_deref(), step)
             .map_err(|error| match error {
                 LadderError::Core(error) => to_js_err(error),
                 LadderError::Callback(error) => error,
             })?;
-    to_js_table_numeric(&table)
+    to_js_value(&ladder)
+}
+
+/// Export the native risk ladder as one row per shock without repricing.
+/// @param ladder - Ordered position values and sensitivities returned by riskLadder.
+/// @returns TableEnvelope with instrument_id, ISO as_of, currency, shock_unit, shock, step, shifted spot (null for bp), pv, pnl, delta and gamma in the original ladder units.
+/// @throws Error - Invalid ladder fields, inconsistent lengths, invalid shock coordinates or units.
+#[wasm_bindgen(js_name = riskLadderTable, unchecked_return_type = "TableEnvelope")]
+pub fn risk_ladder_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.RiskLadder")] ladder: JsValue,
+) -> Result<JsValue, JsValue> {
+    let ladder: finstack_quant_valuations::pricer::RiskLadder = from_js_json(&ladder, "ladder")?;
+    to_js_table_numeric(&ladder.to_table().map_err(to_js_err)?)
 }
 
 /// The converted arguments shared by `priceInstrument` and the typed

@@ -39,8 +39,8 @@ no chart is offered both ways.
   the pandas and Arrow exports. A chart is presentation, so this hides no
   missing calculation
   ([ADR 0005](0005-python-wasm-parity.md)).
-- **Econometrics results** are plain dictionaries, which cannot have a `plot`.
-  Their charts stay functions unless those results become classes.
+- **Econometrics results** with charts now have typed owners. A single
+  regression uses `fit.plot()`. A labelled comparison uses `plots.coefficients`.
 
 ## Rationale and alternatives
 

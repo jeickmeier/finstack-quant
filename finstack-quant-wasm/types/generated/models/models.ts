@@ -87,6 +87,8 @@ export type {
   SabrParameters,
   Sampling,
   SchemeSpec,
+  ScoringResult,
+  ScoringZone,
   SeedWire,
   SeriesAuthority,
   SettlementSource,
@@ -149,15 +151,6 @@ export type TimeGridSpec =
  */
 export type WorkoutCollateralType =
   "cash" | "securities" | "receivables" | "inventory" | "equipment" | "real_estate" | "intellectual_property" | "other";
-/**
- * Zone classification across all scoring models.
- *
- * Represents the risk category derived from a model's score:
- * - `Safe`: low bankruptcy probability.
- * - `Grey`: ambiguous / requires further analysis.
- * - `Distress`: high bankruptcy probability.
- */
-export type ScoringZone = "safe" | "grey" | "distress";
 /**
  * One scoring model and its input ratios.
  */
@@ -1113,7 +1106,7 @@ export interface CreditScoreReport {
   /**
    * The scoring model's result.
    */
-  result: ScoringResult;
+  result: _common.ScoringResult;
 }
 /**
  * Result of mapping a PD to a master scale grade.
@@ -1135,38 +1128,6 @@ export interface MasterScaleResult {
    * The input PD that was mapped.
    */
   input_pd: number;
-  [k: string]: unknown;
-}
-/**
- * Result from any academic scoring model.
- *
- * Provides a uniform interface across Altman Z-Score, Ohlson O-Score,
- * and Zmijewski probit models. The `score` field contains the raw
- * discriminant or regression output, `zone` classifies credit risk,
- * and `implied_pd` contains a probability only when the model has a native
- * probability transform or an explicit calibration was requested.
- */
-export interface ScoringResult {
-  /**
-   * Optional implied probability of default.
-   *
-   * Altman score results leave this as `None` unless an explicit,
-   * versioned heuristic calibration is requested. Ohlson and Zmijewski
-   * retain their native logistic and probit probabilities.
-   */
-  implied_pd?: number | null;
-  /**
-   * Name of the model that produced this result.
-   */
-  model: string;
-  /**
-   * The raw score value (Z, Z', Z'', O, or Zmijewski Y).
-   */
-  score: number;
-  /**
-   * Risk zone classification (Safe/Grey/Distress).
-   */
-  zone: ScoringZone;
   [k: string]: unknown;
 }
 /**

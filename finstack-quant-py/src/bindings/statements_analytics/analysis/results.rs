@@ -62,6 +62,12 @@ pub struct PySensitivityResult {
 
 serde_repr!(PySensitivityResult, "SensitivityResult", field_order);
 
+plot_accessor!(
+    PySensitivityResult,
+    "SensitivityResult",
+    module = "finstack_quant.statements_analytics._analysis.results"
+);
+
 #[pymethods]
 impl PySensitivityResult {
     fn __len__(&self) -> usize {

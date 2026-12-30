@@ -34,6 +34,7 @@ from .plots._capital import (
 )
 from .plots._cashflows import CashFlowSchedulePlots, InstrumentCashflowEnvelopePlots
 from .plots._covenants import CovenantForecastPlots, MonteCarloBreachResultPlots, StatementCovenantAssessmentPlots
+from .plots._credit_derivatives import CdsOptionSmilePlots, CdsSpreadCurvePlots, TrancheLossesPlots
 from .plots._curves import (
     DiagnosticsPlots,
     ForwardCurvePlots,
@@ -44,12 +45,27 @@ from .plots._curves import (
     YieldPcaPlots,
 )
 from .plots._dcf import CorporateValuationResultPlots, DcfDistributionResultPlots, DcfSensitivityGridResultPlots
-from .plots._derivatives import DeltaHedgeLedgerPlots, OptionMarketParamsPlots
+from .plots._derivatives import DeltaHedgeLedgerPlots, FxForwardCurvePlots, OptionMarketParamsPlots, PriceProfilePlots
 from .plots._dynamics import PathDatasetPlots, PathSummaryPlots, SimulatedPathsPlots
+from .plots._econometrics import (
+    ArimaFitPlots,
+    DecompositionFitPlots,
+    ForecastExplanationPlots,
+    ForecastSummaryPlots,
+    KalmanFitPlots,
+    VarFitPlots,
+)
 from .plots._exposure import ExposureProfilePlots, ImProfilePlots, XvaResultPlots
 from .plots._factor import FactorPnlProfilePlots, RiskBudgetResultPlots, RiskDecompositionPlots, SensitivityMatrixPlots
 from .plots._features import PanelTransformResultPlots
-from .plots._fixed_income import BondBreakevenLadderPlots, BondWorkoutLadderPlots, ConvertibleSpotLadderPlots
+from .plots._fixed_income import (
+    BondBreakevenLadderPlots,
+    BondWorkoutLadderPlots,
+    ConvertibleSpotLadderPlots,
+    PikTogglePlots,
+    PriceSpreadPlots,
+    PriceYieldPlots,
+)
 from .plots._fundamentals import (
     CapitalStructureCashflowsPlots,
     CapitalStructureSummaryPlots,
@@ -57,6 +73,7 @@ from .plots._fundamentals import (
     CreditAssessmentPlots,
     CreditContextReportPlots,
     NormalizationResultPlots,
+    ScoreSeriesPlots,
     StatementResultPlots,
     VarianceReportPlots,
 )
@@ -73,19 +90,24 @@ from .plots._holdings import (
     WeightAllocationResultPlots,
 )
 from .plots._instruments import BaseCorrelationCurvePlots, HazardCurvePlots, SculptedDebtResultPlots
+from .plots._ladders import RiskLadderPlots
 from .plots._margin import (
     EadResultPlots,
     FrtbSbaResultPlots,
     FrtbSensitivitiesPlots,
     ImResultPlots,
+    MarginCallSchedulePlots,
     PortfolioMarginResultPlots,
 )
 from .plots._markets import CalibrationReportPlots, DiscountCurvePlots, SabrSmilePlots, VolSurfacePlots
+from .plots._metrics import FuturesCurvePlots, MetricGridPlots
+from .plots._models import GarchFitPlots, PcaFitPlots, RegimeFitPlots
 from .plots._option_diagnostics import FxDeltaVolSurfacePlots, TreeDatasetPlots
 from .plots._payments import AccrualIndexPlots
 from .plots._performance import PerformancePlots
 from .plots._portfolio import (
     CorrelationResultPlots,
+    ExecutionCostPlots,
     PortfolioLossResultPlots,
     PositionRiskDecompositionPlots,
     StressAttributionPlots,
@@ -94,20 +116,27 @@ from .plots._portfolio import (
 from .plots._pricing import EquityOptionPlots
 from .plots._private_markets import BasketPlots, PrivateMarketsFundPlots, RealEstateAssetPlots
 from .plots._rates import VolCubeExpirySlicePlots, VolCubePlots
+from .plots._regression import CorrelogramFitPlots, DidFitPlots, LinearFitPlots, RollingFitPlots
+from .plots._research import RiskReplayPlots, SignalStudyPlots, SpreadStudyPlots
 from .plots._scenarios import (
+    ArdlSimulationPlots,
     BridgeChartPlots,
     DcfShockReportPlots,
     HorizonResultPlots,
+    HorizonSweepPlots,
     MonteCarloResultsPlots,
     ScenarioPnlPlots,
+    SensitivityResultPlots,
 )
-from .plots._securitized import DefaultModelSpecPlots, FacilityProjectionPlots
-from .plots._simulation import LsmcResultPlots
+from .plots._securitized import DefaultModelSpecPlots, FacilityProjectionPlots, PrepaymentSensitivityPlots
+from .plots._simulation import EstimateProfilePlots, LsmcResultPlots, McConvergencePlots
 from .plots._structured import PoolReportPlots, ScenarioTablePlots, SimulationDiagnosticsPlots, TrancheCashflowsPlots
 from .plots._valuation import ValuationResultPlots
 
 __all__ = [
     "AccrualIndexPlots",
+    "ArdlSimulationPlots",
+    "ArimaFitPlots",
     "BaseCorrelationCurvePlots",
     "BasketPlots",
     "BondBreakevenLadderPlots",
@@ -119,10 +148,13 @@ __all__ = [
     "CapitalStructureSummaryPlots",
     "CarinoLinkedAttributionPlots",
     "CashFlowSchedulePlots",
+    "CdsOptionSmilePlots",
+    "CdsSpreadCurvePlots",
     "CheckReportPlots",
     "ConvertibleSpotLadderPlots",
     "CorporateValuationResultPlots",
     "CorrelationResultPlots",
+    "CorrelogramFitPlots",
     "CovenantForecastPlots",
     "CreditAssessmentPlots",
     "CreditContextReportPlots",
@@ -130,31 +162,46 @@ __all__ = [
     "DcfDistributionResultPlots",
     "DcfSensitivityGridResultPlots",
     "DcfShockReportPlots",
+    "DecompositionFitPlots",
     "DefaultModelSpecPlots",
     "DeltaHedgeLedgerPlots",
     "DiagnosticsPlots",
+    "DidFitPlots",
     "DiscountCurvePlots",
     "EadResultPlots",
     "EntityRecoveryPlots",
     "EquityOptionPlots",
+    "EstimateProfilePlots",
+    "ExecutionCostPlots",
     "ExposureProfilePlots",
     "FacilityProjectionPlots",
     "FactorPnlProfilePlots",
     "FiAttributionResultPlots",
     "FiCarinoLinkedResultPlots",
+    "ForecastExplanationPlots",
+    "ForecastSummaryPlots",
     "ForwardCurvePlots",
     "FrtbSbaResultPlots",
     "FrtbSensitivitiesPlots",
+    "FuturesCurvePlots",
     "FxDeltaVolSurfacePlots",
+    "FxForwardCurvePlots",
+    "GarchFitPlots",
     "HazardCurvePlots",
     "HorizonResultPlots",
+    "HorizonSweepPlots",
     "ImProfilePlots",
     "ImResultPlots",
     "InflationCurvePlots",
     "InstrumentCashflowEnvelopePlots",
+    "KalmanFitPlots",
     "LboResultPlots",
+    "LinearFitPlots",
     "LookbackReturnsPlots",
     "LsmcResultPlots",
+    "MarginCallSchedulePlots",
+    "McConvergencePlots",
+    "MetricGridPlots",
     "MonteCarloBreachResultPlots",
     "MonteCarloResultsPlots",
     "MultiFactorResultPlots",
@@ -163,7 +210,9 @@ __all__ = [
     "PanelTransformResultPlots",
     "PathDatasetPlots",
     "PathSummaryPlots",
+    "PcaFitPlots",
     "PerformancePlots",
+    "PikTogglePlots",
     "PnlAttributionPlots",
     "PoolReportPlots",
     "PortfolioAttributionPlots",
@@ -174,31 +223,45 @@ __all__ = [
     "PortfolioOptimizationResultPlots",
     "PortfolioValuationPlots",
     "PositionRiskDecompositionPlots",
+    "PrepaymentSensitivityPlots",
     "PriceCurvePlots",
+    "PriceProfilePlots",
+    "PriceSpreadPlots",
+    "PriceYieldPlots",
     "PrivateMarketsFundPlots",
     "PublishedCurvePlots",
     "RealEstateAssetPlots",
     "RecoveryWaterfallReportPlots",
+    "RegimeFitPlots",
     "RelativeValueDimensionPlots",
     "RelativeValueReportPlots",
     "ReplayResultPlots",
     "ReturnContributionResultPlots",
     "RiskBudgetResultPlots",
     "RiskDecompositionPlots",
+    "RiskLadderPlots",
+    "RiskReplayPlots",
+    "RollingFitPlots",
     "RollingGreeksPlots",
     "SabrSmilePlots",
     "ScenarioPnlPlots",
     "ScenarioTablePlots",
+    "ScoreSeriesPlots",
     "SculptedDebtResultPlots",
     "SensitivityMatrixPlots",
+    "SensitivityResultPlots",
+    "SignalStudyPlots",
     "SimulatedPathsPlots",
     "SimulationDiagnosticsPlots",
+    "SpreadStudyPlots",
     "StatementCovenantAssessmentPlots",
     "StatementResultPlots",
     "StressAttributionPlots",
     "TrancheCashflowsPlots",
+    "TrancheLossesPlots",
     "TreeDatasetPlots",
     "ValuationResultPlots",
+    "VarFitPlots",
     "VarResultPlots",
     "VarianceReportPlots",
     "VolCubeExpirySlicePlots",

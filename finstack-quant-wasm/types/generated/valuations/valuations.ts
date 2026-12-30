@@ -4257,6 +4257,55 @@ export interface RateIndexConventions {
   tenor?: _common.Tenor | null;
 }
 /**
+ * Position values, P&L and local sensitivities on an ordered shock grid.
+ */
+export interface RiskLadder {
+  /**
+   * Valuation date shared by all shocks.
+   */
+  as_of: _common.DateWire;
+  /**
+   * Reporting currency of position values and changes.
+   */
+  currency: _common.Currency;
+  /**
+   * Signed local slope per spot unit or per basis point.
+   */
+  delta: number[];
+  /**
+   * Full curvature per squared spot unit or squared basis point.
+   */
+  gamma: number[];
+  /**
+   * Identifier shared by all valuations.
+   */
+  instrument_id: string;
+  /**
+   * Changes from the unshocked position value in reporting currency.
+   */
+  pnl: number[];
+  /**
+   * Position values in reporting currency.
+   */
+  pv: number[];
+  /**
+   * Distinct signed shocks measured from the original market.
+   */
+  shock: number[];
+  /**
+   * Grid and step units, `percent` for relative spot shocks or `bp` for additive shifts.
+   */
+  shock_unit: string;
+  /**
+   * Shifted underlying levels, all absent for additive shocks.
+   */
+  spot: (number | null)[];
+  /**
+   * Half-width of each central difference in shock units.
+   */
+  step: number;
+}
+/**
  * One evaluated cell of the scenario table.
  */
 export interface ScenarioCell {

@@ -48,7 +48,6 @@ from finstack_quant.models.credit.scoring import AltmanZPrimeInput as _host_Altm
 from finstack_quant.models.credit.scoring import AltmanZScoreInput as _host_AltmanZScoreInput
 from finstack_quant.models.credit.scoring import CreditScoreReport as _host_CreditScoreReport
 from finstack_quant.models.credit.scoring import OhlsonOScoreInput as _host_OhlsonOScoreInput
-from finstack_quant.models.credit.scoring import ScoringResult as _host_ScoringResult
 from finstack_quant.models.credit.scoring import ZmijewskiInput as _host_ZmijewskiInput
 from finstack_quant.models.liquidity import AlmgrenChrissModel as _host_AlmgrenChrissModel
 from finstack_quant.models.liquidity import ExecutionTrajectory as _host_ExecutionTrajectory
@@ -163,6 +162,8 @@ from finstack_quant._wire._common import (
     SabrParameters as SabrParameters,
     Sampling as Sampling,
     SchemeSpec as SchemeSpec,
+    ScoringResult as ScoringResult,
+    ScoringZone as ScoringZone,
     SeedWire as SeedWire,
     SeriesAuthority as SeriesAuthority,
     SettlementSource as SettlementSource,
@@ -2459,16 +2460,6 @@ class SchwartzSmithParams(TypedDict):
     Volatility of long-term component (σ_Y)
     """
 
-ScoringZone: TypeAlias = Literal["safe", "grey", "distress"]
-"""
-Zone classification across all scoring models.
-
-Represents the risk category derived from a model's score:
-- `Safe`: low bankruptcy probability.
-- `Grey`: ambiguous / requires further analysis.
-- `Distress`: high bankruptcy probability.
-"""
-
 SeniorityClass: TypeAlias = Literal[
     "1st_lien_secured",
     "2nd_lien_secured",
@@ -3009,6 +3000,21 @@ class CollateralPieceDict(TypedDict):
     haircut: float
     """
     Liquidation haircut in \\[0, 1\\]. Applied as: liquidation_value = book_value * (1 - haircut).
+    """
+
+class CreditScoreReportDict(TypedDict):
+    """
+    A scoring model's result and the default master-scale grade of its implied PD.
+    """
+
+    grade: NotRequired[MasterScaleResult | None]
+    """
+    Default-calibration master-scale grade of `result.implied_pd`; `None`
+    when the model has no native implied PD (the Altman family).
+    """
+    result: ScoringResult
+    """
+    The scoring model's result.
     """
 
 class CreditScoreRequestOhlsonOScore(TypedDict):
@@ -3556,38 +3562,6 @@ class RatingPathsDict(TypedDict):
     Simulated rating paths in simulation order.
     """
 
-class ScoringResultDict(TypedDict):
-    """
-    Result from any academic scoring model.
-
-    Provides a uniform interface across Altman Z-Score, Ohlson O-Score,
-    and Zmijewski probit models. The `score` field contains the raw
-    discriminant or regression output, `zone` classifies credit risk,
-    and `implied_pd` contains a probability only when the model has a native
-    probability transform or an explicit calibration was requested.
-    """
-
-    implied_pd: NotRequired[float | None]
-    """
-    Optional implied probability of default.
-
-    Altman score results leave this as `None` unless an explicit,
-    versioned heuristic calibration is requested. Ohlson and Zmijewski
-    retain their native logistic and probit probabilities.
-    """
-    model: str
-    """
-    Name of the model that produced this result.
-    """
-    score: float
-    """
-    The raw score value (Z, Z', Z'', O, or Zmijewski Y).
-    """
-    zone: ScoringZone
-    """
-    Risk zone classification (Safe/Grey/Distress).
-    """
-
 class SeniorityCalibration(TypedDict):
     """
     Historical recovery calibration by seniority class.
@@ -3634,21 +3608,6 @@ class ArbitrageReportDict(TypedDict):
     status: ArbitrageStatus
     violations: list[ArbitrageViolation]
     vol_surface_id: str
-
-class CreditScoreReportDict(TypedDict):
-    """
-    A scoring model's result and the default master-scale grade of its implied PD.
-    """
-
-    grade: NotRequired[MasterScaleResult | None]
-    """
-    Default-calibration master-scale grade of `result.implied_pd`; `None`
-    when the model has no native implied PD (the Altman family).
-    """
-    result: ScoringResult
-    """
-    The scoring model's result.
-    """
 
 AlmgrenChrissModel: TypeAlias = _host_AlmgrenChrissModel | AlmgrenChrissModelDict
 
@@ -3751,8 +3710,6 @@ RatingPaths: TypeAlias = _host_RatingPaths | RatingPathsDict
 RatingScale: TypeAlias = _host_RatingScale | RatingScaleDict
 
 SabrCalibrationOutcome: TypeAlias = _host_SabrCalibrationOutcome | SabrCalibrationOutcomeDict
-
-ScoringResult: TypeAlias = _host_ScoringResult | ScoringResultDict
 
 SimulatedPaths: TypeAlias = _host_SimulatedPaths | SimulatedPathsDict
 

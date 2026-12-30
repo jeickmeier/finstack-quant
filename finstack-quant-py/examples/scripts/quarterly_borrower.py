@@ -217,12 +217,12 @@ def replay(archive, decisions, simulation, schedule=(), forecasts=()):
             history, outlook = macro_outlook(archive, day, end)
             fit, filed = fit_borrower(archive, day, history)
             _, point, draws = project(fit, filed, history, outlook["paths"][0], end, simulation)
-            steps = zip(point["periods"], point["mean"], draws["steps"], strict=True)
-            return {p: {"value": mean, "p10": s["p10"], "p50": s["p50"], "p90": s["p90"]} for p, mean, s in steps}
+            steps = zip(point["periods"], point["mean"], draws.steps, strict=True)
+            return {p: {"value": mean, "p10": s.p10, "p50": s.p50, "p90": s.p90} for p, mean, s in steps}
 
         def univariate(filed=seen["filed"], last=last, end=end):
             spec = {"p": 4, "d": 0, "q": 0, "intercept": True, "select_p": True, "horizon": end - last}
-            values = econ.arima([value for _, value in filed], spec)["forecasts"]
+            values = econ.arima([value for _, value in filed], spec).forecasts
             return {last + 1 + i: {"value": value} for i, value in enumerate(values)}
 
         paths = {"dynamic": _attempt(dynamic), "arima": _attempt(univariate)}
@@ -309,9 +309,9 @@ def _explain(archive, study, forecasts):
             ],
         },
     })
-    assert update["update"] is not None
-    assert_allclose(update["update"]["assumptions"], -2e6)
-    print(f"Management guidance changed by ${update['update']['change'] / 1e6:+.2f}m on 3 October.")
+    assert update.update is not None
+    assert_allclose(update.update["assumptions"], -2e6)
+    print(f"Management guidance changed by ${update.update['change'] / 1e6:+.2f}m on 3 October.")
 
     miss = econ.explain_forecast({
         **frozen,
@@ -321,15 +321,15 @@ def _explain(archive, study, forecasts):
         ],
         "actual": outcome,
     })
-    assert miss["error"] is not None
+    assert miss.error is not None
     assert_allclose(
-        [miss["forecast"], miss["error"]["first_error"], miss["error"]["latest_error"]],
+        [miss.forecast, miss.error["first_error"], miss.error["latest_error"]],
         [9.2e6, 5.2e6, 6.2e6],
     )
     print(
-        f"Prescribed 80/20 forecast ${miss['forecast'] / 1e6:.2f}m, "
-        f"first error {miss['error']['first_error'] / 1e6:+.2f}m, "
-        f"revised error {miss['error']['latest_error'] / 1e6:+.2f}m."
+        f"Prescribed 80/20 forecast ${miss.forecast / 1e6:.2f}m, "
+        f"first error {miss.error['first_error'] / 1e6:+.2f}m, "
+        f"revised error {miss.error['latest_error'] / 1e6:+.2f}m."
     )
 
     last = study["filed"][-1][0]
@@ -353,9 +353,9 @@ def _explain(archive, study, forecasts):
         ],
         "actual": outcome,
     })
-    assert dynamic["error"] is not None
-    parts = {k: dynamic["error"][k] / 1e6 for k in ("driver_error", "residual_error", "revision")}
-    assert_allclose(sum(parts.values()), dynamic["error"]["latest_error"] / 1e6)
+    assert dynamic.error is not None
+    parts = {k: dynamic.error[k] / 1e6 for k in ("driver_error", "residual_error", "revision")}
+    assert_allclose(sum(parts.values()), dynamic.error["latest_error"] / 1e6)
     print("Dynamic forecast miss ($m)", {k: round(v, 2) for k, v in parts.items()})
 
 
@@ -375,7 +375,7 @@ def _september(archive, simulation):
             print(period, [round(v, 4) for v in row])
         step = point["periods"].index(Q4)
         points[name] = point["mean"][step]
-        draws[name] = sample["steps"][step]["distribution"]["draws"]
+        draws[name] = sample.steps[step].distribution.draws
     blend = econ.combine_forecasts({
         "combination": {"models": list(points), "method": "equal", "window": 2},
         "current": list(points.values()),
@@ -397,12 +397,12 @@ def _report(archive, schedule, forecasts):
         print(f"  {model:<12}{number:>5}  {outcome}")
 
     print("Errors at quarter-end reviews on the common sample, USD millions")
-    for group in score(archive, schedule, forecasts, SCORED)["summaries"]:
-        if group["slot"] != "close" or not group["scores"]:
+    for group in score(archive, schedule, forecasts, SCORED).summaries:
+        if group.slot != "close" or not group.scores:
             continue
-        print(f"  {group['horizon']} quarters ahead, {group['matched']} reviews")
+        print(f"  {group.horizon} quarters ahead, {group.matched} reviews")
         for model in SCORED:
-            result = group["scores"][model]
+            result = group.scores[model]
             line = f"    {model:<12} mean absolute error {result['mae'] / 1e6:5.2f}, bias {result['bias'] / 1e6:+5.2f}"
             interval = result["interval"]
             if interval is not None:
@@ -436,7 +436,7 @@ def main():
     schedule, forecasts = replay(archive, decisions, simulation)
     if args.json:
         scores = score(archive, schedule, forecasts, SCORED)
-        print(json.dumps({"schedule": schedule, "forecasts": forecasts, "scores": scores}))
+        print(json.dumps({"schedule": schedule, "forecasts": forecasts, "scores": json.loads(scores.to_json())}))
         return
 
     print(f"{ISSUER}: {len(decisions)} decisions, {len(schedule)} targets, {len(forecasts)} forecast attempts")
@@ -445,8 +445,8 @@ def main():
     issued = [f for f in forecasts if f["schedule_id"] == "2025-09-30-h1"]
     for policy, expected in [("first", [6, 8, 2]), ("latest", [7, 9, 3])]:
         result = score(archive, review, issued, BENCHMARKS, policy)
-        assert_equal(result["matched"], 1)
-        errors = [result["summaries"][0]["scores"][m]["bias"] / 1e6 for m in BENCHMARKS]
+        assert_equal(result.matched, 1)
+        errors = [result.summaries[0].scores[m]["bias"] / 1e6 for m in BENCHMARKS]
         assert_allclose(errors, expected)
         print(f"September errors for Q4 against the {policy} report, $m: {dict(zip(BENCHMARKS, errors, strict=True))}")
     _explain(archive, study, forecasts)

@@ -215,7 +215,7 @@ pub fn conditional_var_table(
 
 /// Tabulate an ARDL simulation: one row per simulated forecast quarter.
 ///
-/// Free-function twin of Python `econ.ardl_simulation_table` (Rust `ArdlSimulation::to_table`).
+/// Uses the same Rust projection as Python `ArdlSimulation.to_arrow()`.
 /// @param simulation - `ArdlSimulation` returned by `simulateArdl`.
 /// @returns `TableEnvelope` with columns `period`, `p10`, `p50` and `p90` (simulated percentiles in target units, `null` when a replication failed), `negative_frequency` (share of draws below zero), `replications` and `successful`.
 /// @throws Error - Throws if `simulation` does not match the `ArdlSimulation` schema.
@@ -228,7 +228,7 @@ pub fn ardl_simulation_table(
 
 /// Tabulate forecast accuracy: one row per comparison summary and model.
 ///
-/// Free-function twin of Python `econ.forecast_scores_table` (Rust `ForecastEvaluation::to_scores_table`).
+/// Free-function twin of Python `ForecastEvaluation.to_arrow` (Rust `ForecastEvaluation::to_scores_table`).
 /// @param evaluation - `ForecastEvaluation` returned by `evaluateForecasts`.
 /// @returns `TableEnvelope` with columns `issuer`, `target`, `unit`, `slot`, `scenario`, `horizon`, `matched`, `model`, `bias` (mean forecast minus actual), `mae`, `rmse` (target units) and `coverage` (`null` without intervals); rows follow the summaries, then model order.
 /// @throws Error - Throws if `evaluation` does not match the `ForecastEvaluation` schema.
@@ -245,7 +245,7 @@ pub fn forecast_scores_table(
 
 /// Tabulate forecast errors: one row per scheduled comparison and model.
 ///
-/// Free-function twin of Python `econ.forecast_errors_table` (Rust `ForecastEvaluation::to_errors_table`).
+/// Free-function twin of Python `ForecastEvaluation.to_errors_table` (Rust `ForecastEvaluation::to_errors_table`).
 /// @param evaluation - `ForecastEvaluation` returned by `evaluateForecasts`.
 /// @returns `TableEnvelope` with columns `schedule`, `issuer`, `target`, `period`, `horizon`, `model`, `error` (prediction minus the actual chosen by the release policy, target units; `null` when not scored), `reason`, `actual` (scored actual id) and `exclusion` (`null` when scored).
 /// @throws Error - Throws if `evaluation` does not match the `ForecastEvaluation` schema.
@@ -275,7 +275,7 @@ pub fn event_reviews_table(
 
 /// Tabulate a forecast explanation's update and error breakdowns.
 ///
-/// Free-function twin of Python `econ.explain_forecast_table` (Rust `ForecastExplanation::to_table`).
+/// Free-function twin of Python `ForecastExplanation.to_arrow` (Rust `ForecastExplanation::to_table`).
 /// @param fit - `ForecastExplanation` returned by `explainForecast`.
 /// @returns Long `TableEnvelope` with `section` (`update` or `error`), `component` and `value` (target units, null when absent).
 /// @throws Error - Throws if `fit` does not match the `ForecastExplanation` schema.
@@ -284,4 +284,15 @@ pub fn explain_forecast_table(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.ForecastExplanation")] fit: JsValue,
 ) -> Result<JsValue, JsValue> {
     super::input::table(&fit, "fit", econ::ForecastExplanation::to_table)
+}
+
+/// Tabulate model errors in target units and fractional interval coverage.
+/// @param fit - Complete ForecastSummary record with the original ordering and units.
+/// @returns A TableEnvelope of model errors in target units and fractional interval coverage.
+/// @throws Error - Throws for a malformed ForecastSummary or incompatible table dimensions.
+#[wasm_bindgen(js_name = forecastSummaryTable, unchecked_return_type = "TableEnvelope")]
+pub fn forecast_summary_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ForecastSummary")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::ForecastSummary::to_table)
 }

@@ -98,6 +98,7 @@ from finstack_quant.models.credit import MertonModel as _host_MertonModel
 from finstack_quant.models.credit import ToggleExerciseModel as _host_ToggleExerciseModel
 from finstack_quant.models.credit.entity_recovery import EntityRecovery as _host_EntityRecovery
 from finstack_quant.models.credit.lgd import DownturnLgd as _host_DownturnLgd
+from finstack_quant.models.credit.scoring import ScoringResult as _host_ScoringResult
 from finstack_quant.models.factor import FactorCovarianceMatrix as _host_FactorCovarianceMatrix
 from finstack_quant.models.factor import FactorDefinition as _host_FactorDefinition
 from finstack_quant.models.factor import FactorModelConfig as _host_FactorModelConfig
@@ -8710,6 +8711,16 @@ SchemeSpec: TypeAlias = Literal["default", "euler", "log_euler", "milstein"]
 Time-discretization scheme used to advance the process.
 """
 
+ScoringZone: TypeAlias = Literal["safe", "grey", "distress"]
+"""
+Zone classification across all scoring models.
+
+Represents the risk category derived from a model's score:
+- `Safe`: low bankruptcy probability.
+- `Grey`: ambiguous / requires further analysis.
+- `Distress`: high bankruptcy probability.
+"""
+
 SeasonalMode: TypeAlias = Literal["additive", "multiplicative"]
 """
 Seasonal decomposition mode.
@@ -17140,6 +17151,38 @@ class ScenarioChangeManifest(TypedDict):
     market_targets: list[ScenarioMarketTarget]
     """
     Concrete market-data targets changed by applied effects.
+    """
+
+class ScoringResultDict(TypedDict):
+    """
+    Result from any academic scoring model.
+
+    Provides a uniform interface across Altman Z-Score, Ohlson O-Score,
+    and Zmijewski probit models. The `score` field contains the raw
+    discriminant or regression output, `zone` classifies credit risk,
+    and `implied_pd` contains a probability only when the model has a native
+    probability transform or an explicit calibration was requested.
+    """
+
+    implied_pd: NotRequired[float | None]
+    """
+    Optional implied probability of default.
+
+    Altman score results leave this as `None` unless an explicit,
+    versioned heuristic calibration is requested. Ohlson and Zmijewski
+    retain their native logistic and probit probabilities.
+    """
+    model: str
+    """
+    Name of the model that produced this result.
+    """
+    score: float
+    """
+    The raw score value (Z, Z', Z'', O, or Zmijewski Y).
+    """
+    zone: ScoringZone
+    """
+    Risk zone classification (Safe/Grey/Distress).
     """
 
 class ShiftingInterestSpec(TypedDict):
@@ -31887,6 +31930,8 @@ ScalarTimeSeries: TypeAlias = _host_ScalarTimeSeries | ScalarTimeSeriesDict
 
 ScheduleParams: TypeAlias = _host_ScheduleParams | ScheduleParamsDict
 
+ScoringResult: TypeAlias = _host_ScoringResult | ScoringResultDict
+
 SimmCurvatureSensitivity: TypeAlias = _host_SimmCurvatureSensitivity | SimmCurvatureSensitivityDict
 
 Snowball: TypeAlias = _host_Snowball | SnowballDict
@@ -32581,6 +32626,8 @@ __all__ = [
     "ScheduledFee",
     "SchemaVersion",
     "SchemeSpec",
+    "ScoringResult",
+    "ScoringZone",
     "SeasonalMode",
     "SeasonalParams",
     "SeedWire",

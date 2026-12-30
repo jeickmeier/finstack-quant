@@ -817,9 +817,9 @@ pub fn score_statement(
 /// results by id, as `scoreStatement` does.
 /// @param results - Evaluated statements and their authoritative period plan.
 /// @param rows - Distinct full-year labels and the selected score model for each.
-/// @returns Canonical score results in request order.
+/// @returns Fiscal periods and corresponding credit scores in request order.
 /// @throws If any selected year repeats or lacks an admissible scoring observation.
-#[wasm_bindgen(js_name = scoreStatementSeries, unchecked_return_type = "generated.models.ScoringResult[]")]
+#[wasm_bindgen(js_name = scoreStatementSeries, unchecked_return_type = "generated.statements_analytics.ScoreSeries")]
 pub fn score_statement_series(
     #[wasm_bindgen(unchecked_param_type = "StatementResult | string")] results: JsValue,
     #[wasm_bindgen(
@@ -832,26 +832,33 @@ pub fn score_statement_series(
     to_js_value(&fa::score_statement_series(&results, &rows).map_err(to_js_err)?)
 }
 
-/// Tabulate a credit score series: one row per period, in the order given.
-///
-/// Free-function twin of Python `score_series_table` (Rust `score_series_table`).
-/// @param periods - Period labels, one per score and in the same order as the rows passed to `scoreStatementSeries`.
-/// @param scores - Scores returned by `scoreStatementSeries`.
-/// @returns `TableEnvelope` with columns `period`, `model`, `score` (raw Z, Z', Z'', O or Zmijewski Y), `zone` (`safe`, `grey` or `distress`) and `implied_pd` (decimal probability of default, null for an uncalibrated Altman score).
-/// @throws Error if a period label does not parse, `scores` does not match the `ScoringResult` schema, or the period and score counts differ.
-#[wasm_bindgen(js_name = scoreSeriesTable, unchecked_return_type = "TableEnvelope")]
-pub fn score_series_table(
+/// Pair individual credit scores with their fiscal periods without rescoring.
+/// @param periods - Distinct fiscal labels such as "2025" or "2025Q2" in display order.
+/// @param scores - One native scoring result per fiscal period, in matching order.
+/// @returns The ordered periods and their scores.
+/// @throws If a label fails to parse, a period repeats, a score is malformed or the counts differ.
+#[wasm_bindgen(js_name = scoreSeries, unchecked_return_type = "generated.statements_analytics.ScoreSeries")]
+pub fn score_series(
     #[wasm_bindgen(unchecked_param_type = "readonly string[]")] periods: JsValue,
     #[wasm_bindgen(unchecked_param_type = "readonly generated.models.ScoringResult[]")]
     scores: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let periods = from_js_json::<Vec<PeriodId>>(&periods, "periods")?;
-    let scores = from_js_json::<Vec<finstack_quant_models::credit::scoring::ScoringResult>>(
-        &scores, "scores",
-    )?;
-    crate::utils::to_js_table_numeric(
-        &fa::score_series_table(&periods, &scores).map_err(to_js_err)?,
-    )
+    let periods = from_js_json(&periods, "periods")?;
+    let scores = from_js_json(&scores, "scores")?;
+    to_js_value(&fa::ScoreSeries::new(periods, scores).map_err(to_js_err)?)
+}
+
+/// Export a credit score series in request order.
+/// @param series - Fiscal periods and their native scores from scoreStatementSeries or scoreSeries.
+/// @returns One row per period with model, raw score, risk zone and decimal implied PD (null if unavailable).
+/// @throws If the series is malformed, periods repeat or the counts differ.
+#[wasm_bindgen(js_name = scoreSeriesTable, unchecked_return_type = "TableEnvelope")]
+pub fn score_series_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.ScoreSeries")]
+    series: JsValue,
+) -> Result<JsValue, JsValue> {
+    let series = from_js_json::<fa::ScoreSeries>(&series, "series")?;
+    crate::utils::to_js_table_numeric(&series.to_table().map_err(to_js_err)?)
 }
 
 /// Export the LboResult using the Rust table contract.

@@ -73,7 +73,7 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
     use crate::market::listed::ListedProductCoverage;
     use crate::metrics::risk::MarketHistory;
     use crate::metrics::risk::var_calculator::VarResult;
-    use crate::pricer::{MetricMetadata, PriceExtras};
+    use crate::pricer::{MetricMetadata, PriceExtras, RiskLadder};
     use crate::results::{
         EquityMetricsFieldUnits, MetricFieldUnit, PoolReportFieldUnits, ScenarioTableFieldUnits,
         SimulationFieldUnits, TrancheSolveFieldUnits, ValuationResult,
@@ -478,6 +478,16 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::bond_workout_ladder),
+        finstack_quant_core::schema_artifact!(
+            RiskLadder,
+            "results",
+            "risk_ladder",
+            Component,
+            "Position values, P&L and local sensitivities on an ordered shock grid."
+        )
+        .with_packager(package_valuations_schema)
+        .with_kind(SchemaKind::Output)
+        .with_examples(examples::risk_ladder),
         finstack_quant_core::schema_artifact!(
             BondFutureBasis,
             "results",

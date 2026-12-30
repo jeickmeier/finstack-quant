@@ -53,6 +53,8 @@ def test_investment_contract(case: _Case) -> None:
     selector = case["output"]
     expected = json.loads(econ.schema.get(selector))["examples"][case["output_index"]]
     result = method(spec)
+    if isinstance(result, (econ.RegimeFit, econ.EvaluateSignalsFit)):
+        result = json.loads(result.to_json())
     assert not json.loads(econ.schema.validate(selector, json.dumps(result, allow_nan=False)))
     _compare(result, expected)
     with pytest.raises(ValueError, match="unknown_setting"):

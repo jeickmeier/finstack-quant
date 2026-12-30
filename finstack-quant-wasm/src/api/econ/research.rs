@@ -225,7 +225,7 @@ pub fn fama_macbeth(
 
 /// Tabulate a signal decay profile: one row per entry delay.
 ///
-/// Free-function twin of Python `econ.signal_study_table` (Rust `SignalStudy::to_table`).
+/// Free-function twin of Python `SignalStudy.to_arrow` (Rust `SignalStudy::to_table`).
 /// @param study - `SignalStudy` returned by `signalStudy`.
 /// @returns `TableEnvelope` with columns `delay`, `dates`, `ic`, `rank_ic`, `bottom`, `top`, `spread` (decimal returns per holding period) and `spread_p_value`; absent estimates are `null`.
 /// @throws Error - Throws if `study` does not match the `SignalStudy` schema.

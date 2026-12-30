@@ -1324,6 +1324,15 @@
       "type_name": "PoolStats"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/results/1/risk_ladder.schema.json",
+      "bytes": 3100,
+      "kind": "output",
+      "path": "schemas/results/1/risk_ladder.schema.json",
+      "summary": "Position values, P&L and local sensitivities on an ordered shock grid.",
+      "title": "RiskLadder",
+      "type_name": "RiskLadder"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/results/1/scenario_table.schema.json",
       "bytes": 2805,
       "kind": "output",

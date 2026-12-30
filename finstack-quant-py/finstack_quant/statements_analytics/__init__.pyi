@@ -140,7 +140,7 @@ from finstack_quant.statements_analytics._scoring import (
     CreditScoringModel as CreditScoringModel,
     score_statement as score_statement,
     score_statement_series as score_statement_series,
-    score_series_table as score_series_table,
+    ScoreSeries as ScoreSeries,
 )
 from finstack_quant.statements_analytics._valuation.corporate import (
     CorporateAnalysis as CorporateAnalysis,
@@ -268,7 +268,7 @@ __all__ = [
     "CreditScoringModel",
     "score_statement",
     "score_statement_series",
-    "score_series_table",
+    "ScoreSeries",
     "CreditAssessment",
     "CreditAssessmentPoint",
     "CreditPolicy",

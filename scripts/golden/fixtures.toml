@@ -692,6 +692,8 @@ files = [
     "finstack-quant/valuations/tests/instruments/json_examples/yoy_inflation_swap.json",
     "finstack-quant/valuations/tests/instruments/pricing-cases.json",
     "finstack-quant/valuations/tests/instruments/pricing-market.json",
+    "scripts/tests/fixtures/credit-coverage.csv",
+    "scripts/tests/fixtures/credit-pilot.csv",
     "scripts/tests/fixtures/residue_prefilter_positives.json",
     "finstack-quant/valuations/tests/fixtures/production_term_loan.json",
 ]

@@ -17,7 +17,7 @@ from finstack_quant.core.dates import Period, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.reporting.accessors import InstrumentCashflowEnvelopePlots
+from finstack_quant.reporting.accessors import InstrumentCashflowEnvelopePlots, RiskLadderPlots
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.valuations.instruments._market_history import MarketScenario
@@ -329,13 +329,322 @@ def price_instrument(
     """
     ...
 
+class RiskLadder(_FactoryOnly):
+    """Position values and sensitivities along a single ordered shock grid.
+
+    Obtain a ladder from ``risk_ladder``. Each series follows ``shock`` in ascending
+    order. Reading a series returns a copy. Charts and exports reuse the marks.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.valuations.instruments import Equity, price_instrument, risk_ladder
+    >>> holding = Equity.example()
+    >>> def reprice(pct):
+    ...     market = MarketContext().insert_price("AAPL-SPOT", 200 * (1 + pct / 100), "USD")
+    ...     return price_instrument(holding, market, "2025-01-02")
+    >>> ladder = risk_ladder(reprice, spot=200, shocks=[-5, 0, 5])
+    >>> ladder.shock_unit, ladder.step
+    ('percent', 0.1)
+    >>> ladder.to_arrow().to_dict()["spot"]
+    [190.0, 200.0, 210.0]
+    """
+
+    def __repr__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize this RiskLadder to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> RiskLadder:
+        """Read a RiskLadder from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        RiskLadder
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the RiskLadder contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import RiskLadder
+        >>> try:
+        ...     RiskLadder.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def plot(self) -> RiskLadderPlots:
+        """Draw P&L with ``ladder.plot()``, or use ``.plot.delta()`` and ``.plot.gamma()``.
+
+        Returns
+        -------
+        RiskLadderPlots
+            Bound chart helper. Only drawing a chart imports Matplotlib.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def instrument_id(self) -> str:
+        """Identify the position repriced across the grid.
+
+        Returns
+        -------
+        str
+            Instrument identifier common to every mark.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def as_of(self) -> datetime.date:
+        """Read the date of the unshocked valuation.
+
+        Returns
+        -------
+        datetime.date
+            Valuation date shared by every shocked mark.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def currency(self) -> str:
+        """Identify the reporting currency for values and sensitivities.
+
+        Returns
+        -------
+        str
+            ISO currency code of the position.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def shock_unit(self) -> Literal["percent", "bp"]:
+        """Identify how to interpret shifts and step size.
+
+        Returns
+        -------
+        Literal["percent", "bp"]
+            Percentage points for spot shocks or basis points for additive shifts.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def shock(self) -> list[float]:
+        """Read the requested shifts in ascending order.
+
+        Returns
+        -------
+        list[float]
+            Signed moves in ``shock_unit`` from the original market.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def step(self) -> float:
+        """Read the half-width used for central differences.
+
+        Returns
+        -------
+        float
+            Positive distance from each grid point in ``shock_unit``.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def spot(self) -> list[float | None]:
+        """Read the underlying level after each shock.
+
+        Returns
+        -------
+        list[float | None]
+            Shifted spot levels, or one None per basis-point shock.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def pv(self) -> list[float]:
+        """Read the full position value at each shock.
+
+        Returns
+        -------
+        list[float]
+            Repriced amounts in reporting currency.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def pnl(self) -> list[float]:
+        """Read the gain or loss from each market move.
+
+        Returns
+        -------
+        list[float]
+            Changes in reporting currency relative to the unshocked mark.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def delta(self) -> list[float]:
+        """Read the signed local slope at each shock.
+
+        Returns
+        -------
+        list[float]
+            Reporting currency per spot unit or per basis point.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def gamma(self) -> list[float]:
+        """Read the full local curvature at each shock.
+
+        Returns
+        -------
+        list[float]
+            Reporting currency per squared spot unit or squared basis point.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    def to_arrow(self) -> ArrowTable:
+        """Export one row per requested shock as an ArrowTable.
+
+        Returns
+        -------
+        ArrowTable
+            Ascending shocks with repeated instrument ID, ISO date, currency,
+            shock unit and step, shifted spot (missing for bp), PV, P&L, delta and gamma.
+
+        Raises
+        ------
+        ValueError
+            If the ladder cannot be converted to an Arrow table.
+        """
+        ...
+    def to_pandas(self) -> pd.DataFrame:
+        """Export one row per requested shock as a pandas DataFrame.
+
+        Returns
+        -------
+        pd.DataFrame
+            Ascending shocks with repeated instrument ID, ISO date, currency,
+            shock unit and step, shifted spot (missing for bp), PV, P&L, delta and gamma.
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is unavailable.
+        ValueError
+            If the ladder cannot be converted to an Arrow table.
+        """
+        ...
+    def to_polars(self) -> pl.DataFrame:
+        """Export one row per requested shock as a Polars DataFrame.
+
+        Returns
+        -------
+        pl.DataFrame
+            Ascending shocks with repeated instrument ID, ISO date, currency,
+            shock unit and step, shifted spot (missing for bp), PV, P&L, delta and gamma.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is unavailable.
+        ValueError
+            If the ladder cannot be converted to an Arrow table.
+        """
+        ...
+    def to_pyarrow(self) -> Any:
+        """Export one row per requested shock as a pyarrow.Table.
+
+        Returns
+        -------
+        pyarrow.Table
+            Ascending shocks with repeated instrument ID, ISO date, currency,
+            shock unit and step, shifted spot (missing for bp), PV, P&L, delta and gamma.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is unavailable.
+        ValueError
+            If the ladder cannot be converted to an Arrow table.
+        """
+        ...
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
+
 def risk_ladder(
     reprice: Callable[[float], ValuationResult],
     *,
     spot: float | None = None,
     shocks: Sequence[float] | None = None,
     step: float | None = None,
-) -> ArrowTable:
+) -> RiskLadder:
     """Reprice one instrument across shocks and measure local delta and gamma.
 
     Parameters
@@ -360,8 +669,8 @@ def risk_ladder(
 
     Returns
     -------
-    ArrowTable
-        One row per requested shock, sorted in ascending order. Columns
+    RiskLadder
+        Ordered series and shared metadata. Table exports have one row per shock and
         include ``instrument_id``, ISO date ``as_of``, ``currency``,
         ``shock_unit`` ("percent" or "bp"), ``shock``, ``step``, shifted ``spot``
         (null in basis point mode), ``pv`` and ``pnl`` relative to zero shock.
@@ -386,8 +695,8 @@ def risk_ladder(
     >>> def reprice(pct):
     ...     market = MarketContext().insert_price("AAPL-SPOT", 200 * (1 + pct / 100), "USD")
     ...     return price_instrument(holding, market, "2025-01-02")
-    >>> rows = risk_ladder(reprice, spot=200, shocks=[-5, 0, 5]).to_dict()
-    >>> rows["pnl"]
+    >>> ladder = risk_ladder(reprice, spot=200, shocks=[-5, 0, 5])
+    >>> ladder.pnl
     [-1000.0, 0.0, 1000.0]
     """
     ...

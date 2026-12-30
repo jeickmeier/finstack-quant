@@ -631,6 +631,15 @@
       "type_name": "ScenarioSet"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/score_series.schema.json",
+      "bytes": 3345,
+      "kind": "output",
+      "path": "schemas/statements_analytics/1/score_series.schema.json",
+      "summary": "Fiscal periods and their native credit scores in request order.",
+      "title": "ScoreSeries",
+      "type_name": "ScoreSeries"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_config.schema.json",
       "bytes": 3268,
       "kind": "input",

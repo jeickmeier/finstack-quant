@@ -1,6 +1,7 @@
 """Verify the public risk ladder against independent equity and bond valuations."""
 
 from datetime import date
+import json
 
 import pytest
 
@@ -11,7 +12,7 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.core.types import Rate
 from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario
 from finstack_quant.valuations import ValuationResult
-from finstack_quant.valuations.instruments import Bond, Equity, price_instrument, risk_ladder
+from finstack_quant.valuations.instruments import Bond, Equity, RiskLadder, price_instrument, risk_ladder
 
 _AS_OF = date(2024, 1, 15)
 
@@ -24,7 +25,20 @@ def _stock(pct: float) -> ValuationResult:
 
 
 def test_percent_shocks_and_per_share_derivatives() -> None:
-    table = risk_ladder(_stock, spot=200, shocks=(5, -5))
+    ladder = risk_ladder(_stock, spot=200, shocks=(5, -5))
+    assert isinstance(ladder, RiskLadder)
+    assert ladder.instrument_id == Equity.example().id
+    assert ladder.as_of == _AS_OF
+    assert ladder.currency == "USD"
+    assert ladder.shock_unit == "percent"
+    assert ladder.step == 0.1
+    assert ladder.shock == [-5, 5]
+    assert ladder.spot == pytest.approx([190, 210])
+    assert ladder.pv == pytest.approx([19_000, 21_000])
+    assert ladder.pnl == pytest.approx([-1000, 1000])
+    assert ladder.delta == pytest.approx([100, 100])
+    assert ladder.gamma == pytest.approx([0, 0], abs=1e-8)
+    table = ladder.to_arrow()
     assert isinstance(table, ArrowTable)
     rows = table.to_dict()
     assert rows["instrument_id"] == [Equity.example().id] * 2
@@ -40,6 +54,14 @@ def test_percent_shocks_and_per_share_derivatives() -> None:
     assert rows["gamma"] == pytest.approx([0, 0], abs=1e-8)
 
 
+def test_stored_ladder_rejects_inconsistent_columns_and_coordinates() -> None:
+    ladder = risk_ladder(_stock, spot=200, shocks=[-5, 5])
+    payload = json.loads(ladder.to_json())
+    for invalid in ({"gamma": []}, {"shock_unit": "bp"}, {"shock": [5, -5]}, {"step": 0}):
+        with pytest.raises(ValueError, match="invalid risk ladder"):
+            RiskLadder.from_json(json.dumps({**payload, **invalid}))
+
+
 def test_basis_point_shocks_use_signed_slope_and_full_curvature() -> None:
     bond = Bond.fixed("B", Money(1_000_000, "USD"), Rate(0.05), _AS_OF, date(2029, 1, 15), StubKind.NONE, "USD-OIS")
 
@@ -50,7 +72,10 @@ def test_basis_point_shocks_use_signed_slope_and_full_curvature() -> None:
         shifted = apply_scenario(scenario, market, _AS_OF)
         return price_instrument(bond, shifted.market, _AS_OF)
 
-    rows = risk_ladder(reprice).to_dict()
+    ladder = risk_ladder(reprice)
+    assert ladder.shock_unit == "bp"
+    assert ladder.spot == [None] * 9
+    rows = ladder.to_arrow().to_dict()
     assert rows["shock"] == [-50, -25, -10, -5, 0, 5, 10, 25, 50]
     assert rows["shock_unit"] == ["bp"] * 9
     assert rows["spot"] == [None] * 9
@@ -115,8 +140,11 @@ def test_callback_visits_each_distinct_shift_once() -> None:
         seen.append(pct)
         return _stock(pct)
 
-    table = risk_ladder(reprice, spot=200, shocks=[-2, 0, 2], step=2)
-    assert table.to_dict()["step"] == [2, 2, 2]
+    ladder = risk_ladder(reprice, spot=200, shocks=[-2, 0, 2], step=2)
+    assert ladder.to_arrow().to_dict()["step"] == [2, 2, 2]
+    assert ladder.to_pandas()["shock"].tolist() == [-2, 0, 2]
+    assert ladder.to_polars()["shock"].to_list() == [-2, 0, 2]
+    assert ladder.to_pyarrow()["shock"].to_pylist() == [-2, 0, 2]
     assert sorted(seen) == [-4, -2, 0, 2, 4]
 
 

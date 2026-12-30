@@ -7,6 +7,7 @@ from finstack_quant.core.table import ArrowTable
 from collections.abc import Callable
 from typing import Literal
 
+from finstack_quant.econ._results import LinearFit, RollingFit, SignalStudy
 from finstack_quant._wire.econ import (
     ChowTest,
     CusumTest,
@@ -18,14 +19,11 @@ from finstack_quant._wire.econ import (
     ForwardSpec,
     JointMetricSpec,
     JointMetricTest,
-    LinearFit,
     LinearSpec,
-    RollingFit,
     RollingSpec,
     SelectionSpec,
     SelectionTest,
     SignalSpec,
-    SignalStudy,
     WaldSpec,
     WaldTest,
 )
@@ -287,7 +285,7 @@ def wald_test(fit: LinearFit, spec: WaldSpec) -> WaldTest:
     Raises
     ------
     TypeError
-        The fit or restriction specification is not a dictionary.
+        Expected a LinearFit and a restriction specification dictionary.
     ValueError
         The fit, restrictions or targets are malformed or lack identifying variation.
     RuntimeError
@@ -356,7 +354,7 @@ def rolling_linear(x: MatrixInput, y: SeriesInput, spec: RollingSpec) -> Rolling
     >>> x = [[i] for i in range(1, 9)]
     >>> y = [1, 4, 3, 8, 9, 8, 10, 13]
     >>> settings = {"names": ["x"], "intercept": True, "window": 4, "bandwidth": 1, "kernel": "bartlett", "level": 0.95}
-    >>> len(econ.rolling_linear(x, y, settings)["end_periods"])
+    >>> len(econ.rolling_linear(x, y, settings).end_periods)
     5
     """
     ...
@@ -429,7 +427,7 @@ def cusum_test(fit: LinearFit) -> CusumTest:
     Raises
     ------
     TypeError
-        The supplied linear fit is not a dictionary.
+        The supplied object is not a LinearFit.
     ValueError
         The supplied fit is inconsistent, weighted, missing an intercept or lacks usable residual
         variation.
@@ -548,7 +546,7 @@ def signal_study(panel: ForwardReturns, spec: SignalSpec) -> SignalStudy:
     >>> panel = {"names": ["x"], "horizon": 1, "rows": rows}
     >>> result = econ.signal_study(panel, {"signal": "x", "quantiles": 2, "bandwidth": 0})
     >>> import numpy as np
-    >>> np.testing.assert_allclose(result["delays"][0]["ic"]["mean"], 1.0, atol=1e-10, rtol=0)
+    >>> np.testing.assert_allclose(result.delays[0]["ic"]["mean"], 1.0, atol=1e-10, rtol=0)
     """
     ...
 
@@ -595,47 +593,6 @@ def fama_macbeth(panel: ForwardReturns, spec: FamaMacBethSpec) -> FamaMacBethFit
     >>> fit = econ.fama_macbeth(panel, {"bandwidth": 0})
     >>> import numpy as np
     >>> np.testing.assert_allclose(fit["delays"][0]["coefficients"][1]["mean"], 0.01, atol=1e-10, rtol=0)
-    """
-    ...
-
-def signal_study_table(study: SignalStudy) -> ArrowTable:
-    """Tabulate a signal decay profile: one row per entry delay.
-
-    Parameters
-    ----------
-    study : SignalStudy
-        Result of :func:`signal_study`.
-
-    Returns
-    -------
-    ArrowTable
-        Columns ``delay`` (periods), ``dates`` (decision dates with a
-        high-minus-low spread), ``ic`` and ``rank_ic`` (date-mean
-        correlations), ``bottom`` and ``top`` (date-mean return of the lowest
-        and highest signal quantile), ``spread`` (date-mean high-minus-low
-        return) and ``spread_p_value`` (two-sided HAC p-value). Returns are
-        decimals per holding period; absent estimates are null.
-
-    Raises
-    ------
-    TypeError
-        If ``study`` is not a dictionary or contains an unserializable value.
-    ValueError
-        If ``study`` does not match the ``SignalStudy`` schema.
-
-    Examples
-    --------
-    >>> from finstack_quant import econ
-    >>> rows = [
-    ...     {"entity": e, "period": 1, "delay": 0, "values": [i], "outcome": y}
-    ...     for e, i, y in [("A", 0, 0.0), ("B", 1, 0.01), ("C", 2, 0.02)]
-    ... ]
-    >>> study = econ.signal_study(
-    ...     {"names": ["x"], "horizon": 1, "rows": rows}, {"signal": "x", "quantiles": 2, "bandwidth": 0}
-    ... )
-    >>> table = econ.signal_study_table(study).to_pandas()
-    >>> table["delay"].tolist(), round(float(table["ic"][0]), 10)
-    ([0], 1.0)
     """
     ...
 
