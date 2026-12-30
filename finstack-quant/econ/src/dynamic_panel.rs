@@ -4,10 +4,7 @@
 //! are strictly exogenous. Consistency requires serially uncorrelated level
 //! innovations and independent entities.
 
-use crate::{
-    check_names, check_workspace, checks::map_core_numeric, panel::sorted_rows,
-    regression::linear::negligible_residual,
-};
+use crate::{checks::map_core_numeric, regression::linear::negligible_residual};
 use finstack_quant_core::{
     Error, ErrorKind, Result,
     math::{
@@ -37,9 +34,9 @@ pub struct DynamicPanelSpec {
     pub x: Vec<f64>,
     /// First instrument lag in periods, at least two. Every equation needs this much history.
     pub min_lag: usize,
-    /// Last instrument lag, inclusive. One instrument column per lag across all dates.
+    /// Last instrument lag, inclusive. Collapse pools instrument columns across dates.
     pub max_lag: usize,
-    /// Update the weight with one-step issuer moment products and correct the covariance.
+    /// Update the weight with one-step issuer moment products (corrected by default).
     pub two_step: bool,
 }
 
@@ -57,21 +54,22 @@ pub struct SerialMomentTest {
     pub unavailable: Option<String>,
 }
 
-/// Difference GMM estimates and serial-correlation and overidentification diagnostics.
+/// Dynamic panel GMM estimates and serial-correlation and overidentification diagnostics.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicPanelFit {
     /// Lagged outcome first, then contemporaneous controls.
     pub names: Vec<String>,
-    /// Instruments in order, first lagged levels then differenced controls.
+    /// Retained instruments in estimation order, with control instruments last.
     pub instruments: Vec<String>,
-    /// Count of available observations per instrument, including observed zeros.
+    /// Available equations per instrument including observed zeros. For principal
+    /// components this counts rows supporting at least one resolved loading.
     pub instrument_rows: Vec<usize>,
     /// Zero-based source indices of retained equation dates, sorted by entity and period.
     pub rows: Vec<usize>,
     /// Number of distinct issuers contributing moments.
     pub entities: usize,
-    /// Whether the efficient second step and Windmeijer correction were used.
+    /// Whether the efficient second step was used.
     pub two_step: bool,
     /// Level equation slopes in original outcome units per input unit.
     pub coefficients: Vec<f64>,
@@ -98,107 +96,43 @@ pub struct DynamicPanelFit {
     pub unavailable: Option<String>,
 }
 
-struct Equations {
-    y: DVector<f64>,
-    x: DMatrix<f64>,
-    z: DMatrix<f64>,
-    rows: Vec<usize>,
-    groups: Vec<Range<usize>>,
-    periods: Vec<i32>,
-    support: Vec<usize>,
+pub(crate) struct Equations {
+    pub(crate) y: DVector<f64>,
+    pub(crate) x: DMatrix<f64>,
+    pub(crate) z: DMatrix<f64>,
+    pub(crate) rows: Vec<usize>,
+    pub(crate) groups: Vec<Range<usize>>,
+    pub(crate) periods: Vec<i32>,
+    pub(crate) support: Vec<usize>,
+    pub(crate) system: bool,
 }
 
-fn invalid(message: &str) -> Error {
+pub(crate) fn invalid(message: &str) -> Error {
     Error::Validation(format!("Dynamic panel: {message}"))
 }
 
-fn equations(s: &DynamicPanelSpec) -> Result<Equations> {
-    let n = s.y.len();
-    if n != s.entities.len()
-        || n.checked_mul(s.names.len()) != Some(s.x.len())
-        || s.min_lag < 2
-        || s.min_lag > s.max_lag
-        || s.max_lag >= n
-        || s.x.iter().chain(&s.y).any(|v| !v.is_finite())
-    {
-        return Err(invalid(
-            "expected aligned finite levels and 2 <= min_lag <= max_lag < rows",
-        ));
-    }
-    let lags = s.max_lag - s.min_lag + 1;
-    let q = lags + s.names.len();
-    check_workspace(n.saturating_mul(24).saturating_mul(q.saturating_add(1)))?;
-    let order = sorted_rows(&s.entities, &s.periods)?;
-    let mut runs = Vec::new();
-    // Store the number of available consecutive lags for each usable date.
-    let mut history = 0;
-    for (i, &r) in order.iter().enumerate() {
-        if i > 0
-            && s.entities[r] == s.entities[order[i - 1]]
-            && s.periods[r].checked_sub(s.periods[order[i - 1]]) == Some(1)
-        {
-            history += 1;
-        } else {
-            history = 0;
-        }
-        if history >= s.min_lag {
-            runs.push((i, history));
-        }
-    }
-    let rows: Vec<_> = runs.iter().map(|&(i, _)| order[i]).collect();
-    let periods = rows.iter().map(|&r| s.periods[r]).collect();
-    let mut groups = Vec::new();
-    let mut start = 0;
-    for chunk in rows.chunk_by(|&a, &b| s.entities[a] == s.entities[b]) {
-        groups.push(start..start + chunk.len());
-        start += chunk.len();
-    }
-    if groups.len() <= q {
-        return Err(invalid("need more retained issuers than instruments"));
-    }
-    let m = rows.len();
-    let mut y = DVector::zeros(m);
-    let mut x = DMatrix::zeros(m, s.names.len() + 1);
-    let mut z = DMatrix::zeros(m, q);
-    let mut support = vec![0; q];
-    for (r, &(i, available)) in runs.iter().enumerate() {
-        let (t, p) = (order[i], order[i - 1]);
-        y[r] = s.y[t] - s.y[p];
-        x[(r, 0)] = s.y[p] - s.y[order[i - 2]];
-        for h in s.min_lag..=available.min(s.max_lag) {
-            z[(r, h - s.min_lag)] = s.y[order[i - h]];
-            support[h - s.min_lag] += 1;
-        }
-        for j in 0..s.names.len() {
-            let dx = s.x[t * s.names.len() + j] - s.x[p * s.names.len() + j];
-            x[(r, j + 1)] = dx;
-            z[(r, lags + j)] = dx;
-            support[lags + j] += 1;
-        }
-    }
-    if support.contains(&0) {
-        return Err(invalid(
-            "requested instrument lag has no consecutive history",
-        ));
-    }
-    Ok(Equations {
-        y,
-        x,
-        z,
-        rows,
-        groups,
-        periods,
-        support,
-    })
-}
-
 impl Equations {
+    // Each issuer contributes differenced observations followed, for
+    // systems, by an equal number of level observations on the same dates.
+    fn difference_end(&self, group: &Range<usize>) -> usize {
+        if self.system {
+            group.start + group.len() / 2
+        } else {
+            group.end
+        }
+    }
+
     // H = DD' for a row-selected first-difference operator D. Gaps break
     // the -1 off-diagonal, even when both runs belong to the same issuer.
     fn first_weight(&self) -> DMatrix<f64> {
         let mut hz = &self.z * 2.;
         for g in &self.groups {
-            for i in g.start + 1..g.end {
+            let end = self.difference_end(g);
+            // Blundell–Bond GI weighting uses diag(DD', I).
+            for i in end..g.end {
+                hz.row_mut(i).copy_from(&self.z.row(i));
+            }
+            for i in g.start + 1..end {
                 if self.periods[i].checked_sub(self.periods[i - 1]) == Some(1) {
                     hz.row_mut(i).sub_assign(self.z.row(i - 1));
                     hz.row_mut(i - 1).sub_assign(self.z.row(i));
@@ -299,6 +233,12 @@ fn deletion_support(
             floor: w.amax(),
         };
         let rank = svd.rank(policy);
+        if rank == 0 {
+            // No slope survives this issuer deletion. In the single-lag
+            // model dropping another column would leave an empty matrix.
+            supported.fill(false);
+            return Ok(());
+        }
         // Only rank-deficient deletions need individual column checks.
         if rank < jacobian.ncols() {
             let tolerance =
@@ -311,7 +251,7 @@ fn deletion_support(
                         .iter()
                         .filter(|&&s| s > tolerance)
                         .count();
-                    *ok = rank > 0 && deleted_rank < rank;
+                    *ok = deleted_rank < rank;
                 }
             }
         }
@@ -341,7 +281,7 @@ fn serial_test(
     for (i, r) in data.groups.iter().enumerate() {
         let before = result.pairs;
         let mut score_acc = NeumaierAccumulator::new();
-        for t in r.start + lag..r.end {
+        for t in r.start + lag..data.difference_end(r) {
             if data.periods[t].checked_sub(data.periods[t - lag]) == Some(lag_i32) {
                 score_acc
                     .add(errors[t] * errors[t - lag])
@@ -452,19 +392,21 @@ fn product_bounds(a: &DMatrix<f64>, m: &DMatrix<f64>, m_bound: &DMatrix<f64>) ->
 /// Rejects duplicate keys, nonfinite inputs, unsupported lag windows, too
 /// many instruments for the issuer count, and singular or unidentified fits.
 pub fn dynamic_panel(spec: &DynamicPanelSpec) -> Result<DynamicPanelFit> {
-    let mut data = equations(spec)?;
-    let mut names = vec!["lag_y".into()];
-    names.extend(spec.names.iter().cloned());
-    check_names(&names, false)?;
-    let mut instruments: Vec<_> = (spec.min_lag..=spec.max_lag)
-        .map(|h| format!("level_y_{h}"))
-        .collect();
-    instruments.extend(spec.names.iter().map(|s| format!("difference_{s}")));
+    Ok(crate::system_gmm::fit(spec, false, true, None, spec.two_step)?.estimate)
+}
+
+pub(crate) fn estimate(
+    mut data: Equations,
+    names: Vec<String>,
+    instruments: Vec<String>,
+    two_step: bool,
+    windmeijer: bool,
+) -> Result<(DynamicPanelFit, Vec<f64>)> {
     let scales = scale_columns(&mut data.x)?;
     scale_columns(&mut data.z)?;
     let scale = data.y.amax();
     if scale == 0. || !scale.is_finite() {
-        return Err(invalid("differenced outcome has no finite variation"));
+        return Err(invalid("equation outcome has no finite variation"));
     }
     data.y.unscale_mut(scale);
     let zx = data.z.tr_mul(&data.x);
@@ -486,7 +428,7 @@ pub fn dynamic_panel(spec: &DynamicPanelSpec) -> Result<DynamicPanelFit> {
         crate::regression::linear::residual_tolerance(data.y.as_slice(), false),
     );
     let mut score_bounds = product_bounds(&map, &first, &first_bounds);
-    let mut robust = if spec.two_step {
+    let mut robust = if two_step {
         let beta_l1 = neumaier_sum(beta.iter().map(|v| v.abs()))
             .map_err(|err| map_core_numeric("Dynamic panel coefficient norm overflowed", err))?;
         if residuals.amax() <= 8. * f64::EPSILON * data.y.len() as f64 * beta_l1.max(1.) {
@@ -510,7 +452,11 @@ pub fn dynamic_panel(spec: &DynamicPanelSpec) -> Result<DynamicPanelFit> {
         }
         // B2 S B1' = B2 S B2'. Forming the corrected influence directly
         // gives V2 + D V2 + V2 D' + D V1 D' as a positive semidefinite product.
-        let d = &efficient * data.correction(&first, &w.tr_mul(&white));
+        let d = if windmeijer {
+            &efficient * data.correction(&first, &w.tr_mul(&white))
+        } else {
+            DMatrix::zeros(names.len(), names.len())
+        };
         let first_term = &efficient * &first;
         let windmeijer_term = &d * &influence;
         let first_term_bounds = product_bounds(&efficient, &first, &first_bounds);
@@ -584,25 +530,35 @@ pub fn dynamic_panel(spec: &DynamicPanelSpec) -> Result<DynamicPanelFit> {
         }
     }
     let uncertainty_unavailable = (!reasons.is_empty()).then(|| reasons.join(", "));
-    Ok(DynamicPanelFit {
-        names,
-        instruments,
-        instrument_rows: data.support,
-        rows: data.rows,
-        entities: data.groups.len(),
-        two_step: spec.two_step,
-        coefficients: beta.as_slice().to_vec(),
-        covariance: rows_of(&covariance),
-        std_errors,
-        uncertainty_unavailable,
-        residuals: residuals.as_slice().to_vec(),
-        ar1,
-        ar2,
-        hansen_j,
-        df,
-        p_value,
-        unavailable,
-    })
+    let mut differences = Vec::with_capacity(data.rows.len());
+    let mut levels = Vec::new();
+    for group in &data.groups {
+        let end = data.difference_end(group);
+        differences.extend_from_slice(&residuals.as_slice()[group.start..end]);
+        levels.extend_from_slice(&residuals.as_slice()[end..group.end]);
+    }
+    Ok((
+        DynamicPanelFit {
+            names,
+            instruments,
+            instrument_rows: data.support,
+            rows: data.rows,
+            entities: data.groups.len(),
+            two_step,
+            coefficients: beta.as_slice().to_vec(),
+            covariance: rows_of(&covariance),
+            std_errors,
+            uncertainty_unavailable,
+            residuals: differences,
+            ar1,
+            ar2,
+            hansen_j,
+            df,
+            p_value,
+            unavailable,
+        },
+        levels,
+    ))
 }
 
 #[cfg(test)]
@@ -646,7 +602,7 @@ mod tests {
     // Independently rebuild every deleted design. A column is estimable
     // if removing it reduces rank, even when another column is unidentified.
     fn literal_support(s: &DynamicPanelSpec) -> Result<Vec<bool>> {
-        let data = equations(s)?;
+        let data = crate::system_gmm::equations(s, false, true, None)?.0;
         let zx = data.z.tr_mul(&data.x);
         let (map, _) = weight_map(data.first_weight(), &zx)?;
         let errors = &data.y - &data.x * (map * data.z.tr_mul(&data.y));

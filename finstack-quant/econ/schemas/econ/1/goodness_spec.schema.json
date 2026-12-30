@@ -1,0 +1,146 @@
+{
+  "$defs": {
+    "GoodnessDistribution": {
+      "description": "Continuous reference family with a specified parameter order.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Mean and standard deviation.",
+          "type": "string"
+        },
+        {
+          "const": "exponential",
+          "description": "Positive mean, with lower endpoint zero.",
+          "type": "string"
+        },
+        {
+          "const": "logistic",
+          "description": "Location and positive logistic scale.",
+          "type": "string"
+        },
+        {
+          "const": "gumbel",
+          "description": "Location and positive scale for maxima.",
+          "type": "string"
+        },
+        {
+          "const": "gamma",
+          "description": "Positive shape and scale, with lower endpoint zero.",
+          "type": "string"
+        },
+        {
+          "const": "weibull",
+          "description": "Positive shape and scale, with lower endpoint zero.",
+          "type": "string"
+        },
+        {
+          "const": "chi_squared",
+          "description": "Positive degrees of freedom, with lower endpoint zero.",
+          "type": "string"
+        }
+      ]
+    },
+    "GoodnessTest": {
+      "description": "Discrepancy between empirical and null distribution functions.",
+      "oneOf": [
+        {
+          "const": "anderson_darling",
+          "description": "Integrated squared distance with reciprocal Bernoulli variance weights.",
+          "type": "string"
+        },
+        {
+          "const": "kolmogorov_smirnov",
+          "description": "Largest absolute vertical discrepancy at either side of each jump.",
+          "type": "string"
+        },
+        {
+          "const": "lilliefors",
+          "description": "Supremum discrepancy for fitted normal or exponential data.",
+          "type": "string"
+        },
+        {
+          "const": "cramer_von_mises",
+          "description": "Integrated squared discrepancy.",
+          "type": "string"
+        },
+        {
+          "const": "watson",
+          "description": "Integrated squared discrepancy after centering.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/goodness_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Calibrate empirical distribution tests against a fixed or re-estimated continuous null by simulation.",
+  "examples": [
+    {
+      "distribution": "exponential",
+      "parameters": [
+        1.0
+      ],
+      "sample": [
+        0.1,
+        0.5,
+        1.0,
+        2.0,
+        3.0
+      ],
+      "seed": 5,
+      "simulations": 19,
+      "test": "kolmogorov_smirnov"
+    }
+  ],
+  "properties": {
+    "distribution": {
+      "$ref": "#/$defs/GoodnessDistribution",
+      "description": "Candidate family and parameter order."
+    },
+    "parameters": {
+      "description": "Complete fixed parameters in family order. Omit for refitted moment estimates.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "sample": {
+      "description": "At least three finite observations, strictly positive for positive-support nulls.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "seed": {
+      "description": "PCG seed, stream zero.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "simulations": {
+      "description": "Positive number of independent Monte Carlo samples.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "test": {
+      "$ref": "#/$defs/GoodnessTest",
+      "description": "Upper-tail test statistic to calibrate."
+    }
+  },
+  "required": [
+    "sample",
+    "test",
+    "distribution",
+    "simulations",
+    "seed"
+  ],
+  "title": "GoodnessSpec",
+  "type": "object"
+}

@@ -1,0 +1,164 @@
+{
+  "$defs": {
+    "GoodnessDistribution": {
+      "description": "Continuous reference family with a specified parameter order.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Mean and standard deviation.",
+          "type": "string"
+        },
+        {
+          "const": "exponential",
+          "description": "Positive mean, with lower endpoint zero.",
+          "type": "string"
+        },
+        {
+          "const": "logistic",
+          "description": "Location and positive logistic scale.",
+          "type": "string"
+        },
+        {
+          "const": "gumbel",
+          "description": "Location and positive scale for maxima.",
+          "type": "string"
+        },
+        {
+          "const": "gamma",
+          "description": "Positive shape and scale, with lower endpoint zero.",
+          "type": "string"
+        },
+        {
+          "const": "weibull",
+          "description": "Positive shape and scale, with lower endpoint zero.",
+          "type": "string"
+        },
+        {
+          "const": "chi_squared",
+          "description": "Positive degrees of freedom, with lower endpoint zero.",
+          "type": "string"
+        }
+      ]
+    },
+    "GoodnessTest": {
+      "description": "Discrepancy between empirical and null distribution functions.",
+      "oneOf": [
+        {
+          "const": "anderson_darling",
+          "description": "Integrated squared distance with reciprocal Bernoulli variance weights.",
+          "type": "string"
+        },
+        {
+          "const": "kolmogorov_smirnov",
+          "description": "Largest absolute vertical discrepancy at either side of each jump.",
+          "type": "string"
+        },
+        {
+          "const": "lilliefors",
+          "description": "Supremum discrepancy for fitted normal or exponential data.",
+          "type": "string"
+        },
+        {
+          "const": "cramer_von_mises",
+          "description": "Integrated squared discrepancy.",
+          "type": "string"
+        },
+        {
+          "const": "watson",
+          "description": "Integrated squared discrepancy after centering.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/goodness_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Sample size, test, distribution, fitted flag and parameters in input order, dimensionless statistic, plus-one Monte Carlo upper-tail probability, exceedances, simulations and seed. Simulation error depends on replicate count.",
+  "examples": [
+    {
+      "distribution": "exponential",
+      "exceedances": 14,
+      "fitted": false,
+      "n_obs": 5,
+      "p_value": 0.75,
+      "parameters": [
+        1.0
+      ],
+      "seed": 5,
+      "simulations": 19,
+      "statistic": 0.264664716763,
+      "test": "kolmogorov_smirnov"
+    }
+  ],
+  "properties": {
+    "distribution": {
+      "$ref": "#/$defs/GoodnessDistribution",
+      "description": "Continuous null family."
+    },
+    "exceedances": {
+      "description": "Count of simulated statistics at least as large as observed.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fitted": {
+      "description": "True when parameters were estimated on every sample.",
+      "type": "boolean"
+    },
+    "n_obs": {
+      "description": "Number of observations in the sample and each replicate.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Plus-one Monte Carlo upper-tail probability.",
+      "format": "double",
+      "type": "number"
+    },
+    "parameters": {
+      "description": "Observed parameters in family order and original units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "seed": {
+      "description": "PCG seed used for calibration.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "simulations": {
+      "description": "Number of completed replicates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "statistic": {
+      "description": "Dimensionless observed statistic.",
+      "format": "double",
+      "type": "number"
+    },
+    "test": {
+      "$ref": "#/$defs/GoodnessTest",
+      "description": "Selected discrepancy."
+    }
+  },
+  "required": [
+    "n_obs",
+    "test",
+    "distribution",
+    "fitted",
+    "parameters",
+    "statistic",
+    "exceedances",
+    "simulations",
+    "seed",
+    "p_value"
+  ],
+  "title": "GoodnessFit",
+  "type": "object"
+}

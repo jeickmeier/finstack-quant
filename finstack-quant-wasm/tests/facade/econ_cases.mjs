@@ -1,3 +1,4 @@
+import { empiricalCases } from './econ_empirical.mjs';
 import { core } from '../../index.js';
 // The same public facade checks run in Node and the browser, with no host shims.
 function equal(actual, expected) {
@@ -7,6 +8,17 @@ function equal(actual, expected) {
 function close(actual, expected) {
   if (!Number.isFinite(actual) || Math.abs(actual - expected) > 1e-10 + 1e-8 * Math.abs(expected)) {
     throw new Error(`Expected approximately ${expected}, got ${actual}`);
+  }
+}
+
+// Small, well-conditioned R controls in 2026-12-29-inference.md.
+function reference(actual, expected) {
+  if (
+    !Number.isFinite(actual) ||
+    !Number.isFinite(expected) ||
+    Math.abs(actual - expected) > 2e-12
+  ) {
+    throw new Error(`Expected ${expected}, got ${actual}`);
   }
 }
 
@@ -68,6 +80,125 @@ function cashRelease(slot, value, delay = 0) {
 }
 
 export const econCases = {
+  ...empiricalCases,
+  'wild cluster CR1 with enumerated and fixed multipliers'(econ) {
+    // R offset regressions and dense cluster indicators in golden/wild.R.
+    const design = [1, 2, 3, 4, 5, 6, 7, 8];
+    const outcome = [1, 4, 3, 8, 9, 8, 10, 13];
+    const base = {
+      names: ['x'],
+      intercept: true,
+      clusters: [4, -1, 4, 3, 0, -1, 3, 0],
+      term: 'x',
+      nulls: [0, 1, 1.5, 1.7, 2],
+      level: 0.75,
+    };
+    const signs = [
+      [-1, -1, -1, -1],
+      [1, -1, -1, -1],
+      [1, 1, -1, -1],
+      [-1, -1, 1, -1],
+      [-1, -1, -1, 1],
+      [-1, 1, -1, 1],
+    ];
+    const webb = [
+      [-1, 2, 3, 1],
+      [3, -1, 1, -2],
+      [1, 1, -2, 3],
+      [-3, 2, -1, 3],
+      [-2, -3, 2, 1],
+      [2, -2, -3, -1],
+    ];
+    for (const [restricted, weights, draws, counts, accepted] of [
+      [true, 'exact', [], [2, 2, 14, 8, 2], [false, false, true, true, false]],
+      [false, 'exact', [], [0, 2, 12, 10, 2], [false, false, true, true, false]],
+      [true, 'rademacher', signs, [1, 1, 6, 3, 1], [false, false, true, true, false]],
+      [false, 'rademacher', signs, [0, 1, 5, 4, 1], [false, false, true, true, false]],
+      [true, 'webb', webb, [0, 0, 5, 2, 0], [false, false, true, true, false]],
+      [false, 'webb', webb, [0, 2, 5, 4, 2], [false, true, true, true, true]],
+    ]) {
+      const fit = econ.wildCluster(design, outcome, { ...base, restricted, weights, draws });
+      equal(fit.cluster_count, 4);
+      equal(fit.replications, weights === 'exact' ? 16 : 6);
+      equal(JSON.stringify(fit.exceedances), JSON.stringify(counts));
+      equal(JSON.stringify(fit.accepted), JSON.stringify(accepted));
+      reference(fit.estimate, 1.5476190476190479);
+      reference(fit.std_error, 0.21914486395847158);
+      equal(fit.statistics.length, 5);
+      fit.statistics.forEach((statistic, i) =>
+        reference(
+          statistic,
+          [
+            7.062082221157257, 2.4988906321017996, 0.21729483757407067, -0.6953434802370206,
+            -2.0643009569536583,
+          ][i]
+        )
+      );
+    }
+    // NumPy PCG64 schedule and R offset regressions in 2026-12-29-inference.md.
+    const seeded = econ.wildCluster(design, outcome, {
+      ...base,
+      restricted: true,
+      weights: 'webb',
+      seed: 42,
+      replications: 31,
+    });
+    equal(seeded.seed, 42);
+    equal(JSON.stringify(seeded.exceedances), JSON.stringify([3, 1, 24, 15, 3]));
+    rejects(
+      'validation',
+      () =>
+        econ.wildCluster(design, outcome, {
+          ...base,
+          restricted: true,
+          weights: 'webb',
+          draws: [[0], [1]],
+        }),
+      /multiplier/
+    );
+  },
+
+  'identical rows with and without a missing calendar period'(econ) {
+    const values = [1, 3, 5, 8, 2, 9, 4];
+    for (const [kernel, regular, dated] of [
+      ['bartlett', 1.9744897959183676, 1.9336734693877553],
+      ['parzen', 1.7838010204081631, 1.3692602040816324],
+    ]) {
+      const spec = {
+        other: [4, 0, 2, 1, 6, 3, 5],
+        max_lag: 3,
+        fit_df: 1,
+        bandwidth: 3,
+        kernel,
+        demean: true,
+      };
+      const rows = econ.correlogram(values, spec);
+      equal(JSON.stringify(rows.pair_counts), '[7,6,5,4]');
+      reference(rows.acf[1], -0.303951367781155);
+      reference(rows.ljung_box, 1.6684266980049145);
+      reference(rows.long_run_covariance[0][1], regular);
+      const calendar = econ.correlogram(values, { ...spec, periods: [1, 2, 3, 4, 5, 7, 8] });
+      equal(JSON.stringify(calendar.pair_counts), '[7,5,4,4]');
+      reference(calendar.acf[1], -0.09194528875379938);
+      reference(calendar.long_run_covariance[0][1], dated);
+      equal(calendar.ljung_box, null);
+      equal(calendar.p_value, null);
+    }
+    const predictors = [1, 2, 3, 4, 5, 6, 7, 8];
+    const outcome = [1, 4, 3, 8, 9, 8, 10, 13];
+    const model = {
+      ...linearSpec,
+      periods: [-2, -1, 1, 4, 5, 6, 7, 8],
+      covariance: { hac: { bandwidth: 2, kernel: 'bartlett' } },
+    };
+    reference(econ.linear(predictors, outcome, model).covariance[1][1], 0.00834204776644849);
+    rejects(
+      'validation',
+      () => econ.linear(predictors, outcome, { ...model, periods: [1, 1, 2, 3, 4, 5, 6, 7] }),
+      /increasing/
+    );
+  },
+
   'panel release cutoffs and explicit missing revisions'(econ) {
     const original = {
       id: 'r1',

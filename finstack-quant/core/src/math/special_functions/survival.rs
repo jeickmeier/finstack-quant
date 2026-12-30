@@ -44,19 +44,40 @@ pub fn f_survival(x: f64, df1: usize, df2: usize) -> Result<f64> {
             "F survival requires x >= 0 and positive df1, df2 <= 2^53, got x={x}, df1={df1}, df2={df2}"
         )));
     }
+    f_survival_fractional(x, df1 as f64, df2 as f64)
+}
+
+/// Return the central F upper tail for real degrees of freedom, as in Welch ANOVA.
+///
+/// # Arguments
+///
+/// * `x` - Nonnegative F statistic, including positive infinity.
+/// * `df1` - Numerator degrees of freedom in [1, 2^53].
+/// * `df2` - Denominator degrees of freedom in [1, 2^53].
+///
+/// # Errors
+///
+/// Rejects invalid arguments or failure to resolve the incomplete beta tail.
+pub fn f_survival_fractional(x: f64, df1: f64, df2: f64) -> Result<f64> {
+    let allowed = 1.0..=MAX_EXACT_COUNT as f64;
+    if x.is_nan() || x < 0.0 || !allowed.contains(&df1) || !allowed.contains(&df2) {
+        return Err(Error::Validation(
+            "F survival requires x >= 0 and df1, df2 in [1, 2^53]".into(),
+        ));
+    }
     if x == 0.0 {
         return Ok(1.0);
     }
     if x.is_infinite() {
         return Ok(0.0);
     }
-    if df1 == df2 && x.to_bits() == 1.0_f64.to_bits() {
+    if df1.to_bits() == df2.to_bits() && x.to_bits() == 1.0_f64.to_bits() {
         return Ok(0.5);
     }
     // I_z(a,b), z = a/(a + b*x). Computing b*x or 1-z can overflow
     // or lose a small but significant coordinate before evaluating the tail.
-    let a = 0.5 * df2 as f64;
-    let b = 0.5 * df1 as f64;
+    let a = 0.5 * df2;
+    let b = 0.5 * df1;
     let log_odds = checked_log_cross_ratio(x, b, a, 1.0);
     let log_z = -softplus(log_odds);
     let log_remaining = -softplus(-log_odds);
@@ -137,6 +158,22 @@ pub fn chi_squared_survival(x: f64, df: usize) -> Result<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fractional_f_tails_preserve_real_degrees_of_freedom() {
+        // R 4.6.1: pf(x, df1, df2, lower.tail = FALSE).
+        for (x, df1, df2, expected) in [
+            (1.75, 4.5, 11.75, 0.202_100_887_498_080_78),
+            (0.8, 2.0, 3.5, 0.517_453_429_259_552_3),
+        ] {
+            let actual = f_survival_fractional(x, df1, df2).unwrap();
+            assert!((actual - expected).abs() < 2e-14);
+        }
+        for df in [f64::NAN, 0.0, -1.5, f64::INFINITY] {
+            assert!(f_survival_fractional(1.0, df, 2.0).is_err());
+            assert!(f_survival_fractional(1.0, 2.0, df).is_err());
+        }
+    }
 
     #[test]
     fn f_tails_match_independent_references() {

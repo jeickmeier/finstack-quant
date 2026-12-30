@@ -24,6 +24,24 @@ pub fn linear(
     to_js_value(&econ::linear(&x, &y, &spec).map_err(to_js_err)?)
 }
 
+/// Test one OLS coefficient with one-way wild cluster bootstrap inference.
+/// @param x - Finite predictor rows or flat row-major values without the constant. Use [] for an intercept alone.
+/// @param y - One finite unweighted outcome per row, aligned with the predictors.
+/// @param spec - Slope names, intercept flag, signed 32-bit cluster codes (two or more groups), term name, increasing nulls in coefficient units, level in (0, 1) and restricted pilot flag. For exact sign enumeration use weights "exact" and empty draws. For Rademacher or Webb supply at least two draws in ascending cluster order or leave draws empty and specify an unsigned 32-bit seed and at least two replications. Simulations use equiprobable codes with replacement from PCG64 stream zero and reuse draws across nulls. Rademacher codes are ±1. Webb codes ±1, ±2 and ±3 give signed square roots of 0.5, 1 and 1.5.
+/// @returns CR1 statistics, inclusive absolute tail counts and fractions without a pseudocount, and membership at each null where p exceeds one minus level. No interpolation.
+/// @throws Error - Throws for invalid design, group, schedule or grid, excessive work, rank loss, undefined statistics or numerical failure.
+#[wasm_bindgen(js_name = wildCluster, unchecked_return_type = "generated.econ.WildClusterTest")]
+pub fn wild_cluster(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericMatrix")] x: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] y: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.WildClusterSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let spec: econ::WildClusterSpec = specification(&spec)?;
+    let y = numbers(&y, "y")?;
+    let x = matrix(&x, "x", spec.names.len(), Some(y.len()))?;
+    to_js_value(&econ::wild_cluster(&x, &y, &spec).map_err(to_js_err)?)
+}
+
 /// Fit a binary logistic regression by maximum likelihood with optional ridge regularization.
 /// @param x - Finite predictor rows or a flat row-major buffer. Supply one column per slope name, omitting the intercept. Use [] for the intercept alone.
 /// @param y - One numeric 0 or 1 per observation in predictor order, with both classes present.

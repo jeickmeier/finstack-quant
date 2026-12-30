@@ -1,0 +1,632 @@
+{
+  "meta": {
+    "suite_id": "econ_comparisons",
+    "description": "Group and association tests",
+    "reference_source": {
+      "name": "base R stats",
+      "version": "4.6.1"
+    },
+    "generated": {
+      "at": "2026-12-29",
+      "by": "comparisons.R",
+      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/comparisons.R"
+    },
+    "status": "provisional",
+    "schema_version": 1,
+    "extra": {
+      "source_md5": "750d3a57f9645d52139297d20de8070a",
+      "abs_tolerance": 2e-12,
+      "rel_tolerance": 0
+    }
+  },
+  "cases": [
+    {
+      "spec": {
+        "method": "one_sample_t",
+        "groups": [
+          [1, 2, 4, 5, 8]
+        ],
+        "null": 2,
+        "alternative": "greater"
+      },
+      "law": "student_t",
+      "statistic": 1.6329931618554523,
+      "p_value": 0.088903904178110546,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 4,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "paired_t",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13]
+        ]
+      },
+      "law": "student_t",
+      "statistic": -3.8103173776627211,
+      "p_value": 0.018934978709361998,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 4,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "pooled_t",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [0, 2, 4, 4, 6, 7]
+        ]
+      },
+      "law": "student_t",
+      "statistic": 0.10416917849234221,
+      "p_value": 0.9193195446635849,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 9,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "welch_t",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13]
+        ]
+      },
+      "law": "student_t",
+      "statistic": -1.223185679325453,
+      "p_value": 0.26215810198529388,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": [-8.2514012560135388, 2.6514012560135383],
+      "df": 6.7639552643247782,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "anova",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13],
+          [0, 2, 4, 4, 6, 7]
+        ]
+      },
+      "law": "fisher_f",
+      "statistic": 1.3603324049406633,
+      "p_value": 0.2907842558007025,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 2,
+      "denominator_df": 13
+    },
+    {
+      "spec": {
+        "method": "welch_anova",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13],
+          [0, 2, 4, 4, 6, 7]
+        ]
+      },
+      "law": "fisher_f",
+      "statistic": 0.8898022166585744,
+      "p_value": 0.44807440503673307,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 2,
+      "denominator_df": 7.9333521365231245
+    },
+    {
+      "spec": {
+        "method": "mann_whitney",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13]
+        ]
+      },
+      "law": "normal",
+      "statistic": 7,
+      "p_value": 0.29332557376602103,
+      "ties": [
+        [2, 2]
+      ],
+      "excluded": 0,
+      "continuity_correction": true,
+      "interval": null,
+      "df": null,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "mann_whitney",
+        "groups": [
+          [1, 3, 6, 9, 10],
+          [2, 4, 5]
+        ],
+        "alternative": "greater"
+      },
+      "law": "exact",
+      "statistic": 10,
+      "p_value": 0.2857142857142857,
+      "ties": [
+        []
+      ],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": null,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "wilcoxon",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13]
+        ]
+      },
+      "law": "normal",
+      "statistic": 0,
+      "p_value": 0.0579072654172973,
+      "ties": [
+        [2]
+      ],
+      "excluded": 0,
+      "continuity_correction": true,
+      "interval": null,
+      "df": null,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "wilcoxon",
+        "groups": [
+          [1, 0, -2, -2, 3, 3, 4]
+        ]
+      },
+      "law": "normal",
+      "statistic": 16,
+      "p_value": 0.29184054514378843,
+      "ties": [
+        [2, 2]
+      ],
+      "excluded": 1,
+      "continuity_correction": true,
+      "interval": null,
+      "df": null,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "wilcoxon",
+        "groups": [
+          [-1, 2, 3, 4, 5, 6]
+        ]
+      },
+      "law": "exact",
+      "statistic": 20,
+      "p_value": 0.062500000000000028,
+      "ties": [
+        []
+      ],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": null,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "kruskal_wallis",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13],
+          [0, 2, 4, 4, 6, 7]
+        ]
+      },
+      "law": "chi_squared",
+      "statistic": 1.7364661654135385,
+      "p_value": 0.41969245635305996,
+      "ties": [
+        [3, 4, 2]
+      ],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 2,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "van_der_waerden",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13],
+          [0, 2, 4, 4, 6, 7]
+        ]
+      },
+      "law": "chi_squared",
+      "statistic": 2.1218927713420874,
+      "p_value": 0.346128084617431,
+      "ties": [
+        [3, 4, 2]
+      ],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 2,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "median",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13],
+          [0, 2, 4, 4, 6, 7]
+        ]
+      },
+      "law": "chi_squared",
+      "statistic": 0.82962962962962961,
+      "p_value": 0.66046257726555657,
+      "ties": [
+        [4]
+      ],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 2,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "median",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13],
+          [0, 2, 4, 4, 6, 7]
+        ],
+        "median_ties": "above"
+      },
+      "law": "chi_squared",
+      "statistic": 0.48484848484848486,
+      "p_value": 0.7847231940537559,
+      "ties": [
+        [4]
+      ],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 2,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "median",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13],
+          [0, 2, 4, 4, 6, 7]
+        ],
+        "median_ties": "discard"
+      },
+      "law": "chi_squared",
+      "statistic": 0.68571428571428572,
+      "p_value": 0.70973959568912548,
+      "ties": [
+        [4]
+      ],
+      "excluded": 4,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 2,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "variance_ratio",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [0, 2, 4, 4, 6, 7]
+        ]
+      },
+      "law": "fisher_f",
+      "statistic": 1.1421319796954315,
+      "p_value": 0.86597697490781522,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 4,
+      "denominator_df": 5
+    },
+    {
+      "spec": {
+        "method": "variance_ratio",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13]
+        ],
+        "alternative": "less"
+      },
+      "law": "fisher_f",
+      "statistic": 0.40106951871657753,
+      "p_value": 0.19891877152659745,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 4,
+      "denominator_df": 4
+    },
+    {
+      "spec": {
+        "method": "bartlett",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13],
+          [0, 2, 4, 4, 6, 7]
+        ]
+      },
+      "law": "chi_squared",
+      "statistic": 1.3513036302418289,
+      "p_value": 0.50882465289103995,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 2,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "levene",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13],
+          [0, 2, 4, 4, 6, 7]
+        ]
+      },
+      "law": "fisher_f",
+      "statistic": 1.139105627167124,
+      "p_value": 0.3500744940641462,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 2,
+      "denominator_df": 13
+    },
+    {
+      "spec": {
+        "method": "brown_forsythe",
+        "groups": [
+          [1, 2, 4, 5, 8],
+          [2, 4, 6, 9, 13],
+          [0, 2, 4, 4, 6, 7]
+        ]
+      },
+      "law": "fisher_f",
+      "statistic": 0.76011584956346556,
+      "p_value": 0.48730822097678611,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 2,
+      "denominator_df": 13
+    },
+    {
+      "spec": {
+        "method": "siegel_tukey",
+        "groups": [
+          [1, 3, 6, 9, 10],
+          [2, 4, 5]
+        ]
+      },
+      "law": "exact",
+      "statistic": 2,
+      "p_value": 0.14285714285714285,
+      "ties": [
+        []
+      ],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": null,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "pearson",
+        "groups": [
+          [1, 1, 2, 4, 5, 6, 6, 8],
+          [8, 6, 8, 7, 4, 8, 5, 4]
+        ]
+      },
+      "law": "student_t",
+      "statistic": -0.5748744385994552,
+      "p_value": 0.13604663584682494,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": [-0.9106460570600251, 0.218184825266906],
+      "df": 6,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "spearman",
+        "groups": [
+          [1, 1, 2, 4, 5, 6, 6, 8],
+          [8, 6, 8, 7, 4, 8, 5, 4]
+        ]
+      },
+      "law": "student_t",
+      "statistic": -0.49698069547042634,
+      "p_value": 0.21022848372281375,
+      "ties": [
+        [2, 2],
+        [2, 3]
+      ],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 6,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "kendall",
+        "groups": [
+          [1, 1, 2, 4, 5, 6, 6, 8],
+          [8, 6, 8, 7, 4, 8, 5, 4]
+        ]
+      },
+      "law": "normal",
+      "statistic": -0.4003203845127179,
+      "p_value": 0.19277462354533359,
+      "ties": [
+        [2, 2],
+        [2, 3]
+      ],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": null,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "kendall",
+        "groups": [
+          [-1, 2, 3, 4, 5, 6],
+          [6, 4, 5, 3, 1, 2]
+        ],
+        "alternative": "less"
+      },
+      "law": "exact",
+      "statistic": -0.73333333333333328,
+      "p_value": 0.027777777777777776,
+      "ties": [
+        [],
+        []
+      ],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": null,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "siegel_tukey",
+        "groups": [
+          [1, 3, 4, 9, 10],
+          [2, 4, 6]
+        ]
+      },
+      "law": "normal",
+      "statistic": 3.5,
+      "p_value": 0.29382584718963722,
+      "ties": [
+        [2]
+      ],
+      "excluded": 0,
+      "continuity_correction": true,
+      "interval": null,
+      "df": null,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "pooled_t",
+        "groups": [
+          [4503599627370496, 4503599627370497],
+          [4503599627370497, 4503599627370498]
+        ]
+      },
+      "law": "student_t",
+      "statistic": -1.4142135623730949,
+      "p_value": 0.29289321881345254,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 2,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "anova",
+        "groups": [
+          [4503599627370496, 4503599627370497],
+          [4503599627370497, 4503599627370498]
+        ]
+      },
+      "law": "fisher_f",
+      "statistic": 2,
+      "p_value": 0.29289321881345243,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 1,
+      "denominator_df": 2
+    },
+    {
+      "spec": {
+        "method": "one_sample_t",
+        "groups": [
+          [4503599627370496, 4503599627370497]
+        ],
+        "null": 4503599627370496
+      },
+      "law": "student_t",
+      "statistic": 1,
+      "p_value": 0.49999999999999956,
+      "ties": [],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 1,
+      "denominator_df": null
+    },
+    {
+      "spec": {
+        "method": "median",
+        "groups": [
+          [4503599627370496, 4503599627370496],
+          [4503599627370497, 4503599627370497]
+        ],
+        "median_ties": "discard"
+      },
+      "law": "chi_squared",
+      "statistic": 4,
+      "p_value": 0.045500263896358299,
+      "ties": [
+        [0]
+      ],
+      "excluded": 0,
+      "continuity_correction": false,
+      "interval": null,
+      "df": 1,
+      "denominator_df": null
+    }
+  ]
+}

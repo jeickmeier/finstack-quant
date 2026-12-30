@@ -1,0 +1,273 @@
+{
+  "$defs": {
+    "PanelSummary": {
+      "additionalProperties": false,
+      "description": "Sample and convergence information for the common within transformation.",
+      "properties": {
+        "absorbed_rank": {
+          "description": "Rank of the retained dummy design, including the constant.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "components": {
+          "description": "Connected components of the retained two-way design, or one per entity\nwhen absorbing entities alone.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entities": {
+          "description": "Number of retained entities.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "iterations": {
+          "description": "Largest number of full demeaning sweeps required by any input column.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_relative_mean": {
+          "description": "Largest absolute remaining group mean divided by the maximum absolute\ntransformed entry in its column. A zero column contributes zero.",
+          "format": "double",
+          "type": "number"
+        },
+        "periods": {
+          "description": "Number of distinct retained dates, including when only entities are absorbed.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "description": "Retained zero-based input indices in original order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "singleton_rows": {
+          "description": "Zero-based input indices removed by recursive singleton pruning, in input order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "time_effects": {
+          "description": "Whether date indicators were absorbed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rows",
+        "singleton_rows",
+        "absorbed_rank",
+        "entities",
+        "periods",
+        "time_effects",
+        "components",
+        "iterations",
+        "max_relative_mean"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_errors_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Coefficients in outcome units per predictor unit, sampling covariance and standard errors, transformed residuals, retained source rows, lag or overlap counts and any estimated AR coefficients. Inference is conditional on the AR estimates.",
+  "examples": [
+    {
+      "absorption": null,
+      "coefficients": [
+        -0.296296296296,
+        1.55555555556
+      ],
+      "covariance": [
+        [
+          0.224810776855,
+          0.0218077624092
+        ],
+        [
+          0.0218077624092,
+          0.00309237349489
+        ]
+      ],
+      "entities": [
+        1,
+        2,
+        3
+      ],
+      "lag_counts": [
+        3,
+        1
+      ],
+      "names": [
+        "intercept",
+        "x"
+      ],
+      "overlap": [],
+      "pair_counts": [
+        1,
+        1,
+        1
+      ],
+      "residuals": [
+        -0.259259259259,
+        -0.37037037037,
+        -2.92592592593,
+        0.185185185185,
+        1.62962962963,
+        -3.59259259259,
+        2.07407407407,
+        1.40740740741,
+        1.85185185185
+      ],
+      "rho": [],
+      "rows": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "std_errors": [
+        0.474142148364,
+        0.0556091134158
+      ]
+    }
+  ],
+  "properties": {
+    "absorption": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PanelSummary"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Effect rank, projection convergence and singleton exclusions for within fits."
+    },
+    "coefficients": {
+      "description": "Estimated coefficients in response units per predictor unit.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Sampling covariance, without degrees-of-freedom scaling.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "entities": {
+      "description": "Sorted unit codes for pair counts, AR estimates and overlap axes.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "lag_counts": {
+      "description": "Counts of exact date pairs at lags zero through the HAC bandwidth, otherwise empty.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Coefficient and covariance axis labels, including a leading constant if fitted.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "overlap": {
+      "description": "Dates used to estimate each residual cross moment, empty for HAC.",
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "pair_counts": {
+      "description": "Consecutive observation pairs per retained entity.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Final transformed residuals in retained row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "rho": {
+      "description": "Estimated lag coefficient per entity, repeated if common and empty if unused.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "Retained zero-based source indices.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Square roots of the diagonal covariance entries.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "coefficients",
+    "covariance",
+    "std_errors",
+    "residuals",
+    "rows",
+    "entities",
+    "pair_counts",
+    "rho",
+    "lag_counts",
+    "overlap"
+  ],
+  "title": "PanelErrorsFit",
+  "type": "object"
+}

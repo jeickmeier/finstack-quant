@@ -1,0 +1,111 @@
+{
+  "$defs": {
+    "DensityBandwidth": {
+      "description": "Bandwidth rule for kernel densities.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Positive kernel standard deviation in observation units.",
+          "properties": {
+            "fixed": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "fixed"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "silverman",
+          "description": "0.9 times robust sample scale times sample size to the power −1/5.",
+          "type": "string"
+        },
+        {
+          "const": "sheather_jones",
+          "description": "Two-stage direct plug-in with Gaussian derivative pilots and exact pair sums.",
+          "type": "string"
+        }
+      ]
+    },
+    "DensityKernel": {
+      "description": "Shape of a nonnegative kernel.",
+      "oneOf": [
+        {
+          "const": "gaussian",
+          "description": "Normal density, supported on the entire real line.",
+          "type": "string"
+        },
+        {
+          "const": "epanechnikov",
+          "description": "Concave quadratic taper with bounded support.",
+          "type": "string"
+        },
+        {
+          "const": "triangular",
+          "description": "Linear taper with bounded support.",
+          "type": "string"
+        },
+        {
+          "const": "uniform",
+          "description": "Constant weight through both endpoints.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/density_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate a univariate kernel density on a supplied grid.",
+  "examples": [
+    {
+      "bandwidth": {
+        "fixed": 1.0
+      },
+      "grid": [
+        0.0
+      ],
+      "kernel": "gaussian",
+      "x": [
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "$ref": "#/$defs/DensityBandwidth",
+      "description": "Fixed bandwidth or automatic selection for a nonconstant sample."
+    },
+    "grid": {
+      "description": "Nonempty finite evaluation points in observation units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "kernel": {
+      "$ref": "#/$defs/DensityKernel",
+      "description": "Unit-variance kernel shape before scaling by the bandwidth."
+    },
+    "x": {
+      "description": "Finite observations with equal mass, including any repeated values.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "x",
+    "grid",
+    "kernel",
+    "bandwidth"
+  ],
+  "title": "DensitySpec",
+  "type": "object"
+}

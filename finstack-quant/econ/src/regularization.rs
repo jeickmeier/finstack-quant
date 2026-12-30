@@ -2,10 +2,14 @@
 //! Coordinate updates follow Friedman, Hastie and Tibshirani (2010),
 //! <https://doi.org/10.18637/jss.v033.i01>. We leave y in original units.
 
-use crate::{check_names, check_workspace, scale::Standardized};
+use crate::{
+    Covariance, LinearFit, LinearSpec, SearchCriterion, check_names, check_workspace,
+    model_search::SELECTION_WARNING, scale::Standardized,
+};
 use finstack_quant_core::{
     Error, Result,
     math::{
+        elementary::pow,
         stats::mean,
         summation::{NeumaierAccumulator, neumaier_sum},
     },
@@ -242,9 +246,9 @@ pub struct PenaltyCandidate {
     pub kkt_error: f64,
     /// Coordinate sweeps to convergence, warm-started along the path.
     pub iterations: usize,
-    /// Mean squared error for each validation date, in squared response units.
+    /// Mean squared error for each validation date or explicit fold, in squared response units.
     pub fold_mse: Vec<f64>,
-    /// Equal-date average validation error. Absent for a fixed penalty without validation.
+    /// Equal-fold average validation error. Absent without validation.
     pub validation_mse: Option<f64>,
 }
 
@@ -256,7 +260,7 @@ pub struct PenalizedFit {
     pub splits: FoldsFit,
     /// Penalties and estimates in decreasing penalty order.
     pub path: Vec<PenaltyCandidate>,
-    /// Zero-based path index minimizing validation MSE, preferring stronger penalties on ties.
+    /// Zero-based path index minimizing validation MSE or the requested criterion, preferring stronger penalties on ties.
     pub selected: usize,
     /// Selected coefficients for prediction.
     pub model: PenaltyModel,
@@ -349,6 +353,7 @@ struct Column {
     center: f64,
     scale: f64,
     norm: f64,
+    l1_factor: f64,
 }
 
 fn product_mean(a: &[f64], b: &[f64]) -> Result<f64> {
@@ -386,6 +391,7 @@ impl Column {
                 center,
                 scale: 1.0,
                 norm: 0.0,
+                l1_factor: 1.,
             });
         }
         // This shared kernel subtracts a training anchor before centering.
@@ -397,6 +403,7 @@ impl Column {
             center,
             scale,
             norm,
+            l1_factor: 1.,
         })
     }
 }
@@ -416,6 +423,7 @@ fn export_error() -> Error {
 fn optimality(columns: &[Column], b: &[f64], residual: &[f64], l1: f64, l2: f64) -> Result<f64> {
     let mut kkt = mean(residual)?.ok_or_else(convergence_error)?.abs();
     for (column, &slope) in columns.iter().zip(b.iter()) {
+        let l1 = l1 * column.l1_factor;
         let score = product_mean(&column.values, residual)? - l2 * slope;
         let violation = if slope == 0. {
             (score.abs() - l1).max(0.)
@@ -434,7 +442,7 @@ fn charge_sweep(work: &mut usize, elements: usize) -> Result<()> {
     crate::check_work(*work, "Elastic-net path")
 }
 
-// Minimize ||y - Zb||²/(2n) + l1 ||b||₁ + l2 ||b||²/2. Rebuild residuals
+// Minimize ||y - Zb||²/(2n) + l1 ||Wb||₁ + l2 ||b||²/2. Rebuild residuals
 // from the current coefficients for the stopping test to avoid incremental drift.
 fn coordinate_descent(
     columns: &[Column],
@@ -455,7 +463,7 @@ fn coordinate_descent(
             for (r, &x) in residual.iter_mut().zip(&column.values) {
                 *r -= slope * x;
             }
-            penalty += l1 * slope.abs() + 0.5 * l2 * slope * slope;
+            penalty += l1 * column.l1_factor * slope.abs() + 0.5 * l2 * slope * slope;
         }
         let kkt = optimality(columns, b, &residual, l1, l2)?;
         if kkt <= tolerance {
@@ -470,7 +478,8 @@ fn coordinate_descent(
                 continue;
             }
             let partial = product_mean(&column.values, &residual)? + column.norm * *slope;
-            let next = partial.signum() * (partial.abs() - l1).max(0.) / (column.norm + l2);
+            let next = partial.signum() * (partial.abs() - l1 * column.l1_factor).max(0.)
+                / (column.norm + l2);
             if !next.is_finite() {
                 return Err(convergence_error());
             }
@@ -484,17 +493,24 @@ fn coordinate_descent(
     Err(convergence_error())
 }
 
+struct TrainingPath {
+    path: Vec<PenaltyCandidate>,
+    imputation: Option<Vec<f64>>,
+    adaptive_weights: Option<Vec<f64>>,
+}
+
 fn path_on_rows(
     spec: &PenalizedSpec,
     rows: &[usize],
     work: &mut usize,
-) -> Result<(Vec<PenaltyCandidate>, Option<Vec<f64>>)> {
+    adaptive: Option<AdaptivePenalty>,
+) -> Result<TrainingPath> {
     if rows.len() < 2 {
         return Err(Error::Validation(
             "Each training sample needs at least two outcomes".into(),
         ));
     }
-    let columns = (0..spec.names.len())
+    let mut columns = (0..spec.names.len())
         .map(|j| Column::from_rows(spec, rows, j))
         .collect::<Result<Vec<_>>>()?;
     let mut y = rows
@@ -515,6 +531,25 @@ fn path_on_rows(
         .impute
         .then(|| columns.iter().map(|c| c.center).collect::<Vec<_>>());
     let mut slopes = vec![0.0; columns.len()];
+    let adaptive_weights = if let Some(pilot) = adaptive {
+        coordinate_descent(&columns, &y, &mut slopes, 0., pilot.lambda, work)?;
+        for (column, slope) in columns.iter_mut().zip(&slopes) {
+            let weight = pow(slope.abs().max(pilot.floor), -pilot.gamma);
+            if !weight.is_finite()
+                || weight <= 0.
+                || !(spec.lambdas[0] * spec.alpha * weight).is_finite()
+            {
+                return Err(Error::Computation(
+                    "Unrepresentable adaptive L1 penalty".into(),
+                ));
+            }
+            column.l1_factor = weight;
+        }
+        slopes.fill(0.);
+        Some(columns.iter().map(|column| column.l1_factor).collect())
+    } else {
+        None
+    };
     let mut path = Vec::with_capacity(spec.lambdas.len());
     for &lambda in &spec.lambdas {
         let l1 = lambda * spec.alpha;
@@ -561,7 +596,11 @@ fn path_on_rows(
             validation_mse: None,
         });
     }
-    Ok((path, imputation))
+    Ok(TrainingPath {
+        path,
+        imputation,
+        adaptive_weights,
+    })
 }
 
 /// Fit a Gaussian ridge, lasso or elastic-net path with walk-forward penalty selection.
@@ -585,6 +624,156 @@ fn path_on_rows(
 /// Rejects invalid dimensions, labels, missing inputs, empty partitions,
 /// nonpositive penalties, nonconvergence and nonfinite calculations.
 pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
+    Ok(run_path(spec, None)?.fit)
+}
+
+/// Adaptive L1 weights from a separately estimated within-training-sample ridge model.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdaptivePenalty {
+    /// Positive ridge strength under the same half-mean-squared-error convention.
+    pub lambda: f64,
+    /// Positive exponent on inverse absolute pilot slopes.
+    pub gamma: f64,
+    /// Positive lower bound on absolute pilot slopes in response units per predictor deviation.
+    pub floor: f64,
+}
+
+/// Selection and refit options for a standardized Gaussian penalty path.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PenaltyPathSpec {
+    /// Frozen decision rows, aligned responses, optional imputation, penalty mixture and decreasing grid.
+    pub data: PenalizedSpec,
+    /// Exchangeable-data fold labels aligned with all rows. Only final estimation rows
+    /// participate. Mutually exclusive with ordered validation origins or an embargo.
+    #[serde(default)]
+    pub fold_ids: Option<Vec<i32>>,
+    /// Select by training information score instead of equal-fold validation MSE.
+    #[serde(default)]
+    pub criterion: Option<SearchCriterion>,
+    /// Optional adaptive weighting of the L1 component. Requires positive alpha.
+    #[serde(default)]
+    pub adaptive: Option<AdaptivePenalty>,
+    /// Refit a strict OLS model on selected slopes, default false.
+    #[serde(default)]
+    pub post_ols: bool,
+}
+
+/// Path results and optional post-selection inference.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PenaltyPathFit {
+    /// Path, chosen model, dated partitions and retained row numbers.
+    pub fit: PenalizedFit,
+    /// Validation origins or sorted explicit labels, in fold_mse order.
+    pub fold_labels: Vec<i32>,
+    /// Explicit labels in final estimation row order. Absent for ordered schedules.
+    pub refit_fold_ids: Option<Vec<i32>>,
+    /// Final training L1 multipliers in predictor order when adaptive weighting is enabled.
+    pub adaptive_weights: Option<Vec<f64>>,
+    /// Information score by penalty, absent if no criterion was requested.
+    pub scores: Option<Vec<f64>>,
+    /// Classical 95% OLS inference after selection, with original row indices and no selection correction.
+    pub post_ols: Option<LinearFit>,
+}
+
+/// Estimate a regularization path with ordered or assigned validation folds.
+///
+/// Each training sample estimates its own imputation, population scales and
+/// optional ridge pilot. Adaptive L1 multipliers equal max(|pilot|, floor)
+/// raised to minus gamma on standardized predictors. Information criteria
+/// count nonzero slopes plus the intercept, a support-size convention that
+/// ignores shrinkage of ridge and mixed slopes. EBIC uses
+/// all supplied slopes as its model space. Ties favor larger penalties.
+///
+/// # Arguments
+///
+/// * `spec` - Named observation rows, decreasing lambda grid, mixture alpha,
+///   optional adaptive pilot, validation schedule and selection rule. Without
+///   validation or an information criterion, supply one fixed penalty.
+///
+/// # Errors
+///
+/// Rejects malformed grids, invalid or undersized training partitions, empty
+/// validation sets, failed convergence, undefined scores or singular OLS refits.
+pub fn penalty_path(spec: &PenaltyPathSpec) -> Result<PenaltyPathFit> {
+    run_path(&spec.data, Some(spec))
+}
+
+fn post_selection(spec: &PenalizedSpec, rows: &[usize], model: &PenaltyModel) -> Result<LinearFit> {
+    let active: Vec<_> = model
+        .coefficients
+        .iter()
+        .enumerate()
+        .filter_map(|(j, &b)| (b != 0.).then_some(j))
+        .collect();
+    let mut x = Vec::with_capacity(rows.len().saturating_mul(active.len()));
+    let mut y = Vec::with_capacity(rows.len());
+    for &i in rows {
+        for &j in &active {
+            x.push(
+                spec.x[i][j]
+                    .or_else(|| model.imputation.as_ref().map(|m| m[j]))
+                    .ok_or_else(|| Error::Validation("Missing predictor for OLS refit".into()))?,
+            );
+        }
+        y.push(label(spec, i)?);
+    }
+    let mut fit = crate::linear(
+        &x,
+        &y,
+        &LinearSpec {
+            names: active.iter().map(|&j| model.names[j].clone()).collect(),
+            intercept: true,
+            covariance: Covariance::Classical,
+            level: 0.95,
+            weights: None,
+            periods: None,
+            clusters: None,
+            other_clusters: None,
+        },
+    )?;
+    fit.rows = rows.to_vec();
+    fit.warnings.push(SELECTION_WARNING.into());
+    Ok(fit)
+}
+
+fn squared_errors(
+    spec: &PenalizedSpec,
+    rows: &[usize],
+    step: &PenaltyCandidate,
+    means: Option<&[f64]>,
+) -> Result<Vec<f64>> {
+    rows.iter()
+        .map(|&i| {
+            let estimate = predict_row(&spec.x[i], step.intercept, &step.coefficients, means)?;
+            let residual = label(spec, i)? - estimate;
+            crate::ensure_finite_computation(
+                residual * residual,
+                "Elastic-net validation squared residual exceeded finite range",
+            )
+        })
+        .collect()
+}
+
+fn run_path(spec: &PenalizedSpec, options: Option<&PenaltyPathSpec>) -> Result<PenaltyPathFit> {
+    let criterion = options.and_then(|o| o.criterion);
+    let adaptive = options.and_then(|o| o.adaptive);
+    let ids = options.and_then(|o| o.fold_ids.as_deref());
+    if let Some(c) = criterion {
+        c.validate()?;
+    }
+    if let Some(pilot) = adaptive
+        && (spec.alpha == 0.
+            || [pilot.lambda, pilot.gamma, pilot.floor]
+                .iter()
+                .any(|&v| v <= 0. || !v.is_finite()))
+    {
+        return Err(Error::Validation(
+            "Adaptive L1 requires positive alpha, ridge strength, exponent and slope floor".into(),
+        ));
+    }
     let n = spec.splits.rows.len();
     let p = spec.names.len();
     let k = spec.lambdas.len();
@@ -601,11 +790,28 @@ pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
         || k == 0
         || spec.lambdas.iter().any(|&l| !l.is_finite() || l <= 0.)
         || spec.lambdas.windows(2).any(|w| w[0] <= w[1])
-        || (k > 1 && spec.splits.origins.is_empty())
+        || (k > 1 && spec.splits.origins.is_empty() && ids.is_none() && criterion.is_none())
+        || ids.is_some_and(|v| {
+            v.len() != n || !spec.splits.origins.is_empty() || spec.splits.gap != 0
+        })
     {
-        return Err(Error::Validation("Require aligned finite data, alpha in [0,1] and decreasing positive lambdas with validation for multiple penalties".into()));
+        return Err(Error::Validation("Require aligned finite data, alpha in [0,1] and decreasing positive lambdas with aligned folds or a selection criterion for multiple penalties".into()));
     }
-    let count = spec.splits.origins.len();
+    let splits = folds(&spec.splits)?;
+    let refit_fold_ids: Option<Vec<i32>> =
+        ids.map(|labels| splits.refit.iter().map(|&i| labels[i]).collect());
+    let fold_labels: Vec<_> = if let Some(labels) = &refit_fold_ids {
+        let unique: BTreeSet<_> = labels.iter().copied().collect();
+        if unique.len() < 2 {
+            return Err(Error::Validation(
+                "At least two distinct explicit validation folds required on refit rows".into(),
+            ));
+        }
+        unique.into_iter().collect()
+    } else {
+        spec.splits.origins.clone()
+    };
+    let count = fold_labels.len();
     crate::check_work(
         count
             .saturating_add(1)
@@ -622,35 +828,33 @@ pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
                 k.saturating_mul(p.saturating_add(count).saturating_mul(2).saturating_add(24)),
             ),
     )?;
-    let splits = folds(&spec.splits)?;
     let mut work = 0usize;
-    let (mut path, imputation) = path_on_rows(spec, &splits.refit, &mut work)?;
-    for fold in &splits.folds {
-        if fold.validation.is_empty() {
+    let TrainingPath {
+        mut path,
+        imputation,
+        adaptive_weights,
+    } = path_on_rows(spec, &splits.refit, &mut work, adaptive)?;
+    for (idx, &origin) in fold_labels.iter().enumerate() {
+        let assigned: (Vec<usize>, Vec<usize>);
+        let (training, validation) = if let Some(labels) = ids {
+            assigned = splits
+                .refit
+                .iter()
+                .copied()
+                .partition(|&i| labels[i] != origin);
+            (&assigned.0, &assigned.1)
+        } else {
+            let fold = &splits.folds[idx];
+            (&fold.training, &fold.validation)
+        };
+        if validation.is_empty() {
             return Err(Error::Validation(format!(
-                "No matured validation observations at {}",
-                fold.origin
+                "No matured validation observations at {origin}"
             )));
         }
-        let (steps, means) = path_on_rows(spec, &fold.training, &mut work)?;
-        for (step, score) in steps.into_iter().zip(&mut path) {
-            let mut errors = Vec::with_capacity(fold.validation.len());
-            for &i in &fold.validation {
-                let estimate = predict_row(
-                    &spec.x[i],
-                    step.intercept,
-                    &step.coefficients,
-                    means.as_deref(),
-                )?;
-                let residual = label(spec, i)? - estimate;
-                let squared = residual * residual;
-                if !squared.is_finite() {
-                    return Err(Error::Computation(
-                        "Elastic-net validation squared residual exceeded finite range".into(),
-                    ));
-                }
-                errors.push(squared);
-            }
+        let fold = path_on_rows(spec, training, &mut work, adaptive)?;
+        for (step, score) in fold.path.iter().zip(&mut path) {
+            let errors = squared_errors(spec, validation, step, fold.imputation.as_deref())?;
             score.fold_mse.push(
                 mean(&errors)
                     .map_err(|error| {
@@ -661,12 +865,29 @@ pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
         }
     }
     let mut selected = 0;
-    for i in 0..k {
-        path[i].validation_mse = mean(&path[i].fold_mse).map_err(|error| {
+    let mut best = f64::INFINITY;
+    let mut scores = criterion.map(|_| Vec::with_capacity(k));
+    for (i, step) in path.iter_mut().enumerate() {
+        step.validation_mse = mean(&step.fold_mse).map_err(|error| {
             Error::Computation(format!("Elastic-net validation MSE failed: {error}"))
         })?;
-        if path[i].validation_mse < path[selected].validation_mse {
+        let value = if let (Some(c), Some(scores)) = (criterion, &mut scores) {
+            let rss = neumaier_sum(squared_errors(
+                spec,
+                &splits.refit,
+                step,
+                imputation.as_deref(),
+            )?)?;
+            let active = step.coefficients.iter().filter(|&&b| b != 0.).count();
+            let score = c.score(rss, splits.refit.len(), active + 1, p, active)?;
+            scores.push(score);
+            score
+        } else {
+            step.validation_mse.unwrap_or_default()
+        };
+        if value < best {
             selected = i;
+            best = value;
         }
     }
     let model = PenaltyModel {
@@ -675,11 +896,22 @@ pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
         coefficients: path[selected].coefficients.clone(),
         imputation,
     };
-    Ok(PenalizedFit {
-        splits,
-        path,
-        selected,
-        model,
+    let post_ols = options
+        .is_some_and(|o| o.post_ols)
+        .then(|| post_selection(spec, &splits.refit, &model))
+        .transpose()?;
+    Ok(PenaltyPathFit {
+        fit: PenalizedFit {
+            splits,
+            path,
+            selected,
+            model,
+        },
+        fold_labels,
+        refit_fold_ids,
+        adaptive_weights,
+        scores,
+        post_ols,
     })
 }
 

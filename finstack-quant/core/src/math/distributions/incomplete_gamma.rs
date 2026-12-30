@@ -62,6 +62,38 @@ pub(crate) fn gamma_log_tail_direct(shape: f64, x: f64, log_x: f64, lower: bool)
 }
 
 fn gamma_log_tail_with_x(cache: &ShapeCache, x: f64, log_x: f64, lower: bool) -> Result<f64> {
+    let (log_mass, computed_lower) = gamma_log_mass(cache, x, log_x)?;
+    if computed_lower == lower {
+        return Ok(log_mass);
+    }
+    log_complement(log_mass)
+}
+
+/// Natural logarithms of the lower and upper regularized gamma probabilities.
+///
+/// Returns `(ln P, ln Q)` for the unit-scale gamma distribution, evaluating
+/// both tails without subtracting a rounded probability from one.
+///
+/// # Arguments
+///
+/// * `shape` - Positive finite dimensionless gamma shape parameter.
+/// * `x` - Positive finite observation divided by the gamma scale.
+///
+/// # Errors
+///
+/// Rejects invalid parameters and unresolved or nonconvergent log tails.
+pub fn gamma_log_tails(shape: f64, x: f64) -> Result<(f64, f64)> {
+    if !shape.is_finite() || shape <= 0.0 || !x.is_finite() || x <= 0.0 {
+        return Err(Error::Validation(
+            "gamma shape and argument must be positive and finite".into(),
+        ));
+    }
+    let (mass, lower) = gamma_log_mass(&ShapeCache::new(shape)?, x, log(x))?;
+    let other = log_complement(mass)?;
+    Ok(if lower { (mass, other) } else { (other, mass) })
+}
+
+fn gamma_log_mass(cache: &ShapeCache, x: f64, log_x: f64) -> Result<(f64, bool)> {
     let shape = cache.shape;
     let (log_mass, computed_lower) = if shape <= 1.0 && x <= 1.0 {
         let correction = small_gamma_correction(shape, x)?;
@@ -85,9 +117,10 @@ fn gamma_log_tail_with_x(cache: &ShapeCache, x: f64, log_x: f64, lower: bool) ->
     if !log_mass.is_finite() || log_mass > 0.0 {
         return Err(tail_error("invalid log-tail mass"));
     }
-    if computed_lower == lower {
-        return Ok(log_mass);
-    }
+    Ok((log_mass, computed_lower))
+}
+
+fn log_complement(log_mass: f64) -> Result<f64> {
     let complement = if log_mass > -LN_2 {
         log(-expm1(log_mass))
     } else {
@@ -221,4 +254,23 @@ fn log_gamma_prefactor(cache: &ShapeCache, x: f64, log_x: f64) -> Result<f64> {
         shape.mul_add(log_x - cache.ln_shape, shape - x)
     };
     Ok(scaled_geometry - cache.stirling_offset)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gamma_log_tails;
+
+    #[test]
+    fn paired_log_probabilities_match_r_pgamma() {
+        // R pgamma(log.p = TRUE) for both lower.tail settings, including a
+        // probability too small to subtract from one in binary64.
+        let (lower, upper) = gamma_log_tails(2.3, 4.75).unwrap();
+        assert!((lower + 0.075_219_991_933_457_37).abs() < 1e-14);
+        assert!((upper + 2.624_712_488_294_711).abs() < 1e-13);
+        let (lower, upper) = gamma_log_tails(17.4, 0.02).unwrap();
+        assert!((lower + 102.742_656_777_570_76).abs() < 1e-12);
+        assert!((upper + 2.395_692_677_382_861_4e-45).abs() < 1e-57);
+        assert!(gamma_log_tails(0., 1.).is_err());
+        assert!(gamma_log_tails(1., f64::NAN).is_err());
+    }
 }

@@ -1,0 +1,200 @@
+{
+  "$defs": {
+    "PanelChoiceModel": {
+      "description": "Treatment of persistent heterogeneity in binary panels.",
+      "oneOf": [
+        {
+          "const": "pooled",
+          "description": "Independent Bernoulli likelihood with one common intercept.",
+          "type": "string"
+        },
+        {
+          "const": "random",
+          "description": "Integrate a centered Gaussian intercept per entity.",
+          "type": "string"
+        },
+        {
+          "const": "correlated",
+          "description": "Mundlak specification with all entity means and a residual Gaussian intercept.",
+          "type": "string"
+        },
+        {
+          "const": "conditional",
+          "description": "Condition on the number of successes per entity, for logit only.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelLink": {
+      "description": "Distribution function for binary response probabilities.",
+      "oneOf": [
+        {
+          "const": "logit",
+          "description": "Standard logistic latent error.",
+          "type": "string"
+        },
+        {
+          "const": "probit",
+          "description": "Unit normal latent error.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_choice_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit a binary pooled, Gaussian random-intercept, Mundlak or conditional panel likelihood.",
+  "examples": [
+    {
+      "entities": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3,
+        4,
+        4,
+        5,
+        5
+      ],
+      "link": "logit",
+      "model": "conditional",
+      "names": [
+        "x"
+      ],
+      "periods": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "quadrature": null,
+      "x": [
+        [
+          0.0
+        ],
+        [
+          1.0
+        ],
+        [
+          0.0
+        ],
+        [
+          1.0
+        ],
+        [
+          0.0
+        ],
+        [
+          1.0
+        ],
+        [
+          0.0
+        ],
+        [
+          1.0
+        ],
+        [
+          0.0
+        ],
+        [
+          1.0
+        ]
+      ],
+      "y": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "properties": {
+    "entities": {
+      "description": "Integer entity identifier per observation.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "link": {
+      "$ref": "#/$defs/PanelLink",
+      "description": "Latent error distribution, restricted to logit for conditional fits."
+    },
+    "model": {
+      "$ref": "#/$defs/PanelChoiceModel",
+      "description": "Specify pooling, random intercepts, Mundlak means or conditioning."
+    },
+    "names": {
+      "description": "Distinct nonblank predictor labels excluding the common intercept.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Integer date identifier, unique within entity.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "quadrature": {
+      "description": "Gaussian quadrature nodes for random and correlated fits (5, 7, 10, 15 or 20, default 20).",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "x": {
+      "description": "Finite rows of predictors in label order, one per outcome.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Zero or one per observation.",
+      "items": {
+        "format": "uint8",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "x",
+    "y",
+    "entities",
+    "periods",
+    "link",
+    "model"
+  ],
+  "title": "PanelChoiceSpec",
+  "type": "object"
+}

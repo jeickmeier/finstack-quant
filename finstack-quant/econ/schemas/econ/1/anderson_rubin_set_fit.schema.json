@@ -1,0 +1,420 @@
+{
+  "$defs": {
+    "AndersonRubinComponent": {
+      "additionalProperties": false,
+      "description": "Closed interval for classical inversion or a consecutive run on a supplied grid.",
+      "properties": {
+        "lower": {
+          "description": "First accepted value, absent for a proven negative infinite tail.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lower_truncated": {
+          "description": "Lower value equals the first candidate on a finite grid.",
+          "type": "boolean"
+        },
+        "upper": {
+          "description": "Last accepted value, absent for a proven positive infinite tail.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper_truncated": {
+          "description": "Upper value equals the final candidate on a finite grid.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "lower_truncated",
+        "upper_truncated"
+      ],
+      "type": "object"
+    },
+    "Covariance": {
+      "description": "Sampling covariance of the coefficient vector.",
+      "oneOf": [
+        {
+          "const": "classical",
+          "description": "Independent errors with common variance after whitening.",
+          "type": "string"
+        },
+        {
+          "const": "hc0",
+          "description": "Independent score products with no finite-sample multiplier.",
+          "type": "string"
+        },
+        {
+          "const": "hc1",
+          "description": "HC0 times the ratio of observations to residual degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "hc2",
+          "description": "Divide each squared residual by one minus its full leverage.",
+          "type": "string"
+        },
+        {
+          "const": "hc3",
+          "description": "Use leave-one-out residuals in the independent score products.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Serially robust covariance without prewhitening or finite-sample correction.",
+          "properties": {
+            "hac": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Largest included calendar lag, from zero through the sample size minus one.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kernel": {
+                  "$ref": "#/$defs/HacKernel",
+                  "description": "Bartlett for Newey–West, or the cubic Parzen lag window."
+                }
+              },
+              "required": [
+                "bandwidth",
+                "kernel"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hac"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "cr0",
+          "description": "Sum score vectors within cluster before taking outer products.",
+          "type": "string"
+        },
+        {
+          "const": "cr1",
+          "description": "CR0 times G/(G−1) times (N−1)/(N−K), including absorbed rank in K.",
+          "type": "string"
+        },
+        {
+          "const": "cr0_two_way",
+          "description": "Marginal CR0 covariances summed, minus the joint-cell CR0 covariance.",
+          "type": "string"
+        },
+        {
+          "const": "cr1_two_way",
+          "description": "Two-way clustering with each marginal and joint CR1 correction applied separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
+    },
+    "InstrumentTest": {
+      "additionalProperties": false,
+      "description": "Joint test on the excluded instruments in a reduced-form regression.",
+      "properties": {
+        "denominator_df": {
+          "description": "Reduced-form residual degrees of freedom for a classical F test only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "df": {
+          "description": "Number of excluded instruments, also the F numerator or chi-square degrees of freedom.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "law": {
+          "$ref": "#/$defs/TestLaw",
+          "description": "Reference law for the reported statistic."
+        },
+        "n_obs": {
+          "description": "Retained observations after any singleton pruning.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "null": {
+          "description": "Hypothesized outcome change per treatment unit. Absent for first-stage relevance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p_value": {
+          "description": "Upper-tail probability under the stated law, absent when the test is unavailable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "F or Wald statistic, absent when its covariance cannot support the restrictions.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason a valid design has no estimable test statistic or p-value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "law",
+        "df",
+        "n_obs"
+      ],
+      "type": "object"
+    },
+    "PanelSummary": {
+      "additionalProperties": false,
+      "description": "Sample and convergence information for the common within transformation.",
+      "properties": {
+        "absorbed_rank": {
+          "description": "Rank of the retained dummy design, including the constant.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "components": {
+          "description": "Connected components of the retained two-way design, or one per entity\nwhen absorbing entities alone.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entities": {
+          "description": "Number of retained entities.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "iterations": {
+          "description": "Largest number of full demeaning sweeps required by any input column.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_relative_mean": {
+          "description": "Largest absolute remaining group mean divided by the maximum absolute\ntransformed entry in its column. A zero column contributes zero.",
+          "format": "double",
+          "type": "number"
+        },
+        "periods": {
+          "description": "Number of distinct retained dates, including when only entities are absorbed.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "description": "Retained zero-based input indices in original order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "singleton_rows": {
+          "description": "Zero-based input indices removed by recursive singleton pruning, in input order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "time_effects": {
+          "description": "Whether date indicators were absorbed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rows",
+        "singleton_rows",
+        "absorbed_rank",
+        "entities",
+        "periods",
+        "time_effects",
+        "components",
+        "iterations",
+        "max_relative_mean"
+      ],
+      "type": "object"
+    },
+    "TestLaw": {
+      "description": "Reference distribution of a joint excluded-instrument test.",
+      "oneOf": [
+        {
+          "const": "f",
+          "description": "Classical finite-sample F statistic under homoskedastic normal errors.",
+          "type": "string"
+        },
+        {
+          "const": "chi_squared",
+          "description": "Asymptotic Wald chi-square under robust or clustered covariance.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/anderson_rubin_set_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Accepted components in outcome units per treatment unit, retained row numbers and candidate tests. Missing endpoints denote proven infinite tails. Truncated components stop at a grid boundary. Grid runs describe only the tested points.",
+  "examples": [
+    {
+      "accepted": [
+        false,
+        true,
+        false
+      ],
+      "components": [
+        {
+          "lower": 2.0,
+          "lower_truncated": false,
+          "upper": 2.0,
+          "upper_truncated": false
+        }
+      ],
+      "covariance": "classical",
+      "level": 0.95,
+      "panel": null,
+      "rows": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "tests": [
+        {
+          "denominator_df": 6,
+          "df": 1,
+          "law": "f",
+          "n_obs": 8,
+          "null": 0.0,
+          "p_value": 0.00465921494399,
+          "statistic": 19.2,
+          "unavailable": null
+        },
+        {
+          "denominator_df": 6,
+          "df": 1,
+          "law": "f",
+          "n_obs": 8,
+          "null": 2.0,
+          "p_value": 1.0,
+          "statistic": 0.0,
+          "unavailable": null
+        },
+        {
+          "denominator_df": 6,
+          "df": 1,
+          "law": "f",
+          "n_obs": 8,
+          "null": 4.0,
+          "p_value": 0.00465921494399,
+          "statistic": 19.2,
+          "unavailable": null
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "accepted": {
+      "description": "Nonrejection mask in candidate order. Empty for analytic inversion.",
+      "items": {
+        "type": "boolean"
+      },
+      "type": "array"
+    },
+    "components": {
+      "description": "Accepted components in ascending order. Empty means every candidate was rejected.",
+      "items": {
+        "$ref": "#/$defs/AndersonRubinComponent"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "$ref": "#/$defs/Covariance",
+      "description": "Sampling covariance used for every candidate."
+    },
+    "level": {
+      "description": "Nominal coverage probability.",
+      "format": "double",
+      "type": "number"
+    },
+    "panel": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PanelSummary"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Fixed-effect absorption and singleton diagnostics for panels."
+    },
+    "rows": {
+      "description": "Retained zero-based original row indices.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "tests": {
+      "description": "Individual nulls and test results on the grid. Empty for analytic inversion.",
+      "items": {
+        "$ref": "#/$defs/InstrumentTest"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "level",
+    "covariance",
+    "components",
+    "accepted",
+    "tests",
+    "rows"
+  ],
+  "title": "AndersonRubinSetFit",
+  "type": "object"
+}

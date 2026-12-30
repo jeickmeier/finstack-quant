@@ -1,0 +1,91 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/spline_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Predictor grid, fitted responses, basis rows and coefficients in increasing basis order followed by control coefficients.",
+  "examples": [
+    {
+      "basis": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.5,
+          0.5,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "coefficients": [
+        1.0,
+        3.5,
+        8.5,
+        11.0
+      ],
+      "fitted": [
+        1.0,
+        6.0,
+        11.0
+      ],
+      "grid": [
+        0.0,
+        2.5,
+        5.0
+      ]
+    }
+  ],
+  "properties": {
+    "basis": {
+      "description": "Grid basis matrix without linear controls. Rows sum to one.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "coefficients": {
+      "description": "Coefficients in increasing basis order followed by control coefficients.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Fitted responses in grid order, including supplied linear controls.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "grid": {
+      "description": "Original predictor grid.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "grid",
+    "fitted",
+    "basis",
+    "coefficients"
+  ],
+  "title": "SplineFit",
+  "type": "object"
+}

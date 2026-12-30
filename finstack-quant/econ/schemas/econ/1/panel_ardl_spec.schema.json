@@ -1,0 +1,414 @@
+{
+  "$defs": {
+    "ArdlOrder": {
+      "additionalProperties": false,
+      "description": "Autoregressive and distributed lag counts in calendar periods.",
+      "properties": {
+        "p": {
+          "description": "Previous outcomes. Forecast ARDL permits zero while panel ARDL requires at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Last lag of each driver, zero for contemporaneous inputs only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p",
+        "q"
+      ],
+      "type": "object"
+    },
+    "PanelArdlMethod": {
+      "description": "Restrictions imposed across entities.",
+      "oneOf": [
+        {
+          "const": "mg",
+          "description": "Mean group. Average the unrestricted unit long-run vectors with equal weights.",
+          "type": "string"
+        },
+        {
+          "const": "pmg",
+          "description": "Pooled mean group. Only long-run slopes are common.",
+          "type": "string"
+        },
+        {
+          "const": "dfe",
+          "description": "Dynamic fixed effects. All slopes and the innovation variance are common.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelArdlRow": {
+      "additionalProperties": false,
+      "description": "A level observation, before any lags or differences.",
+      "properties": {
+        "entity": {
+          "description": "Unit identifier, jointly unique with period.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period": {
+          "description": "Integer calendar ordinal, with unit spacing between consecutive observations.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "x": {
+          "description": "Contemporaneous drivers in level units and specification order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Outcome in level units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "entity",
+        "period",
+        "y",
+        "x"
+      ],
+      "type": "object"
+    },
+    "PanelArdlTrend": {
+      "description": "Deterministic terms in the first-difference equation, outside the long-run relation.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms, including no unit effects.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Separate constant for each entity.",
+          "type": "string"
+        },
+        {
+          "const": "linear",
+          "description": "Unit constants and elapsed periods since the first input date for each entity.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_ardl_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit a panel autoregressive distributed lag model in error correction form.",
+  "examples": [
+    {
+      "max_iter": 200,
+      "method": "mg",
+      "names": [
+        "x"
+      ],
+      "order": {
+        "p": 1,
+        "q": 1
+      },
+      "rows": [
+        {
+          "entity": 1,
+          "period": 1,
+          "x": [
+            1.0
+          ],
+          "y": 1.0
+        },
+        {
+          "entity": 1,
+          "period": 2,
+          "x": [
+            4.0
+          ],
+          "y": 2.0
+        },
+        {
+          "entity": 1,
+          "period": 3,
+          "x": [
+            2.0
+          ],
+          "y": 5.0
+        },
+        {
+          "entity": 1,
+          "period": 4,
+          "x": [
+            3.0
+          ],
+          "y": 2.0
+        },
+        {
+          "entity": 1,
+          "period": 5,
+          "x": [
+            7.0
+          ],
+          "y": 3.0
+        },
+        {
+          "entity": 1,
+          "period": 6,
+          "x": [
+            6.0
+          ],
+          "y": 6.0
+        },
+        {
+          "entity": 1,
+          "period": 7,
+          "x": [
+            5.0
+          ],
+          "y": 7.0
+        },
+        {
+          "entity": 1,
+          "period": 8,
+          "x": [
+            10.0
+          ],
+          "y": 7.0
+        },
+        {
+          "entity": 1,
+          "period": 9,
+          "x": [
+            9.0
+          ],
+          "y": 11.0
+        },
+        {
+          "entity": 1,
+          "period": 10,
+          "x": [
+            8.0
+          ],
+          "y": 10.0
+        },
+        {
+          "entity": 2,
+          "period": 1,
+          "x": [
+            1.0
+          ],
+          "y": 2.0
+        },
+        {
+          "entity": 2,
+          "period": 2,
+          "x": [
+            4.0
+          ],
+          "y": 6.0
+        },
+        {
+          "entity": 2,
+          "period": 3,
+          "x": [
+            2.0
+          ],
+          "y": 5.0
+        },
+        {
+          "entity": 2,
+          "period": 4,
+          "x": [
+            3.0
+          ],
+          "y": 4.0
+        },
+        {
+          "entity": 2,
+          "period": 5,
+          "x": [
+            7.0
+          ],
+          "y": 8.0
+        },
+        {
+          "entity": 2,
+          "period": 6,
+          "x": [
+            6.0
+          ],
+          "y": 12.0
+        },
+        {
+          "entity": 2,
+          "period": 7,
+          "x": [
+            5.0
+          ],
+          "y": 11.0
+        },
+        {
+          "entity": 2,
+          "period": 8,
+          "x": [
+            10.0
+          ],
+          "y": 14.0
+        },
+        {
+          "entity": 2,
+          "period": 9,
+          "x": [
+            9.0
+          ],
+          "y": 18.0
+        },
+        {
+          "entity": 2,
+          "period": 10,
+          "x": [
+            8.0
+          ],
+          "y": 17.0
+        },
+        {
+          "entity": 3,
+          "period": 1,
+          "x": [
+            1.0
+          ],
+          "y": 2.0
+        },
+        {
+          "entity": 3,
+          "period": 2,
+          "x": [
+            4.0
+          ],
+          "y": 1.0
+        },
+        {
+          "entity": 3,
+          "period": 3,
+          "x": [
+            2.0
+          ],
+          "y": 0.0
+        },
+        {
+          "entity": 3,
+          "period": 4,
+          "x": [
+            3.0
+          ],
+          "y": 2.0
+        },
+        {
+          "entity": 3,
+          "period": 5,
+          "x": [
+            7.0
+          ],
+          "y": 4.0
+        },
+        {
+          "entity": 3,
+          "period": 6,
+          "x": [
+            6.0
+          ],
+          "y": 4.0
+        },
+        {
+          "entity": 3,
+          "period": 7,
+          "x": [
+            5.0
+          ],
+          "y": 6.0
+        },
+        {
+          "entity": 3,
+          "period": 8,
+          "x": [
+            10.0
+          ],
+          "y": 7.0
+        },
+        {
+          "entity": 3,
+          "period": 9,
+          "x": [
+            9.0
+          ],
+          "y": 6.0
+        },
+        {
+          "entity": 3,
+          "period": 10,
+          "x": [
+            8.0
+          ],
+          "y": 4.0
+        }
+      ],
+      "tolerance": 1e-8,
+      "trend": "constant"
+    }
+  ],
+  "properties": {
+    "max_iter": {
+      "default": 200,
+      "description": "Positive maximum count of PMG scoring steps. Defaults to 200.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/PanelArdlMethod",
+      "description": "Degree of pooling across entities."
+    },
+    "names": {
+      "description": "Distinct nonempty driver labels in column order. At least one driver is required.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "order": {
+      "$ref": "#/$defs/ArdlOrder",
+      "description": "Positive autoregressive order p and nonnegative common last driver lag q."
+    },
+    "rows": {
+      "description": "Finite observations for at least two entities in any order. Unbalanced samples are allowed.",
+      "items": {
+        "$ref": "#/$defs/PanelArdlRow"
+      },
+      "type": "array"
+    },
+    "tolerance": {
+      "default": 1e-8,
+      "description": "Relative PMG slope-step tolerance strictly between zero and one. Defaults to 1e-8.",
+      "format": "double",
+      "type": "number"
+    },
+    "trend": {
+      "$ref": "#/$defs/PanelArdlTrend",
+      "description": "Deterministic terms to fit."
+    }
+  },
+  "required": [
+    "names",
+    "rows",
+    "order",
+    "method",
+    "trend"
+  ],
+  "title": "PanelArdlSpec",
+  "type": "object"
+}

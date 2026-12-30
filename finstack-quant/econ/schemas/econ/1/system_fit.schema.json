@@ -1,0 +1,299 @@
+{
+  "$defs": {
+    "SystemMethod": {
+      "description": "Estimation procedure for an aligned equation system.",
+      "oneOf": [
+        {
+          "const": "sur",
+          "description": "One feasible GLS update after equation-wise ordinary least squares.",
+          "type": "string"
+        },
+        {
+          "const": "iterated_sur",
+          "description": "Repeat SUR updates until the relative coefficient change meets tolerance.",
+          "type": "string"
+        },
+        {
+          "const": "three_stage",
+          "description": "Projected-design GLS with equation-wise 2SLS structural residual weights.",
+          "type": "string"
+        }
+      ]
+    },
+    "SystemRestriction": {
+      "additionalProperties": false,
+      "description": "A single linear equality imposed on the joint SUR solve.",
+      "properties": {
+        "target": {
+          "description": "Required value of the linear combination.",
+          "format": "double",
+          "type": "number"
+        },
+        "weights": {
+          "description": "Linear combination in equation order, then term order, in original coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "weights",
+        "target"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/system_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Equation-major coefficients in supplied units, model covariance, standard errors, structural fitted values and residuals, McElroy R squared and convergence details. Error covariances divide by the row count. Gaussian log likelihood is available for SUR only.",
+  "examples": [
+    {
+      "coefficients": [
+        2.5,
+        2.5
+      ],
+      "covariance": [
+        [
+          0.3125,
+          0.0
+        ],
+        [
+          0.0,
+          0.3125
+        ]
+      ],
+      "equations": [
+        "demand",
+        "supply"
+      ],
+      "error_covariance": [
+        [
+          1.25,
+          0.0
+        ],
+        [
+          0.0,
+          1.25
+        ]
+      ],
+      "fitted": [
+        [
+          2.5,
+          2.5,
+          2.5,
+          2.5
+        ],
+        [
+          2.5,
+          2.5,
+          2.5,
+          2.5
+        ]
+      ],
+      "iterations": 1,
+      "log_likelihood": -12.2440824709,
+      "mcelroy_r_squared": 0.0,
+      "method": "sur",
+      "relative_change": 0.0,
+      "residuals": [
+        [
+          -1.5,
+          -0.5,
+          0.5,
+          1.5
+        ],
+        [
+          -0.5,
+          1.5,
+          -1.5,
+          0.5
+        ]
+      ],
+      "restrictions": [],
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "d"
+      ],
+      "std_errors": [
+        0.559016994375,
+        0.559016994375
+      ],
+      "terms": [
+        [
+          "mean"
+        ],
+        [
+          "mean"
+        ]
+      ],
+      "weight_covariance": [
+        [
+          1.25,
+          0.0
+        ],
+        [
+          0.0,
+          1.25
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Structural coefficients in original outcome units per unit of regressor.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Joint model-based coefficient covariance including cross-equation blocks.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "equations": {
+      "description": "Equation labels in stacking order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "error_covariance": {
+      "description": "Final error covariance across equations, uncentered with divisor N.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Structural predictions by equation then observation, using the original regressors.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Completed GLS updates excluding the equation-wise pilot.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Gaussian log likelihood at the final SUR estimates. Absent for 3SLS.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "mcelroy_r_squared": {
+      "description": "McElroy system R² with final error weights. Absent if all outcomes are constant.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "method": {
+      "$ref": "#/$defs/SystemMethod",
+      "description": "Estimator applied to the supplied equations."
+    },
+    "relative_change": {
+      "description": "Infinity norm of the last coefficient step divided by max(1, previous infinity norm).",
+      "format": "double",
+      "type": "number"
+    },
+    "residuals": {
+      "description": "Outcome minus structural prediction by equation then observation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "restrictions": {
+      "description": "Equality constraints imposed during every GLS solve.",
+      "items": {
+        "$ref": "#/$defs/SystemRestriction"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "Common row identifiers in estimation order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Model-based standard errors accounting for any linear constraints.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "terms": {
+      "description": "Regressor labels for each equation in stacking order.",
+      "items": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "weight_covariance": {
+      "description": "Structural error covariance used to weight the last GLS solve, with divisor N.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "method",
+    "rows",
+    "equations",
+    "terms",
+    "restrictions",
+    "coefficients",
+    "std_errors",
+    "covariance",
+    "fitted",
+    "residuals",
+    "weight_covariance",
+    "error_covariance",
+    "iterations",
+    "relative_change"
+  ],
+  "title": "SystemFit",
+  "type": "object"
+}

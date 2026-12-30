@@ -382,6 +382,62 @@ for a pooled regression. In fixed effects the retained entity and period
 keys supply the groups. Pass the fixed-effects fit directly to
 [`panel_dependence`](../../docs/decisions/financial/econ/20-dependence.md).
 
+For a single coefficient in unweighted OLS, use `wild_cluster` (WASM
+`wildCluster`) with one cluster ID per observation. With four clusters
+the restricted test below enumerates 16 sign patterns. Two reach the
+observed absolute t statistic for a zero slope, giving p = 0.125.
+
+```python
+from finstack_quant import econ
+
+test = econ.wild_cluster(
+    [[1], [2], [3], [4], [5], [6], [7], [8]],
+    [1, 4, 3, 8, 9, 8, 10, 13],
+    {
+        "names": ["x"],
+        "intercept": True,
+        "term": "x",
+        "clusters": [4, -1, 4, 3, 0, -1, 3, 0],
+        "nulls": [0, 1, 1.5, 1.7, 2],
+        "level": 0.75,
+        "restricted": True,
+        "weights": "exact",
+        "draws": [],
+    },
+)
+print(test["p_values"])  # [0.125, 0.125, 0.875, 0.5, 0.125]
+```
+
+The 75% confidence set on this grid contains 1.5 and 1.7. `accepted`
+makes no claim about untested values. Set `restricted` to false for an
+unrestricted residual pilot. For fixed draws supply one row per draw
+in ascending cluster-ID order (−1, 0, 3, 4 here). Use ±1 for
+`rademacher`. For `webb`, codes ±1, ±2 and ±3 represent the signed
+square roots of 0.5, 1 and 1.5. To simulate either schedule, leave
+`draws` empty and pass an unsigned 32-bit `seed` and at least two
+`replications`. Each replication draws one multiplier per cluster
+with replacement. All nulls use the same schedule. Both variants use
+CR1 standard errors and count absolute ties. An undefined draw fails
+the test. With very few clusters the attainable p-values can be coarse.
+
+For multiple endogenous regressors use `k_class` (WASM `kClass`).
+Pass flat observation-major `controls`, `treatments` and excluded
+`instruments` with separate name lists. The controls enter every first
+stage. Set `method` to `{"fixed": {"kappa": 1}}` for 2SLS, use zero
+for OLS, or choose `"liml"` or `{"fuller": {"alpha": 1}}`. Inspect
+the joint first-stage rank and each partial R². Under classical errors
+the [Cragg–Donald and Sargan diagnostics](tests/golden/instruments.md)
+address weak identification and overidentification respectively.
+Use design-specific critical values for the Cragg–Donald statistic.
+
+For a single endogenous regressor, `anderson_rubin_set` (WASM
+`andersonRubinSet`) inverts the test without requiring a strong first
+stage. Supply the scalar IV design in `model`. Omit `grid` to solve
+the classical quadratic inequality. A missing endpoint denotes an
+infinite tail. Supply increasing candidate slopes for HC1 or
+entity-clustered panel inference. A truncated component stops at the
+grid boundary. The set may be empty or disconnected.
+
 For [quantile and Huber estimates](../../docs/decisions/financial/econ/21-resistant-regression.md)
 request `bootstrap: {"seed": 42}` for 999 independent-row draws at 95%
 coverage. Include `clusters` inside the bootstrap object to draw whole
@@ -554,14 +610,24 @@ prediction errors and downside calibration separately.
 The [external comparisons](tests/golden/julia/README.md) show where results
 agree with the pinned MacroEconometricModels.jl v2.1.0 on tested inputs and
 where conventions differ. The [coverage inventory](tests/golden/INVENTORY.md)
-records that comparison snapshot, not the current feature list.
+tracks the evidence for each family. The [empirical methods notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/empirical_methods.ipynb)
+walks through the estimation choices using the installed schema examples.
+The [empirical checks](tests/golden/2026-12-29-empirical.md) link each
+method to independent controls, applicable options and known limitations.
 
 | Area | Available in Rust, Python and WebAssembly | Scope and limits |
 | --- | --- | --- |
 | Regression | `linear` with analytic weights, classical, HC0–HC3, HAC and one-way or two-way CR0/CR1 covariance, leverage and Cook's distance. Binary logit, quantile and Huber regression | Linear fits require full rank and positive residual degrees of freedom |
+| Inference and search | `model_search`, `sandwich`, `custom_covariance`, `regression_diagnostic`, `normality`, `goodness_of_fit`, `compare_groups` | Use fixed search for pivoted omission. Supply grouping dimensions or a distance kernel. Indefinite covariance fails unless spatial or multiway projection is requested. |
+| Equation systems and moments | `systems`, `nonlinear_gmm`, `smm`, `autocovariances` | Systems use common rows. Synchronous callbacks receive fresh parameters and fixed innovations for simulation. |
+| Panel estimation | `static_panel`, `panel_test`, `panel_iv`, `panel_errors`, `system_gmm`, `panel_ardl` | Inspect retained rows, pair counts, instrument rank and adjustment before interpreting uncertainty. |
+| Discrete and limited outcomes | `choice`, `panel_choice`, `attention`, `attention_logit`, `censored`, `count_regression`, `heckman` | Model-specific supports and normalization. Conditional fixed-effects logit omits constant-response groups. |
+| Robust and penalized fits | `quantile_inference`, `penalty_path`, `resistant` | Specify the loss, inference rule or training folds. Post-selection inference is conditional on the chosen model. |
+| Nonparametric and policy extensions | `binscatter`, `density`, `local_smooth`, `spline`, `density_jump`, `discontinuity`, `adoption`, `bacon` | Separate density screens from cutoff inference. Check clean control support at each horizon. |
 | [Investment research](#investment-research) | Forecast selection, credit outcomes, return prediction, shock responses, regimes, spread diagnostics and conditional covariance | Dated signals use one period grid. Risk backtests score one period at a time. |
+| Few-cluster tests | `wild_cluster` with restricted or unrestricted residuals and exact, fixed or seeded multipliers | One-way unweighted OLS, a single coefficient and discrete grid inversion |
 | Panels | `sample` with dated revisions and exact lags; `fixed_effects` with entity and optional time effects, singleton pruning, two-way clustering and residual dependence checks | Unweighted fixed-effect fits, no leverage correction after absorption |
-| Instruments and moments | `iv` (cross-sectional or with `spec.panel`), `anderson_rubin` with structural residuals and first-stage diagnostics; `gmm` for linear moments | IV takes one endogenous regressor; GMM assumes independent observations |
+| Instruments and moments | `iv`, `k_class` with multiple endogenous columns, `anderson_rubin`, `anderson_rubin_set` and `gmm` for linear moments | Anderson–Rubin inversion takes one treatment. Robust and panel inversion requires a grid. Linear GMM assumes independent observations |
 | Policy and cutoffs | `did` with group-time, event and treated-cell estimates and joint covariance; `rd` with sharp and fuzzy local-linear estimates and bias correction | DiD uses balanced absorbing adoption, never-treated comparisons and a common pre-adoption baseline per cohort. For RD, supply both bandwidths. |
 | Series | `correlogram`, VAR order selection, forecasts, recursive shocks, variance shares and Granger tests; Kalman filtering and smoothing with missing measurements, nonseasonal ARIMA by conditional sums of squares, static PCA and seven series transformations | VAR identification is recursive; Kalman takes a specified system, not an estimated one |
 | Borrower forecasting | `nowcast`, `conditional_var`, `ardl`, `predict_ardl`, `simulate_ardl`, `combine_forecasts` and `explain_forecast` | Compose over dated releases, fiscal calendars and scheduled decisions |
@@ -571,8 +637,8 @@ records that comparison snapshot, not the current feature list.
 ### Source map
 
 The public Rust API is re-exported from [the crate root](src/lib.rs), which
-declares all 36 crate modules (plus the schema-generation binary in
-[`src/bin/gen_schemas.rs`](src/bin/gen_schemas.rs)):
+declares the estimator modules. [The generator](src/bin/gen_schemas.rs)
+publishes the request and result schemas.
 
 | Domain / layer | Modules under `src/` | Tests | Responsibility |
 | --- | --- | --- | --- |
@@ -585,7 +651,7 @@ declares all 36 crate modules (plus the schema-generation binary in
 | Evaluation and calibration | [`evaluation/`](src/evaluation/) (incl. [`types.rs`](src/evaluation/types.rs), [`tests.rs`](src/evaluation/tests.rs)), [`calibration/`](src/calibration/), [`regularization.rs`](src/regularization.rs), [`selection.rs`](src/selection.rs), [`joint.rs`](src/joint.rs), [`signal_evaluation.rs`](src/signal_evaluation.rs) | [Forecast scoring](tests/forecast/forecast_inference.rs), [event scoring](tests/regression/logit.rs), [selection](tests/selection.rs), [joint](tests/joint.rs), [applied coverage](tests/applied_coverage.rs) | Forecast alignment/scoring/cohorts/events, recalibration, MCS, encompassing, elastic net, RC/SPA/DSR, joint bootstrap, and signal evaluation |
 | Finance, volatility and credit | [`signals/`](src/signals/), [`returns/`](src/returns/), [`risk/`](src/risk/), [`fit/`](src/fit/), [`volatility.rs`](src/volatility.rs), [`correlation.rs`](src/correlation.rs), [`switching/`](src/switching/), [`migration/`](src/migration/), [`survival/`](src/survival/) | [Signals](tests/signals.rs), [risk](tests/risk.rs), [fit](tests/fit.rs), [volatility](tests/volatility.rs), [qualification](tests/qualification.rs) | Forward returns, signal/event studies, predictive regression, VaR backtest/replay, ARCH/distribution/regime fits, GARCH/EGARCH/GJR, DCC, switching/TAR, rating migration, and competing-risks survival |
 | Economic systems | [`macro_econ/`](src/macro_econ/) | [Economic systems tests](tests/macro_econ/) | Input-output accounts, RAS/GRAS balancing, structural decomposition, linear equilibrium, and Bellman DP |
-| Schemas and wire examples | [`schema/`](src/schema/) (`causal.rs`, `credit.rs`, `evaluation.rs`, `finance.rs`, `forecast.rs`, `macro_econ.rs`, `mod.rs`, `registry.rs`, `regression.rs`, `series.rs`) | [Schema registry tests](src/schema/finance.rs) | Published JSON schemas and canonical wire examples |
+| Schemas and wire examples | [`schema/`](src/schema/) and [registry](src/schema/registry.rs) | [Schema registry tests](src/schema/finance.rs) | Published JSON schemas and canonical wire examples |
 
 The [method decisions](../../docs/decisions/financial/econ/README.md) explain
 estimator choices, conventions and reference comparisons.

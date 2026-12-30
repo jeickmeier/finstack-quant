@@ -1,0 +1,138 @@
+{
+  "$defs": {
+    "CutoffKernel": {
+      "description": "Compact kernels for local cutoff regressions.",
+      "oneOf": [
+        {
+          "const": "triangular",
+          "description": "Linearly declining weights, excluding the bandwidth endpoints.",
+          "type": "string"
+        },
+        {
+          "const": "uniform",
+          "description": "Constant weights, including both endpoints.",
+          "type": "string"
+        },
+        {
+          "const": "epanechnikov",
+          "description": "Quadratically declining weights, excluding the bandwidth endpoints.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/discontinuity_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate sharp or fuzzy cutoff effects with local linear or quadratic bias correction.",
+  "examples": [
+    {
+      "bandwidth": 5.0,
+      "bias_bandwidth": 5.0,
+      "cutoff": 0.0,
+      "degree": 2,
+      "kernel": "uniform",
+      "level": 0.95,
+      "score": [
+        -5.0,
+        -4.0,
+        -3.0,
+        -2.0,
+        -1.0,
+        0.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0
+      ],
+      "treatment": null,
+      "y": [
+        -9.0,
+        -7.0,
+        -5.0,
+        -3.0,
+        -1.0,
+        6.0,
+        8.0,
+        10.0,
+        12.0,
+        14.0
+      ]
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Positive estimation half-width in score units. Omit for plug-in selection.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "bias_bandwidth": {
+      "description": "Positive pilot half-width in score units. Omit for plug-in selection.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cutoff": {
+      "description": "Finite assignment threshold. Ties enter the right side.",
+      "format": "double",
+      "type": "number"
+    },
+    "degree": {
+      "description": "Local degree, one or two. The bias pilot uses one additional power.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "kernel": {
+      "$ref": "#/$defs/CutoffKernel",
+      "description": "Kernel used in both the estimation and pilot windows."
+    },
+    "level": {
+      "description": "Two-sided normal interval coverage strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "score": {
+      "description": "Finite assignment scores in observation order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "treatment": {
+      "description": "Optional aligned treatment receipts for a fuzzy design.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "y": {
+      "description": "Finite outcomes in score order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "score",
+    "y",
+    "cutoff",
+    "degree",
+    "kernel",
+    "level"
+  ],
+  "title": "DiscontinuitySpec",
+  "type": "object"
+}

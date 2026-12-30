@@ -1,0 +1,303 @@
+{
+  "$defs": {
+    "CutoffKernel": {
+      "description": "Compact kernels for local cutoff regressions.",
+      "oneOf": [
+        {
+          "const": "triangular",
+          "description": "Linearly declining weights, excluding the bandwidth endpoints.",
+          "type": "string"
+        },
+        {
+          "const": "uniform",
+          "description": "Constant weights, including both endpoints.",
+          "type": "string"
+        },
+        {
+          "const": "epanechnikov",
+          "description": "Quadratically declining weights, excluding the bandwidth endpoints.",
+          "type": "string"
+        }
+      ]
+    },
+    "RdFit": {
+      "additionalProperties": false,
+      "description": "Right-minus-left discontinuity and pointwise normal intervals with HC0 errors.",
+      "properties": {
+        "bandwidth": {
+          "description": "Estimation half-width in score units.",
+          "format": "double",
+          "type": "number"
+        },
+        "bias_bandwidth": {
+          "description": "Pilot half-width in score units.",
+          "format": "double",
+          "type": "number"
+        },
+        "bias_corrected": {
+          "description": "Estimate with the leading local polynomial bias removed.",
+          "format": "double",
+          "type": "number"
+        },
+        "cutoff": {
+          "description": "Score at the discontinuity.",
+          "format": "double",
+          "type": "number"
+        },
+        "distinct_left": {
+          "description": "Number of distinct scores on the left in the estimation sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "distinct_right": {
+          "description": "Number of distinct scores on the right in the estimation sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "estimate": {
+          "description": "Local polynomial outcome jump, divided by the treatment jump for fuzzy designs.",
+          "format": "double",
+          "type": "number"
+        },
+        "level": {
+          "description": "Two-sided coverage probability for both intervals.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Lower endpoint of the conventional interval.",
+          "format": "double",
+          "type": "number"
+        },
+        "n_left": {
+          "description": "Estimation observations strictly below the cutoff.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_right": {
+          "description": "Estimation observations at or above the cutoff.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outcome_jump": {
+          "description": "Uncorrected outcome discontinuity in outcome units.",
+          "format": "double",
+          "type": "number"
+        },
+        "pilot_distinct_left": {
+          "description": "Number of distinct scores on the left in the pilot sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pilot_distinct_right": {
+          "description": "Number of distinct scores on the right in the pilot sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pilot_n_left": {
+          "description": "Pilot observations strictly below the cutoff.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pilot_n_right": {
+          "description": "Pilot observations at or above the cutoff.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pilot_rows": {
+          "description": "Zero-based original indices with positive pilot kernel weights.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "robust_lower": {
+          "description": "Lower endpoint of the robust bias-corrected interval.",
+          "format": "double",
+          "type": "number"
+        },
+        "robust_std_error": {
+          "description": "HC0 standard error accounting for estimation of the bias.",
+          "format": "double",
+          "type": "number"
+        },
+        "robust_upper": {
+          "description": "Upper endpoint of the robust bias-corrected interval.",
+          "format": "double",
+          "type": "number"
+        },
+        "rows": {
+          "description": "Zero-based original indices with positive estimation kernel weights.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "std_error": {
+          "description": "Conventional HC0 standard error in effect units.",
+          "format": "double",
+          "type": "number"
+        },
+        "treatment_jump": {
+          "description": "Uncorrected first-stage discontinuity, absent for sharp designs.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "treatment_std_error": {
+          "description": "Conventional HC0 first-stage standard error, absent for sharp designs.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Upper endpoint of the conventional interval.",
+          "format": "double",
+          "type": "number"
+        },
+        "weak_treatment": {
+          "description": "True when the fuzzy first-stage normal interval includes zero.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "estimate",
+        "std_error",
+        "lower",
+        "upper",
+        "bias_corrected",
+        "robust_std_error",
+        "robust_lower",
+        "robust_upper",
+        "outcome_jump",
+        "weak_treatment",
+        "cutoff",
+        "bandwidth",
+        "bias_bandwidth",
+        "level",
+        "n_left",
+        "n_right",
+        "distinct_left",
+        "distinct_right",
+        "pilot_n_left",
+        "pilot_n_right",
+        "pilot_distinct_left",
+        "pilot_distinct_right",
+        "rows",
+        "pilot_rows"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/discontinuity_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Conventional and robust bias-corrected effects, HC0 standard errors, intervals, effective rows, bandwidths and pilot settings. Fuzzy results linearize the effect ratio.",
+  "examples": [
+    {
+      "automatic_bandwidth": false,
+      "automatic_bias_bandwidth": false,
+      "degree": 2,
+      "fit": {
+        "bandwidth": 5.0,
+        "bias_bandwidth": 5.0,
+        "bias_corrected": 5.0,
+        "cutoff": 0.0,
+        "distinct_left": 5,
+        "distinct_right": 5,
+        "estimate": 5.0,
+        "level": 0.95,
+        "lower": 5.0,
+        "n_left": 5,
+        "n_right": 5,
+        "outcome_jump": 5.0,
+        "pilot_distinct_left": 5,
+        "pilot_distinct_right": 5,
+        "pilot_n_left": 5,
+        "pilot_n_right": 5,
+        "pilot_rows": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ],
+        "robust_lower": 5.0,
+        "robust_std_error": 3.41009872888e-15,
+        "robust_upper": 5.0,
+        "rows": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ],
+        "std_error": 3.34249324131e-15,
+        "treatment_jump": null,
+        "treatment_std_error": null,
+        "upper": 5.0,
+        "weak_treatment": false
+      },
+      "kernel": "uniform"
+    }
+  ],
+  "properties": {
+    "automatic_bandwidth": {
+      "description": "True when the main width was selected by plug-in MSE.",
+      "type": "boolean"
+    },
+    "automatic_bias_bandwidth": {
+      "description": "True when the pilot width was selected by plug-in MSE.",
+      "type": "boolean"
+    },
+    "degree": {
+      "description": "Main fit degree.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fit": {
+      "$ref": "#/$defs/RdFit",
+      "description": "Jump, bias correction, normal intervals, actual widths and effective rows."
+    },
+    "kernel": {
+      "$ref": "#/$defs/CutoffKernel",
+      "description": "Kernel used on both sides."
+    }
+  },
+  "required": [
+    "degree",
+    "kernel",
+    "fit",
+    "automatic_bandwidth",
+    "automatic_bias_bandwidth"
+  ],
+  "title": "DiscontinuityFit",
+  "type": "object"
+}

@@ -8,7 +8,7 @@ identify relevant scope. The [Julia comparisons](julia/README.md) record
 public calls, matching cases and observed differences. The [inventory
 reconciliation](INVENTORY.md) accounts for all 338 source rows. All rows
 remain partial against the [roadmap](../../../../docs/plans/todo/ECON-2026-12-13-PARITY.md).
-The inputs are synthetic. See the [method records](../../../../docs/decisions/financial/econ/README.md)
+The original controls use synthetic inputs. The [empirical extension](2026-12-29-empirical.md) also uses public reference data. See the [method records](../../../../docs/decisions/financial/econ/README.md)
 and [published references](../../../../docs/REFERENCES.md#econometrics).
 
 See the [remediation controls and measurements](REMEDIATION.md) for
@@ -346,9 +346,11 @@ first-stage interval containing zero.
 | Stage and inventory | Operation | Checked method and evidence | Open comparison |
 | --- | --- | --- | --- |
 | S8.1 D001 E077 E107 E117 | [`linear`](../regression/linear.rs) | OLS when weights absent, otherwise analytic WLS. Hand HC0 slope 1.3. R weighted QR in `linear.json` covers classical, HC0–3, CR0–1, leverage and Cook’s distance. Unit leverage rejects HC2/3. | Few-cluster coverage and extreme weights |
+| S8.1 D001 E110 | [`wild_cluster`](../regression/wild.rs) | [R offset refits and NumPy schedules](2026-12-29-inference.md) check CR1 restricted and unrestricted signs and Webb tests, including four-cluster enumeration and seeded grid inversion. | Continuous endpoints and alternative studentization |
 | S8.4 D010 E083 | [`fixed_effects`](../panel/panel.rs) | R indicator QR in `panel.json` checks entity and two-way fits, singleton rows, disconnected rank and entity clustering. | Poorly connected panels |
-| S8.2 D006 E107 | [`iv`](../causal/iv.rs) | Cross-sectional: one treatment, two excluded instruments, classical or HC1. Python 2SLS in `iv.json` checks structural errors and relevance. Panel (`spec.panel`): same `iv.json` with entity and time indicators, no extra intercept, CR0/CR1 by entity. | Multiple endogenous variables; weak instruments after singleton removal |
-| S8.2 D006 E111 | [`anderson_rubin`](../causal/iv.rs) | `iv.json` tests exclusions on y − 1.5d with F or robust chi-square tails. Singular covariance gives an unavailable test. | Confidence-set inversion |
+| S8.2 D006 E107 | [`iv`](../causal/iv.rs) | One treatment, two excluded instruments, classical or HC1. Python 2SLS in `iv.json` checks structural errors and relevance. Panel fits use the same data with entity and time indicators, no extra intercept, CR0/CR1 by entity. [Panel inversion](instruments.md) checks zero first-stage rank after singleton removal. | Finite-cluster critical values |
+| S8.2 D006 E107 | [`k_class`](../instruments.rs) | [R reference](instruments.md) checks two treatments, three instruments, OLS, 2SLS, fractional weights, LIML, Fuller, partial strength, joint rank, Cragg–Donald and Sargan. | Weak-instrument critical values depend on the design |
+| S8.2 D006 E111 | [`anderson_rubin`](../causal/iv.rs), [`anderson_rubin_set`](../instruments.rs) | `iv.json` checks F and robust chi-square tails. [Orthogonal contrasts](instruments.md) check empty and disconnected analytic sets, finite-grid truncation and clustered tests after singleton removal. | Robust and panel inversion uses a finite grid |
 | S8.3 D008 E040 E081 | [`gmm`](../causal/gmm.rs) | Python IVGMM in `gmm.json` checks identity, two-stage and two-step weights, HC0 and J only for overidentified two-step fits. | Dependent moments |
 | S8.9 D031 E084 | [`did`](../causal/did.rs) | Balanced staggered adoption, never-treated controls, g−1 baseline. R interactions and case-weight derivatives in `did.json` check joint covariance. Reversals fail. | Alternative comparison groups |
 | S8.8 D030 E109 | [`rd`](../causal/rd.rs) | Sharp without receipt, fuzzy with it. R weighted QR in `rd.json` and Python `rdrobust` check six triangular HC0 cases with linear and quadratic windows. Zero first stage fails. | Data-driven windows |

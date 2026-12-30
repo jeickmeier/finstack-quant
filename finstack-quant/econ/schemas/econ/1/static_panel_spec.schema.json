@@ -1,0 +1,310 @@
+{
+  "$defs": {
+    "Covariance": {
+      "description": "Sampling covariance of the coefficient vector.",
+      "oneOf": [
+        {
+          "const": "classical",
+          "description": "Independent errors with common variance after whitening.",
+          "type": "string"
+        },
+        {
+          "const": "hc0",
+          "description": "Independent score products with no finite-sample multiplier.",
+          "type": "string"
+        },
+        {
+          "const": "hc1",
+          "description": "HC0 times the ratio of observations to residual degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "hc2",
+          "description": "Divide each squared residual by one minus its full leverage.",
+          "type": "string"
+        },
+        {
+          "const": "hc3",
+          "description": "Use leave-one-out residuals in the independent score products.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Serially robust covariance without prewhitening or finite-sample correction.",
+          "properties": {
+            "hac": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Largest included calendar lag, from zero through the sample size minus one.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kernel": {
+                  "$ref": "#/$defs/HacKernel",
+                  "description": "Bartlett for Newey–West, or the cubic Parzen lag window."
+                }
+              },
+              "required": [
+                "bandwidth",
+                "kernel"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hac"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "cr0",
+          "description": "Sum score vectors within cluster before taking outer products.",
+          "type": "string"
+        },
+        {
+          "const": "cr1",
+          "description": "CR0 times G/(G−1) times (N−1)/(N−K), including absorbed rank in K.",
+          "type": "string"
+        },
+        {
+          "const": "cr0_two_way",
+          "description": "Marginal CR0 covariances summed, minus the joint-cell CR0 covariance.",
+          "type": "string"
+        },
+        {
+          "const": "cr1_two_way",
+          "description": "Two-way clustering with each marginal and joint CR1 correction applied separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
+    },
+    "StaticPanelData": {
+      "additionalProperties": false,
+      "description": "Complete observations for a static regression. Input order is arbitrary.",
+      "properties": {
+        "entities": {
+          "description": "Entity identifiers, one per observation.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Distinct labels for the slopes. Reserve \"intercept\" for the fitted constant.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Ordinal dates, unique within each entity. A unit step means consecutive dates.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "x": {
+          "description": "Finite predictor rows, one entry per name, without an intercept.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Finite outcomes aligned with the predictor rows.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "x",
+        "y",
+        "entities",
+        "periods"
+      ],
+      "type": "object"
+    },
+    "StaticPanelMethod": {
+      "description": "Transformation applied before ordinary least squares.",
+      "oneOf": [
+        {
+          "const": "between",
+          "description": "Equally weighted entity means, including a constant.",
+          "type": "string"
+        },
+        {
+          "const": "first_difference",
+          "description": "Consecutive differences through the origin. Gaps break runs.",
+          "type": "string"
+        },
+        {
+          "const": "random",
+          "description": "One-way Swamy–Arora feasible GLS, including a transformed constant.",
+          "type": "string"
+        },
+        {
+          "const": "mundlak",
+          "description": "Add the entity means of time-varying regressors to the random-effects design.",
+          "type": "string"
+        },
+        {
+          "const": "absorb",
+          "description": "Project off all specified categories jointly, including their common constant.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/static_panel_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate a static panel regression by transformation or categorical absorption.",
+  "examples": [
+    {
+      "covariance": null,
+      "data": {
+        "entities": [
+          1,
+          1,
+          1,
+          2,
+          2,
+          2,
+          3,
+          3,
+          3
+        ],
+        "names": [
+          "x"
+        ],
+        "periods": [
+          1,
+          2,
+          4,
+          1,
+          2,
+          4,
+          1,
+          2,
+          4
+        ],
+        "x": [
+          [
+            1.0
+          ],
+          [
+            2.0
+          ],
+          [
+            3.0
+          ],
+          [
+            1.0
+          ],
+          [
+            2.0
+          ],
+          [
+            3.0
+          ],
+          [
+            1.0
+          ],
+          [
+            2.0
+          ],
+          [
+            3.0
+          ]
+        ],
+        "y": [
+          1.0,
+          3.0,
+          4.0,
+          2.0,
+          5.0,
+          6.0,
+          0.0,
+          1.0,
+          4.0
+        ]
+      },
+      "effects": [],
+      "level": 0.95,
+      "method": "first_difference"
+    }
+  ],
+  "properties": {
+    "covariance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Covariance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Classical by default, or entity or entity-period CR0 or CR1.\nBetween regressions have no time dimension for clustering."
+    },
+    "data": {
+      "$ref": "#/$defs/StaticPanelData",
+      "description": "Aligned observations and slope labels."
+    },
+    "effects": {
+      "default": [],
+      "description": "For absorption only, one aligned code vector per categorical dimension.\nInclude entity and period codes explicitly if those effects are desired.",
+      "items": {
+        "items": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "level": {
+      "description": "Two-sided interval coverage, strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "method": {
+      "$ref": "#/$defs/StaticPanelMethod",
+      "description": "Regression transformation, including its intercept convention."
+    }
+  },
+  "required": [
+    "data",
+    "method",
+    "level"
+  ],
+  "title": "StaticPanelSpec",
+  "type": "object"
+}

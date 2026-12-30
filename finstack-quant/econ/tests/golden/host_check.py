@@ -22,6 +22,7 @@ def _reshape(name: str, args: list[Any]) -> None:
     if name in {
         "ardl",
         "linear",
+        "wild_cluster",
         "logit",
         "fixed_effects",
         "var",
@@ -90,8 +91,21 @@ def main() -> None:
     operations = {
         name: getattr(econ, name)
         for name in econ.__all__
-        if name != "schema" and (name == "coefficient_table" or not name.endswith("_table"))
+        if name != "schema" and not name.endswith("_table") and not isinstance(getattr(econ, name), type)
     }
+    # The JS facade receives wire records. Python consumers require the
+    # corresponding public fitted class, including after a persistence round trip.
+    fitted_inputs = {
+        "coefficient_table": econ.LinearFit,
+        "cusum_test": econ.LinearFit,
+        "panel_dependence": econ.FeFit,
+        "predict": econ.LinearFit,
+        "project_pca": econ.PcaFit,
+        "reconstruct_pca": econ.PcaFit,
+        "volatility_forecast": econ.GarchFit,
+        "wald_test": econ.LinearFit,
+    }
+    operations["coefficient_table"] = econ.LinearFit.to_arrow
     seen = set()
     peak = 0.0
     calls = json.load(sys.stdin)
@@ -102,9 +116,19 @@ def main() -> None:
         if name == "metric_test" and args[2] == "mean":
             # JSON carries the name of the shared test statistic, never executable code.
             args[2] = stats.mean
+        if name == "nonlinear_gmm" and args[1] == "nonlinearGmm":
+            args[1] = lambda p: [p, p, p]
+        if name == "smm" and args[1] == "smm":
+            args[1] = lambda p, _innovations: [p, p, p]
+        if name == "custom_covariance" and args[1] == "customCovariance":
+            args[1] = lambda context: {"names": context["names"], "matrix": [[0.5]]}
         if name == "joint_metric_test":
             args[1] = {"joint_mean": _joint_mean, "joint_scalar": lambda rows: _joint_mean(rows)["xy"]}[args[1]]
+        if name in fitted_inputs:
+            args[0] = fitted_inputs[name].from_json(json.dumps(args[0], allow_nan=False))
         result = operations[name](*args)
+        if hasattr(result, "to_json") and name != "coefficient_table":
+            result = json.loads(result.to_json())
         if name == "coefficient_table":
             actual_table = {"columns": result.to_dict(), "row_count": result.num_rows}
             expected_table = {

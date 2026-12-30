@@ -1,0 +1,174 @@
+{
+  "$defs": {
+    "DiagnosticLaw": {
+      "description": "Reference distribution for the reported statistic.",
+      "oneOf": [
+        {
+          "const": "chi_squared",
+          "description": "Upper-tail chi-squared test.",
+          "type": "string"
+        },
+        {
+          "const": "f",
+          "description": "Upper-tail F test.",
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "description": "Two-sided standard normal test.",
+          "type": "string"
+        },
+        {
+          "const": "descriptive",
+          "description": "No model-free reference probability supplied.",
+          "type": "string"
+        }
+      ]
+    },
+    "DiagnosticTest": {
+      "description": "Null hypotheses and auxiliary regressions for consecutive innovations.",
+      "oneOf": [
+        {
+          "const": "reset",
+          "description": "Ramsey F test adding fitted powers two through order.",
+          "type": "string"
+        },
+        {
+          "const": "bds",
+          "description": "Brock–Dechert–Scheinkman independence test at one embedding dimension.",
+          "type": "string"
+        },
+        {
+          "const": "likelihood_ratio",
+          "description": "Gaussian likelihood ratio for excluded mean regressors.",
+          "type": "string"
+        },
+        {
+          "const": "score",
+          "description": "Gaussian score test for excluded mean regressors.",
+          "type": "string"
+        },
+        {
+          "const": "white",
+          "description": "Squared residual LM test on the design and all quadratic products.",
+          "type": "string"
+        },
+        {
+          "const": "breusch_pagan",
+          "description": "Studentized Breusch–Pagan test on squared residuals.",
+          "type": "string"
+        },
+        {
+          "const": "glejser",
+          "description": "Absolute residual LM test.",
+          "type": "string"
+        },
+        {
+          "const": "harvey",
+          "description": "Log squared residual LM test.",
+          "type": "string"
+        },
+        {
+          "const": "arch",
+          "description": "Engle squared residual lag regression.",
+          "type": "string"
+        },
+        {
+          "const": "durbin_watson",
+          "description": "First difference energy divided by residual energy.",
+          "type": "string"
+        },
+        {
+          "const": "breusch_godfrey",
+          "description": "Residual lag LM test with zero initial conditions.",
+          "type": "string"
+        },
+        {
+          "const": "box_pierce",
+          "description": "Sum of squared sample autocorrelations times sample size.",
+          "type": "string"
+        },
+        {
+          "const": "ljung_box",
+          "description": "Finite sample weighted portmanteau statistic.",
+          "type": "string"
+        },
+        {
+          "const": "sign_bias",
+          "description": "Joint Engle–Ng sign and size test on standardized innovations.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/diagnostic_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test, effective row count, dimensionless statistic, law, applicable degrees of freedom and nominal p-value. Durbin-Watson is descriptive. Fitted degrees reduce portmanteau degrees or the ARCH multiplier.",
+  "examples": [
+    {
+      "denominator_df": null,
+      "df": null,
+      "law": "descriptive",
+      "n_obs": 4,
+      "p_value": null,
+      "statistic": 3.0,
+      "test": "durbin_watson"
+    }
+  ],
+  "properties": {
+    "denominator_df": {
+      "description": "Residual degrees of freedom for RESET.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "df": {
+      "description": "Chi-squared or numerator F degrees of freedom when applicable.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "law": {
+      "$ref": "#/$defs/DiagnosticLaw",
+      "description": "Reference law and tail convention."
+    },
+    "n_obs": {
+      "description": "Effective rows after dropping any incomplete lag or embedding prefix.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Nominal probability, omitted for descriptive statistics.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "statistic": {
+      "description": "Dimensionless test statistic.",
+      "format": "double",
+      "type": "number"
+    },
+    "test": {
+      "$ref": "#/$defs/DiagnosticTest",
+      "description": "Test applied to the original or fitted innovations."
+    }
+  },
+  "required": [
+    "test",
+    "n_obs",
+    "statistic",
+    "law"
+  ],
+  "title": "DiagnosticFit",
+  "type": "object"
+}

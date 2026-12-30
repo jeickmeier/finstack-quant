@@ -1,0 +1,294 @@
+{
+  "$defs": {
+    "InstrumentTest": {
+      "additionalProperties": false,
+      "description": "Joint test on the excluded instruments in a reduced-form regression.",
+      "properties": {
+        "denominator_df": {
+          "description": "Reduced-form residual degrees of freedom for a classical F test only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "df": {
+          "description": "Number of excluded instruments, also the F numerator or chi-square degrees of freedom.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "law": {
+          "$ref": "#/$defs/TestLaw",
+          "description": "Reference law for the reported statistic."
+        },
+        "n_obs": {
+          "description": "Retained observations after any singleton pruning.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "null": {
+          "description": "Hypothesized outcome change per treatment unit. Absent for first-stage relevance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p_value": {
+          "description": "Upper-tail probability under the stated law, absent when the test is unavailable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "F or Wald statistic, absent when its covariance cannot support the restrictions.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason a valid design has no estimable test statistic or p-value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "law",
+        "df",
+        "n_obs"
+      ],
+      "type": "object"
+    },
+    "IvRelevance": {
+      "additionalProperties": false,
+      "description": "Relevance of excluded instruments for one endogenous variable.",
+      "properties": {
+        "partial_r_squared": {
+          "description": "Fraction of variation after controls explained by excluded instruments.",
+          "format": "double",
+          "type": "number"
+        },
+        "test": {
+          "$ref": "#/$defs/InstrumentTest",
+          "description": "Joint test of excluded instruments with the requested sampling covariance."
+        },
+        "treatment": {
+          "description": "Endogenous variable label.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "treatment",
+        "partial_r_squared",
+        "test"
+      ],
+      "type": "object"
+    },
+    "TestLaw": {
+      "description": "Reference distribution of a joint excluded-instrument test.",
+      "oneOf": [
+        {
+          "const": "f",
+          "description": "Classical finite-sample F statistic under homoskedastic normal errors.",
+          "type": "string"
+        },
+        {
+          "const": "chi_squared",
+          "description": "Asymptotic Wald chi-square under robust or clustered covariance.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_iv_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Structural coefficients in named order, entity-clustered CR1 covariance, transformed residuals and original source rows. Returns exact pair support and any estimated variance ratio and quasi-demeaning factors. Each difference is indexed by its later row.",
+  "examples": [
+    {
+      "coefficients": [
+        1.61538461538
+      ],
+      "covariance": [
+        [
+          0.125730891775
+        ]
+      ],
+      "entities": [
+        1,
+        2,
+        3
+      ],
+      "first_stage": [
+        {
+          "partial_r_squared": 0.862244897959,
+          "test": {
+            "denominator_df": null,
+            "df": 1,
+            "law": "chi_squared",
+            "n_obs": 3,
+            "null": null,
+            "p_value": 5.62395775668e-7,
+            "statistic": 25.037037037,
+            "unavailable": null
+          },
+          "treatment": "x"
+        }
+      ],
+      "first_stage_rank": 1,
+      "instrument_rank": 1,
+      "instruments": [
+        "z"
+      ],
+      "names": [
+        "x"
+      ],
+      "pair_counts": [
+        1,
+        1,
+        1
+      ],
+      "residuals": [
+        -0.230769230769,
+        1.38461538462,
+        -0.846153846154
+      ],
+      "rows": [
+        1,
+        4,
+        7
+      ],
+      "theta": [],
+      "variance_ratio": null
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Structural coefficients, in original response units per predictor unit.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Entity-clustered CR1 covariance in coefficient order, conditional on the ratio.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "entities": {
+      "description": "All entity codes, in ascending order, including entities without adjacent dates.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "first_stage": {
+      "description": "Partial strength and entity-clustered relevance tests in endogenous column order.",
+      "items": {
+        "$ref": "#/$defs/IvRelevance"
+      },
+      "type": "array"
+    },
+    "first_stage_rank": {
+      "description": "Rank of the projected endogenous variables after conditioning on controls.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "instrument_rank": {
+      "description": "Rank of the full transformed instrument design, including exogenous controls.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "instruments": {
+      "description": "Additional instrument columns beyond exogenous controls, in projection order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Coefficient labels in original predictor order with any intercept first.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "pair_counts": {
+      "description": "Available adjacent pairs per entity before transformation.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Transformed structural residuals in retained row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "Original zero-based row indices, the later date for each difference.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "theta": {
+      "description": "Fraction of each entity mean removed, empty for first differences.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "variance_ratio": {
+      "description": "Supplied or estimated variance ratio, absent for first differences.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "names",
+    "coefficients",
+    "covariance",
+    "residuals",
+    "rows",
+    "entities",
+    "pair_counts",
+    "instruments",
+    "instrument_rank",
+    "first_stage_rank",
+    "first_stage",
+    "theta"
+  ],
+  "title": "PanelIvFit",
+  "type": "object"
+}

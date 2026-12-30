@@ -1,0 +1,425 @@
+{
+  "$defs": {
+    "AdaptivePenalty": {
+      "additionalProperties": false,
+      "description": "Adaptive L1 weights from a separately estimated within-training-sample ridge model.",
+      "properties": {
+        "floor": {
+          "description": "Positive lower bound on absolute pilot slopes in response units per predictor deviation.",
+          "format": "double",
+          "type": "number"
+        },
+        "gamma": {
+          "description": "Positive exponent on inverse absolute pilot slopes.",
+          "format": "double",
+          "type": "number"
+        },
+        "lambda": {
+          "description": "Positive ridge strength under the same half-mean-squared-error convention.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lambda",
+        "gamma",
+        "floor"
+      ],
+      "type": "object"
+    },
+    "FoldRow": {
+      "additionalProperties": false,
+      "description": "A decision with predictors frozen at issuance and a subsequently measured outcome.",
+      "properties": {
+        "available": {
+          "description": "First period the supplied vintage could be used, at or after through. Null if pending.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "entity": {
+          "description": "Stable issuer or series label, unique in combination with period.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Decision period on a consecutive integer grid.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "through": {
+          "description": "Last period covered by the outcome, at or after the decision.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entity",
+        "period",
+        "through"
+      ],
+      "type": "object"
+    },
+    "FoldsSpec": {
+      "additionalProperties": false,
+      "description": "Walk-forward schedule on one common integer period grid.",
+      "properties": {
+        "as_of": {
+          "description": "Inclusive cutoff for scoring validation outcomes and fitting the final model.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "gap": {
+          "default": 0,
+          "description": "Number of embargo periods between training cutoff and validation, default zero.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "holdouts": {
+          "default": [],
+          "description": "Distinct issuers in the data reserved for external testing. Excluded from estimation and tuning.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "origins": {
+          "description": "Distinct increasing periods. Each period is scored in its own validation fold.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Unsorted decision rows, one per entity and origin.",
+          "items": {
+            "$ref": "#/$defs/FoldRow"
+          },
+          "type": "array"
+        },
+        "window": {
+          "default": null,
+          "description": "Number of calendar periods ending at each training cutoff. Omit to expand.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rows",
+        "origins",
+        "as_of"
+      ],
+      "type": "object"
+    },
+    "PenalizedSpec": {
+      "additionalProperties": false,
+      "description": "Gaussian penalized regression using a descending penalty path.",
+      "properties": {
+        "alpha": {
+          "description": "Penalty mixture. Zero gives ridge, one gives lasso, intermediate values give elastic net.",
+          "format": "double",
+          "type": "number"
+        },
+        "impute": {
+          "default": false,
+          "description": "Fill missing predictors with each training sample's column means. Defaults to false.",
+          "type": "boolean"
+        },
+        "lambdas": {
+          "description": "Strictly decreasing positive penalties on standardized slopes, with unscaled responses.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Predictor labels in column order, excluding the fitted constant.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "splits": {
+          "$ref": "#/$defs/FoldsSpec",
+          "description": "Frozen decision dates and label availability in matrix row order."
+        },
+        "x": {
+          "description": "Decision-time predictors, one row per split record, null for missing values.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Label for each row in response units. Pending labels can be null.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "splits",
+        "names",
+        "x",
+        "y",
+        "alpha",
+        "lambdas"
+      ],
+      "type": "object"
+    },
+    "SearchCriterion": {
+      "description": "Gaussian information score using n log(RSS/n) plus a penalty for k fitted\ncoefficients including the intercept. Common likelihood terms are omitted.",
+      "oneOf": [
+        {
+          "const": "aic",
+          "description": "Akaike, penalty 2k.",
+          "type": "string"
+        },
+        {
+          "const": "bic",
+          "description": "Schwarz, penalty k log(n).",
+          "type": "string"
+        },
+        {
+          "const": "hqic",
+          "description": "Hannan–Quinn, penalty 2k log(log(n)).",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Extended BIC, adding twice gamma times the log model count at this size.",
+          "properties": {
+            "ebic": {
+              "additionalProperties": false,
+              "properties": {
+                "gamma": {
+                  "description": "Weight between zero (ordinary BIC) and one, inclusive.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "gamma"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ebic"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/penalty_path_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Tune a Gaussian elastic-net path with optional adaptive penalties and post-selection OLS.",
+  "examples": [
+    {
+      "adaptive": {
+        "floor": 0.01,
+        "gamma": 1.0,
+        "lambda": 1.0
+      },
+      "criterion": null,
+      "data": {
+        "alpha": 1.0,
+        "impute": false,
+        "lambdas": [
+          1.0,
+          0.25
+        ],
+        "names": [
+          "x",
+          "z"
+        ],
+        "splits": {
+          "as_of": 0,
+          "gap": 0,
+          "holdouts": [],
+          "origins": [],
+          "rows": [
+            {
+              "available": 0,
+              "entity": "a",
+              "period": 0,
+              "through": 0
+            },
+            {
+              "available": 0,
+              "entity": "b",
+              "period": 0,
+              "through": 0
+            },
+            {
+              "available": 0,
+              "entity": "c",
+              "period": 0,
+              "through": 0
+            },
+            {
+              "available": 0,
+              "entity": "d",
+              "period": 0,
+              "through": 0
+            },
+            {
+              "available": 0,
+              "entity": "e",
+              "period": 0,
+              "through": 0
+            },
+            {
+              "available": 0,
+              "entity": "f",
+              "period": 0,
+              "through": 0
+            },
+            {
+              "available": 0,
+              "entity": "g",
+              "period": 0,
+              "through": 0
+            },
+            {
+              "available": 0,
+              "entity": "h",
+              "period": 0,
+              "through": 0
+            }
+          ],
+          "window": null
+        },
+        "x": [
+          [
+            -1.0,
+            -1.0
+          ],
+          [
+            -1.0,
+            1.0
+          ],
+          [
+            1.0,
+            -1.0
+          ],
+          [
+            1.0,
+            1.0
+          ],
+          [
+            -1.0,
+            -1.0
+          ],
+          [
+            -1.0,
+            1.0
+          ],
+          [
+            1.0,
+            -1.0
+          ],
+          [
+            1.0,
+            1.0
+          ]
+        ],
+        "y": [
+          6.5,
+          7.5,
+          10.5,
+          11.5,
+          8.5,
+          9.5,
+          12.5,
+          13.5
+        ]
+      },
+      "fold_ids": [
+        2,
+        2,
+        2,
+        2,
+        7,
+        7,
+        7,
+        7
+      ],
+      "post_ols": true
+    }
+  ],
+  "properties": {
+    "adaptive": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AdaptivePenalty"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional adaptive weighting of the L1 component. Requires positive alpha."
+    },
+    "criterion": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SearchCriterion"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Select by training information score instead of equal-fold validation MSE."
+    },
+    "data": {
+      "$ref": "#/$defs/PenalizedSpec",
+      "description": "Frozen decision rows, aligned responses, optional imputation, penalty mixture and decreasing grid."
+    },
+    "fold_ids": {
+      "default": null,
+      "description": "Exchangeable-data fold labels aligned with all rows. Only final estimation rows\nparticipate. Mutually exclusive with ordered validation origins or an embargo.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "post_ols": {
+      "default": false,
+      "description": "Refit a strict OLS model on selected slopes, default false.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "data"
+  ],
+  "title": "PenaltyPathSpec",
+  "type": "object"
+}

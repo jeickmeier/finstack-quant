@@ -1,0 +1,220 @@
+{
+  "$defs": {
+    "CovarianceInput": {
+      "additionalProperties": false,
+      "description": "Information passed by reference to a fit-local covariance estimator.",
+      "properties": {
+        "groups": {
+          "description": "Group labels by dimension then observation, unchanged from the specification.",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "n_obs": {
+          "description": "Number of complete input observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Coefficient labels in estimation order, including any intercept first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rank": {
+          "description": "Full design rank and width of each score row.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residual_df": {
+          "description": "Number of observations less fitted rank.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "score_bounds": {
+          "description": "Absolute numerical resolution bounds on the matching score entries.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "scores": {
+          "description": "Observation-by-coefficient influence rows in coefficient units.\nEach row already includes analytic weights and the inverse normal matrix.\nSum outer products directly to recover HC0 without any further scaling.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "weights": {
+          "description": "Original inverse-variance weights, explicitly one per row for OLS.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "n_obs",
+        "rank",
+        "residual_df",
+        "scores",
+        "score_bounds",
+        "weights",
+        "groups"
+      ],
+      "type": "object"
+    },
+    "CovarianceOutput": {
+      "additionalProperties": false,
+      "description": "Sampling covariance returned by a custom estimator.",
+      "properties": {
+        "matrix": {
+          "description": "Finite, symmetric positive semidefinite matrix in product coefficient units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Both axes in exactly the coefficient order supplied to the callback.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "matrix"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/custom_covariance_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Coefficients and residuals, callback context, validated named covariance estimate and standard errors in coefficient units.",
+  "examples": [
+    {
+      "coefficients": [
+        1.0
+      ],
+      "context": {
+        "groups": [
+          [
+            "9007199254740993",
+            "9007199254740994"
+          ]
+        ],
+        "n_obs": 2,
+        "names": [
+          "intercept"
+        ],
+        "rank": 1,
+        "residual_df": 1,
+        "score_bounds": [
+          [
+            5.3290705182e-15
+          ],
+          [
+            5.3290705182e-15
+          ]
+        ],
+        "scores": [
+          [
+            -0.5
+          ],
+          [
+            0.5
+          ]
+        ],
+        "weights": [
+          1.0,
+          1.0
+        ]
+      },
+      "estimate": {
+        "matrix": [
+          [
+            0.5
+          ]
+        ],
+        "names": [
+          "intercept"
+        ]
+      },
+      "residuals": [
+        -1.0,
+        1.0
+      ],
+      "std_errors": [
+        0.707106781187
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Coefficients in the order of the callback labels.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "context": {
+      "$ref": "#/$defs/CovarianceInput",
+      "description": "Input to the single callback invocation."
+    },
+    "estimate": {
+      "$ref": "#/$defs/CovarianceOutput",
+      "description": "Unmodified covariance supplied by the estimator."
+    },
+    "residuals": {
+      "description": "Raw unweighted residuals in original row order and response units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Square roots of the covariance diagonal in coefficient units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "coefficients",
+    "residuals",
+    "context",
+    "estimate",
+    "std_errors"
+  ],
+  "title": "CustomCovarianceFit",
+  "type": "object"
+}

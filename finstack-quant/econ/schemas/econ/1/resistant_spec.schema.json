@@ -1,0 +1,174 @@
+{
+  "$defs": {
+    "ResistantMethod": {
+      "description": "Resistant regression criterion and initialization.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Huber M with tuning 1.345 and iterated normal-consistent MAD about zero.",
+          "properties": {
+            "kind": {
+              "const": "huber",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Tukey bisquare M with tuning 4.685 and iterated MAD, started at OLS.",
+          "properties": {
+            "kind": {
+              "const": "bisquare",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two preliminary refinements per elemental start, then refine the best S scale.",
+          "properties": {
+            "kind": {
+              "const": "fast_s",
+              "type": "string"
+            },
+            "seed": {
+              "description": "PCG64 subsampling seed on stream zero.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "starts": {
+              "description": "Positive number of elemental subsets to try.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "seed",
+            "starts"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Bisquare M at 4.685 initialized with Fast-S, keeping the fitted S scale.",
+          "properties": {
+            "kind": {
+              "const": "mm",
+              "type": "string"
+            },
+            "seed": {
+              "description": "PCG64 subsampling seed on stream zero.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "starts": {
+              "description": "Positive number of elemental subsets to try.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "seed",
+            "starts"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/resistant_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit robust regression with empirical score sandwich uncertainty.",
+  "examples": [
+    {
+      "intercept": true,
+      "max_iterations": 100,
+      "method": {
+        "kind": "bisquare"
+      },
+      "names": [],
+      "tolerance": 1e-8,
+      "x": [],
+      "y": [
+        -4.0,
+        -3.0,
+        -2.0,
+        -1.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0
+      ]
+    }
+  ],
+  "properties": {
+    "intercept": {
+      "description": "Include a leading constant.",
+      "type": "boolean"
+    },
+    "max_iterations": {
+      "description": "Positive iteration limit for each full refinement.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/ResistantMethod",
+      "description": "Score, scale rule and initialization controls."
+    },
+    "names": {
+      "description": "Unique labels in slope order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tolerance": {
+      "description": "Relative change threshold in (0,1) for fitted values and scale.",
+      "format": "double",
+      "type": "number"
+    },
+    "x": {
+      "description": "Finite row-major slopes, excluding the implicit constant.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Finite responses in observation order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "x",
+    "y",
+    "names",
+    "intercept",
+    "method",
+    "tolerance",
+    "max_iterations"
+  ],
+  "title": "ResistantSpec",
+  "type": "object"
+}

@@ -11,13 +11,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One autoregressive distributed lag candidate. Every equation has a constant.
+/// Autoregressive and distributed lag counts in calendar periods.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(deny_unknown_fields)]
 pub struct ArdlOrder {
-    /// Number of previous quarterly outcomes, zero for no autoregression.
+    /// Previous outcomes. Forecast ARDL permits zero while panel ARDL requires at least one.
     pub p: usize,
     /// Last lag of each driver, zero for contemporaneous inputs only.
     pub q: usize,

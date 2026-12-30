@@ -1,0 +1,152 @@
+{
+  "$defs": {
+    "WildWeights": {
+      "description": "Cluster multiplier schedule for the wild bootstrap.",
+      "oneOf": [
+        {
+          "const": "exact",
+          "description": "Enumerate all 2^G Rademacher vectors. Supply an empty draw list.",
+          "type": "string"
+        },
+        {
+          "const": "rademacher",
+          "description": "Equal probability sign draws, coded −1 or 1.",
+          "type": "string"
+        },
+        {
+          "const": "webb",
+          "description": "Equiprobable six-point draws. Codes ±1, ±2 and ±3 give ±√(1/2), ±1 and ±√(3/2).",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/wild_cluster_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One-way clustered OLS design, coefficient grid and wild multiplier schedule.",
+  "examples": [
+    {
+      "clusters": [
+        4,
+        -1,
+        4,
+        3,
+        0,
+        -1,
+        3,
+        0
+      ],
+      "draws": [],
+      "intercept": true,
+      "level": 0.75,
+      "names": [
+        "x"
+      ],
+      "nulls": [
+        0.0,
+        1.0,
+        1.5,
+        1.7,
+        2.0
+      ],
+      "replications": null,
+      "restricted": true,
+      "seed": null,
+      "term": "x",
+      "weights": "exact"
+    }
+  ],
+  "properties": {
+    "clusters": {
+      "description": "Signed group identifier per row, with at least two distinct groups.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "draws": {
+      "default": [],
+      "description": "At least two draws for fixed schedules, one code per ascending cluster ID.\nLeave empty for exact or seeded schedules. Reuse the schedule across all nulls.",
+      "items": {
+        "items": {
+          "format": "int8",
+          "maximum": 127,
+          "minimum": -128,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Add a leading constant named `intercept`.",
+      "type": "boolean"
+    },
+    "level": {
+      "description": "Confidence level strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
+      "description": "Distinct slope names in predictor order, excluding the optional constant.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "nulls": {
+      "description": "Nonempty strictly increasing candidate values in coefficient units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "replications": {
+      "default": null,
+      "description": "Number of simulated draws, at least two. Omit for exact or fixed schedules.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "restricted": {
+      "description": "Impose each null in the residual fit (WCR), or reuse OLS residuals (WCU).",
+      "type": "boolean"
+    },
+    "seed": {
+      "default": null,
+      "description": "Unsigned PCG64 seed for simulated Rademacher or Webb draws. Supply only with replications.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "term": {
+      "description": "Exact coefficient name to test, including the constant if fitted.",
+      "type": "string"
+    },
+    "weights": {
+      "$ref": "#/$defs/WildWeights",
+      "description": "Enumerate signs, replay supplied codes or sample multipliers with replacement."
+    }
+  },
+  "required": [
+    "names",
+    "intercept",
+    "clusters",
+    "term",
+    "nulls",
+    "level",
+    "restricted",
+    "weights"
+  ],
+  "title": "WildClusterSpec",
+  "type": "object"
+}

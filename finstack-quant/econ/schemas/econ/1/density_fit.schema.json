@@ -1,0 +1,100 @@
+{
+  "$defs": {
+    "DensityKernel": {
+      "description": "Shape of a nonnegative kernel.",
+      "oneOf": [
+        {
+          "const": "gaussian",
+          "description": "Normal density, supported on the entire real line.",
+          "type": "string"
+        },
+        {
+          "const": "epanechnikov",
+          "description": "Concave quadratic taper with bounded support.",
+          "type": "string"
+        },
+        {
+          "const": "triangular",
+          "description": "Linear taper with bounded support.",
+          "type": "string"
+        },
+        {
+          "const": "uniform",
+          "description": "Constant weight through both endpoints.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/density_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Density per x unit in grid order, actual bandwidth, kernel and observation count.",
+  "examples": [
+    {
+      "bandwidth": 1.0,
+      "cdf": [
+        0.5
+      ],
+      "density": [
+        0.398942280401
+      ],
+      "grid": [
+        0.0
+      ],
+      "kernel": "gaussian",
+      "n_obs": 2
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Standard deviation of each component kernel in predictor units.",
+      "format": "double",
+      "type": "number"
+    },
+    "cdf": {
+      "description": "Cumulative probability through each point, integrating the same kernel mixture.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "density": {
+      "description": "Density per unit of the predictor at each grid point.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "grid": {
+      "description": "Original evaluation points in input order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "kernel": {
+      "$ref": "#/$defs/DensityKernel",
+      "description": "Kernel shape used in the mixture."
+    },
+    "n_obs": {
+      "description": "Number of equally weighted observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "grid",
+    "density",
+    "cdf",
+    "bandwidth",
+    "kernel",
+    "n_obs"
+  ],
+  "title": "DensityFit",
+  "type": "object"
+}

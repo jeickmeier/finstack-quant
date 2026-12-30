@@ -1,0 +1,358 @@
+{
+  "$defs": {
+    "AdoptionMethod": {
+      "description": "Construction of the treatment contrast.",
+      "oneOf": [
+        {
+          "const": "group_time",
+          "description": "Cohort-date contrasts with never or not-yet treated controls.",
+          "type": "string"
+        },
+        {
+          "const": "sun_abraham",
+          "description": "Fully saturated cohort by event-time interactions with never-treated controls.",
+          "type": "string"
+        },
+        {
+          "const": "dynamic_twfe",
+          "description": "Two-way fixed effects with event indicators and omitted reference −1.",
+          "type": "string"
+        },
+        {
+          "const": "imputation",
+          "description": "Untreated-only unit and time effects imputed at exposed observations.",
+          "type": "string"
+        },
+        {
+          "const": "switching",
+          "description": "Direction-adjusted contrasts of switchers against stable same-origin peers.",
+          "type": "string"
+        },
+        {
+          "const": "lp_did",
+          "description": "Horizon-specific clean-control local projections with date effects.",
+          "type": "string"
+        }
+      ]
+    },
+    "CleanProjection": {
+      "additionalProperties": false,
+      "description": "Clean-control projection choices, in calendar periods.",
+      "properties": {
+        "balanced": {
+          "description": "Freeze the origins and control rows at common support across all requested horizons.",
+          "type": "boolean"
+        },
+        "baseline": {
+          "description": "Number of pre-origin outcomes to average for the reference, at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "difference_lags": {
+          "description": "Number of first differences ending before the origin to include as controls.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entry_covariates": {
+          "description": "Optional rectangular predictors for a separate binary logit in each clean risk\nset. Uses the prior row per unit and adds first-stage score uncertainty.\nMutually exclusive with supplied probabilities.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "first_only": {
+          "description": "Restrict treated observations to the first observed onset per unit.",
+          "type": "boolean"
+        },
+        "outcome_lags": {
+          "description": "Number of levels immediately before the origin to include as controls.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "propensity": {
+          "description": "Fixed externally supplied probabilities of entry, one per panel row in (0,1).\nThe odds weight clean controls. Uncertainty conditions on these probabilities.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "rule": {
+          "$ref": "#/$defs/ExposureRule",
+          "description": "Restriction on the entire treatment history."
+        },
+        "stabilization": {
+          "description": "Minimum consecutive untreated periods before the origin, at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rule",
+        "stabilization",
+        "first_only",
+        "baseline",
+        "outcome_lags",
+        "difference_lags",
+        "balanced"
+      ],
+      "type": "object"
+    },
+    "DidSpec": {
+      "additionalProperties": false,
+      "description": "Observation keys and interval coverage for an unadjusted adoption study.",
+      "properties": {
+        "entities": {
+          "description": "Entity codes in outcome row order. Each entity must have the same dates.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "level": {
+          "description": "Two-sided pointwise confidence level, strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "periods": {
+          "description": "Integer calendar periods. A difference of one denotes one time step.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entities",
+        "periods",
+        "level"
+      ],
+      "type": "object"
+    },
+    "ExposureRule": {
+      "description": "Exposure history allowed in a clean-control local projection.",
+      "oneOf": [
+        {
+          "const": "absorbing",
+          "description": "Once exposed, exposure continues through the end of the panel.",
+          "type": "string"
+        },
+        {
+          "const": "reversible",
+          "description": "Use clean onsets after the required untreated window, allowing future exits.",
+          "type": "string"
+        },
+        {
+          "const": "one_off",
+          "description": "Only isolated single-period episodes are admissible.",
+          "type": "string"
+        }
+      ]
+    },
+    "TrendBounds": {
+      "additionalProperties": false,
+      "description": "Sensitivity to departures from parallel trends in calendar time.",
+      "properties": {
+        "relative": {
+          "description": "Nonnegative multiple of the largest absolute pre-treatment change.",
+          "format": "double",
+          "type": "number"
+        },
+        "smoothness": {
+          "description": "Maximum absolute change in trend per period, in outcome units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "relative",
+        "smoothness"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/adoption_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate an event-time path for staggered adoption or reversible exposure.",
+  "examples": [
+    {
+      "covariates": null,
+      "draws": null,
+      "horizons": [
+        0
+      ],
+      "method": "group_time",
+      "not_yet": false,
+      "outcomes": [
+        1.0,
+        5.0,
+        1.0,
+        5.0,
+        1.0,
+        2.0,
+        1.0,
+        2.0
+      ],
+      "panel": {
+        "entities": [
+          1,
+          1,
+          2,
+          2,
+          3,
+          3,
+          4,
+          4
+        ],
+        "level": 0.95,
+        "periods": [
+          1,
+          2,
+          1,
+          2,
+          1,
+          2,
+          1,
+          2
+        ]
+      },
+      "projection": null,
+      "seed": null,
+      "sensitivity": null,
+      "treated": [
+        false,
+        true,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false
+      ],
+      "varying_base": false
+    }
+  ],
+  "properties": {
+    "covariates": {
+      "description": "Optional rectangular predetermined covariates by input row. Group-time fits the\nchange on controls at the earlier endpoint, LP adjusts for pre-entry predictors,\nand TWFE and imputation use current rows.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "draws": {
+      "description": "Number of common draws. Defaults to 999 when a seed is supplied.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "horizons": {
+      "description": "Increasing signed offsets from entry. Omit −1, the reference.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/AdoptionMethod",
+      "description": "Estimator and comparison population."
+    },
+    "not_yet": {
+      "default": false,
+      "description": "Group-time only. Compare with units untreated through both endpoints.",
+      "type": "boolean"
+    },
+    "outcomes": {
+      "description": "Finite outcomes, one per key, all in the same units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "panel": {
+      "$ref": "#/$defs/DidSpec",
+      "description": "Unit and period keys plus confidence level. Supply a common consecutive grid."
+    },
+    "projection": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CleanProjection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Required only for LP-DiD."
+    },
+    "seed": {
+      "description": "Request a Rademacher multiplier band using this unsigned PCG seed.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "sensitivity": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TrendBounds"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional conservative post-treatment sensitivity intervals on a complete event grid."
+    },
+    "treated": {
+      "description": "Binary exposure in input row order.",
+      "items": {
+        "type": "boolean"
+      },
+      "type": "array"
+    },
+    "varying_base": {
+      "default": false,
+      "description": "Group-time only. Compare pre-treatment dates to their immediate predecessors.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "panel",
+    "outcomes",
+    "treated",
+    "method",
+    "horizons"
+  ],
+  "title": "AdoptionSpec",
+  "type": "object"
+}

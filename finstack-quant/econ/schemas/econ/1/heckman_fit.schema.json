@@ -1,0 +1,164 @@
+{
+  "$defs": {
+    "HeckmanMethod": {
+      "description": "Estimation rule for the bivariate normal sample-selection model.",
+      "oneOf": [
+        {
+          "const": "two_step",
+          "description": "Selection probit followed by augmented OLS with corrected covariance.",
+          "type": "string"
+        },
+        {
+          "const": "joint",
+          "description": "Joint maximum likelihood with a free error correlation.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/heckman_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Outcome and probit coefficients with covariance matrices, outcome error scale, error correlation and number of observed outcomes. Two-step outcome covariance includes first-stage uncertainty.",
+  "examples": [
+    {
+      "coefficients": [
+        2.0
+      ],
+      "covariance": [
+        [
+          1.29534965238
+        ]
+      ],
+      "log_likelihood": null,
+      "method": "two_step",
+      "mills_coefficient": 0.0,
+      "names": [
+        "intercept"
+      ],
+      "rho": 0.0,
+      "selected": 6,
+      "selection_coefficients": [
+        0.674489750171,
+        -0.674489750183
+      ],
+      "selection_covariance": [
+        [
+          0.464191867274,
+          -0.464191867274
+        ],
+        [
+          -0.464191867274,
+          0.725991255073
+        ]
+      ],
+      "selection_names": [
+        "intercept",
+        "z"
+      ],
+      "sigma": 0.816496580928
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Latent outcome regression in original units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Corrected two-step or joint observed-information covariance for outcome coefficients.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "log_likelihood": {
+      "description": "Total joint log likelihood for the joint estimator only.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "method": {
+      "$ref": "#/$defs/HeckmanMethod",
+      "description": "Estimator used."
+    },
+    "mills_coefficient": {
+      "description": "Coefficient on the inverse Mills ratio in the selected conditional mean.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
+      "description": "Outcome coefficient labels, intercept first.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rho": {
+      "description": "Correlation between latent outcome and selection disturbances.",
+      "format": "double",
+      "type": "number"
+    },
+    "selected": {
+      "description": "Number of observed outcomes.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "selection_coefficients": {
+      "description": "Selection probit coefficients.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "selection_covariance": {
+      "description": "Probit or joint covariance of the selection coefficients.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "selection_names": {
+      "description": "Selection coefficient labels, intercept first.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "sigma": {
+      "description": "Standard deviation of the latent outcome disturbance.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "method",
+    "selected",
+    "names",
+    "coefficients",
+    "covariance",
+    "selection_names",
+    "selection_coefficients",
+    "selection_covariance",
+    "sigma",
+    "rho",
+    "mills_coefficient"
+  ],
+  "title": "HeckmanFit",
+  "type": "object"
+}

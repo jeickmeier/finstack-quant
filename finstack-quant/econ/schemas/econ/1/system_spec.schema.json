@@ -1,0 +1,227 @@
+{
+  "$defs": {
+    "SystemEquation": {
+      "additionalProperties": false,
+      "description": "A structural regression in the system's common row order.",
+      "properties": {
+        "name": {
+          "description": "Unique equation label.",
+          "type": "string"
+        },
+        "names": {
+          "description": "Unique regressor labels in the order of columns of `x`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "x": {
+          "description": "Full-column-rank design, observation by term. Include any constant explicitly.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Dependent variable in the supplied measurement units, one value per row.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "names",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "SystemMethod": {
+      "description": "Estimation procedure for an aligned equation system.",
+      "oneOf": [
+        {
+          "const": "sur",
+          "description": "One feasible GLS update after equation-wise ordinary least squares.",
+          "type": "string"
+        },
+        {
+          "const": "iterated_sur",
+          "description": "Repeat SUR updates until the relative coefficient change meets tolerance.",
+          "type": "string"
+        },
+        {
+          "const": "three_stage",
+          "description": "Projected-design GLS with equation-wise 2SLS structural residual weights.",
+          "type": "string"
+        }
+      ]
+    },
+    "SystemRestriction": {
+      "additionalProperties": false,
+      "description": "A single linear equality imposed on the joint SUR solve.",
+      "properties": {
+        "target": {
+          "description": "Required value of the linear combination.",
+          "format": "double",
+          "type": "number"
+        },
+        "weights": {
+          "description": "Linear combination in equation order, then term order, in original coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "weights",
+        "target"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/system_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit seemingly unrelated regressions or projected-design three-stage least squares on common rows.",
+  "examples": [
+    {
+      "equations": [
+        {
+          "name": "demand",
+          "names": [
+            "mean"
+          ],
+          "x": [
+            [
+              1.0
+            ],
+            [
+              1.0
+            ],
+            [
+              1.0
+            ],
+            [
+              1.0
+            ]
+          ],
+          "y": [
+            1.0,
+            2.0,
+            3.0,
+            4.0
+          ]
+        },
+        {
+          "name": "supply",
+          "names": [
+            "mean"
+          ],
+          "x": [
+            [
+              1.0
+            ],
+            [
+              1.0
+            ],
+            [
+              1.0
+            ],
+            [
+              1.0
+            ]
+          ],
+          "y": [
+            2.0,
+            4.0,
+            1.0,
+            3.0
+          ]
+        }
+      ],
+      "instruments": [],
+      "max_iterations": 100,
+      "method": "sur",
+      "restrictions": [],
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "d"
+      ],
+      "tolerance": 1e-8
+    }
+  ],
+  "properties": {
+    "equations": {
+      "description": "At least two regressions. Order determines every stacked coefficient index.",
+      "items": {
+        "$ref": "#/$defs/SystemEquation"
+      },
+      "type": "array"
+    },
+    "instruments": {
+      "default": [],
+      "description": "For 3SLS only, one shared matrix or one per equation, observation by instrument.\nInclude all exogenous regressors, including any constant. Defaults to empty.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "max_iterations": {
+      "default": 100,
+      "description": "Positive budget for iterated SUR updates after the OLS pilot, default 100.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/SystemMethod",
+      "default": "sur",
+      "description": "Defaults to a single SUR update."
+    },
+    "restrictions": {
+      "default": [],
+      "description": "Independent equalities for either SUR method. Default is unrestricted.",
+      "items": {
+        "$ref": "#/$defs/SystemRestriction"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "Unique observation identifiers shared by every equation and instrument block.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tolerance": {
+      "default": 1e-8,
+      "description": "Relative coefficient tolerance for iterated SUR in (0, 1), default 1e-8.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "rows",
+    "equations"
+  ],
+  "title": "SystemSpec",
+  "type": "object"
+}

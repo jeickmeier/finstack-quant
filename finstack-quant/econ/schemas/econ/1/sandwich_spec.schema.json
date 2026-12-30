@@ -1,0 +1,270 @@
+{
+  "$defs": {
+    "Conley": {
+      "additionalProperties": false,
+      "description": "Spatial and optional time taper. Self pairs always receive unit weight.",
+      "properties": {
+        "bartlett": {
+          "description": "Linear taper to zero at the cutoff. False uses an inclusive rectangular window.",
+          "type": "boolean"
+        },
+        "coordinates": {
+          "description": "One location per observation, in regression order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "cutoff": {
+          "description": "Finite positive radius. Use kilometres with latitude and longitude.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_lag": {
+          "description": "Maximum lag L, with time weight 1 - lag/(L+1) inside the window.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "metric": {
+          "$ref": "#/$defs/DistanceMetric",
+          "description": "Distance convention and coordinate units."
+        },
+        "periods": {
+          "description": "Integer observation periods. Omit both time fields for purely spatial dependence.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "coordinates",
+        "metric",
+        "cutoff",
+        "bartlett"
+      ],
+      "type": "object"
+    },
+    "CustomCovarianceSpec": {
+      "additionalProperties": false,
+      "description": "Complete observation rows for a single least-squares covariance callback.",
+      "properties": {
+        "groups": {
+          "default": [],
+          "description": "Optional grouping dimensions, each containing one nonblank string ID per observation.",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Estimate a constant before the slopes.",
+          "type": "boolean"
+        },
+        "names": {
+          "description": "Unique nonblank slope names in column order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "weights": {
+          "description": "Positive finite analytic inverse-variance weights. Omit for unit weights.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "x": {
+          "description": "One finite row per observation, excluding the constant.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Finite outcomes in row order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "intercept",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "DistanceMetric": {
+      "description": "Distance metric for spatial covariance.",
+      "oneOf": [
+        {
+          "const": "euclidean",
+          "description": "Planar coordinates in the units of the cutoff.",
+          "type": "string"
+        },
+        {
+          "const": "haversine",
+          "description": "Latitude and longitude in degrees, spherical distance in kilometres.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/sandwich_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate multiway cluster or Conley spatial and space-time covariance for least squares.",
+  "examples": [
+    {
+      "adjust": false,
+      "conley": {
+        "bartlett": true,
+        "coordinates": [
+          [
+            1.0,
+            0.0
+          ],
+          [
+            2.0,
+            0.0
+          ],
+          [
+            3.0,
+            0.0
+          ],
+          [
+            4.0,
+            0.0
+          ],
+          [
+            5.0,
+            0.0
+          ],
+          [
+            6.0,
+            0.0
+          ],
+          [
+            7.0,
+            0.0
+          ],
+          [
+            8.0,
+            0.0
+          ]
+        ],
+        "cutoff": 2.0,
+        "max_lag": null,
+        "metric": "euclidean",
+        "periods": null
+      },
+      "project": false,
+      "regression": {
+        "groups": [],
+        "intercept": true,
+        "names": [
+          "x"
+        ],
+        "weights": null,
+        "x": [
+          [
+            1.0
+          ],
+          [
+            2.0
+          ],
+          [
+            3.0
+          ],
+          [
+            4.0
+          ],
+          [
+            5.0
+          ],
+          [
+            6.0
+          ],
+          [
+            7.0
+          ],
+          [
+            8.0
+          ]
+        ],
+        "y": [
+          1.0,
+          4.0,
+          3.0,
+          8.0,
+          9.0,
+          8.0,
+          10.0,
+          13.0
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "adjust": {
+      "default": false,
+      "description": "Apply CR1 separately to each cluster intersection. Unavailable for spatial HAC.",
+      "type": "boolean"
+    },
+    "conley": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Conley"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Spatial rule. Omit to cluster on all supplied grouping dimensions."
+    },
+    "project": {
+      "default": false,
+      "description": "Clip negative eigenvalues to zero before inference. Otherwise reject indefinite estimates.",
+      "type": "boolean"
+    },
+    "regression": {
+      "$ref": "#/$defs/CustomCovarianceSpec",
+      "description": "Ordinary or weighted design, with grouping labels for multiway clustering only."
+    }
+  },
+  "required": [
+    "regression"
+  ],
+  "title": "SandwichSpec",
+  "type": "object"
+}

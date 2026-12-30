@@ -1,0 +1,172 @@
+{
+  "$defs": {
+    "ChoiceEffects": {
+      "description": "Location for evaluating derivatives of category probabilities.",
+      "oneOf": [
+        {
+          "const": "average",
+          "description": "Average observation-specific derivatives with equal row weights.",
+          "type": "string"
+        },
+        {
+          "const": "means",
+          "description": "Evaluate at the vector of arithmetic predictor means.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Evaluate at one finite row in original predictor units.",
+          "properties": {
+            "profile": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "profile"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ChoiceModel": {
+      "description": "Conditional response distribution and index convention.",
+      "oneOf": [
+        {
+          "const": "binary_logit",
+          "description": "Logistic probability of code one, including an intercept.",
+          "type": "string"
+        },
+        {
+          "const": "binary_probit",
+          "description": "Standard normal probability of code one, including an intercept.",
+          "type": "string"
+        },
+        {
+          "const": "ordered_logit",
+          "description": "Logistic latent error and a common slope vector across cutpoints.",
+          "type": "string"
+        },
+        {
+          "const": "ordered_probit",
+          "description": "Standard normal latent error and a common slope vector across cutpoints.",
+          "type": "string"
+        },
+        {
+          "const": "multinomial_logit",
+          "description": "Alternative-specific intercepts and slopes relative to code zero.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/choice_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit a pooled binary, ordered or multinomial response and calculate continuous marginal effects.",
+  "examples": [
+    {
+      "brant": false,
+      "categories": [
+        "no",
+        "yes"
+      ],
+      "effects": "average",
+      "model": "binary_logit",
+      "names": [],
+      "omit": null,
+      "threshold": null,
+      "x": [
+        [],
+        [],
+        [],
+        []
+      ],
+      "y": [
+        0,
+        1,
+        1,
+        1
+      ]
+    }
+  ],
+  "properties": {
+    "brant": {
+      "default": false,
+      "description": "Request the joint Brant test of proportional slopes for ordered logit only.",
+      "type": "boolean"
+    },
+    "categories": {
+      "description": "Distinct labels in category order, two for binary and at least three otherwise.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "effects": {
+      "$ref": "#/$defs/ChoiceEffects",
+      "default": "average",
+      "description": "Derivative evaluation point, defaulting to the sample average of effects."
+    },
+    "model": {
+      "$ref": "#/$defs/ChoiceModel",
+      "description": "Binary, ordered or unordered categorical model."
+    },
+    "names": {
+      "description": "Unique labels of continuous predictors, excluding a constant.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "omit": {
+      "description": "Zero-based alternative to drop for the multinomial Hausman–McFadden IIA test.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "threshold": {
+      "description": "Optional binary event probability cutoff in (0,1), default 0.5 with ties positive.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "x": {
+      "description": "One finite row per choice in name order. Use empty rows with no slopes.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Zero-based category codes. Each category must occur.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "model",
+    "names",
+    "x",
+    "y",
+    "categories"
+  ],
+  "title": "ChoiceSpec",
+  "type": "object"
+}

@@ -1,4 +1,4 @@
-//! Local-linear regression discontinuity with a quadratic bias estimate.
+//! Local polynomial regression discontinuity with a higher-order bias estimate.
 //!
 //! Calonico, Cattaneo and Titiunik (2014), Econometrica 82, sections 2 and 3.2.
 
@@ -26,7 +26,7 @@ pub struct RdSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RdFit {
-    /// Local-linear outcome jump, divided by the treatment jump for fuzzy designs.
+    /// Local polynomial outcome jump, divided by the treatment jump for fuzzy designs.
     pub estimate: f64,
     /// Conventional HC0 standard error in effect units.
     pub std_error: f64,
@@ -34,7 +34,7 @@ pub struct RdFit {
     pub lower: f64,
     /// Upper endpoint of the conventional interval.
     pub upper: f64,
-    /// Estimate with the leading local-linear bias removed.
+    /// Estimate with the leading local polynomial bias removed.
     pub bias_corrected: f64,
     /// HC0 standard error accounting for estimation of the bias.
     pub robust_std_error: f64,
@@ -52,29 +52,29 @@ pub struct RdFit {
     pub weak_treatment: bool,
     /// Score at the discontinuity.
     pub cutoff: f64,
-    /// Local-linear half-width in score units.
+    /// Estimation half-width in score units.
     pub bandwidth: f64,
-    /// Local-quadratic half-width in score units.
+    /// Pilot half-width in score units.
     pub bias_bandwidth: f64,
     /// Two-sided coverage probability for both intervals.
     pub level: f64,
-    /// Local-linear observations strictly below the cutoff.
+    /// Estimation observations strictly below the cutoff.
     pub n_left: usize,
-    /// Local-linear observations at or above the cutoff.
+    /// Estimation observations at or above the cutoff.
     pub n_right: usize,
-    /// Number of distinct scores on the left in the local-linear sample.
+    /// Number of distinct scores on the left in the estimation sample.
     pub distinct_left: usize,
-    /// Number of distinct scores on the right in the local-linear sample.
+    /// Number of distinct scores on the right in the estimation sample.
     pub distinct_right: usize,
-    /// Quadratic pilot observations strictly below the cutoff.
+    /// Pilot observations strictly below the cutoff.
     pub pilot_n_left: usize,
-    /// Quadratic pilot observations at or above the cutoff.
+    /// Pilot observations at or above the cutoff.
     pub pilot_n_right: usize,
     /// Number of distinct scores on the left in the pilot sample.
     pub pilot_distinct_left: usize,
     /// Number of distinct scores on the right in the pilot sample.
     pub pilot_distinct_right: usize,
-    /// Zero-based original indices with positive local-linear kernel weights.
+    /// Zero-based original indices with positive estimation kernel weights.
     pub rows: Vec<usize>,
     /// Zero-based original indices with positive pilot kernel weights.
     pub pilot_rows: Vec<usize>,
@@ -104,6 +104,24 @@ pub struct RdFit {
 /// excessive workspace or a numerically unidentified treatment jump. Returns
 /// a computation error if a finite result cannot be represented.
 pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) -> Result<RdFit> {
+    polynomial_rd(
+        score,
+        y,
+        treatment,
+        spec,
+        1,
+        crate::CutoffKernel::Triangular,
+    )
+}
+
+pub(crate) fn polynomial_rd(
+    score: &[f64],
+    y: &[f64],
+    treatment: Option<&[f64]>,
+    spec: &RdSpec,
+    degree: usize,
+    kernel: crate::CutoffKernel,
+) -> Result<RdFit> {
     let critical = crate::normal_critical(spec.level)?;
     if score.len() != y.len() || treatment.is_some_and(|d| d.len() != y.len()) {
         return Err(Error::Validation(
@@ -120,8 +138,12 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
         ));
     }
     // Peak row cost includes both index sets, retained local fits, the active
-    // design, coefficient weights and scratch for the three-column thin SVD.
-    crate::check_workspace(score.len().saturating_mul(64))?;
+    // design, coefficient weights and scratch for the up to four-column thin SVD.
+    crate::check_workspace(
+        score
+            .len()
+            .saturating_mul(if degree == 1 { 64 } else { 90 }),
+    )?;
     let mut rows = Vec::new();
     let mut pilot_rows = Vec::new();
     let mut sides = [Vec::new(), Vec::new()];
@@ -133,8 +155,8 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
             )));
         }
         let delta = value - spec.cutoff;
-        let h = kernel(delta, spec.bandwidth);
-        let b = kernel(delta, spec.bias_bandwidth);
+        let h = kernel.weight(delta, spec.bandwidth);
+        let b = kernel.weight(delta, spec.bias_bandwidth);
         if h > 0.0 {
             rows.push(i);
         }
@@ -152,16 +174,15 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
             });
         }
     }
-    let left = Side::fit(&mut sides[0], "left")?;
-    let right = Side::fit(&mut sides[1], "right")?;
-    let outcome_jump =
-        crate::ensure_finite_computation(right.linear.y - left.linear.y, FINITE_ERROR)?;
+    let left = Side::fit(&mut sides[0], "left", degree)?;
+    let right = Side::fit(&mut sides[1], "right", degree)?;
+    let outcome_jump = crate::ensure_finite_computation(right.main.y - left.main.y, FINITE_ERROR)?;
     let fuzzy = treatment.is_some();
     let denominator = if fuzzy {
-        let jump = crate::ensure_finite_computation(right.linear.d - left.linear.d, FINITE_ERROR)?;
+        let jump = crate::ensure_finite_computation(right.main.d - left.main.d, FINITE_ERROR)?;
         // Guard cancellation relative to the scale of the first-stage smoother.
         let scale =
-            crate::ensure_finite_computation(left.linear.scale + right.linear.scale, FINITE_ERROR)?;
+            crate::ensure_finite_computation(left.main.scale + right.main.scale, FINITE_ERROR)?;
         if jump.abs() <= 64.0 * f64::EPSILON * scale {
             return Err(Error::Validation(
                 "Fuzzy RD treatment jump is numerically zero".into(),
@@ -184,7 +205,7 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
     let mut robust_std_error = 0.0_f64;
     let mut first_stage = 0.0_f64;
     for side in [&left, &right] {
-        for (main, pilot) in side.linear.scores.iter().zip(&side.pilot.scores) {
+        for (main, pilot) in side.main.scores.iter().zip(&side.pilot.scores) {
             let corrected = (-side.moment).mul_add(pilot.weight, main.weight);
             std_error = elementary::hypot(
                 std_error,
@@ -227,10 +248,10 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
         bandwidth: spec.bandwidth,
         bias_bandwidth: spec.bias_bandwidth,
         level: spec.level,
-        n_left: left.linear.n,
-        n_right: right.linear.n,
-        distinct_left: left.linear.distinct,
-        distinct_right: right.linear.distinct,
+        n_left: left.main.n,
+        n_right: right.main.n,
+        distinct_left: left.main.distinct,
+        distinct_right: right.main.distinct,
         pilot_n_left: left.pilot.n,
         pilot_n_right: right.pilot.n,
         pilot_distinct_left: left.pilot.distinct,
@@ -249,12 +270,11 @@ fn interval(value: f64, se: f64, critical: f64) -> Result<(f64, f64)> {
     ))
 }
 
-fn kernel(delta: f64, bandwidth: f64) -> f64 {
-    if delta.abs() < bandwidth {
-        (bandwidth - delta.abs()) / bandwidth
-    } else {
-        0.0
-    }
+fn evaluate(coefficients: &[f64], x: f64) -> f64 {
+    coefficients
+        .iter()
+        .rev()
+        .fold(0.0_f64, |value, &b| value.mul_add(x, b))
 }
 
 struct Point {
@@ -279,34 +299,33 @@ impl Score {
 }
 
 struct Side {
-    linear: Local,
+    main: Local,
     pilot: Local,
     moment: f64,
 }
 
 impl Side {
-    fn fit(points: &mut [Point], label: &str) -> Result<Self> {
+    fn fit(points: &mut [Point], label: &str, degree: usize) -> Result<Self> {
         // Scale by observed distances so a very wide window does not cause
-        // the quadratic regressor to underflow on a narrow score support.
+        // a polynomial regressor to underflow on a narrow score support.
         let radius = points.iter().map(|p| p.x.abs()).fold(0.0, f64::max);
         if radius > 0.0 {
             for p in points.iter_mut() {
                 p.x /= radius;
             }
         }
-        let linear = Local::fit(points, label, false)?;
-        let pilot = Local::fit(points, label, true)?;
-        // Shared score units cancel between E_hat[x² | cutoff] from the
-        // linear fit and the pilot coefficient of x², even when h != b.
+        let main = Local::fit(points, label, false, degree)?;
+        let pilot = Local::fit(points, label, true, degree + 1)?;
+        // Shared score units cancel between the first omitted power of the
+        // main fit and its pilot coefficient, even when h != b.
         let moment = neumaier_sum(
-            linear
-                .scores
+            main.scores
                 .iter()
                 .zip(points.iter())
-                .map(|(s, p)| s.weight * p.x * p.x),
+                .map(|(s, p)| s.weight * elementary::powi(p.x, degree as i32 + 1)),
         )?;
         Ok(Self {
-            linear,
+            main,
             pilot,
             moment,
         })
@@ -327,8 +346,7 @@ struct Local {
 }
 
 impl Local {
-    fn fit(points: &[Point], label: &str, pilot: bool) -> Result<Self> {
-        let degree = if pilot { 2 } else { 1 };
+    fn fit(points: &[Point], label: &str, pilot: bool, degree: usize) -> Result<Self> {
         let kernel = |p: &Point| if pilot { p.b } else { p.h };
         let mut design = Vec::with_capacity(degree * points.len());
         let mut weights = Vec::with_capacity(points.len());
@@ -336,9 +354,8 @@ impl Local {
         let mut treatment = Vec::with_capacity(points.len());
         let mut support = Vec::with_capacity(points.len());
         for p in points.iter().filter(|p| kernel(p) > 0.0) {
-            design.push(p.x);
-            if pilot {
-                design.push(p.x * p.x);
+            for power in 1..=degree {
+                design.push(elementary::powi(p.x, power as i32));
             }
             weights.push(kernel(p));
             outcome.push(p.y);
@@ -359,12 +376,12 @@ impl Local {
         // Apply the same coefficient map to treatment. Centring around a
         // local receipt makes any constant first stage exact, including zero.
         let origin = treatment[0];
-        let mut receipt = [0.0; 3];
+        let mut receipt = [0.0; 4];
         for (coef, row) in receipt.iter_mut().zip(influence.chunks_exact(n)) {
             *coef = neumaier_sum(row.iter().zip(&treatment).map(|(a, d)| a * (d - origin)))?;
         }
         receipt[0] = crate::ensure_finite_computation(receipt[0] + origin, FINITE_ERROR)?;
-        let target = if pilot { 2 } else { 0 };
+        let target = if pilot { degree } else { 0 };
         let beta = fit.coefficients();
         let scale = neumaier_sum(
             influence[..n]
@@ -384,10 +401,7 @@ impl Local {
             } else if pilot {
                 (
                     0.0,
-                    crate::ensure_finite_computation(
-                        p.y - beta[2].mul_add(p.x, beta[1]).mul_add(p.x, beta[0]),
-                        FINITE_ERROR,
-                    )?,
+                    crate::ensure_finite_computation(p.y - evaluate(beta, p.x), FINITE_ERROR)?,
                 )
             } else {
                 scores.push(Score {
@@ -398,7 +412,7 @@ impl Local {
                 continue;
             };
             let d = crate::ensure_finite_computation(
-                p.d - receipt[2].mul_add(p.x, receipt[1]).mul_add(p.x, receipt[0]),
+                p.d - evaluate(&receipt[..=degree], p.x),
                 FINITE_ERROR,
             )?;
             scores.push(Score { weight, y, d });

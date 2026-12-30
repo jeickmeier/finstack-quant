@@ -1,0 +1,232 @@
+{
+  "$defs": {
+    "BootstrapSpec": {
+      "additionalProperties": false,
+      "description": "Pointwise percentile intervals from resampling observations or independent groups.",
+      "properties": {
+        "clusters": {
+          "description": "One group code per input row. Draw whole groups with replacement, or omit for independent rows.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "level": {
+          "default": 0.95,
+          "description": "Central interval coverage as a fraction in (0, 1), default 0.95.",
+          "format": "double",
+          "type": "number"
+        },
+        "replications": {
+          "default": 999,
+          "description": "Attempted resamples, at least two. Defaults to 999. Failed draws are never replaced.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Explicit unsigned seed for a reproducible stream of resampling indices.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed"
+      ],
+      "type": "object"
+    },
+    "QuantileInference": {
+      "description": "Inference for each requested probability.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "IID error sparsity using the 95% Hall–Sheather probability bandwidth.",
+          "properties": {
+            "kind": {
+              "const": "hall_sheather",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Powell sandwich with a Gaussian residual kernel.",
+          "properties": {
+            "bandwidth": {
+              "description": "Positive kernel standard deviation in response units.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "powell",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "bandwidth"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Paired row or whole-cluster resampling across quantiles.",
+          "properties": {
+            "kind": {
+              "const": "pairs",
+              "type": "string"
+            },
+            "settings": {
+              "$ref": "#/$defs/BootstrapSpec",
+              "description": "Seed, replication count, coverage and optional cluster assignments."
+            }
+          },
+          "required": [
+            "kind",
+            "settings"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QuantileSolver": {
+      "description": "Check-loss minimization method.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Primal-dual solver, with exact order statistics for the intercept alone.",
+          "properties": {
+            "kind": {
+              "const": "interior_point",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Iteratively reweighted least squares, certified against the primal-dual fit.",
+          "properties": {
+            "kind": {
+              "const": "irls",
+              "type": "string"
+            },
+            "max_iterations": {
+              "description": "Maximum updates per quantile, including smoothed steps.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tolerance": {
+              "description": "Positive relative update and objective tolerance below one.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "max_iterations",
+            "tolerance"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_inference_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit multiple linear quantiles with analytic or pairs-bootstrap inference.",
+  "examples": [
+    {
+      "inference": {
+        "bandwidth": 2.0,
+        "kind": "powell"
+      },
+      "intercept": true,
+      "names": [],
+      "quantiles": [
+        0.5
+      ],
+      "solver": {
+        "kind": "interior_point"
+      },
+      "x": [],
+      "y": [
+        0.0,
+        1.0,
+        3.0,
+        5.0,
+        100.0
+      ]
+    }
+  ],
+  "properties": {
+    "inference": {
+      "$ref": "#/$defs/QuantileInference",
+      "description": "Pointwise analytic or pairs-bootstrap inference."
+    },
+    "intercept": {
+      "description": "Estimate a leading constant.",
+      "type": "boolean"
+    },
+    "names": {
+      "description": "Unique labels in predictor column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "quantiles": {
+      "description": "Strictly increasing probabilities in (0,1).",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "solver": {
+      "$ref": "#/$defs/QuantileSolver",
+      "description": "Numerical method for all point estimates and resamples."
+    },
+    "x": {
+      "description": "Finite predictors, flattened by observation, excluding the constant.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Finite response in observation order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "x",
+    "y",
+    "names",
+    "intercept",
+    "quantiles",
+    "solver",
+    "inference"
+  ],
+  "title": "QuantileInferenceSpec",
+  "type": "object"
+}

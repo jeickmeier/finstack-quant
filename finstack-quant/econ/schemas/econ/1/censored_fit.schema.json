@@ -1,0 +1,196 @@
+{
+  "$defs": {
+    "CensoredEffect": {
+      "additionalProperties": false,
+      "description": "Sample averages of continuous derivatives for one slope, holding other regressors fixed.",
+      "properties": {
+        "conditional": {
+          "description": "Change in conditional interior mean per unit.",
+          "format": "double",
+          "type": "number"
+        },
+        "extensive": {
+          "description": "Change in clipped mean from movements across either limit.",
+          "format": "double",
+          "type": "number"
+        },
+        "intensive": {
+          "description": "Interior-probability-weighted change in conditional mean for a clipped outcome.",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Regressor name.",
+          "type": "string"
+        },
+        "observed": {
+          "description": "Change in observed mean, conditional for truncation and intensive plus extensive for censoring.",
+          "format": "double",
+          "type": "number"
+        },
+        "probability": {
+          "description": "Change in probability of an interior observation per regressor unit.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "probability",
+        "conditional",
+        "intensive",
+        "extensive",
+        "observed"
+      ],
+      "type": "object"
+    },
+    "CensoredModel": {
+      "description": "Error distribution and observation scheme for a location-scale regression.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Gaussian Tobit.",
+          "type": "string"
+        },
+        {
+          "const": "logistic",
+          "description": "Logistic errors with unit logistic scale before multiplication by scale.",
+          "type": "string"
+        },
+        {
+          "const": "extreme_value",
+          "description": "Minimum type-I extreme-value errors with CDF 1 − exp(−exp(z)).",
+          "type": "string"
+        },
+        {
+          "const": "truncated_normal",
+          "description": "Normal regression conditional on sampling inside the open interval.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/censored_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Latent coefficients, error scale, observed-information coefficient covariance, log likelihood, fitted means and average McDonald–Moffitt derivatives in slope order. Truncated means condition on inclusion.",
+  "examples": [
+    {
+      "coefficients": [
+        2.59285652469e-11
+      ],
+      "covariance": [
+        [
+          1.08217154207
+        ]
+      ],
+      "effects": [],
+      "fitted": [
+        1.63647428941e-11,
+        1.63647428941e-11,
+        1.63647428941e-11,
+        1.63647428941e-11,
+        1.63647428941e-11
+      ],
+      "iterations": 5,
+      "left_censored": 1,
+      "log_likelihood": -8.73981883481,
+      "model": "normal",
+      "names": [
+        "intercept"
+      ],
+      "right_censored": 1,
+      "scale": 2.2256207252
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Latent location coefficients in input units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Observed-information covariance in coefficient order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "effects": {
+      "description": "McDonald–Moffitt effects averaged over input rows in slope order.",
+      "items": {
+        "$ref": "#/$defs/CensoredEffect"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Expected observed outcomes in input row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Accepted quasi-Newton steps.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "left_censored": {
+      "description": "Number of outcomes at the lower limit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Total maximized log likelihood in input units.",
+      "format": "double",
+      "type": "number"
+    },
+    "model": {
+      "$ref": "#/$defs/CensoredModel",
+      "description": "Fitted observation rule."
+    },
+    "names": {
+      "description": "Intercept followed by slope names.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "right_censored": {
+      "description": "Number of outcomes at the upper limit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "scale": {
+      "description": "Error scale in outcome units, equal to standard deviation for Gaussian errors.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "model",
+    "names",
+    "coefficients",
+    "covariance",
+    "scale",
+    "left_censored",
+    "right_censored",
+    "fitted",
+    "effects",
+    "log_likelihood",
+    "iterations"
+  ],
+  "title": "CensoredFit",
+  "type": "object"
+}

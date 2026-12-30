@@ -1,0 +1,151 @@
+{
+  "$defs": {
+    "HeckmanMethod": {
+      "description": "Estimation rule for the bivariate normal sample-selection model.",
+      "oneOf": [
+        {
+          "const": "two_step",
+          "description": "Selection probit followed by augmented OLS with corrected covariance.",
+          "type": "string"
+        },
+        {
+          "const": "joint",
+          "description": "Joint maximum likelihood with a free error correlation.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/heckman_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate a normal sample-selection model with correlated outcome and selection errors.",
+  "examples": [
+    {
+      "method": "two_step",
+      "names": [],
+      "selection": [
+        [
+          0.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ],
+        [
+          1.0
+        ],
+        [
+          1.0
+        ],
+        [
+          1.0
+        ],
+        [
+          1.0
+        ],
+        [
+          1.0
+        ],
+        [
+          1.0
+        ]
+      ],
+      "selection_names": [
+        "z"
+      ],
+      "x": [
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        []
+      ],
+      "y": [
+        1.0,
+        2.0,
+        3.0,
+        null,
+        1.0,
+        2.0,
+        3.0,
+        null,
+        null,
+        null
+      ]
+    }
+  ],
+  "properties": {
+    "method": {
+      "$ref": "#/$defs/HeckmanMethod",
+      "description": "Correction or likelihood estimator."
+    },
+    "names": {
+      "description": "Outcome slope labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "selection": {
+      "description": "Probit design on all rows, excluding the implicit constant.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "selection_names": {
+      "description": "Selection slope labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "x": {
+      "description": "Finite outcome design on all rows, excluding the implicit constant.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Observed outcomes in input units, with None for each unselected row.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "x",
+    "names",
+    "selection",
+    "selection_names",
+    "method"
+  ],
+  "title": "HeckmanSpec",
+  "type": "object"
+}

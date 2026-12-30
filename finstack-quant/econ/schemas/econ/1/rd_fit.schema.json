@@ -57,17 +57,17 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Local-linear half-width in score units.",
+      "description": "Estimation half-width in score units.",
       "format": "double",
       "type": "number"
     },
     "bias_bandwidth": {
-      "description": "Local-quadratic half-width in score units.",
+      "description": "Pilot half-width in score units.",
       "format": "double",
       "type": "number"
     },
     "bias_corrected": {
-      "description": "Estimate with the leading local-linear bias removed.",
+      "description": "Estimate with the leading local polynomial bias removed.",
       "format": "double",
       "type": "number"
     },
@@ -77,19 +77,19 @@
       "type": "number"
     },
     "distinct_left": {
-      "description": "Number of distinct scores on the left in the local-linear sample.",
+      "description": "Number of distinct scores on the left in the estimation sample.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "distinct_right": {
-      "description": "Number of distinct scores on the right in the local-linear sample.",
+      "description": "Number of distinct scores on the right in the estimation sample.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "estimate": {
-      "description": "Local-linear outcome jump, divided by the treatment jump for fuzzy designs.",
+      "description": "Local polynomial outcome jump, divided by the treatment jump for fuzzy designs.",
       "format": "double",
       "type": "number"
     },
@@ -104,13 +104,13 @@
       "type": "number"
     },
     "n_left": {
-      "description": "Local-linear observations strictly below the cutoff.",
+      "description": "Estimation observations strictly below the cutoff.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "n_right": {
-      "description": "Local-linear observations at or above the cutoff.",
+      "description": "Estimation observations at or above the cutoff.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -133,13 +133,13 @@
       "type": "integer"
     },
     "pilot_n_left": {
-      "description": "Quadratic pilot observations strictly below the cutoff.",
+      "description": "Pilot observations strictly below the cutoff.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "pilot_n_right": {
-      "description": "Quadratic pilot observations at or above the cutoff.",
+      "description": "Pilot observations at or above the cutoff.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -169,7 +169,7 @@
       "type": "number"
     },
     "rows": {
-      "description": "Zero-based original indices with positive local-linear kernel weights.",
+      "description": "Zero-based original indices with positive estimation kernel weights.",
       "items": {
         "format": "uint",
         "minimum": 0,

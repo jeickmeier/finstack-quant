@@ -1,0 +1,156 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/resistant_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Coefficients in design order (constant first), scale in response units, fitted responses, residuals, final weights, refinement counts, covariance and standard errors. Sandwich errors assume independent observations with conditionally symmetric errors and a regular score derivative.",
+  "examples": [
+    {
+      "coefficients": [
+        0.0
+      ],
+      "covariance": [
+        [
+          1.09343305862
+        ]
+      ],
+      "fitted": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "iterations": 1,
+      "n_obs": 8,
+      "names": [
+        "intercept"
+      ],
+      "residuals": [
+        -4.0,
+        -3.0,
+        -2.0,
+        -1.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0
+      ],
+      "scale": 3.70650554626,
+      "std_errors": [
+        1.04567349523
+      ],
+      "usable_starts": 0,
+      "weights": [
+        0.896694383003,
+        0.941197733531,
+        0.973645704773,
+        0.993378433007,
+        0.993378433007,
+        0.973645704773,
+        0.941197733531,
+        0.896694383003
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Fitted coefficients in the original units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Empirical score covariance sandwich in coefficient order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Estimated responses in training order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Number of full refinement updates, including both S and M for MM.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Number of observations in the original sample.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Coefficient labels, constant first when included.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Observed minus fitted responses.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "scale": {
+      "description": "Robust residual scale in response units.",
+      "format": "double",
+      "type": "number"
+    },
+    "std_errors": {
+      "description": "Square roots of the covariance diagonal.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "usable_starts": {
+      "description": "Elemental starts surviving the two preliminary S refinements, zero for M.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "weights": {
+      "description": "Final IRLS weights in `[0,1]`, zero for rejected points.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "coefficients",
+    "scale",
+    "fitted",
+    "residuals",
+    "weights",
+    "n_obs",
+    "iterations",
+    "usable_starts",
+    "covariance",
+    "std_errors"
+  ],
+  "title": "ResistantFit",
+  "type": "object"
+}

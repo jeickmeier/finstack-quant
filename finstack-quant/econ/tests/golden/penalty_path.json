@@ -1,0 +1,127 @@
+{
+  "data": {
+    "splits": {
+      "rows": [
+        {
+          "entity": "a",
+          "period": 0,
+          "through": 0,
+          "available": 0
+        },
+        {
+          "entity": "b",
+          "period": 0,
+          "through": 0,
+          "available": 0
+        },
+        {
+          "entity": "c",
+          "period": 0,
+          "through": 0,
+          "available": 0
+        },
+        {
+          "entity": "d",
+          "period": 0,
+          "through": 0,
+          "available": 0
+        },
+        {
+          "entity": "e",
+          "period": 0,
+          "through": 0,
+          "available": 0
+        },
+        {
+          "entity": "f",
+          "period": 0,
+          "through": 0,
+          "available": 0
+        },
+        {
+          "entity": "g",
+          "period": 0,
+          "through": 0,
+          "available": 0
+        },
+        {
+          "entity": "h",
+          "period": 0,
+          "through": 0,
+          "available": 0
+        }
+      ],
+      "origins": [],
+      "as_of": 0
+    },
+    "names": [
+      "x",
+      "z"
+    ],
+    "x": [
+      [
+        -1,
+        -1
+      ],
+      [
+        -1,
+        1
+      ],
+      [
+        1,
+        -1
+      ],
+      [
+        1,
+        1
+      ],
+      [
+        -1,
+        -1
+      ],
+      [
+        -1,
+        1
+      ],
+      [
+        1,
+        -1
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "y": [
+      6.5,
+      7.5,
+      10.5,
+      11.5,
+      8.5,
+      9.5,
+      12.5,
+      13.5
+    ],
+    "alpha": 1,
+    "lambdas": [
+      1,
+      0.25
+    ]
+  },
+  "adaptive": {
+    "lambda": 1,
+    "gamma": 1,
+    "floor": 0.01
+  },
+  "fold_ids": [
+    2,
+    2,
+    2,
+    2,
+    7,
+    7,
+    7,
+    7
+  ],
+  "post_ols": true
+}

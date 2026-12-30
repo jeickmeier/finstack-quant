@@ -1,0 +1,223 @@
+{
+  "$defs": {
+    "PanelIndex": {
+      "additionalProperties": false,
+      "description": "Aligned unit and date codes for an unweighted panel.",
+      "properties": {
+        "entities": {
+          "description": "Entity codes, one per input row. Codes may be nonconsecutive.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Ordered integer periods in the original row order. Gaps are allowed,\nand each entity-period pair must be unique.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "time_effects": {
+          "description": "Absorb date effects as well as entity effects when true.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "entities",
+        "periods",
+        "time_effects"
+      ],
+      "type": "object"
+    },
+    "PanelIvMethod": {
+      "description": "Identification and transformation used by panel two-stage least squares.",
+      "oneOf": [
+        {
+          "const": "first_difference",
+          "description": "Instrument adjacent changes with changes in the excluded instruments.",
+          "type": "string"
+        },
+        {
+          "const": "error_components",
+          "description": "Within and between instruments for an equation with random intercepts.",
+          "type": "string"
+        },
+        {
+          "const": "hausman_taylor",
+          "description": "Internal instruments for regressors correlated with random intercepts.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_iv_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit first-difference, error-components or Hausman–Taylor panel 2SLS.",
+  "examples": [
+    {
+      "endogenous": [
+        "x"
+      ],
+      "instruments": [
+        "z"
+      ],
+      "intercept": false,
+      "invariant": [],
+      "method": "first_difference",
+      "names": [
+        "x"
+      ],
+      "panel": {
+        "entities": [
+          1,
+          1,
+          1,
+          2,
+          2,
+          2,
+          3,
+          3,
+          3
+        ],
+        "periods": [
+          1,
+          2,
+          4,
+          1,
+          2,
+          4,
+          1,
+          2,
+          4
+        ],
+        "time_effects": false
+      },
+      "variance_ratio": null,
+      "x": [
+        1.0,
+        3.0,
+        4.0,
+        2.0,
+        3.0,
+        7.0,
+        4.0,
+        7.0,
+        8.0
+      ],
+      "y": [
+        1.0,
+        4.0,
+        3.0,
+        3.0,
+        6.0,
+        7.0,
+        8.0,
+        12.0,
+        14.0
+      ],
+      "z": [
+        1.0,
+        2.0,
+        3.0,
+        1.0,
+        3.0,
+        7.0,
+        2.0,
+        5.0,
+        9.0
+      ]
+    }
+  ],
+  "properties": {
+    "endogenous": {
+      "description": "Nonempty subset of predictor names endogenous to the error. For\nHausman–Taylor these may correlate with unit effects only.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "instruments": {
+      "description": "Excluded instrument labels in column order, disjoint from predictor names.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Include a leading exogenous constant in level models.",
+      "type": "boolean"
+    },
+    "invariant": {
+      "description": "All and only the predictors constant within every unit.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/PanelIvMethod",
+      "description": "Identification assumptions and sample transformation."
+    },
+    "names": {
+      "description": "Unique labels in predictor order, including endogenous predictors.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "panel": {
+      "$ref": "#/$defs/PanelIndex",
+      "description": "Unique entity and period keys. No time effects are absorbed."
+    },
+    "variance_ratio": {
+      "description": "Unit-effect variance divided by idiosyncratic variance, finite and\nnonnegative. Omit for residual moments or first differences.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "x": {
+      "description": "Flat row-major structural predictors, excluding the constant.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Finite outcomes in original row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "z": {
+      "description": "Flat row-major excluded instruments, empty for Hausman–Taylor.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "x",
+    "names",
+    "z",
+    "instruments",
+    "endogenous",
+    "invariant",
+    "panel",
+    "intercept",
+    "method"
+  ],
+  "title": "PanelIvSpec",
+  "type": "object"
+}

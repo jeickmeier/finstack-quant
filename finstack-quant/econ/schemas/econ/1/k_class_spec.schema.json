@@ -1,0 +1,303 @@
+{
+  "$defs": {
+    "Covariance": {
+      "description": "Sampling covariance of the coefficient vector.",
+      "oneOf": [
+        {
+          "const": "classical",
+          "description": "Independent errors with common variance after whitening.",
+          "type": "string"
+        },
+        {
+          "const": "hc0",
+          "description": "Independent score products with no finite-sample multiplier.",
+          "type": "string"
+        },
+        {
+          "const": "hc1",
+          "description": "HC0 times the ratio of observations to residual degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "hc2",
+          "description": "Divide each squared residual by one minus its full leverage.",
+          "type": "string"
+        },
+        {
+          "const": "hc3",
+          "description": "Use leave-one-out residuals in the independent score products.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Serially robust covariance without prewhitening or finite-sample correction.",
+          "properties": {
+            "hac": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Largest included calendar lag, from zero through the sample size minus one.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kernel": {
+                  "$ref": "#/$defs/HacKernel",
+                  "description": "Bartlett for Newey–West, or the cubic Parzen lag window."
+                }
+              },
+              "required": [
+                "bandwidth",
+                "kernel"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hac"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "cr0",
+          "description": "Sum score vectors within cluster before taking outer products.",
+          "type": "string"
+        },
+        {
+          "const": "cr1",
+          "description": "CR0 times G/(G−1) times (N−1)/(N−K), including absorbed rank in K.",
+          "type": "string"
+        },
+        {
+          "const": "cr0_two_way",
+          "description": "Marginal CR0 covariances summed, minus the joint-cell CR0 covariance.",
+          "type": "string"
+        },
+        {
+          "const": "cr1_two_way",
+          "description": "Two-way clustering with each marginal and joint CR1 correction applied separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
+    },
+    "KClassMethod": {
+      "description": "Weight applied to the structural regressors' full-instrument residuals.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Supply the weight directly.",
+          "properties": {
+            "fixed": {
+              "additionalProperties": false,
+              "properties": {
+                "kappa": {
+                  "description": "Finite weight, zero for OLS and one for two-stage least squares.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "kappa"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "fixed"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "liml",
+          "description": "Use the smallest generalized root for the joint outcome and endogenous columns.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Subtract a positive finite-sample correction from the LIML root.",
+          "properties": {
+            "fuller": {
+              "additionalProperties": false,
+              "properties": {
+                "alpha": {
+                  "description": "Positive numerator of the correction, divided by first-stage residual degrees of freedom.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "alpha"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "fuller"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/k_class_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate a structural equation with one or more endogenous regressors by k-class instrumental variables.",
+  "examples": [
+    {
+      "clusters": null,
+      "control_names": [],
+      "controls": [],
+      "covariance": "classical",
+      "instrument_names": [
+        "z"
+      ],
+      "instruments": [
+        -1.0,
+        -1.0,
+        -1.0,
+        -1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intercept": true,
+      "method": {
+        "fixed": {
+          "kappa": 1.0
+        }
+      },
+      "treatment_names": [
+        "d"
+      ],
+      "treatments": [
+        -3.0,
+        -3.0,
+        -1.0,
+        -1.0,
+        1.0,
+        1.0,
+        3.0,
+        3.0
+      ],
+      "y": [
+        -4.0,
+        -2.0,
+        0.0,
+        2.0,
+        4.0,
+        6.0,
+        8.0,
+        10.0
+      ]
+    }
+  ],
+  "properties": {
+    "clusters": {
+      "description": "One integer group per row, required for cluster covariance only.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "control_names": {
+      "description": "Distinct control labels in input column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "controls": {
+      "description": "Flat observation-major matrix of included exogenous regressors. Empty for no controls.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "$ref": "#/$defs/Covariance",
+      "description": "Classical or HC1 for independent observations, CR0 or CR1 with clusters."
+    },
+    "instrument_names": {
+      "description": "Distinct instrument labels in input column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "instruments": {
+      "description": "Flat observation-major matrix of excluded instruments only.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Include an additional constant in the first and structural stages.",
+      "type": "boolean"
+    },
+    "method": {
+      "$ref": "#/$defs/KClassMethod",
+      "description": "Fixed, limited-information maximum likelihood or Fuller rule."
+    },
+    "treatment_names": {
+      "description": "Distinct treatment labels in input column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "treatments": {
+      "description": "Flat observation-major matrix of endogenous regressors.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Finite structural outcomes in observation order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "controls",
+    "treatments",
+    "instruments",
+    "control_names",
+    "treatment_names",
+    "instrument_names",
+    "intercept",
+    "method",
+    "covariance"
+  ],
+  "title": "KClassSpec",
+  "type": "object"
+}

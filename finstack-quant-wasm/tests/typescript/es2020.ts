@@ -39,6 +39,11 @@ import {
   type NowcastSpec,
   type RiskBacktest,
   type WaldTest,
+  type CustomCovarianceFit,
+  type MomentFit,
+  type MomentSpec,
+  type WildClusterSpec,
+  type WildClusterTest,
   type LinearFit,
   type LinearSpec,
   type LogitFit,
@@ -302,6 +307,39 @@ const hacFit = econ.linear(typedValues, numberValues, {
   ...predictorSpec,
   covariance: { hac: { bandwidth: 1, kernel: 'bartlett' } },
 });
+const wildSpec = {
+  names: [],
+  intercept: true,
+  term: 'intercept',
+  clusters: [1, 2, 3],
+  nulls: [0],
+  level: 0.75,
+  restricted: true,
+  weights: 'exact',
+  draws: [],
+} satisfies WildClusterSpec;
+econ.wildCluster([], [1, 2, 3], wildSpec) satisfies WildClusterTest;
+const moments = {
+  parameters: ['location'],
+  moments: ['mean'],
+  initial: [2],
+  observed: [[1], [2], [6]],
+  weighting: 'identity',
+} satisfies MomentSpec;
+econ.nonlinearGmm(moments, (p) => [p, p, p]) satisfies MomentFit;
+econ.smm(
+  { model: moments, simulation_length: 3, burn_in: 0, innovations: [0, 0, 0] },
+  ({ parameters }) => [parameters, parameters, parameters]
+) satisfies MomentFit;
+const interceptOnly = { names: [], intercept: true, x: [[], []], y: [0, 2] };
+econ.customCovariance(interceptOnly, ({ names }) => ({
+  names,
+  matrix: [[0.5]],
+})) satisfies CustomCovarianceFit;
+// @ts-expect-error Covariance estimators must label both axes.
+econ.customCovariance(interceptOnly, () => ({ matrix: [[0.5]] }));
+// @ts-expect-error Moment callbacks must return their rows synchronously.
+econ.nonlinearGmm(moments, async (p) => [p, p, p]);
 econ.waldTest(hacFit, { restrictions: [[0, 1]], targets: [1] }) satisfies WaldTest;
 const garchFit: GarchFit = econ.garch(typedValues, { model: 'egarch', distribution: 'student_t' });
 econ.volatilityForecast(garchFit, { horizon: 1, seed: 42 }).variance satisfies number[];

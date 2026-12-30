@@ -1,0 +1,237 @@
+{
+  "$defs": {
+    "MomentSpec": {
+      "additionalProperties": false,
+      "description": "Observed contributions and estimation controls for smooth moment models.",
+      "properties": {
+        "bandwidth": {
+          "default": 0,
+          "description": "Number of positive Bartlett lags, zero by default for independent observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bounds": {
+          "description": "One open interval per parameter, omitted for an unconstrained fit.",
+          "items": {
+            "$ref": "#/$defs/ParameterBound"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "center": {
+          "default": false,
+          "description": "Center scores for covariance estimation. Defaults to false. SMM always centers.",
+          "type": "boolean"
+        },
+        "initial": {
+          "description": "Finite starting coefficients strictly inside any bounds.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "moments": {
+          "description": "Unique discrepancy labels in column order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "observed": {
+          "description": "Finite observed contributions, one row per consecutive period, oldest first.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "parameters": {
+          "description": "Unique parameter names in callback order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "weight": {
+          "description": "Square symmetric positive definite matrix, required only for supplied weighting.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "weighting": {
+          "$ref": "#/$defs/MomentWeighting",
+          "description": "Criterion weight policy. Optimal requires a consistent initial estimate."
+        }
+      },
+      "required": [
+        "parameters",
+        "moments",
+        "initial",
+        "observed",
+        "weighting"
+      ],
+      "type": "object"
+    },
+    "MomentWeighting": {
+      "description": "Weight applied to the mean discrepancy vector.",
+      "oneOf": [
+        {
+          "const": "identity",
+          "description": "Unit weight in original moment units.",
+          "type": "string"
+        },
+        {
+          "const": "supplied",
+          "description": "A fixed positive definite matrix supplied by the caller.",
+          "type": "string"
+        },
+        {
+          "const": "optimal",
+          "description": "Invert the moment covariance evaluated at the caller's consistent pilot.",
+          "type": "string"
+        },
+        {
+          "const": "two_step",
+          "description": "Estimate with identity, then invert moment covariance at that solution.",
+          "type": "string"
+        },
+        {
+          "const": "iterated",
+          "description": "Reestimate covariance and minimize until optimizer coordinates stabilize\nwithin 1e-8 times one plus their magnitude, allowing at most 64 stages.",
+          "type": "string"
+        },
+        {
+          "const": "cue",
+          "description": "Invert moment covariance at every objective evaluation.",
+          "type": "string"
+        }
+      ]
+    },
+    "ParameterBound": {
+      "additionalProperties": false,
+      "description": "Open interval for one parameter, in model units.",
+      "properties": {
+        "lower": {
+          "description": "Strict lower limit, omitted for no lower limit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Strict upper limit, omitted for no upper limit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/smm_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit simulated moments under common random numbers.",
+  "examples": [
+    {
+      "burn_in": 0,
+      "innovations": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "model": {
+        "bandwidth": 0,
+        "bounds": null,
+        "center": false,
+        "initial": [
+          2.0
+        ],
+        "moments": [
+          "mean"
+        ],
+        "observed": [
+          [
+            1.0
+          ],
+          [
+            2.0
+          ],
+          [
+            6.0
+          ]
+        ],
+        "parameters": [
+          "location"
+        ],
+        "weight": null,
+        "weighting": "identity"
+      },
+      "seed": null,
+      "simulation_length": 3
+    }
+  ],
+  "properties": {
+    "burn_in": {
+      "description": "Additional leading periods simulated and discarded before averaging.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "innovations": {
+      "description": "Fixed finite innovations, one per period including burn-in, instead of a seed.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "model": {
+      "$ref": "#/$defs/MomentSpec",
+      "description": "Observations, transforms and either identity or two-step weighting."
+    },
+    "seed": {
+      "description": "PCG64 stream-zero standard normal seed, mutually exclusive with innovations.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "simulation_length": {
+      "description": "Positive number of simulated periods retained after burn-in.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "model",
+    "simulation_length",
+    "burn_in"
+  ],
+  "title": "SmmSpec",
+  "type": "object"
+}

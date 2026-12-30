@@ -10,6 +10,14 @@ export type {
  */
 export type AdfRegression = "none" | "constant" | "trend";
 /**
+ * Construction of the treatment contrast.
+ */
+export type AdoptionMethod = "group_time" | "sun_abraham" | "dynamic_twfe" | "imputation" | "switching" | "lp_did";
+/**
+ * Exposure history allowed in a clean-control local projection.
+ */
+export type ExposureRule = "absorbing" | "reversible" | "one_off";
+/**
  * Conversion of monthly levels into the bridge predictor.
  */
 export type Aggregation = "sum" | "last" | "average";
@@ -17,30 +25,6 @@ export type Aggregation = "sum" | "last" | "average";
  * Evidence counted against the specified null for all members of a family.
  */
 export type Alternative = "two_sided" | "greater" | "less";
-/**
- * Biproportional scaling rule.
- */
-export type BalanceMethod = "ras" | "gras";
-/**
- * Iteration used to maximize expected discounted rewards.
- */
-export type BellmanMethod = "value_iteration" | "policy_iteration";
-/**
- * Rule frozen before the decision being forecast.
- */
-export type CombinationMethod = "equal" | "inverse_mse";
-/**
- * Mutually exclusive first exit from the risk set.
- */
-export type ExitCause = "default" | "maturity" | "prepayment" | "refinancing";
-/**
- * Risk set. Never pool issuer and loan records in one sample.
- */
-export type RiskPopulation = "borrower" | "facility";
-/**
- * Weight at lag h, with u equal to h divided by one plus the bandwidth.
- */
-export type HacKernel = "bartlett" | "parzen";
 /**
  * Sampling covariance of the coefficient vector.
  */
@@ -67,6 +51,94 @@ export type Covariance =
   | "cr0_two_way"
   | "cr1_two_way";
 /**
+ * Weight at lag h, with u equal to h divided by one plus the bandwidth.
+ */
+export type HacKernel = "bartlett" | "parzen";
+/**
+ * Reference distribution of a joint excluded-instrument test.
+ */
+export type TestLaw = "f" | "chi_squared";
+/**
+ * Biproportional scaling rule.
+ */
+export type BalanceMethod = "ras" | "gras";
+/**
+ * Iteration used to maximize expected discounted rewards.
+ */
+export type BellmanMethod = "value_iteration" | "policy_iteration";
+/**
+ * Error distribution and observation scheme for a location-scale regression.
+ */
+export type CensoredModel = "normal" | "logistic" | "extreme_value" | "truncated_normal";
+/**
+ * Location for evaluating derivatives of category probabilities.
+ */
+export type ChoiceEffects =
+  | "average"
+  | "means"
+  | {
+      profile: number[];
+    };
+/**
+ * Conditional response distribution and index convention.
+ */
+export type ChoiceModel = "binary_logit" | "binary_probit" | "ordered_logit" | "ordered_probit" | "multinomial_logit";
+/**
+ * Rule frozen before the decision being forecast.
+ */
+export type CombinationMethod = "equal" | "inverse_mse";
+/**
+ * Distribution used to evaluate a comparison.
+ */
+export type ComparisonLaw = "student_t" | "fisher_f" | "chi_squared" | "exact" | "normal";
+/**
+ * Null hypothesis, sampling design and test statistic.
+ */
+export type ComparisonMethod =
+  | "one_sample_t"
+  | "paired_t"
+  | "pooled_t"
+  | "welch_t"
+  | "anova"
+  | "welch_anova"
+  | "mann_whitney"
+  | "wilcoxon"
+  | "kruskal_wallis"
+  | "van_der_waerden"
+  | "median"
+  | "variance_ratio"
+  | "bartlett"
+  | "levene"
+  | "brown_forsythe"
+  | "siegel_tukey"
+  | "pearson"
+  | "spearman"
+  | "kendall";
+/**
+ * Treatment of values equal to the pooled median in Mood's median test.
+ */
+export type MedianTies = "below" | "above" | "discard";
+/**
+ * Mutually exclusive first exit from the risk set.
+ */
+export type ExitCause = "default" | "maturity" | "prepayment" | "refinancing";
+/**
+ * Risk set. Never pool issuer and loan records in one sample.
+ */
+export type RiskPopulation = "borrower" | "facility";
+/**
+ * Distance metric for spatial covariance.
+ */
+export type DistanceMetric = "euclidean" | "haversine";
+/**
+ * Count likelihood with a log link.
+ */
+export type CountModel = "poisson" | "nb2";
+/**
+ * Compact kernels for local cutoff regressions.
+ */
+export type CutoffKernel = "triangular" | "uniform" | "epanechnikov";
+/**
  * Unit-variance shock density used for fitting and prediction.
  */
 export type VolatilityDistribution = "normal" | "student_t";
@@ -90,6 +162,41 @@ export type OutputDecomposition = "additive" | "multiplicative";
  * Which links to attenuate when measuring hypothetical extraction losses.
  */
 export type ExtractionMode = "complete" | "backward" | "forward" | "partial";
+/**
+ * Bandwidth rule for kernel densities.
+ */
+export type DensityBandwidth =
+  | {
+      fixed: number;
+    }
+  | "silverman"
+  | "sheather_jones";
+/**
+ * Shape of a nonnegative kernel.
+ */
+export type DensityKernel = "gaussian" | "epanechnikov" | "triangular" | "uniform";
+/**
+ * Reference distribution for the reported statistic.
+ */
+export type DiagnosticLaw = "chi_squared" | "f" | "normal" | "descriptive";
+/**
+ * Null hypotheses and auxiliary regressions for consecutive innovations.
+ */
+export type DiagnosticTest =
+  | "reset"
+  | "bds"
+  | "likelihood_ratio"
+  | "score"
+  | "white"
+  | "breusch_pagan"
+  | "glejser"
+  | "harvey"
+  | "arch"
+  | "durbin_watson"
+  | "breusch_godfrey"
+  | "box_pierce"
+  | "ljung_box"
+  | "sign_bias";
 /**
  * Continuous location-scale families estimated by maximum likelihood.
  */
@@ -127,9 +234,18 @@ export type ForecastExclusion = "incomplete" | "failed" | "superseded" | "unmatu
  */
 export type GmmWeighting = "identity" | "two_stage" | "two_step";
 /**
- * Reference distribution of a joint excluded-instrument test.
+ * Continuous reference family with a specified parameter order.
  */
-export type TestLaw = "f" | "chi_squared";
+export type GoodnessDistribution =
+  "normal" | "exponential" | "logistic" | "gumbel" | "gamma" | "weibull" | "chi_squared";
+/**
+ * Discrepancy between empirical and null distribution functions.
+ */
+export type GoodnessTest = "anderson_darling" | "kolmogorov_smirnov" | "lilliefors" | "cramer_von_mises" | "watson";
+/**
+ * Estimation rule for the bivariate normal sample-selection model.
+ */
+export type HeckmanMethod = "two_step" | "joint";
 /**
  * Position relative to the mean backward and forward linkage among active sectors.
  */
@@ -139,6 +255,27 @@ export type Linkage = "key" | "backward" | "forward" | "independent" | "inactive
  */
 export type PValueAdjustment = "romano_wolf" | "holm" | "bonferroni" | "benjamini_hochberg" | "benjamini_yekutieli";
 /**
+ * Weight applied to the structural regressors' full-instrument residuals.
+ */
+export type KClassMethod =
+  | {
+      fixed: {
+        /**
+         * Finite weight, zero for OLS and one for two-stage least squares.
+         */
+        kappa: number;
+      };
+    }
+  | "liml"
+  | {
+      fuller: {
+        /**
+         * Positive numerator of the correction, divided by first-stage residual degrees of freedom.
+         */
+        alpha: number;
+      };
+    };
+/**
  * Relationship of the true tail probability to a published table endpoint.
  */
 export type KpssBound = "below" | "above";
@@ -147,10 +284,197 @@ export type KpssBound = "below" | "above";
  */
 export type KpssRegression = "constant" | "trend";
 /**
+ * Neighborhood and polynomial selection.
+ */
+export type LocalMethod =
+  | {
+      polynomial: {
+        /**
+         * Positive radii in x units (standard deviations for Gaussian).
+         * Supply several for leave-one-out mean squared error selection.
+         */
+        bandwidths: number[];
+        /**
+         * Degree from zero through three.
+         */
+        degree: number;
+        /**
+         * Compact shape on the unit radius, or a standard Gaussian.
+         */
+        kernel: DensityKernel;
+      };
+    }
+  | {
+      lowess: {
+        /**
+         * Number of additional reweighting rounds after the initial fit.
+         */
+        iterations: number;
+        /**
+         * Neighborhood fraction in (0, 1]. Uses floor(span times n) nearest rows, at least four.
+         */
+        span: number;
+      };
+    };
+/**
+ * Gaussian information score using n log(RSS/n) plus a penalty for k fitted
+ * coefficients including the intercept. Common likelihood terms are omitted.
+ */
+export type SearchCriterion =
+  | "aic"
+  | "bic"
+  | "hqic"
+  | {
+      ebic: {
+        /**
+         * Weight between zero (ordinary BIC) and one, inclusive.
+         */
+        gamma: number;
+      };
+    };
+/**
+ * Search on a common sample. Break tied moves in original column order.
+ */
+export type SearchMethod =
+  | "fixed"
+  | "forward"
+  | "backward"
+  | "bidirectional"
+  | "best_subset"
+  | {
+      general_to_specific: {
+        /**
+         * Stop when all removable terms have two-sided p-values at or below this probability.
+         */
+        cutoff: number;
+      };
+    };
+/**
+ * Weight applied to the mean discrepancy vector.
+ */
+export type MomentWeighting = "identity" | "supplied" | "optimal" | "two_step" | "iterated" | "cue";
+/**
  * Outcome of one historical attempt to measure joint forecast errors.
  */
 export type NowcastStatus =
   "accepted" | "cutoff" | "outcome" | "mask" | "lag" | "insufficient_history" | "convergence" | "numerical";
+/**
+ * Optional single feasible Prais–Winsten transformation of a pooled equation.
+ */
+export type PanelAr = "none" | "common" | "individual";
+/**
+ * Restrictions imposed across entities.
+ */
+export type PanelArdlMethod = "mg" | "pmg" | "dfe";
+/**
+ * Deterministic terms in the first-difference equation, outside the long-run relation.
+ */
+export type PanelArdlTrend = "none" | "constant" | "linear";
+/**
+ * Treatment of persistent heterogeneity in binary panels.
+ */
+export type PanelChoiceModel = "pooled" | "random" | "correlated" | "conditional";
+/**
+ * Distribution function for binary response probabilities.
+ */
+export type PanelLink = "logit" | "probit";
+/**
+ * Contemporaneous or serial covariance for a panel estimator.
+ */
+export type PanelCovariance =
+  | {
+      driscoll_kraay: {
+        /**
+         * Largest exact calendar lag, strictly below the number of retained dates.
+         */
+        bandwidth: number;
+        /**
+         * Lag window evaluated at lag divided by one plus bandwidth.
+         */
+        kernel: HacKernel;
+      };
+    }
+  | "pairwise"
+  | "casewise";
+/**
+ * Null hypothesis and reference distribution for a static panel.
+ */
+export type PanelDiagnostic = "fixed_f" | "random_lm" | "hausman" | "wooldridge_ar" | "modified_wald";
+/**
+ * Identification and transformation used by panel two-stage least squares.
+ */
+export type PanelIvMethod = "first_difference" | "error_components" | "hausman_taylor";
+/**
+ * Inference for each requested probability.
+ */
+export type QuantileInference =
+  | {
+      kind: "hall_sheather";
+    }
+  | {
+      /**
+       * Positive kernel standard deviation in response units.
+       */
+      bandwidth: number;
+      kind: "powell";
+    }
+  | {
+      kind: "pairs";
+      /**
+       * Seed, replication count, coverage and optional cluster assignments.
+       */
+      settings: BootstrapSpec;
+    };
+/**
+ * Check-loss minimization method.
+ */
+export type QuantileSolver =
+  | {
+      kind: "interior_point";
+    }
+  | {
+      kind: "irls";
+      /**
+       * Maximum updates per quantile, including smoothed steps.
+       */
+      max_iterations: number;
+      /**
+       * Positive relative update and objective tolerance below one.
+       */
+      tolerance: number;
+    };
+/**
+ * Resistant regression criterion and initialization.
+ */
+export type ResistantMethod =
+  | {
+      kind: "huber";
+    }
+  | {
+      kind: "bisquare";
+    }
+  | {
+      kind: "fast_s";
+      /**
+       * PCG64 subsampling seed on stream zero.
+       */
+      seed: number;
+      /**
+       * Positive number of elemental subsets to try.
+       */
+      starts: number;
+    }
+  | {
+      kind: "mm";
+      /**
+       * PCG64 subsampling seed on stream zero.
+       */
+      seed: number;
+      /**
+       * Positive number of elemental subsets to try.
+       */
+      starts: number;
+    };
 /**
  * Joint interpretation of the ADF unit-root and KPSS stationarity nulls.
  */
@@ -178,7 +502,47 @@ export type SampleReason =
   | "missing_period"
   | "missing_value"
   | "missing_current";
+/**
+ * Penalty added to the residual sum of squares on original response units.
+ */
+export type SplinePenalty =
+  | "none"
+  | {
+      ridge: number;
+    }
+  | {
+      roughness: number;
+    };
+/**
+ * Transformation applied before ordinary least squares.
+ */
+export type StaticPanelMethod = "between" | "first_difference" | "random" | "mundlak" | "absorb";
+/**
+ * Estimation procedure for an aligned equation system.
+ */
+export type SystemMethod = "sur" | "iterated_sur" | "three_stage";
+/**
+ * Cluster multiplier schedule for the wild bootstrap.
+ */
+export type WildWeights = "exact" | "rademacher" | "webb";
 
+/**
+ * Adaptive L1 weights from a separately estimated within-training-sample ridge model.
+ */
+export interface AdaptivePenalty {
+  /**
+   * Positive lower bound on absolute pilot slopes in response units per predictor deviation.
+   */
+  floor: number;
+  /**
+   * Positive exponent on inverse absolute pilot slopes.
+   */
+  gamma: number;
+  /**
+   * Positive ridge strength under the same half-mean-squared-error convention.
+   */
+  lambda: number;
+}
 /**
  * Lagged differences and deterministic terms for a Dickey–Fuller test.
  */
@@ -228,6 +592,506 @@ export interface AdfTest {
    * Lagged-level coefficient divided by its classical OLS standard error.
    */
   statistic: number;
+}
+/**
+ * Input support and estimate for one origin and horizon.
+ */
+export interface AdoptionCell {
+  /**
+   * Last clean calendar date required of controls, if in bounds.
+   */
+  clean_end?: number | null;
+  /**
+   * Earliest clean calendar date required for a projection, if in bounds.
+   */
+  clean_start?: number | null;
+  /**
+   * Original origin-row indices of clean controls.
+   */
+  control_rows: number[];
+  /**
+   * Direction-adjusted cohort estimate when fitted separately.
+   */
+  effect?: number | null;
+  /**
+   * True for exits in a switching comparison.
+   */
+  exit: boolean;
+  /**
+   * Signed target offset.
+   */
+  horizon: number;
+  /**
+   * Calendar period of the transition.
+   */
+  origin: number;
+  /**
+   * Fixed or fitted entry probabilities in switch-row then control-row order.
+   */
+  propensity?: number[] | null;
+  /**
+   * Original row indices of eligible switchers at the origin.
+   */
+  switch_rows: number[];
+  /**
+   * Reason an origin could not contribute, including missing clean controls.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Event-time contrast with cluster uncertainty and support.
+ */
+export interface AdoptionEvent {
+  /**
+   * Number of distinct contributing unit clusters.
+   */
+  clusters: number;
+  /**
+   * Estimated effect in original outcome units, absent without support.
+   */
+  effect?: number | null;
+  /**
+   * Signed calendar offset from the transition.
+   */
+  horizon: number;
+  /**
+   * Normal pointwise interval in outcome units.
+   */
+  pointwise?: ProjectionBand | null;
+  /**
+   * Conservative interval allowing the requested relative trend deviations.
+   */
+  relative?: ProjectionBand | null;
+  /**
+   * Common multiplier maximum-statistic band in outcome units.
+   */
+  simultaneous?: ProjectionBand | null;
+  /**
+   * Conservative interval allowing the requested changes of slope.
+   */
+  smooth?: ProjectionBand | null;
+  /**
+   * Unit-clustered standard error, absent with inadequate independent support.
+   */
+  std_error?: number | null;
+  /**
+   * Retained transitions at this horizon.
+   */
+  switches: number;
+  /**
+   * Reason the estimate or its uncertainty was withheld.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Two-sided interval in outcome units per unit of shock.
+ */
+export interface ProjectionBand {
+  /**
+   * Lower bound.
+   */
+  lower: number;
+  /**
+   * Upper bound.
+   */
+  upper: number;
+}
+/**
+ * Effects, retained input rows for local contrasts, cluster counts and covariance, equal-horizon pooled post effect, pretrend test, optional bands and conservative sensitivity intervals in outcome units. Missing support or insufficient clusters can withhold inference.
+ */
+export interface AdoptionFit {
+  /**
+   * Cohort or transition support by horizon. Empty for global TWFE and imputation.
+   */
+  cells: AdoptionCell[];
+  /**
+   * Entity-clustered influence covariance for estimable events, in squared units.
+   */
+  covariance: number[][];
+  /**
+   * Common multiplier critical value, absent without supported simultaneous inference.
+   */
+  critical_value?: number | null;
+  /**
+   * Requested event times in order, retaining unsupported horizons.
+   */
+  events: AdoptionEvent[];
+  /**
+   * Estimator used for this path.
+   */
+  method: AdoptionMethod;
+  /**
+   * Equal-horizon average over estimable post-entry events.
+   */
+  pooled?: number | null;
+  /**
+   * Standard error of the equal-horizon average, accounting for dependence.
+   */
+  pooled_std_error?: number | null;
+  /**
+   * Wald chi-square statistic for zero supported pre-treatment effects.
+   */
+  pretrend?: number | null;
+  /**
+   * Number of estimable leads in the joint pretrend test.
+   */
+  pretrend_df: number;
+  /**
+   * Chi-square upper tail, absent for a singular or empty pretrend test.
+   */
+  pretrend_p_value?: number | null;
+  /**
+   * Signed event times indexing both axes of the joint covariance.
+   */
+  supported: number[];
+  /**
+   * Inference and support limitations affecting the path.
+   */
+  warnings: string[];
+}
+/**
+ * Estimate an event-time path for staggered adoption or reversible exposure.
+ */
+export interface AdoptionSpec {
+  /**
+   * Optional rectangular predetermined covariates by input row. Group-time fits the
+   * change on controls at the earlier endpoint, LP adjusts for pre-entry predictors,
+   * and TWFE and imputation use current rows.
+   */
+  covariates?: number[][] | null;
+  /**
+   * Number of common draws. Defaults to 999 when a seed is supplied.
+   */
+  draws?: number | null;
+  /**
+   * Increasing signed offsets from entry. Omit −1, the reference.
+   */
+  horizons: number[];
+  /**
+   * Estimator and comparison population.
+   */
+  method: AdoptionMethod;
+  /**
+   * Group-time only. Compare with units untreated through both endpoints.
+   */
+  not_yet?: boolean;
+  /**
+   * Finite outcomes, one per key, all in the same units.
+   */
+  outcomes: number[];
+  /**
+   * Unit and period keys plus confidence level. Supply a common consecutive grid.
+   */
+  panel: DidSpec;
+  /**
+   * Required only for LP-DiD.
+   */
+  projection?: CleanProjection | null;
+  /**
+   * Request a Rademacher multiplier band using this unsigned PCG seed.
+   */
+  seed?: number | null;
+  /**
+   * Optional conservative post-treatment sensitivity intervals on a complete event grid.
+   */
+  sensitivity?: TrendBounds | null;
+  /**
+   * Binary exposure in input row order.
+   */
+  treated: boolean[];
+  /**
+   * Group-time only. Compare pre-treatment dates to their immediate predecessors.
+   */
+  varying_base?: boolean;
+}
+/**
+ * Observation keys and interval coverage for an unadjusted adoption study.
+ */
+export interface DidSpec {
+  /**
+   * Entity codes in outcome row order. Each entity must have the same dates.
+   */
+  entities: number[];
+  /**
+   * Two-sided pointwise confidence level, strictly between zero and one.
+   */
+  level: number;
+  /**
+   * Integer calendar periods. A difference of one denotes one time step.
+   */
+  periods: number[];
+}
+/**
+ * Clean-control projection choices, in calendar periods.
+ */
+export interface CleanProjection {
+  /**
+   * Freeze the origins and control rows at common support across all requested horizons.
+   */
+  balanced: boolean;
+  /**
+   * Number of pre-origin outcomes to average for the reference, at least one.
+   */
+  baseline: number;
+  /**
+   * Number of first differences ending before the origin to include as controls.
+   */
+  difference_lags: number;
+  /**
+   * Optional rectangular predictors for a separate binary logit in each clean risk
+   * set. Uses the prior row per unit and adds first-stage score uncertainty.
+   * Mutually exclusive with supplied probabilities.
+   */
+  entry_covariates?: number[][] | null;
+  /**
+   * Restrict treated observations to the first observed onset per unit.
+   */
+  first_only: boolean;
+  /**
+   * Number of levels immediately before the origin to include as controls.
+   */
+  outcome_lags: number;
+  /**
+   * Fixed externally supplied probabilities of entry, one per panel row in (0,1).
+   * The odds weight clean controls. Uncertainty conditions on these probabilities.
+   */
+  propensity?: number[] | null;
+  /**
+   * Restriction on the entire treatment history.
+   */
+  rule: ExposureRule;
+  /**
+   * Minimum consecutive untreated periods before the origin, at least one.
+   */
+  stabilization: number;
+}
+/**
+ * Sensitivity to departures from parallel trends in calendar time.
+ */
+export interface TrendBounds {
+  /**
+   * Nonnegative multiple of the largest absolute pre-treatment change.
+   */
+  relative: number;
+  /**
+   * Maximum absolute change in trend per period, in outcome units.
+   */
+  smoothness: number;
+}
+/**
+ * Closed interval for classical inversion or a consecutive run on a supplied grid.
+ */
+export interface AndersonRubinComponent {
+  /**
+   * First accepted value, absent for a proven negative infinite tail.
+   */
+  lower?: number | null;
+  /**
+   * Lower value equals the first candidate on a finite grid.
+   */
+  lower_truncated: boolean;
+  /**
+   * Last accepted value, absent for a proven positive infinite tail.
+   */
+  upper?: number | null;
+  /**
+   * Upper value equals the final candidate on a finite grid.
+   */
+  upper_truncated: boolean;
+}
+/**
+ * Accepted components in outcome units per treatment unit, retained row numbers and candidate tests. Missing endpoints denote proven infinite tails. Truncated components stop at a grid boundary. Grid runs describe only the tested points.
+ */
+export interface AndersonRubinSetFit {
+  /**
+   * Nonrejection mask in candidate order. Empty for analytic inversion.
+   */
+  accepted: boolean[];
+  /**
+   * Accepted components in ascending order. Empty means every candidate was rejected.
+   */
+  components: AndersonRubinComponent[];
+  /**
+   * Sampling covariance used for every candidate.
+   */
+  covariance: Covariance;
+  /**
+   * Nominal coverage probability.
+   */
+  level: number;
+  /**
+   * Fixed-effect absorption and singleton diagnostics for panels.
+   */
+  panel?: PanelSummary | null;
+  /**
+   * Retained zero-based original row indices.
+   */
+  rows: number[];
+  /**
+   * Individual nulls and test results on the grid. Empty for analytic inversion.
+   */
+  tests: InstrumentTest[];
+}
+/**
+ * Sample and convergence information for the common within transformation.
+ */
+export interface PanelSummary {
+  /**
+   * Rank of the retained dummy design, including the constant.
+   */
+  absorbed_rank: number;
+  /**
+   * Connected components of the retained two-way design, or one per entity
+   * when absorbing entities alone.
+   */
+  components: number;
+  /**
+   * Number of retained entities.
+   */
+  entities: number;
+  /**
+   * Largest number of full demeaning sweeps required by any input column.
+   */
+  iterations: number;
+  /**
+   * Largest absolute remaining group mean divided by the maximum absolute
+   * transformed entry in its column. A zero column contributes zero.
+   */
+  max_relative_mean: number;
+  /**
+   * Number of distinct retained dates, including when only entities are absorbed.
+   */
+  periods: number;
+  /**
+   * Retained zero-based input indices in original order.
+   */
+  rows: number[];
+  /**
+   * Zero-based input indices removed by recursive singleton pruning, in input order.
+   */
+  singleton_rows: number[];
+  /**
+   * Whether date indicators were absorbed.
+   */
+  time_effects: boolean;
+}
+/**
+ * Joint test on the excluded instruments in a reduced-form regression.
+ */
+export interface InstrumentTest {
+  /**
+   * Reduced-form residual degrees of freedom for a classical F test only.
+   */
+  denominator_df?: number | null;
+  /**
+   * Number of excluded instruments, also the F numerator or chi-square degrees of freedom.
+   */
+  df: number;
+  /**
+   * Reference law for the reported statistic.
+   */
+  law: TestLaw;
+  /**
+   * Retained observations after any singleton pruning.
+   */
+  n_obs: number;
+  /**
+   * Hypothesized outcome change per treatment unit. Absent for first-stage relevance.
+   */
+  null?: number | null;
+  /**
+   * Upper-tail probability under the stated law, absent when the test is unavailable.
+   */
+  p_value?: number | null;
+  /**
+   * F or Wald statistic, absent when its covariance cannot support the restrictions.
+   */
+  statistic?: number | null;
+  /**
+   * Reason a valid design has no estimable test statistic or p-value.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Invert a scalar Anderson–Rubin test on a finite grid or analytically under classical covariance.
+ */
+export interface AndersonRubinSetSpec {
+  /**
+   * Flat observation-major exogenous predictors in control-label order.
+   */
+  controls: number[];
+  /**
+   * Strictly increasing finite candidate effects in outcome units per treatment unit.
+   * Omit for analytic inversion of the classical F test.
+   */
+  grid?: number[] | null;
+  /**
+   * Flat observation-major excluded instruments in instrument-label order.
+   */
+  instruments: number[];
+  /**
+   * Reduced-form design, covariance, coverage probability and optional fixed effects.
+   */
+  model: IvSpec;
+  /**
+   * One endogenous regressor in outcome row order.
+   */
+  treatment: number[];
+  /**
+   * Original outcomes, one per observation.
+   */
+  y: number[];
+}
+/**
+ * Common design for a single endogenous treatment and one or more instruments.
+ */
+export interface IvSpec {
+  /**
+   * Exogenous columns included in both stages, in input order. May be empty.
+   */
+  controls: string[];
+  /**
+   * Classical or HC1 for cross sections, entity-clustered CR0 or CR1 for panels.
+   */
+  covariance: Covariance;
+  /**
+   * Excluded instrument names in input order, disjoint from controls and treatment.
+   */
+  instruments: string[];
+  /**
+   * Include a constant in both stages. Fixed effects require `false`.
+   */
+  intercept: boolean;
+  /**
+   * Two-sided coefficient interval coverage as a fraction strictly between zero and one.
+   */
+  level: number;
+  /**
+   * Unit and period identifiers for fixed effects. Omit for cross sections.
+   */
+  panel?: PanelIndex | null;
+  /**
+   * Name of the single endogenous regressor, reported last in the structural fit.
+   */
+  treatment: string;
+}
+/**
+ * Aligned unit and date codes for an unweighted panel.
+ */
+export interface PanelIndex {
+  /**
+   * Entity codes, one per input row. Codes may be nonconsecutive.
+   */
+  entities: number[];
+  /**
+   * Ordered integer periods in the original row order. Gaps are allowed,
+   * and each entity-period pair must be unique.
+   */
+  periods: number[];
+  /**
+   * Absorb date effects as well as entity effects when true.
+   */
+  time_effects: boolean;
 }
 /**
  * Market-adjusted results for one announcement, including unsupported events.
@@ -356,11 +1220,11 @@ export interface ArdlFit {
   terms: string[];
 }
 /**
- * One autoregressive distributed lag candidate. Every equation has a constant.
+ * Autoregressive and distributed lag counts in calendar periods.
  */
 export interface ArdlOrder {
   /**
-   * Number of previous quarterly outcomes, zero for no autoregression.
+   * Previous outcomes. Forecast ARDL permits zero while panel ARDL requires at least one.
    */
   p: number;
   /**
@@ -796,6 +1660,279 @@ export interface ArimaSpec {
   select_p: boolean;
 }
 /**
+ * One independent decision problem and its observed conditional frequencies.
+ */
+export interface AttentionEnvironment {
+  /**
+   * Distinct labels in local menu order.
+   */
+  choices: string[];
+  /**
+   * Observed nonnegative frequencies by state and choice, conditional on realized states.
+   */
+  counts: number[][];
+  /**
+   * Strictly positive, normalized subjective probabilities in state order.
+   */
+  prior: number[];
+  /**
+   * State-by-choice-by-coefficient characteristics for linear utility.
+   */
+  x: number[][][];
+}
+/**
+ * Baseline policy with state probabilities, marginal shares, active choices, fixed-point diagnostics, price, information in nats and expected utility. Optional changed policy and largest absolute log-odds shift for jointly active alternatives quantify departures from IIA.
+ */
+export interface AttentionFit {
+  /**
+   * Reoptimized policy after deletion, when requested.
+   */
+  changed?: AttentionPolicy | null;
+  /**
+   * Largest absolute change in conditional log odds over states and shared active pairs.
+   * Absent without at least two common active choices.
+   */
+  max_log_odds_change?: number | null;
+  /**
+   * Solution on the original menu.
+   */
+  policy: AttentionPolicy;
+}
+/**
+ * Information allocation, induced policy and optimality checks for one menu.
+ */
+export interface AttentionPolicy {
+  /**
+   * Choices with marginal share at least 1e−15 at the certified solution, in input order.
+   */
+  active: string[];
+  /**
+   * Column labels, including choices with zero marginal probability.
+   */
+  choices: string[];
+  /**
+   * Average utility before information cost in input units.
+   */
+  expected_value: number;
+  /**
+   * Shannon mutual information between state and action, in nats.
+   */
+  information: number;
+  /**
+   * Fixed-point sweeps at the final price.
+   */
+  iterations: number;
+  /**
+   * Largest violation of the active equalities or inactive inequalities on marginal utility ratios.
+   */
+  optimality_gap: number;
+  /**
+   * Positive information price in utility per nat, inferred for a capacity constraint.
+   */
+  price: number;
+  /**
+   * Conditional choice probabilities with states in rows and choices in columns.
+   */
+  probabilities: number[][];
+  /**
+   * Maximum absolute difference between supplied and induced marginal shares.
+   */
+  residual: number;
+  /**
+   * Marginal choice probabilities integrated over the state prior.
+   */
+  unconditional: number[];
+}
+/**
+ * Maximum-likelihood coefficients, local observed-information standard errors, log likelihood, iterations and one policy per environment in input order. Price fixes the utility scale.
+ */
+export interface AttentionLogitFit {
+  /**
+   * Estimated utility per characteristic unit, in label order.
+   */
+  coefficients: number[];
+  /**
+   * Number of outer optimization steps.
+   */
+  iterations: number;
+  /**
+   * Sum of count-weighted log conditional probabilities, excluding multinomial constants.
+   */
+  log_likelihood: number;
+  /**
+   * Shared utility characteristic labels.
+   */
+  names: string[];
+  /**
+   * Policies in environment order at the fitted slopes.
+   */
+  policies: AttentionPolicy[];
+  /**
+   * Local observed-information standard errors in coefficient order.
+   */
+  std_errors: number[];
+}
+/**
+ * Estimate common linear utility slopes for rational inattention across environments.
+ */
+export interface AttentionLogitSpec {
+  /**
+   * Decision problems, each with its own prior, menu and endogenous marginal shares.
+   */
+  environments: AttentionEnvironment[];
+  /**
+   * Starting slopes in label order, with every observed choice active.
+   */
+  initial: number[];
+  /**
+   * Nonempty distinct characteristic labels, shared across environments.
+   */
+  names: string[];
+  /**
+   * Fixed positive information cost per nat, in utility units.
+   */
+  price: number;
+}
+/**
+ * Solve finite rational inattention with Shannon costs and optional menu deletion.
+ */
+export interface AttentionSpec {
+  /**
+   * Interior information budget in nats, exclusive of price.
+   */
+  capacity?: number | null;
+  /**
+   * Ordered nonempty distinct choice labels.
+   */
+  choices: string[];
+  /**
+   * Optionally remove this label and solve again at the same price or capacity.
+   */
+  omit?: string | null;
+  /**
+   * Utility paid per nat of mutual information, positive and exclusive of capacity.
+   */
+  price?: number | null;
+  /**
+   * Strictly positive state probabilities summing to one.
+   */
+  prior: number[];
+  /**
+   * Utility by state (rows) and choice (columns), before information costs.
+   */
+  values: number[][];
+}
+/**
+ * Mean in input units, values from lag zero through max_lag using the full sample divisor, and an observation-by-lag influence matrix. Values and influences are in squared input units for raw estimates or unitless for standardized estimates.
+ */
+export interface AutocovarianceFit {
+  /**
+   * Centered influence terms by observation and lag, before division by n.
+   */
+  influence: number[][];
+  /**
+   * Full sample mean in the original units.
+   */
+  mean: number;
+  /**
+   * Raw or variance-standardized values at lags zero through the maximum.
+   */
+  values: number[];
+}
+/**
+ * Estimate consecutive autocovariances and their observation-level influence contributions.
+ */
+export interface AutocovarianceSpec {
+  /**
+   * Largest lag included, from zero to sample size minus one.
+   */
+  max_lag: number;
+  /**
+   * Divide by the lag-zero covariance to estimate autocorrelations.
+   */
+  standardized: boolean;
+  /**
+   * Finite observations in chronological order.
+   */
+  values: number[];
+}
+/**
+ * Static effect in outcome units, pair contrasts and shares and signed observation weights for treated rows, including total negative weight.
+ */
+export interface BaconFit {
+  /**
+   * Static two-way fixed-effects coefficient in outcome units.
+   */
+  effect: number;
+  /**
+   * Sum of all strictly negative weights, zero if none.
+   */
+  negative_weight: number;
+  /**
+   * Comparisons ordered by earlier then later adoption date.
+   */
+  pairs: BaconPair[];
+  /**
+   * Signed weights in entity and calendar order.
+   */
+  weights: BaconWeight[];
+}
+/**
+ * One two-by-two comparison in the static coefficient.
+ */
+export interface BaconPair {
+  /**
+   * True for a late entrant compared with already exposed units.
+   */
+  already_treated: boolean;
+  /**
+   * Entry period of comparison units, absent for never-treated.
+   */
+  control?: number | null;
+  /**
+   * Difference in differences in outcome units.
+   */
+  effect: number;
+  /**
+   * Normalized nonnegative comparison share.
+   */
+  share: number;
+  /**
+   * Calendar period in which the focal units first enter.
+   */
+  treated: number;
+}
+/**
+ * Contribution weight on the treatment effect of one exposed row.
+ */
+export interface BaconWeight {
+  /**
+   * Zero-based original input row.
+   */
+  row: number;
+  /**
+   * Signed residualized exposure divided by the total over exposed rows.
+   */
+  weight: number;
+}
+/**
+ * Decompose the static two-way fixed effect into weighted two-by-two differences.
+ */
+export interface BaconSpec {
+  /**
+   * Finite outcomes in common units in input row order.
+   */
+  outcomes: number[];
+  /**
+   * Consecutive balanced panel keys. The level is validated but no intervals are fitted.
+   */
+  panel: DidSpec;
+  /**
+   * Exposure status by row, absorbing after onset.
+   */
+  treated: boolean[];
+}
+/**
  * Fixed margins of a square industry table in a common monetary unit.
  */
 export interface BalanceAccounts {
@@ -989,6 +2126,52 @@ export interface BellmanSpec {
    * discounting. Infeasible rows must contain only zeros.
    */
   transitions: number[];
+}
+/**
+ * Mean x and y per occupied bin in increasing adjusted x order, observations per bin and zero-based bin membership in original row order.
+ */
+export interface BinscatterFit {
+  /**
+   * Number of observations per bin.
+   */
+  counts: number[];
+  /**
+   * Zero-based occupied-bin index for each input row.
+   */
+  membership: number[];
+  /**
+   * Bin means in original horizontal units.
+   */
+  x: number[];
+  /**
+   * Bin means in original vertical units.
+   */
+  y: number[];
+}
+/**
+ * Bin two series after optional controls and one-way fixed-effect adjustment.
+ */
+export interface BinscatterSpec {
+  /**
+   * Requested number of equal-count bins, from one through sample size.
+   */
+  bins: number;
+  /**
+   * Optional linear controls, one row per observation without a constant.
+   */
+  controls?: number[][] | null;
+  /**
+   * Optional one-way fixed-effect codes, one per observation.
+   */
+  groups?: number[] | null;
+  /**
+   * Finite horizontal coordinates.
+   */
+  x: number[];
+  /**
+   * Finite vertical coordinates aligned with x.
+   */
+  y: number[];
 }
 /**
  * Bootstrap inference for every coefficient, flattened in quantile then coefficient order.
@@ -1534,6 +2717,281 @@ export interface CalibrationVintage {
   schedule_id: string;
 }
 /**
+ * Rank, support and precision of the joint dummy projection.
+ */
+export interface CategoricalAbsorption {
+  /**
+   * False for the direct thin-SVD projection, which needs no iterative acceleration.
+   */
+  accelerated: boolean;
+  /**
+   * Number of retained indicators before rank reduction, including redundant levels.
+   */
+  dummy_columns: number;
+  /**
+   * Maximum absolute residual group mean relative to its projected column magnitude.
+   */
+  max_relative_mean: number;
+  /**
+   * Numerical rank of the retained dummy matrix, including the common constant.
+   */
+  rank: number;
+  /**
+   * Original zero-based indices removed by recursively peeling singleton levels.
+   */
+  singleton_rows: number[];
+}
+/**
+ * Sample averages of continuous derivatives for one slope, holding other regressors fixed.
+ */
+export interface CensoredEffect {
+  /**
+   * Change in conditional interior mean per unit.
+   */
+  conditional: number;
+  /**
+   * Change in clipped mean from movements across either limit.
+   */
+  extensive: number;
+  /**
+   * Interior-probability-weighted change in conditional mean for a clipped outcome.
+   */
+  intensive: number;
+  /**
+   * Regressor name.
+   */
+  name: string;
+  /**
+   * Change in observed mean, conditional for truncation and intensive plus extensive for censoring.
+   */
+  observed: number;
+  /**
+   * Change in probability of an interior observation per regressor unit.
+   */
+  probability: number;
+}
+/**
+ * Latent coefficients, error scale, observed-information coefficient covariance, log likelihood, fitted means and average McDonald–Moffitt derivatives in slope order. Truncated means condition on inclusion.
+ */
+export interface CensoredFit {
+  /**
+   * Latent location coefficients in input units.
+   */
+  coefficients: number[];
+  /**
+   * Observed-information covariance in coefficient order.
+   */
+  covariance: number[][];
+  /**
+   * McDonald–Moffitt effects averaged over input rows in slope order.
+   */
+  effects: CensoredEffect[];
+  /**
+   * Expected observed outcomes in input row order.
+   */
+  fitted: number[];
+  /**
+   * Accepted quasi-Newton steps.
+   */
+  iterations: number;
+  /**
+   * Number of outcomes at the lower limit.
+   */
+  left_censored: number;
+  /**
+   * Total maximized log likelihood in input units.
+   */
+  log_likelihood: number;
+  /**
+   * Fitted observation rule.
+   */
+  model: CensoredModel;
+  /**
+   * Intercept followed by slope names.
+   */
+  names: string[];
+  /**
+   * Number of outcomes at the upper limit.
+   */
+  right_censored: number;
+  /**
+   * Error scale in outcome units, equal to standard deviation for Gaussian errors.
+   */
+  scale: number;
+}
+/**
+ * Fit a censored location-scale model or a truncated normal regression.
+ */
+export interface CensoredSpec {
+  /**
+   * Lower limit in outcome units, absent for an unbounded left tail.
+   */
+  lower?: number | null;
+  /**
+   * Distribution and observation rule.
+   */
+  model: CensoredModel;
+  /**
+   * Unique slope labels in column order.
+   */
+  names: string[];
+  /**
+   * Upper limit in outcome units, absent for an unbounded right tail.
+   */
+  upper?: number | null;
+  /**
+   * Rows of finite regressors, excluding the automatic intercept.
+   */
+  x: number[][];
+  /**
+   * Observed outcomes in original units, including any censored endpoints.
+   */
+  y: number[];
+}
+/**
+ * Joint chi-square test of the requested specification restriction.
+ */
+export interface ChoiceDiagnostic {
+  /**
+   * Number of slope contrasts or shared coefficients.
+   */
+  df: number;
+  /**
+   * Upper chi-square probability if the statistic is supported.
+   */
+  p_value?: number | null;
+  /**
+   * Wald statistic when the covariance of the differences is positive definite.
+   */
+  statistic?: number | null;
+  /**
+   * Either brant or hausman_mcfadden.
+   */
+  test: string;
+  /**
+   * Reason for suppressed inference, absent on success.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Original-unit coefficients and inverse Fisher covariance for independent choices, row probabilities and index scores, classification and confusion counts, slope odds ratios for binary or ordered logit, and category-by-predictor probability derivatives per predictor unit with conditional delta standard errors. Requested diagnostics report unavailable inference for indefinite or singular covariance differences.
+ */
+export interface ChoiceFit {
+  /**
+   * Probability and classification axis in original code order.
+   */
+  categories: string[];
+  /**
+   * Predicted code by row. Multiclass ties take the first maximum.
+   */
+  classification: number[];
+  /**
+   * Binary intercept and slopes, ordered slopes then cuts, or nonbase intercept and slopes by alternative.
+   */
+  coefficients: number[];
+  /**
+   * Counts indexed by observed code then predicted code.
+   */
+  confusion: number[][];
+  /**
+   * Inverse summed expected Fisher information in original parameter units.
+   */
+  covariance: number[][];
+  /**
+   * Requested proportionality or substitution diagnostic.
+   */
+  diagnostic?: ChoiceDiagnostic | null;
+  /**
+   * Delta-method standard errors conditional on the evaluation rows.
+   */
+  effect_std_errors: number[][];
+  /**
+   * Evaluation convention for continuous partial derivatives.
+   */
+  effects: ChoiceEffects;
+  /**
+   * Score with respect to each linear index, one row per observation.
+   */
+  generalized_residuals: number[][];
+  /**
+   * Number of scoring updates at convergence.
+   */
+  iterations: number;
+  /**
+   * Summed conditional log likelihood.
+   */
+  log_likelihood: number;
+  /**
+   * Probability change per predictor unit, category by predictor.
+   */
+  marginal_effects: number[][];
+  /**
+   * Fitted link and parameter convention.
+   */
+  model: ChoiceModel;
+  /**
+   * Predictor order for the effect columns.
+   */
+  names: string[];
+  /**
+   * One-unit slope odds ratios for binary and ordered logit, absent otherwise.
+   */
+  odds_ratios?: number[] | null;
+  /**
+   * Training row by category probabilities.
+   */
+  probabilities: number[][];
+  /**
+   * Model-based standard errors in coefficient order.
+   */
+  std_errors: number[];
+  /**
+   * Parameter labels on both covariance axes.
+   */
+  terms: string[];
+}
+/**
+ * Fit a pooled binary, ordered or multinomial response and calculate continuous marginal effects.
+ */
+export interface ChoiceSpec {
+  /**
+   * Request the joint Brant test of proportional slopes for ordered logit only.
+   */
+  brant?: boolean;
+  /**
+   * Distinct labels in category order, two for binary and at least three otherwise.
+   */
+  categories: string[];
+  /**
+   * Derivative evaluation point, defaulting to the sample average of effects.
+   */
+  effects?: ChoiceEffects;
+  /**
+   * Binary, ordered or unordered categorical model.
+   */
+  model: ChoiceModel;
+  /**
+   * Unique labels of continuous predictors, excluding a constant.
+   */
+  names: string[];
+  /**
+   * Zero-based alternative to drop for the multinomial Hausman–McFadden IIA test.
+   */
+  omit?: number | null;
+  /**
+   * Optional binary event probability cutoff in (0,1), default 0.5 with ties positive.
+   */
+  threshold?: number | null;
+  /**
+   * One finite row per choice in name order. Use empty rows with no slopes.
+   */
+  x: number[][];
+  /**
+   * Zero-based category codes. Each category must occur.
+   */
+  y: number[];
+}
+/**
  * Classical test of regression stability across a specified split.
  */
 export interface ChowTest {
@@ -1676,6 +3134,72 @@ export interface CombinationSpec {
   probabilities?: number[] | null;
 }
 /**
+ * Test statistic, reference law, applicable degrees of freedom, p-value and original group sizes. Mean tests and Pearson (n > 3) give central confidence bounds. Rank tests report tied block sizes and discarded zeros. Exact tails apply to untied rank sums and nonzero signed ranks up to 50 observations and untied Kendall up to 30 pairs. Larger or tied samples use normal approximations with a half-unit correction for rank sums and signed ranks. Spearman uses a t approximation.
+ */
+export interface ComparisonFit {
+  /**
+   * Requested direction. Omnibus tests use the upper tail.
+   */
+  alternative: Alternative;
+  /**
+   * Whether the normal approximation uses a half-unit continuity correction.
+   */
+  continuity_correction: boolean;
+  /**
+   * Denominator degrees of freedom for F tests.
+   */
+  denominator_df?: number | null;
+  /**
+   * t, numerator F or chi-square degrees of freedom.
+   */
+  df?: number | null;
+  /**
+   * Sample mean or mean difference, variance ratio or correlation, when applicable.
+   */
+  estimate?: number | null;
+  /**
+   * Zero differences removed before ranking, or median observations discarded.
+   */
+  excluded: number;
+  /**
+   * Original sample counts before any zero or median exclusions.
+   */
+  group_sizes: number[];
+  /**
+   * Central t bounds, or Fisher z bounds transformed back to Pearson r for n > 3.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  interval?: [number, number] | null;
+  /**
+   * Reference distribution for inference.
+   */
+  law: ComparisonLaw;
+  /**
+   * Selected comparison.
+   */
+  method: ComparisonMethod;
+  /**
+   * Null probability of an outcome at least as extreme.
+   */
+  p_value: number;
+  /**
+   * Standard error in sample units for a mean or mean difference.
+   */
+  standard_error?: number | null;
+  /**
+   * t, F, chi-square, U, positive rank sum or correlation coefficient.
+   */
+  statistic: number;
+  /**
+   * Sizes of nonsingleton tie runs in sorted order for pooled or absolute
+   * ranks. For rank correlations, one vector per margin. For Mood, the
+   * count at the median. Empty for methods without tie adjustments.
+   */
+  ties: number[][];
+}
+/**
  * Matched fiscal sample for one issuer, target, horizon, scenario and update slot.
  */
 export interface ComparisonSample {
@@ -1695,6 +3219,37 @@ export interface ComparisonSample {
    * Verified common reporting span in fiscal periods, absent without support.
    */
   tested_depth?: number | null;
+}
+/**
+ * Test differences in location or scale, or association between paired observations.
+ */
+export interface ComparisonSpec {
+  /**
+   * Direction for differences, U, signed ranks, ratios or associations.
+   * Defaults to two-sided, required for omnibus tests.
+   */
+  alternative?: Alternative;
+  /**
+   * One finite vector per sample. Pair by position, without dropping rows.
+   */
+  groups: number[][];
+  /**
+   * Central confidence probability in (0,1), default 0.95, for t and Pearson.
+   */
+  level?: number;
+  /**
+   * Classification in the median test. Defaults to below.
+   */
+  median_ties?: MedianTies;
+  /**
+   * Test and sample design.
+   */
+  method: ComparisonMethod;
+  /**
+   * Hypothesized location in sample units for t and signed-rank tests.
+   * Defaults to zero. Leave zero for all other tests.
+   */
+  null?: number;
 }
 /**
  * Multinomial hazard coefficients and estimation diagnostics relative to continued exposure.
@@ -1954,6 +3509,35 @@ export interface RangeTest {
   statistic: number;
 }
 /**
+ * Spatial and optional time taper. Self pairs always receive unit weight.
+ */
+export interface Conley {
+  /**
+   * Linear taper to zero at the cutoff. False uses an inclusive rectangular window.
+   */
+  bartlett: boolean;
+  /**
+   * One location per observation, in regression order.
+   */
+  coordinates: [number, number][];
+  /**
+   * Finite positive radius. Use kilometres with latitude and longitude.
+   */
+  cutoff: number;
+  /**
+   * Maximum lag L, with time weight 1 - lag/(L+1) inside the window.
+   */
+  max_lag?: number | null;
+  /**
+   * Distance convention and coordinate units.
+   */
+  metric: DistanceMetric;
+  /**
+   * Integer observation periods. Omit both time fields for purely spatial dependence.
+   */
+  periods?: number[] | null;
+}
+/**
  * Pair counts, autocorrelations, serial-dependence test and long-run covariance.
  */
 export interface CorrelogramFit {
@@ -2050,6 +3634,207 @@ export interface CorrelogramSpec {
    * Unique signed integer dates in input order. Omit for consecutive rows.
    */
   periods?: number[] | null;
+}
+/**
+ * Coefficients, rate ratios and average count derivatives in slope order, fitted counts, robust and model covariance, log likelihood and a one-sided overdispersion test. NB2 reports quadratic variance coefficient alpha.
+ */
+export interface CountFit {
+  /**
+   * NB2 quadratic variance coefficient, absent for Poisson.
+   */
+  alpha?: number | null;
+  /**
+   * Log-rate coefficients in name order.
+   */
+  coefficients: number[];
+  /**
+   * Model-based covariance for the coefficients.
+   */
+  covariance: number[][];
+  /**
+   * Overdispersion test, absent if the Poisson auxiliary variance is zero.
+   */
+  dispersion?: DispersionTest | null;
+  /**
+   * Mean derivative of fitted counts in slope order.
+   */
+  effects: number[];
+  /**
+   * Expected counts at the supplied exposure and offset, in row order.
+   */
+  fitted: number[];
+  /**
+   * Accepted steps including the initial Poisson fit for NB2.
+   */
+  iterations: number;
+  /**
+   * Total log likelihood including factorial terms.
+   */
+  log_likelihood: number;
+  /**
+   * Fitted count distribution.
+   */
+  model: CountModel;
+  /**
+   * Intercept and slope labels.
+   */
+  names: string[];
+  /**
+   * Rate multipliers for a one-unit increase in each slope regressor.
+   */
+  rate_ratios: number[];
+  /**
+   * Independent-row HC0 sandwich covariance for the coefficients.
+   */
+  robust_covariance: number[][];
+}
+/**
+ * One-sided test of a Poisson variance against NB2 overdispersion.
+ */
+export interface DispersionTest {
+  /**
+   * Upper-tail standard normal probability or boundary mixture probability for NB2.
+   */
+  p_value: number;
+  /**
+   * Cameron–Trivedi auxiliary z for Poisson or twice the likelihood gain for NB2.
+   */
+  statistic: number;
+}
+/**
+ * Estimate a log-link Poisson quasi-likelihood or NB2 count regression.
+ */
+export interface CountSpec {
+  /**
+   * Positive exposure times or sizes, default one, entering in logs.
+   */
+  exposure?: number[] | null;
+  /**
+   * Working distribution for the count response.
+   */
+  model: CountModel;
+  /**
+   * Unique slope labels in design order.
+   */
+  names: string[];
+  /**
+   * Known additive log offsets in observation order, default zero.
+   */
+  offset?: number[] | null;
+  /**
+   * One row per count, excluding the automatic intercept.
+   */
+  x: number[][];
+  /**
+   * Nonnegative integral event counts with at least one positive value.
+   */
+  y: number[];
+}
+/**
+ * Information passed by reference to a fit-local covariance estimator.
+ */
+export interface CovarianceInput {
+  /**
+   * Group labels by dimension then observation, unchanged from the specification.
+   */
+  groups: string[][];
+  /**
+   * Number of complete input observations.
+   */
+  n_obs: number;
+  /**
+   * Coefficient labels in estimation order, including any intercept first.
+   */
+  names: string[];
+  /**
+   * Full design rank and width of each score row.
+   */
+  rank: number;
+  /**
+   * Number of observations less fitted rank.
+   */
+  residual_df: number;
+  /**
+   * Absolute numerical resolution bounds on the matching score entries.
+   */
+  score_bounds: number[][];
+  /**
+   * Observation-by-coefficient influence rows in coefficient units.
+   * Each row already includes analytic weights and the inverse normal matrix.
+   * Sum outer products directly to recover HC0 without any further scaling.
+   */
+  scores: number[][];
+  /**
+   * Original inverse-variance weights, explicitly one per row for OLS.
+   */
+  weights: number[];
+}
+/**
+ * Sampling covariance returned by a custom estimator.
+ */
+export interface CovarianceOutput {
+  /**
+   * Finite, symmetric positive semidefinite matrix in product coefficient units.
+   */
+  matrix: number[][];
+  /**
+   * Both axes in exactly the coefficient order supplied to the callback.
+   */
+  names: string[];
+}
+/**
+ * Coefficients and residuals, callback context, validated named covariance estimate and standard errors in coefficient units.
+ */
+export interface CustomCovarianceFit {
+  /**
+   * Coefficients in the order of the callback labels.
+   */
+  coefficients: number[];
+  /**
+   * Input to the single callback invocation.
+   */
+  context: CovarianceInput;
+  /**
+   * Unmodified covariance supplied by the estimator.
+   */
+  estimate: CovarianceOutput;
+  /**
+   * Raw unweighted residuals in original row order and response units.
+   */
+  residuals: number[];
+  /**
+   * Square roots of the covariance diagonal in coefficient units.
+   */
+  std_errors: number[];
+}
+/**
+ * Fit weighted least squares with a synchronous coefficient covariance callback.
+ */
+export interface CustomCovarianceSpec {
+  /**
+   * Optional grouping dimensions, each containing one nonblank string ID per observation.
+   */
+  groups?: string[][];
+  /**
+   * Estimate a constant before the slopes.
+   */
+  intercept: boolean;
+  /**
+   * Unique nonblank slope names in column order.
+   */
+  names: string[];
+  /**
+   * Positive finite analytic inverse-variance weights. Omit for unit weights.
+   */
+  weights?: number[] | null;
+  /**
+   * One finite row per observation, excluding the constant.
+   */
+  x: number[][];
+  /**
+   * Finite outcomes in row order.
+   */
+  y: number[];
 }
 /**
  * Equally weighted mean across valid dates and a pointwise test of zero.
@@ -2666,6 +4451,176 @@ export interface DeflatedSharpeSpec {
   trial_std_dev: number;
 }
 /**
+ * Density per x unit in grid order, actual bandwidth, kernel and observation count.
+ */
+export interface DensityFit {
+  /**
+   * Standard deviation of each component kernel in predictor units.
+   */
+  bandwidth: number;
+  /**
+   * Cumulative probability through each point, integrating the same kernel mixture.
+   */
+  cdf: number[];
+  /**
+   * Density per unit of the predictor at each grid point.
+   */
+  density: number[];
+  /**
+   * Original evaluation points in input order.
+   */
+  grid: number[];
+  /**
+   * Kernel shape used in the mixture.
+   */
+  kernel: DensityKernel;
+  /**
+   * Number of equally weighted observations.
+   */
+  n_obs: number;
+}
+/**
+ * One-sided densities and right-minus-left difference per score unit with delete-one jackknife standard error and two-sided normal probability when defined.
+ */
+export interface DensityJumpFit {
+  /**
+   * Right minus left density per score unit.
+   */
+  jump: number;
+  /**
+   * Left-hand density per score unit.
+   */
+  left: number;
+  /**
+   * Two-sided normal tail probability, absent for zero jackknife variation.
+   */
+  p_value?: number | null;
+  /**
+   * Right-hand density per score unit.
+   */
+  right: number;
+  /**
+   * Delete-one jackknife standard error per score unit.
+   */
+  std_error: number;
+}
+/**
+ * Screen for a discontinuity in the running-variable density separately from treatment effects.
+ */
+export interface DensityJumpSpec {
+  /**
+   * Positive half-width in score units, fixed across jackknife replications.
+   */
+  bandwidth: number;
+  /**
+   * Finite cutoff in score units, including ties on the right.
+   */
+  cutoff: number;
+  /**
+   * One-sided empirical CDF polynomial degree, one or two.
+   */
+  degree: number;
+  /**
+   * Kernel used on both sides.
+   */
+  kernel: CutoffKernel;
+  /**
+   * Finite running-variable observations.
+   */
+  score: number[];
+}
+/**
+ * Estimate a univariate kernel density on a supplied grid.
+ */
+export interface DensitySpec {
+  /**
+   * Fixed bandwidth or automatic selection for a nonconstant sample.
+   */
+  bandwidth: DensityBandwidth;
+  /**
+   * Nonempty finite evaluation points in observation units.
+   */
+  grid: number[];
+  /**
+   * Unit-variance kernel shape before scaling by the bandwidth.
+   */
+  kernel: DensityKernel;
+  /**
+   * Finite observations with equal mass, including any repeated values.
+   */
+  x: number[];
+}
+/**
+ * Test, effective row count, dimensionless statistic, law, applicable degrees of freedom and nominal p-value. Durbin-Watson is descriptive. Fitted degrees reduce portmanteau degrees or the ARCH multiplier.
+ */
+export interface DiagnosticFit {
+  /**
+   * Residual degrees of freedom for RESET.
+   */
+  denominator_df?: number | null;
+  /**
+   * Chi-squared or numerator F degrees of freedom when applicable.
+   */
+  df?: number | null;
+  /**
+   * Reference law and tail convention.
+   */
+  law: DiagnosticLaw;
+  /**
+   * Effective rows after dropping any incomplete lag or embedding prefix.
+   */
+  n_obs: number;
+  /**
+   * Nominal probability, omitted for descriptive statistics.
+   */
+  p_value?: number | null;
+  /**
+   * Dimensionless test statistic.
+   */
+  statistic: number;
+  /**
+   * Test applied to the original or fitted innovations.
+   */
+  test: DiagnosticTest;
+}
+/**
+ * Test consecutive residuals or fit aligned mean or volatility equations and diagnose their innovations.
+ */
+export interface DiagnosticSpec {
+  /**
+   * Extra aligned columns for the unrestricted likelihood ratio or score regression.
+   */
+  additions?: number[][] | null;
+  /**
+   * Strictly positive BDS proximity threshold in innovation units.
+   */
+  epsilon?: number | null;
+  /**
+   * Optional fitted parameter adjustment for ARCH or portmanteau tests, default zero.
+   */
+  fit_df?: number | null;
+  /**
+   * Serial lag count, maximum RESET power or BDS embedding dimension.
+   */
+  order?: number | null;
+  /**
+   * One test, with an automatic intercept for every regression.
+   */
+  test: DiagnosticTest;
+  /**
+   * Optional GARCH settings for converting returns into standardized innovations.
+   */
+  volatility?: GarchSpec | null;
+  /**
+   * Optional aligned OLS design excluding the intercept, one row per response.
+   */
+  x?: number[][] | null;
+  /**
+   * Consecutive finite innovations, or responses when x or volatility is present.
+   */
+  y: number[];
+}
+/**
  * One cohort's change from its baseline minus the never-treated change.
  */
 export interface DidCell {
@@ -2792,21 +4747,179 @@ export interface DidFit {
   units: number;
 }
 /**
- * Staggered-adoption panel specification and support rules.
+ * Conventional and robust bias-corrected effects, HC0 standard errors, intervals, effective rows, bandwidths and pilot settings. Fuzzy results linearize the effect ratio.
  */
-export interface DidSpec {
+export interface DiscontinuityFit {
   /**
-   * Entity codes in outcome row order. Each entity must have the same dates.
+   * True when the main width was selected by plug-in MSE.
    */
-  entities: number[];
+  automatic_bandwidth: boolean;
   /**
-   * Two-sided pointwise confidence level, strictly between zero and one.
+   * True when the pilot width was selected by plug-in MSE.
+   */
+  automatic_bias_bandwidth: boolean;
+  /**
+   * Main fit degree.
+   */
+  degree: number;
+  /**
+   * Jump, bias correction, normal intervals, actual widths and effective rows.
+   */
+  fit: RdFit;
+  /**
+   * Kernel used on both sides.
+   */
+  kernel: CutoffKernel;
+}
+/**
+ * Right-minus-left discontinuity and pointwise normal intervals with HC0 errors.
+ */
+export interface RdFit {
+  /**
+   * Estimation half-width in score units.
+   */
+  bandwidth: number;
+  /**
+   * Pilot half-width in score units.
+   */
+  bias_bandwidth: number;
+  /**
+   * Estimate with the leading local polynomial bias removed.
+   */
+  bias_corrected: number;
+  /**
+   * Score at the discontinuity.
+   */
+  cutoff: number;
+  /**
+   * Number of distinct scores on the left in the estimation sample.
+   */
+  distinct_left: number;
+  /**
+   * Number of distinct scores on the right in the estimation sample.
+   */
+  distinct_right: number;
+  /**
+   * Local polynomial outcome jump, divided by the treatment jump for fuzzy designs.
+   */
+  estimate: number;
+  /**
+   * Two-sided coverage probability for both intervals.
    */
   level: number;
   /**
-   * Integer calendar periods. A difference of one denotes one time step.
+   * Lower endpoint of the conventional interval.
    */
-  periods: number[];
+  lower: number;
+  /**
+   * Estimation observations strictly below the cutoff.
+   */
+  n_left: number;
+  /**
+   * Estimation observations at or above the cutoff.
+   */
+  n_right: number;
+  /**
+   * Uncorrected outcome discontinuity in outcome units.
+   */
+  outcome_jump: number;
+  /**
+   * Number of distinct scores on the left in the pilot sample.
+   */
+  pilot_distinct_left: number;
+  /**
+   * Number of distinct scores on the right in the pilot sample.
+   */
+  pilot_distinct_right: number;
+  /**
+   * Pilot observations strictly below the cutoff.
+   */
+  pilot_n_left: number;
+  /**
+   * Pilot observations at or above the cutoff.
+   */
+  pilot_n_right: number;
+  /**
+   * Zero-based original indices with positive pilot kernel weights.
+   */
+  pilot_rows: number[];
+  /**
+   * Lower endpoint of the robust bias-corrected interval.
+   */
+  robust_lower: number;
+  /**
+   * HC0 standard error accounting for estimation of the bias.
+   */
+  robust_std_error: number;
+  /**
+   * Upper endpoint of the robust bias-corrected interval.
+   */
+  robust_upper: number;
+  /**
+   * Zero-based original indices with positive estimation kernel weights.
+   */
+  rows: number[];
+  /**
+   * Conventional HC0 standard error in effect units.
+   */
+  std_error: number;
+  /**
+   * Uncorrected first-stage discontinuity, absent for sharp designs.
+   */
+  treatment_jump?: number | null;
+  /**
+   * Conventional HC0 first-stage standard error, absent for sharp designs.
+   */
+  treatment_std_error?: number | null;
+  /**
+   * Upper endpoint of the conventional interval.
+   */
+  upper: number;
+  /**
+   * True when the fuzzy first-stage normal interval includes zero.
+   */
+  weak_treatment: boolean;
+}
+/**
+ * Estimate sharp or fuzzy cutoff effects with local linear or quadratic bias correction.
+ */
+export interface DiscontinuitySpec {
+  /**
+   * Positive estimation half-width in score units. Omit for plug-in selection.
+   */
+  bandwidth?: number | null;
+  /**
+   * Positive pilot half-width in score units. Omit for plug-in selection.
+   */
+  bias_bandwidth?: number | null;
+  /**
+   * Finite assignment threshold. Ties enter the right side.
+   */
+  cutoff: number;
+  /**
+   * Local degree, one or two. The bias pilot uses one additional power.
+   */
+  degree: number;
+  /**
+   * Kernel used in both the estimation and pilot windows.
+   */
+  kernel: CutoffKernel;
+  /**
+   * Two-sided normal interval coverage strictly between zero and one.
+   */
+  level: number;
+  /**
+   * Finite assignment scores in observation order.
+   */
+  score: number[];
+  /**
+   * Optional aligned treatment receipts for a fuzzy design.
+   */
+  treatment?: number[] | null;
+  /**
+   * Finite outcomes in score order.
+   */
+  y: number[];
 }
 /**
  * Estimated distribution, model selection criteria and fit diagnostics.
@@ -3071,11 +5184,12 @@ export interface DynamicPanelFit {
    */
   hansen_j?: number | null;
   /**
-   * Count of available observations per instrument, including observed zeros.
+   * Available equations per instrument including observed zeros. For principal
+   * components this counts rows supporting at least one resolved loading.
    */
   instrument_rows: number[];
   /**
-   * Instruments in order, first lagged levels then differenced controls.
+   * Retained instruments in estimation order, with control instruments last.
    */
   instruments: string[];
   /**
@@ -3100,7 +5214,7 @@ export interface DynamicPanelFit {
    */
   std_errors: (number | null)[];
   /**
-   * Whether the efficient second step and Windmeijer correction were used.
+   * Whether the efficient second step was used.
    */
   two_step: boolean;
   /**
@@ -3142,7 +5256,7 @@ export interface DynamicPanelSpec {
    */
   entities: number[];
   /**
-   * Last instrument lag, inclusive. One instrument column per lag across all dates.
+   * Last instrument lag, inclusive. Collapse pools instrument columns across dates.
    */
   max_lag: number;
   /**
@@ -3158,7 +5272,7 @@ export interface DynamicPanelSpec {
    */
   periods: number[];
   /**
-   * Update the weight with one-step issuer moment products and correct the covariance.
+   * Update the weight with one-step issuer moment products (corrected by default).
    */
   two_step: boolean;
   /**
@@ -5272,49 +7386,6 @@ export interface LinearFit {
   weighted: boolean;
 }
 /**
- * Sample and convergence information for the common within transformation.
- */
-export interface PanelSummary {
-  /**
-   * Rank of the retained dummy design, including the constant.
-   */
-  absorbed_rank: number;
-  /**
-   * Connected components of the retained two-way design, or one per entity
-   * when absorbing entities alone.
-   */
-  components: number;
-  /**
-   * Number of retained entities.
-   */
-  entities: number;
-  /**
-   * Largest number of full demeaning sweeps required by any input column.
-   */
-  iterations: number;
-  /**
-   * Largest absolute remaining group mean divided by the maximum absolute
-   * transformed entry in its column. A zero column contributes zero.
-   */
-  max_relative_mean: number;
-  /**
-   * Number of distinct retained dates, including when only entities are absorbed.
-   */
-  periods: number;
-  /**
-   * Retained zero-based input indices in original order.
-   */
-  rows: number[];
-  /**
-   * Zero-based input indices removed by recursive singleton pruning, in input order.
-   */
-  singleton_rows: number[];
-  /**
-   * Whether date indicators were absorbed.
-   */
-  time_effects: boolean;
-}
-/**
  * Panel keys, fixed effects and inference choices for a within regression.
  */
 export interface FeSpec {
@@ -5334,24 +7405,6 @@ export interface FeSpec {
    * Entity and date keys for the rows of the response and predictors.
    */
   panel: PanelIndex;
-}
-/**
- * Aligned unit and date codes for an unweighted panel.
- */
-export interface PanelIndex {
-  /**
-   * Entity codes, one per input row. Codes may be nonconsecutive.
-   */
-  entities: number[];
-  /**
-   * Ordered integer periods in the original row order. Gaps are allowed,
-   * and each entity-period pair must be unique.
-   */
-  periods: number[];
-  /**
-   * Absorb date effects as well as entity effects when true.
-   */
-  time_effects: boolean;
 }
 /**
  * Fiscal period with an explicit closing day. Consecutive quarters differ by one.
@@ -6289,6 +8342,80 @@ export interface GmmSpec {
   weighting: GmmWeighting;
 }
 /**
+ * Sample size, test, distribution, fitted flag and parameters in input order, dimensionless statistic, plus-one Monte Carlo upper-tail probability, exceedances, simulations and seed. Simulation error depends on replicate count.
+ */
+export interface GoodnessFit {
+  /**
+   * Continuous null family.
+   */
+  distribution: GoodnessDistribution;
+  /**
+   * Count of simulated statistics at least as large as observed.
+   */
+  exceedances: number;
+  /**
+   * True when parameters were estimated on every sample.
+   */
+  fitted: boolean;
+  /**
+   * Number of observations in the sample and each replicate.
+   */
+  n_obs: number;
+  /**
+   * Plus-one Monte Carlo upper-tail probability.
+   */
+  p_value: number;
+  /**
+   * Observed parameters in family order and original units.
+   */
+  parameters: number[];
+  /**
+   * PCG seed used for calibration.
+   */
+  seed: number;
+  /**
+   * Number of completed replicates.
+   */
+  simulations: number;
+  /**
+   * Dimensionless observed statistic.
+   */
+  statistic: number;
+  /**
+   * Selected discrepancy.
+   */
+  test: GoodnessTest;
+}
+/**
+ * Calibrate empirical distribution tests against a fixed or re-estimated continuous null by simulation.
+ */
+export interface GoodnessSpec {
+  /**
+   * Candidate family and parameter order.
+   */
+  distribution: GoodnessDistribution;
+  /**
+   * Complete fixed parameters in family order. Omit for refitted moment estimates.
+   */
+  parameters?: number[] | null;
+  /**
+   * At least three finite observations, strictly positive for positive-support nulls.
+   */
+  sample: number[];
+  /**
+   * PCG seed, stream zero.
+   */
+  seed: number;
+  /**
+   * Positive number of independent Monte Carlo samples.
+   */
+  simulations: number;
+  /**
+   * Upper-tail test statistic to calibrate.
+   */
+  test: GoodnessTest;
+}
+/**
  * Classical conditional Granger exclusion test in a single equation.
  * The null excludes all lags of the named cause given the other regressors.
  */
@@ -6386,6 +8513,88 @@ export interface HalfLifeSpec {
   seed: number;
 }
 /**
+ * Outcome and probit coefficients with covariance matrices, outcome error scale, error correlation and number of observed outcomes. Two-step outcome covariance includes first-stage uncertainty.
+ */
+export interface HeckmanFit {
+  /**
+   * Latent outcome regression in original units.
+   */
+  coefficients: number[];
+  /**
+   * Corrected two-step or joint observed-information covariance for outcome coefficients.
+   */
+  covariance: number[][];
+  /**
+   * Total joint log likelihood for the joint estimator only.
+   */
+  log_likelihood?: number | null;
+  /**
+   * Estimator used.
+   */
+  method: HeckmanMethod;
+  /**
+   * Coefficient on the inverse Mills ratio in the selected conditional mean.
+   */
+  mills_coefficient: number;
+  /**
+   * Outcome coefficient labels, intercept first.
+   */
+  names: string[];
+  /**
+   * Correlation between latent outcome and selection disturbances.
+   */
+  rho: number;
+  /**
+   * Number of observed outcomes.
+   */
+  selected: number;
+  /**
+   * Selection probit coefficients.
+   */
+  selection_coefficients: number[];
+  /**
+   * Probit or joint covariance of the selection coefficients.
+   */
+  selection_covariance: number[][];
+  /**
+   * Selection coefficient labels, intercept first.
+   */
+  selection_names: string[];
+  /**
+   * Standard deviation of the latent outcome disturbance.
+   */
+  sigma: number;
+}
+/**
+ * Estimate a normal sample-selection model with correlated outcome and selection errors.
+ */
+export interface HeckmanSpec {
+  /**
+   * Correction or likelihood estimator.
+   */
+  method: HeckmanMethod;
+  /**
+   * Outcome slope labels.
+   */
+  names: string[];
+  /**
+   * Probit design on all rows, excluding the implicit constant.
+   */
+  selection: number[][];
+  /**
+   * Selection slope labels.
+   */
+  selection_names: string[];
+  /**
+   * Finite outcome design on all rows, excluding the implicit constant.
+   */
+  x: number[][];
+  /**
+   * Observed outcomes in input units, with None for each unselected row.
+   */
+  y: (number | null)[];
+}
+/**
  * Hurst exponent and dispersion of changes by lag.
  */
 export interface HurstFit {
@@ -6406,43 +8615,6 @@ export interface HurstFit {
    * Number of levels in the input series.
    */
   n_obs: number;
-}
-/**
- * Excluded-instrument Wald or F test for first-stage relevance or Anderson–Rubin inference.
- */
-export interface InstrumentTest {
-  /**
-   * Reduced-form residual degrees of freedom for a classical F test only.
-   */
-  denominator_df?: number | null;
-  /**
-   * Number of excluded instruments, also the F numerator or chi-square degrees of freedom.
-   */
-  df: number;
-  /**
-   * Reference law for the reported statistic.
-   */
-  law: TestLaw;
-  /**
-   * Retained observations after any singleton pruning.
-   */
-  n_obs: number;
-  /**
-   * Hypothesized outcome change per treatment unit. Absent for first-stage relevance.
-   */
-  null?: number | null;
-  /**
-   * Upper-tail probability under the stated law, absent when the test is unavailable.
-   */
-  p_value?: number | null;
-  /**
-   * F or Wald statistic, absent when its covariance cannot support the restrictions.
-   */
-  statistic?: number | null;
-  /**
-   * Reason a valid design has no estimable test statistic or p-value.
-   */
-  unavailable?: string | null;
 }
 /**
  * Input-output quantities, prices and balance diagnostics.
@@ -6632,35 +8804,19 @@ export interface IvFit {
   partial_r_squared: number;
 }
 /**
- * Instrumental-variable specification and inference choices.
+ * Relevance of excluded instruments for one endogenous variable.
  */
-export interface IvSpec {
+export interface IvRelevance {
   /**
-   * Exogenous columns included in both stages, in input order. May be empty.
+   * Fraction of variation after controls explained by excluded instruments.
    */
-  controls: string[];
+  partial_r_squared: number;
   /**
-   * Classical or HC1 for cross sections, entity-clustered CR0 or CR1 for panels.
+   * Joint test of excluded instruments with the requested sampling covariance.
    */
-  covariance: Covariance;
+  test: InstrumentTest;
   /**
-   * Excluded instrument names in input order, disjoint from controls and treatment.
-   */
-  instruments: string[];
-  /**
-   * Include a constant in both stages. Fixed effects require `false`.
-   */
-  intercept: boolean;
-  /**
-   * Two-sided coefficient interval coverage as a fraction strictly between zero and one.
-   */
-  level: number;
-  /**
-   * Unit and period identifiers for fixed effects. Omit for cross sections.
-   */
-  panel?: PanelIndex | null;
-  /**
-   * Name of the single endogenous regressor, reported last in the structural fit.
+   * Endogenous variable label.
    */
   treatment: string;
 }
@@ -6865,6 +9021,128 @@ export interface JointMetricTest {
    * Input labels, resampling settings and requested hypotheses.
    */
   spec: JointMetricSpec;
+}
+/**
+ * Structural coefficients in intercept, control and treatment order, covariance based on structural residuals holding kappa fixed, estimated kappa, ranks, partial strength and joint first-stage tests. Cragg–Donald and Sargan diagnostics require independent homoskedastic errors.
+ */
+export interface KClassFit {
+  /**
+   * Structural outcome change per regressor unit in label order.
+   */
+  coefficients: number[];
+  /**
+   * Covariance of the coefficients, conditional on kappa, in label order.
+   */
+  covariance: number[][];
+  /**
+   * Sampling assumption for coefficient covariance and first-stage relevance tests.
+   */
+  covariance_method: Covariance;
+  /**
+   * Cragg–Donald minimum-eigenvalue Wald F under independent homoskedastic
+   * errors. Compare with design-specific weak-instrument critical values.
+   * Absent for a singular first-stage error block or nonclassical covariance.
+   */
+  cragg_donald?: number | null;
+  /**
+   * Individual relevance diagnostics in treatment order.
+   */
+  first_stage: IvRelevance[];
+  /**
+   * Joint rank of projected treatments after partialling out included controls.
+   */
+  first_stage_rank: number;
+  /**
+   * Rank of the full instrument space including controls and any intercept.
+   */
+  instrument_rank: number;
+  /**
+   * Fitted k-class weight after any Fuller adjustment.
+   */
+  kappa: number;
+  /**
+   * Intercept if requested, then included controls, then endogenous regressors.
+   */
+  names: string[];
+  /**
+   * Observations less the structural rank.
+   */
+  residual_df: number;
+  /**
+   * Observed outcome less the structural prediction, in input order.
+   */
+  residuals: number[];
+  /**
+   * Classical auxiliary 2SLS test. Absent for exact identification,
+   * zero structural residual variation or nonclassical covariance.
+   */
+  sargan?: SarganTest | null;
+}
+/**
+ * Auxiliary 2SLS overidentification test under independent homoskedastic errors.
+ */
+export interface SarganTest {
+  /**
+   * Excluded instruments less endogenous regressors.
+   */
+  df: number;
+  /**
+   * Asymptotic chi-square upper-tail probability for valid instruments.
+   */
+  p_value: number;
+  /**
+   * Sample size times explained fraction of structural residual variation.
+   */
+  statistic: number;
+}
+/**
+ * Estimate a structural equation with one or more endogenous regressors by k-class instrumental variables.
+ */
+export interface KClassSpec {
+  /**
+   * One integer group per row, required for cluster covariance only.
+   */
+  clusters?: number[] | null;
+  /**
+   * Distinct control labels in input column order.
+   */
+  control_names: string[];
+  /**
+   * Flat observation-major matrix of included exogenous regressors. Empty for no controls.
+   */
+  controls: number[];
+  /**
+   * Classical or HC1 for independent observations, CR0 or CR1 with clusters.
+   */
+  covariance: Covariance;
+  /**
+   * Distinct instrument labels in input column order.
+   */
+  instrument_names: string[];
+  /**
+   * Flat observation-major matrix of excluded instruments only.
+   */
+  instruments: number[];
+  /**
+   * Include an additional constant in the first and structural stages.
+   */
+  intercept: boolean;
+  /**
+   * Fixed, limited-information maximum likelihood or Fuller rule.
+   */
+  method: KClassMethod;
+  /**
+   * Distinct treatment labels in input column order.
+   */
+  treatment_names: string[];
+  /**
+   * Flat observation-major matrix of endogenous regressors.
+   */
+  treatments: number[];
+  /**
+   * Finite structural outcomes in observation order.
+   */
+  y: number[];
 }
 /**
  * Linear Gaussian state-space model specification.
@@ -7124,6 +9402,52 @@ export interface ProjectionSpec {
    * Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).
    */
   level: number;
+}
+/**
+ * Estimated y values and effective positive-weight counts in grid order, with polynomial bandwidth and optional cross-validation scores.
+ */
+export interface LocalSmoothFit {
+  /**
+   * Fixed or selected radius, absent for LOWESS.
+   */
+  bandwidth?: number | null;
+  /**
+   * Leave-one-out mean squared errors in candidate order, empty for fixed fits and LOWESS.
+   */
+  cv_scores: number[];
+  /**
+   * Response-scale estimates in grid order.
+   */
+  fitted: number[];
+  /**
+   * Unmodified predictor grid.
+   */
+  grid: number[];
+  /**
+   * Count of strictly positive final weights at each grid point.
+   */
+  support: number[];
+}
+/**
+ * Fit local polynomials or robust LOWESS at supplied points.
+ */
+export interface LocalSmoothSpec {
+  /**
+   * Nonempty prediction points in x units, evaluated independently.
+   */
+  grid: number[];
+  /**
+   * Kernel polynomial or robust nearest-neighbor smoother.
+   */
+  method: LocalMethod;
+  /**
+   * Nonempty finite predictor values.
+   */
+  x: number[];
+  /**
+   * Finite responses in predictor order.
+   */
+  y: number[];
 }
 /**
  * Log odds coefficients, event probabilities, log likelihood and optional standard errors.
@@ -7532,6 +9856,286 @@ export interface ModelConfidenceSetSpec {
   level: number;
 }
 /**
+ * Selected linear fit, evaluated terms and acceptance history, retained forced terms, omitted aliases, slope VIFs, deleted residuals in outcome units and studentized influence measures. Undefined deletion quantities are null. Intervals after selection are unadjusted for search.
+ */
+export interface ModelSearchFit {
+  /**
+   * Deleted prediction residuals in response units, null for unit leverage.
+   */
+  deleted_residuals: (number | null)[];
+  /**
+   * Signed standardized change in fitted response on deletion, in row order.
+   */
+  dffits: (number | null)[];
+  /**
+   * Final linear estimates with leverage and Cook's distances.
+   */
+  fit: LinearFit;
+  /**
+   * Forced slope labels as supplied.
+   */
+  forced: string[];
+  /**
+   * All evaluations in search order, with one selected index into this history.
+   */
+  history: SearchStep[];
+  /**
+   * Slope labels omitted during rank screening, in input order.
+   */
+  omitted: string[];
+  /**
+   * Zero-based index of the retained model in history.
+   */
+  selected: number;
+  /**
+   * Externally studentized whitened residuals, null for undefined deletion or scale.
+   */
+  studentized: (number | null)[];
+  /**
+   * Variance inflation by retained slope, centered when a constant is fitted.
+   */
+  vif: number[];
+}
+/**
+ * One evaluated candidate on the common sample.
+ */
+export interface SearchStep {
+  /**
+   * Whether the search adopted this model.
+   */
+  accepted: boolean;
+  /**
+   * Zero-based retained slope indices in input order.
+   */
+  columns: number[];
+  /**
+   * Largest optional-term p-value for significance-based elimination, absent if no removable term.
+   */
+  largest_p?: number | null;
+  /**
+   * Gaussian criterion to minimize for information-based searches.
+   */
+  score?: number | null;
+  /**
+   * Zero-based move number. Competing moves share this number.
+   */
+  step: number;
+}
+/**
+ * Select a named least-squares model and report variance inflation and deletion diagnostics.
+ */
+export interface ModelSearchSpec {
+  /**
+   * Objective for subset comparisons, default BIC. Unused for fixed and significance-based fits.
+   */
+  criterion?: SearchCriterion;
+  /**
+   * Terms present throughout the search. Defaults to no forced slopes.
+   */
+  forced?: string[];
+  /**
+   * Common naming, weighting, intercept, inference and covariance policy.
+   */
+  linear: LinearSpec;
+  /**
+   * How to traverse subsets of the optional columns.
+   */
+  method: SearchMethod;
+  /**
+   * Pivot on residual column norms after forcing required terms. Default false rejects rank deficiency.
+   */
+  omit_aliases?: boolean;
+  /**
+   * Observation-major predictors in the order of linear.names.
+   */
+  x: number[][];
+  /**
+   * Finite outcomes in row order.
+   */
+  y: number[];
+}
+/**
+ * Structural coefficients, criterion, derivative, sandwich, weight diagnostics and an efficient overidentification test when applicable.
+ */
+export interface MomentFit {
+  /**
+   * Final parameters in model units.
+   */
+  coefficients: number[];
+  /**
+   * Sandwich covariance of the estimated coefficients, including simulation noise.
+   */
+  covariance: number[][];
+  /**
+   * Total optimizer iterations across fixed-weight stages.
+   */
+  iterations: number;
+  /**
+   * Derivatives of mean discrepancies by structural coefficient, moments by parameters.
+   */
+  jacobian: number[][];
+  /**
+   * Mean observed minus implied contributions.
+   */
+  means: number[];
+  /**
+   * Final long-run covariance of root-n mean discrepancies.
+   */
+  moment_covariance: number[][];
+  /**
+   * Names in discrepancy order.
+   */
+  moments: string[];
+  /**
+   * Number of observed periods.
+   */
+  nobs: number;
+  /**
+   * Final weighted squared norm of the mean discrepancies, without a sample-size factor.
+   */
+  objective: number;
+  /**
+   * Names in coefficient order.
+   */
+  parameters: string[];
+  /**
+   * Retained simulated periods, absent for GMM.
+   */
+  simulation_length?: number | null;
+  /**
+   * Variance inflation of one plus inverse length ratio, or one for GMM.
+   */
+  simulation_multiplier: number;
+  /**
+   * Retained simulation length divided by observed sample size, absent for GMM.
+   */
+  simulation_ratio?: number | null;
+  /**
+   * Square roots of the diagonal of the coefficient covariance.
+   */
+  std_errors: number[];
+  /**
+   * Available only for efficient weighting with more moments than coefficients.
+   */
+  test?: MomentTest | null;
+  /**
+   * Diagonal of the derivative of coefficients with respect to optimizer coordinates.
+   */
+  transform_jacobian: number[];
+  /**
+   * Optimizer coordinates before imposing bounds.
+   */
+  unconstrained: number[];
+  /**
+   * Weight diagnostics in computation order, including the final weight.
+   */
+  updates: WeightUpdate[];
+  /**
+   * Final weight in discrepancy order.
+   */
+  weight: number[][];
+  /**
+   * Policy used to estimate the criterion weight.
+   */
+  weighting: MomentWeighting;
+}
+/**
+ * Efficient overidentification test and Andrews–Lu model and moment selection criteria.
+ */
+export interface MomentTest {
+  /**
+   * Number of moments minus number of parameters.
+   */
+  df: number;
+  /**
+   * Sample size times the minimized efficient criterion.
+   */
+  hansen_j: number;
+  /**
+   * J minus twice the excess moment count. Smaller is preferred.
+   */
+  mmsc_aic: number;
+  /**
+   * J minus log(n) times the excess moment count.
+   */
+  mmsc_bic: number;
+  /**
+   * J minus 2.01 log(log(n)) times the excess moment count.
+   */
+  mmsc_hqic: number;
+  /**
+   * Upper chi-square probability under the joint moment restrictions.
+   */
+  p_value: number;
+}
+/**
+ * Numerical diagnostics for one criterion weight, including each CUE evaluation.
+ */
+export interface WeightUpdate {
+  /**
+   * Spectral condition number of the weight.
+   */
+  condition: number;
+  /**
+   * Number of resolved positive eigenvalues.
+   */
+  rank: number;
+}
+/**
+ * Fit observation-level generalized moments with a deterministic model callback.
+ */
+export interface MomentSpec {
+  /**
+   * Number of positive Bartlett lags, zero by default for independent observations.
+   */
+  bandwidth?: number;
+  /**
+   * One open interval per parameter, omitted for an unconstrained fit.
+   */
+  bounds?: ParameterBound[] | null;
+  /**
+   * Center scores for covariance estimation. Defaults to false. SMM always centers.
+   */
+  center?: boolean;
+  /**
+   * Finite starting coefficients strictly inside any bounds.
+   */
+  initial: number[];
+  /**
+   * Unique discrepancy labels in column order.
+   */
+  moments: string[];
+  /**
+   * Finite observed contributions, one row per consecutive period, oldest first.
+   */
+  observed: number[][];
+  /**
+   * Unique parameter names in callback order.
+   */
+  parameters: string[];
+  /**
+   * Square symmetric positive definite matrix, required only for supplied weighting.
+   */
+  weight?: number[][] | null;
+  /**
+   * Criterion weight policy. Optimal requires a consistent initial estimate.
+   */
+  weighting: MomentWeighting;
+}
+/**
+ * Open interval for one parameter, in model units.
+ */
+export interface ParameterBound {
+  /**
+   * Strict lower limit, omitted for no lower limit.
+   */
+  lower?: number | null;
+  /**
+   * Strict upper limit, omitted for no upper limit.
+   */
+  upper?: number | null;
+}
+/**
  * One vintage of an indicator already mapped to a fiscal quarter by date.
  */
 export interface MonthlyRelease {
@@ -7730,6 +10334,65 @@ export interface NewsSpec {
    * Strictly earlier cutoff in days since 1970-01-01, applied to the same archive.
    */
   previous_cutoff: number;
+}
+/**
+ * Sample size, marginal Jarque-Bera tests in column order and joint Jarque-Bera, Doornik-Hansen, Mardia skewness and kurtosis and Henze-Zirkler tests. Statistics and asymptotic p-values use population divisors and symmetric whitening for joint moment tests.
+ */
+export interface NormalityFit {
+  /**
+   * Jarque–Bera statistics on the original variables in input column order.
+   */
+  components: NormalityTest[];
+  /**
+   * Sum of transformed squared skewness and kurtosis scores after whitening.
+   */
+  doornik_hansen: NormalityTest;
+  /**
+   * Henze–Zirkler statistic with lognormal approximation.
+   */
+  henze_zirkler: NormalityTest;
+  /**
+   * Sum of Jarque–Bera statistics after symmetric correlation whitening.
+   */
+  joint: NormalityTest;
+  /**
+   * Mardia kurtosis standardized under its asymptotic Gaussian law.
+   */
+  mardia_kurtosis: NormalityTest;
+  /**
+   * Mardia skewness times N / 6, with chi-squared reference.
+   */
+  mardia_skewness: NormalityTest;
+  /**
+   * Number of complete observations.
+   */
+  n_obs: number;
+}
+/**
+ * Dimensionless normality statistic with its nominal asymptotic probability.
+ */
+export interface NormalityTest {
+  /**
+   * Degrees of freedom for chi-squared tests, absent for other laws.
+   */
+  df?: number | null;
+  /**
+   * Upper-tail probability, two-sided for Mardia kurtosis.
+   */
+  p_value: number;
+  /**
+   * Test statistic on the indicated reference scale.
+   */
+  statistic: number;
+}
+/**
+ * Diagnose univariate or joint normality with moment and characteristic-function tests.
+ */
+export interface NormalitySpec {
+  /**
+   * At least eight finite rows, each containing the same ordered variables.
+   */
+  rows: number[][];
 }
 /**
  * One historical block considered for the joint quarterly error covariance.
@@ -7957,6 +10620,283 @@ export interface OuFit {
   time_step: number;
 }
 /**
+ * Unit adjustments and short-run terms, long-run outcome per driver unit, covariance, likelihood and convergence diagnostics. Unidentified mean group ratios, nonconverged inference and invalid Hausman comparisons are omitted or null with warnings.
+ */
+export interface PanelArdlFit {
+  /**
+   * Equal-weight mean adjustment in inverse periods.
+   */
+  adjustment: number;
+  /**
+   * Whether a direct fit completed or the PMG scoring step met tolerance.
+   */
+  converged: boolean;
+  /**
+   * MG between-unit covariance of the mean, PMG inverse efficient information or
+   * DFE delta-method entity-clustered CR1. Absent for undefined ratios or failed convergence.
+   */
+  covariance?: number[][] | null;
+  /**
+   * Restricted versus MG comparison, absent for MG or an unidentified comparison.
+   */
+  hausman?: PanelArdlHausman | null;
+  /**
+   * Number of accepted PMG updates, zero for direct fits.
+   */
+  iterations: number;
+  /**
+   * Gaussian conditional log likelihood, including the normalizing constant.
+   */
+  log_likelihood: number;
+  /**
+   * Equal-weight average under MG, common vector otherwise. Absent for weak MG or DFE ratios.
+   */
+  long_run?: number[] | null;
+  /**
+   * Pooling restrictions used in the fit.
+   */
+  method: PanelArdlMethod;
+  /**
+   * Labels for long-run slopes and both covariance axes.
+   */
+  names: string[];
+  /**
+   * Fitted lag orders in calendar periods.
+   */
+  order: ArdlOrder;
+  /**
+   * Equal-weight mean of the unit short-run slopes in short_run_names order.
+   */
+  short_run: number[];
+  /**
+   * Labels for differenced outcome lags, differenced drivers by lag, and optional time slope.
+   */
+  short_run_names: string[];
+  /**
+   * Long-run standard errors in driver order, absent when covariance is unavailable.
+   */
+  std_errors?: number[] | null;
+  /**
+   * Fitted deterministic terms.
+   */
+  trend: PanelArdlTrend;
+  /**
+   * Conditional equation estimates by entity.
+   */
+  units: PanelArdlUnit[];
+  /**
+   * Weak adjustment, unstable dynamics, failed convergence or unavailable test diagnostics.
+   */
+  warnings: string[];
+}
+/**
+ * Joint test of equality to the unrestricted mean group long-run slopes.
+ */
+export interface PanelArdlHausman {
+  /**
+   * Number of driver coefficients compared.
+   */
+  df: number;
+  /**
+   * Unrestricted mean group estimate on the same sample.
+   */
+  mean_group: number[];
+  /**
+   * Asymptotic upper-tail chi-squared probability under the pooling restrictions.
+   */
+  p_value: number;
+  /**
+   * Quadratic form using mean group covariance less restricted covariance.
+   */
+  statistic: number;
+}
+/**
+ * Fitted equation for one entity.
+ */
+export interface PanelArdlUnit {
+  /**
+   * Loading on the lagged disequilibrium, in inverse periods.
+   */
+  adjustment: number;
+  /**
+   * Entity identifier.
+   */
+  entity: number;
+  /**
+   * Constant in outcome units per period, absent under the no-trend specification.
+   */
+  intercept?: number | null;
+  /**
+   * Outcome per driver unit, common under PMG and DFE. Weak unrestricted ratios are absent.
+   */
+  long_run?: number[] | null;
+  /**
+   * Largest autoregressive companion eigenvalue modulus. Values at least one imply instability.
+   */
+  radius: number;
+  /**
+   * Outcome innovations in retained row order.
+   */
+  residuals: number[];
+  /**
+   * Retained zero-based source row numbers in calendar order.
+   */
+  rows: number[];
+  /**
+   * Slopes on differences and any linear trend, in short_run_names order.
+   */
+  short_run: number[];
+  /**
+   * Gaussian maximum likelihood variance in squared outcome units, pooled for DFE.
+   */
+  variance: number;
+  /**
+   * Absolute adjustment at most the square root of machine epsilon.
+   */
+  weak_adjustment: boolean;
+}
+/**
+ * A level observation, before any lags or differences.
+ */
+export interface PanelArdlRow {
+  /**
+   * Unit identifier, jointly unique with period.
+   */
+  entity: number;
+  /**
+   * Integer calendar ordinal, with unit spacing between consecutive observations.
+   */
+  period: number;
+  /**
+   * Contemporaneous drivers in level units and specification order.
+   */
+  x: number[];
+  /**
+   * Outcome in level units.
+   */
+  y: number;
+}
+/**
+ * Fit a panel autoregressive distributed lag model in error correction form.
+ */
+export interface PanelArdlSpec {
+  /**
+   * Positive maximum count of PMG scoring steps. Defaults to 200.
+   */
+  max_iter?: number;
+  /**
+   * Degree of pooling across entities.
+   */
+  method: PanelArdlMethod;
+  /**
+   * Distinct nonempty driver labels in column order. At least one driver is required.
+   */
+  names: string[];
+  /**
+   * Positive autoregressive order p and nonnegative common last driver lag q.
+   */
+  order: ArdlOrder;
+  /**
+   * Finite observations for at least two entities in any order. Unbalanced samples are allowed.
+   */
+  rows: PanelArdlRow[];
+  /**
+   * Relative PMG slope-step tolerance strictly between zero and one. Defaults to 1e-8.
+   */
+  tolerance?: number;
+  /**
+   * Deterministic terms to fit.
+   */
+  trend: PanelArdlTrend;
+}
+/**
+ * Coefficient names, estimates and observed-information standard errors, log likelihood, iterations, retained row indices, excluded entity IDs and optional latent Gaussian scale. Population probabilities follow input order. Mean probability derivatives per predictor unit hold entity means fixed and include delta-method errors. Conditioning omits probabilities and effects.
+ */
+export interface PanelChoiceFit {
+  /**
+   * Index coefficients per original predictor unit, in label order.
+   */
+  coefficients: number[];
+  /**
+   * Sorted IDs of entities with no within-entity outcome variation excluded by conditioning.
+   */
+  dropped_entities: number[];
+  /**
+   * Delta-method errors including random scale uncertainty, in marginal effect order.
+   */
+  effect_std_errors?: number[] | null;
+  /**
+   * Number of likelihood optimization updates.
+   */
+  iterations: number;
+  /**
+   * Summed log likelihood, conditional on entity totals for fixed effects.
+   */
+  log_likelihood: number;
+  /**
+   * Mean probability derivative per original predictor unit, in input label order.
+   * Entity means are held fixed. Unidentified under conditioning.
+   */
+  marginal_effects?: number[] | null;
+  /**
+   * Intercept if present, input columns and any additional mean columns.
+   */
+  names: string[];
+  /**
+   * Population success probabilities in input order, unidentified under conditioning.
+   */
+  probabilities?: number[] | null;
+  /**
+   * Retained zero-based input indices in ascending order.
+   */
+  rows: number[];
+  /**
+   * Gaussian random-intercept standard deviation in latent index units, when fitted.
+   */
+  sigma?: number | null;
+  /**
+   * Model-based slope and intercept standard errors in coefficient order.
+   */
+  std_errors: number[];
+}
+/**
+ * Fit a binary pooled, Gaussian random-intercept, Mundlak or conditional panel likelihood.
+ */
+export interface PanelChoiceSpec {
+  /**
+   * Integer entity identifier per observation.
+   */
+  entities: number[];
+  /**
+   * Latent error distribution, restricted to logit for conditional fits.
+   */
+  link: PanelLink;
+  /**
+   * Specify pooling, random intercepts, Mundlak means or conditioning.
+   */
+  model: PanelChoiceModel;
+  /**
+   * Distinct nonblank predictor labels excluding the common intercept.
+   */
+  names: string[];
+  /**
+   * Integer date identifier, unique within entity.
+   */
+  periods: number[];
+  /**
+   * Gaussian quadrature nodes for random and correlated fits (5, 7, 10, 15 or 20, default 20).
+   */
+  quadrature?: number | null;
+  /**
+   * Finite rows of predictors in label order, one per outcome.
+   */
+  x: number[][];
+  /**
+   * Zero or one per observation.
+   */
+  y: number[];
+}
+/**
  * Cross-sectional residual dependence with pairwise overlap and Pesaran CD diagnostics.
  */
 export interface PanelDependence {
@@ -8024,6 +10964,229 @@ export interface PanelPair {
   right: number;
 }
 /**
+ * Coefficients in outcome units per predictor unit, sampling covariance and standard errors, transformed residuals, retained source rows, lag or overlap counts and any estimated AR coefficients. Inference is conditional on the AR estimates.
+ */
+export interface PanelErrorsFit {
+  /**
+   * Effect rank, projection convergence and singleton exclusions for within fits.
+   */
+  absorption?: PanelSummary | null;
+  /**
+   * Estimated coefficients in response units per predictor unit.
+   */
+  coefficients: number[];
+  /**
+   * Sampling covariance, without degrees-of-freedom scaling.
+   */
+  covariance: number[][];
+  /**
+   * Sorted unit codes for pair counts, AR estimates and overlap axes.
+   */
+  entities: number[];
+  /**
+   * Counts of exact date pairs at lags zero through the HAC bandwidth, otherwise empty.
+   */
+  lag_counts: number[];
+  /**
+   * Coefficient and covariance axis labels, including a leading constant if fitted.
+   */
+  names: string[];
+  /**
+   * Dates used to estimate each residual cross moment, empty for HAC.
+   */
+  overlap: number[][];
+  /**
+   * Consecutive observation pairs per retained entity.
+   */
+  pair_counts: number[];
+  /**
+   * Final transformed residuals in retained row order.
+   */
+  residuals: number[];
+  /**
+   * Estimated lag coefficient per entity, repeated if common and empty if unused.
+   */
+  rho: number[];
+  /**
+   * Retained zero-based source indices.
+   */
+  rows: number[];
+  /**
+   * Square roots of the diagonal covariance entries.
+   */
+  std_errors: number[];
+}
+/**
+ * Estimate panel coefficients with Driscoll–Kraay or panel-corrected standard errors.
+ */
+export interface PanelErrorsSpec {
+  /**
+   * Residual AR correction, available for pooled estimation only.
+   */
+  ar: PanelAr;
+  /**
+   * Dependence model for inference after any transformation.
+   */
+  covariance: PanelCovariance;
+  /**
+   * Include a leading constant in the pooled equation.
+   */
+  intercept: boolean;
+  /**
+   * Distinct slope labels in column order.
+   */
+  names: string[];
+  /**
+   * Unique unit and date keys. Time effects require within estimation.
+   */
+  panel: PanelIndex;
+  /**
+   * Absorb entity and optionally time effects instead of pooling.
+   */
+  within: boolean;
+  /**
+   * Flat row-major predictors, excluding any constant.
+   */
+  x: number[];
+  /**
+   * Outcomes in input row order.
+   */
+  y: number[];
+}
+/**
+ * One instrument column before any principal-component reduction.
+ */
+export interface PanelInstrument {
+  /**
+   * Periods back for the outcome level or difference. Null for a control.
+   */
+  lag?: number | null;
+  /**
+   * True for level equations and false for first differences.
+   */
+  level: boolean;
+  /**
+   * Unique source label, including the period for date-specific moments.
+   */
+  name: string;
+  /**
+   * Calendar date, or null for pooled lags and strictly exogenous instruments.
+   */
+  period?: number | null;
+  /**
+   * Retained equations with available input, including observed zeros.
+   */
+  support: number;
+}
+/**
+ * Structural coefficients in named order, entity-clustered CR1 covariance, transformed residuals and original source rows. Returns exact pair support and any estimated variance ratio and quasi-demeaning factors. Each difference is indexed by its later row.
+ */
+export interface PanelIvFit {
+  /**
+   * Structural coefficients, in original response units per predictor unit.
+   */
+  coefficients: number[];
+  /**
+   * Entity-clustered CR1 covariance in coefficient order, conditional on the ratio.
+   */
+  covariance: number[][];
+  /**
+   * All entity codes, in ascending order, including entities without adjacent dates.
+   */
+  entities: number[];
+  /**
+   * Partial strength and entity-clustered relevance tests in endogenous column order.
+   */
+  first_stage: IvRelevance[];
+  /**
+   * Rank of the projected endogenous variables after conditioning on controls.
+   */
+  first_stage_rank: number;
+  /**
+   * Rank of the full transformed instrument design, including exogenous controls.
+   */
+  instrument_rank: number;
+  /**
+   * Additional instrument columns beyond exogenous controls, in projection order.
+   */
+  instruments: string[];
+  /**
+   * Coefficient labels in original predictor order with any intercept first.
+   */
+  names: string[];
+  /**
+   * Available adjacent pairs per entity before transformation.
+   */
+  pair_counts: number[];
+  /**
+   * Transformed structural residuals in retained row order.
+   */
+  residuals: number[];
+  /**
+   * Original zero-based row indices, the later date for each difference.
+   */
+  rows: number[];
+  /**
+   * Fraction of each entity mean removed, empty for first differences.
+   */
+  theta: number[];
+  /**
+   * Supplied or estimated variance ratio, absent for first differences.
+   */
+  variance_ratio?: number | null;
+}
+/**
+ * Fit first-difference, error-components or Hausman–Taylor panel 2SLS.
+ */
+export interface PanelIvSpec {
+  /**
+   * Nonempty subset of predictor names endogenous to the error. For
+   * Hausman–Taylor these may correlate with unit effects only.
+   */
+  endogenous: string[];
+  /**
+   * Excluded instrument labels in column order, disjoint from predictor names.
+   */
+  instruments: string[];
+  /**
+   * Include a leading exogenous constant in level models.
+   */
+  intercept: boolean;
+  /**
+   * All and only the predictors constant within every unit.
+   */
+  invariant: string[];
+  /**
+   * Identification assumptions and sample transformation.
+   */
+  method: PanelIvMethod;
+  /**
+   * Unique labels in predictor order, including endogenous predictors.
+   */
+  names: string[];
+  /**
+   * Unique entity and period keys. No time effects are absorbed.
+   */
+  panel: PanelIndex;
+  /**
+   * Unit-effect variance divided by idiosyncratic variance, finite and
+   * nonnegative. Omit for residual moments or first differences.
+   */
+  variance_ratio?: number | null;
+  /**
+   * Flat row-major structural predictors, excluding the constant.
+   */
+  x: number[];
+  /**
+   * Finite outcomes in original row order.
+   */
+  y: number[];
+  /**
+   * Flat row-major excluded instruments, empty for Hausman–Taylor.
+   */
+  z: number[];
+}
+/**
  * Labelled panel observations on a common period grid, shocks, controls and projection settings.
  */
 export interface PanelProjectionSpec {
@@ -8039,6 +11202,78 @@ export interface PanelProjectionSpec {
    * Which horizons, lag controls and confidence bands to estimate.
    */
   spec: ProjectionSpec;
+}
+/**
+ * Test statistic, reference law, degrees of freedom, upper-tail probability and original source rows. Singular comparisons and insufficient samples raise a validation error.
+ */
+export interface PanelTestFit {
+  /**
+   * Denominator degrees of freedom for F tests only.
+   */
+  denominator_df?: number | null;
+  /**
+   * Chi-square degrees of freedom or F numerator degrees of freedom.
+   */
+  df: number;
+  /**
+   * Reference distribution under the null.
+   */
+  law: TestLaw;
+  /**
+   * Hypothesis evaluated.
+   */
+  method: PanelDiagnostic;
+  /**
+   * Upper-tail probability in the reported reference distribution.
+   */
+  p_value: number;
+  /**
+   * Original zero-based input indices, one per row or a consecutive
+   * triple per observation of the Wooldridge auxiliary regression.
+   */
+  source_rows: number[][];
+  /**
+   * Nonnegative F or chi-square statistic.
+   */
+  statistic: number;
+}
+/**
+ * Test entity effects, slope consistency, serial dependence or unequal unit variances in a static panel.
+ */
+export interface PanelTestSpec {
+  /**
+   * Complete observations, without an intercept column.
+   */
+  data: StaticPanelData;
+  /**
+   * Diagnostic with its specified variance and reference-law convention.
+   */
+  method: PanelDiagnostic;
+}
+/**
+ * Complete observations for a static regression. Input order is arbitrary.
+ */
+export interface StaticPanelData {
+  /**
+   * Entity identifiers, one per observation.
+   */
+  entities: number[];
+  /**
+   * Distinct labels for the slopes. Reserve "intercept" for the fitted constant.
+   */
+  names: string[];
+  /**
+   * Ordinal dates, unique within each entity. A unit step means consecutive dates.
+   */
+  periods: number[];
+  /**
+   * Finite predictor rows, one entry per name, without an intercept.
+   */
+  x: number[][];
+  /**
+   * Finite outcomes aligned with the predictor rows.
+   */
+  y: number[];
 }
 /**
  * Training means and scales, loadings, scores, residuals and retained variance.
@@ -8139,7 +11374,7 @@ export interface PenalizedFit {
    */
   path: PenaltyCandidate[];
   /**
-   * Zero-based path index minimizing validation MSE, preferring stronger penalties on ties.
+   * Zero-based path index minimizing validation MSE or the requested criterion, preferring stronger penalties on ties.
    */
   selected: number;
   /**
@@ -8177,7 +11412,7 @@ export interface PenaltyCandidate {
    */
   coefficients: number[];
   /**
-   * Mean squared error for each validation date, in squared response units.
+   * Mean squared error for each validation date or explicit fold, in squared response units.
    */
   fold_mse: number[];
   /**
@@ -8201,7 +11436,7 @@ export interface PenaltyCandidate {
    */
   objective: number;
   /**
-   * Equal-date average validation error. Absent for a fixed penalty without validation.
+   * Equal-fold average validation error. Absent without validation.
    */
   validation_mse?: number | null;
 }
@@ -8237,6 +11472,61 @@ export interface PenalizedSpec {
    * Label for each row in response units. Pending labels can be null.
    */
   y: (number | null)[];
+}
+/**
+ * Path, selected model and splits, sorted fold labels, adaptive L1 factors and information scores when requested. Slopes use original predictor units. Post-selection OLS intervals are unadjusted for tuning or selection.
+ */
+export interface PenaltyPathFit {
+  /**
+   * Final training L1 multipliers in predictor order when adaptive weighting is enabled.
+   */
+  adaptive_weights?: number[] | null;
+  /**
+   * Path, chosen model, dated partitions and retained row numbers.
+   */
+  fit: PenalizedFit;
+  /**
+   * Validation origins or sorted explicit labels, in fold_mse order.
+   */
+  fold_labels: number[];
+  /**
+   * Classical 95% OLS inference after selection, with original row indices and no selection correction.
+   */
+  post_ols?: LinearFit | null;
+  /**
+   * Explicit labels in final estimation row order. Absent for ordered schedules.
+   */
+  refit_fold_ids?: number[] | null;
+  /**
+   * Information score by penalty, absent if no criterion was requested.
+   */
+  scores?: number[] | null;
+}
+/**
+ * Tune a Gaussian elastic-net path with optional adaptive penalties and post-selection OLS.
+ */
+export interface PenaltyPathSpec {
+  /**
+   * Optional adaptive weighting of the L1 component. Requires positive alpha.
+   */
+  adaptive?: AdaptivePenalty | null;
+  /**
+   * Select by training information score instead of equal-fold validation MSE.
+   */
+  criterion?: SearchCriterion | null;
+  /**
+   * Frozen decision rows, aligned responses, optional imputation, penalty mixture and decreasing grid.
+   */
+  data: PenalizedSpec;
+  /**
+   * Exchangeable-data fold labels aligned with all rows. Only final estimation rows
+   * participate. Mutually exclusive with ordered validation origins or an embargo.
+   */
+  fold_ids?: number[] | null;
+  /**
+   * Refit a strict OLS model on selected slopes, default false.
+   */
+  post_ols?: boolean;
 }
 /**
  * Transition probabilities by horizon including default.
@@ -8531,19 +11821,6 @@ export interface PredictiveSpec {
   x: number[][];
 }
 /**
- * Two-sided interval in outcome units per unit of shock.
- */
-export interface ProjectionBand {
-  /**
-   * Lower bound.
-   */
-  lower: number;
-  /**
-   * Upper bound.
-   */
-  upper: number;
-}
-/**
  * Responses in outcome units per shock unit and dependence-aware inference by horizon.
  */
 export interface ProjectionFit {
@@ -8680,6 +11957,96 @@ export interface QuantileFit {
   uncertainty?: BootstrapFit | null;
 }
 /**
+ * Quantile-major coefficients (constant first), fitted responses, residuals, summed check losses, iteration counts, objective gap bounds and solver feasibility diagnostics. Analytic inference includes bandwidths, covariance matrices and coefficient standard errors. Pairs inference reports flattened quantile-major bootstrap summaries, including failed draws.
+ */
+export interface QuantileInferenceFit {
+  /**
+   * Probability (Hall–Sheather) or response (Powell) bandwidths, empty for pairs.
+   */
+  bandwidths: number[];
+  /**
+   * Pairs-bootstrap results flattened by probability then coefficient, absent for analytic methods.
+   */
+  bootstrap?: BootstrapFit | null;
+  /**
+   * Coefficients per probability, in design order.
+   */
+  coefficients: number[][];
+  /**
+   * Analytic covariance in coefficient order per quantile, empty for pairs.
+   */
+  covariance: number[][][];
+  /**
+   * Normalized constraint violations of the certifying primal-dual solutions.
+   */
+  feasibility: number[];
+  /**
+   * Predicted responses per probability in training order.
+   */
+  fitted: number[][];
+  /**
+   * Solver iterations per probability, zero for exact order statistics.
+   */
+  iterations: number[];
+  /**
+   * Coefficient names, constant first when included.
+   */
+  names: string[];
+  /**
+   * Absolute objective gap bounds from the primal-dual certificate, in response units.
+   */
+  objective_gaps: number[];
+  /**
+   * Summed check losses in response units.
+   */
+  objectives: number[];
+  /**
+   * Requested probabilities.
+   */
+  quantiles: number[];
+  /**
+   * Observed minus fitted responses per probability.
+   */
+  residuals: number[][];
+  /**
+   * Analytic standard errors in coefficient order per quantile, empty for pairs.
+   */
+  std_errors: number[][];
+}
+/**
+ * Fit multiple linear quantiles with analytic or pairs-bootstrap inference.
+ */
+export interface QuantileInferenceSpec {
+  /**
+   * Pointwise analytic or pairs-bootstrap inference.
+   */
+  inference: QuantileInference;
+  /**
+   * Estimate a leading constant.
+   */
+  intercept: boolean;
+  /**
+   * Unique labels in predictor column order.
+   */
+  names: string[];
+  /**
+   * Strictly increasing probabilities in (0,1).
+   */
+  quantiles: number[];
+  /**
+   * Numerical method for all point estimates and resamples.
+   */
+  solver: QuantileSolver;
+  /**
+   * Finite predictors, flattened by observation, excluding the constant.
+   */
+  x: number[];
+  /**
+   * Finite response in observation order.
+   */
+  y: number[];
+}
+/**
  * Predictions in quantile order with adjacent crossing count.
  */
 export interface QuantilePrediction {
@@ -8712,115 +12079,6 @@ export interface QuantileSpec {
    * Strictly increasing probabilities in (0, 1). Supply 0.5 for the median.
    */
   quantiles: number[];
-}
-/**
- * Regression-discontinuity estimates, uncertainty and local sample diagnostics.
- */
-export interface RdFit {
-  /**
-   * Local-linear half-width in score units.
-   */
-  bandwidth: number;
-  /**
-   * Local-quadratic half-width in score units.
-   */
-  bias_bandwidth: number;
-  /**
-   * Estimate with the leading local-linear bias removed.
-   */
-  bias_corrected: number;
-  /**
-   * Score at the discontinuity.
-   */
-  cutoff: number;
-  /**
-   * Number of distinct scores on the left in the local-linear sample.
-   */
-  distinct_left: number;
-  /**
-   * Number of distinct scores on the right in the local-linear sample.
-   */
-  distinct_right: number;
-  /**
-   * Local-linear outcome jump, divided by the treatment jump for fuzzy designs.
-   */
-  estimate: number;
-  /**
-   * Two-sided coverage probability for both intervals.
-   */
-  level: number;
-  /**
-   * Lower endpoint of the conventional interval.
-   */
-  lower: number;
-  /**
-   * Local-linear observations strictly below the cutoff.
-   */
-  n_left: number;
-  /**
-   * Local-linear observations at or above the cutoff.
-   */
-  n_right: number;
-  /**
-   * Uncorrected outcome discontinuity in outcome units.
-   */
-  outcome_jump: number;
-  /**
-   * Number of distinct scores on the left in the pilot sample.
-   */
-  pilot_distinct_left: number;
-  /**
-   * Number of distinct scores on the right in the pilot sample.
-   */
-  pilot_distinct_right: number;
-  /**
-   * Quadratic pilot observations strictly below the cutoff.
-   */
-  pilot_n_left: number;
-  /**
-   * Quadratic pilot observations at or above the cutoff.
-   */
-  pilot_n_right: number;
-  /**
-   * Zero-based original indices with positive pilot kernel weights.
-   */
-  pilot_rows: number[];
-  /**
-   * Lower endpoint of the robust bias-corrected interval.
-   */
-  robust_lower: number;
-  /**
-   * HC0 standard error accounting for estimation of the bias.
-   */
-  robust_std_error: number;
-  /**
-   * Upper endpoint of the robust bias-corrected interval.
-   */
-  robust_upper: number;
-  /**
-   * Zero-based original indices with positive local-linear kernel weights.
-   */
-  rows: number[];
-  /**
-   * Conventional HC0 standard error in effect units.
-   */
-  std_error: number;
-  /**
-   * Uncorrected first-stage discontinuity, absent for sharp designs.
-   */
-  treatment_jump?: number | null;
-  /**
-   * Conventional HC0 first-stage standard error, absent for sharp designs.
-   */
-  treatment_std_error?: number | null;
-  /**
-   * Upper endpoint of the conventional interval.
-   */
-  upper: number;
-  /**
-   * True when the fuzzy first-stage normal interval includes zero.
-   */
-  weak_treatment: boolean;
 }
 /**
  * Regression-discontinuity cutoff, bandwidth and polynomial specification.
@@ -9041,6 +12299,88 @@ export interface ReleasesAsOfSpec {
    * Unsorted releases of any entity and series. Every row is validated.
    */
   releases: Release[];
+}
+/**
+ * Coefficients in design order (constant first), scale in response units, fitted responses, residuals, final weights, refinement counts, covariance and standard errors. Sandwich errors assume independent observations with conditionally symmetric errors and a regular score derivative.
+ */
+export interface ResistantFit {
+  /**
+   * Fitted coefficients in the original units.
+   */
+  coefficients: number[];
+  /**
+   * Empirical score covariance sandwich in coefficient order.
+   */
+  covariance: number[][];
+  /**
+   * Estimated responses in training order.
+   */
+  fitted: number[];
+  /**
+   * Number of full refinement updates, including both S and M for MM.
+   */
+  iterations: number;
+  /**
+   * Number of observations in the original sample.
+   */
+  n_obs: number;
+  /**
+   * Coefficient labels, constant first when included.
+   */
+  names: string[];
+  /**
+   * Observed minus fitted responses.
+   */
+  residuals: number[];
+  /**
+   * Robust residual scale in response units.
+   */
+  scale: number;
+  /**
+   * Square roots of the covariance diagonal.
+   */
+  std_errors: number[];
+  /**
+   * Elemental starts surviving the two preliminary S refinements, zero for M.
+   */
+  usable_starts: number;
+  /**
+   * Final IRLS weights in `[0,1]`, zero for rejected points.
+   */
+  weights: number[];
+}
+/**
+ * Fit robust regression with empirical score sandwich uncertainty.
+ */
+export interface ResistantSpec {
+  /**
+   * Include a leading constant.
+   */
+  intercept: boolean;
+  /**
+   * Positive iteration limit for each full refinement.
+   */
+  max_iterations: number;
+  /**
+   * Score, scale rule and initialization controls.
+   */
+  method: ResistantMethod;
+  /**
+   * Unique labels in slope order.
+   */
+  names: string[];
+  /**
+   * Relative change threshold in (0,1) for fitted values and scale.
+   */
+  tolerance: number;
+  /**
+   * Finite row-major slopes, excluding the implicit constant.
+   */
+  x: number[];
+  /**
+   * Finite responses in observation order.
+   */
+  y: number[];
 }
 /**
  * Stationarity evidence, shock decay, deviation from equilibrium and stability diagnostics.
@@ -9682,6 +13022,56 @@ export interface SampleSpec {
   units: string[];
 }
 /**
+ * Coefficient labels, estimates, covariance and standard errors in original units, counts by increasing cluster intersection mask and number of clipped eigenvalues.
+ */
+export interface SandwichFit {
+  /**
+   * Number of strictly negative eigenvalues replaced by zero.
+   */
+  clipped: number;
+  /**
+   * Intersection counts in ascending nonzero subset mask order, dimension zero in the low bit.
+   */
+  clusters: number[];
+  /**
+   * Least-squares estimates in original units.
+   */
+  coefficients: number[];
+  /**
+   * Covariance after any requested projection.
+   */
+  covariance: number[][];
+  /**
+   * Coefficient order on both covariance axes.
+   */
+  names: string[];
+  /**
+   * Standard errors in coefficient units.
+   */
+  std_errors: number[];
+}
+/**
+ * Estimate multiway cluster or Conley spatial and space-time covariance for least squares.
+ */
+export interface SandwichSpec {
+  /**
+   * Apply CR1 separately to each cluster intersection. Unavailable for spatial HAC.
+   */
+  adjust?: boolean;
+  /**
+   * Spatial rule. Omit to cluster on all supplied grouping dimensions.
+   */
+  conley?: Conley | null;
+  /**
+   * Clip negative eigenvalues to zero before inference. Otherwise reject indefinite estimates.
+   */
+  project?: boolean;
+  /**
+   * Ordinary or weighted design, with grouping labels for multiway clustering only.
+   */
+  regression: CustomCovarianceSpec;
+}
+/**
  * Candidate names and stationary bootstrap settings for a benchmark comparison.
  */
 export interface SelectionSpec {
@@ -9807,6 +13197,89 @@ export interface SharpeTest {
   upper: number;
 }
 /**
+ * Fit simulated moments under common random numbers.
+ */
+export interface SmmSpec {
+  /**
+   * Additional leading periods simulated and discarded before averaging.
+   */
+  burn_in: number;
+  /**
+   * Fixed finite innovations, one per period including burn-in, instead of a seed.
+   */
+  innovations?: number[] | null;
+  /**
+   * Observations, transforms and either identity or two-step weighting.
+   */
+  model: MomentSpec;
+  /**
+   * PCG64 stream-zero standard normal seed, mutually exclusive with innovations.
+   */
+  seed?: number | null;
+  /**
+   * Positive number of simulated periods retained after burn-in.
+   */
+  simulation_length: number;
+}
+/**
+ * Predictor grid, fitted responses, basis rows and coefficients in increasing basis order followed by control coefficients.
+ */
+export interface SplineFit {
+  /**
+   * Grid basis matrix without linear controls. Rows sum to one.
+   */
+  basis: number[][];
+  /**
+   * Coefficients in increasing basis order followed by control coefficients.
+   */
+  coefficients: number[];
+  /**
+   * Fitted responses in grid order, including supplied linear controls.
+   */
+  fitted: number[];
+  /**
+   * Original predictor grid.
+   */
+  grid: number[];
+}
+/**
+ * Fit a clamped B-spline with optional linear controls and smoothing penalty.
+ */
+export interface SplineSpec {
+  /**
+   * Optional finite unpenalized linear controls in observation order, no constant.
+   */
+  controls?: number[][] | null;
+  /**
+   * Degree of each polynomial piece, one through five.
+   */
+  degree: number;
+  /**
+   * Nonempty finite prediction points within the observed predictor range.
+   */
+  grid: number[];
+  /**
+   * Prediction controls in grid order, required exactly when training controls are present.
+   */
+  grid_controls?: number[][] | null;
+  /**
+   * Strictly increasing interior knots in x units, possibly empty.
+   */
+  knots: number[];
+  /**
+   * Optional shrinkage or discrete roughness penalty.
+   */
+  penalty: SplinePenalty;
+  /**
+   * Finite predictor values. The observed extrema define the boundary knots.
+   */
+  x: number[];
+  /**
+   * Finite responses in predictor order.
+   */
+  y: number[];
+}
+/**
  * Training hedge, frozen weights and out-of-sample spread diagnostics.
  */
 export interface SpreadStudy {
@@ -9883,6 +13356,85 @@ export interface SpreadStudySpec {
   weights?: number[] | null;
 }
 /**
+ * Linear fit with transformed residuals, original source rows per estimate row and applicable variance components or absorption diagnostics. First differences and absorbed regressions omit a constant.
+ */
+export interface StaticPanelFit {
+  /**
+   * Projection diagnostics for categorical absorption only.
+   */
+  absorption?: CategoricalAbsorption | null;
+  /**
+   * Variance estimates for random and correlated random effects only.
+   */
+  components?: SwamyArora | null;
+  /**
+   * Linear regression in transformed coordinates. For random and Mundlak
+   * effects the first explicit column is the quasi-demeaned constant.
+   */
+  fit: LinearFit;
+  /**
+   * Transformation applied to the data.
+   */
+  method: StaticPanelMethod;
+  /**
+   * Original zero-based rows per residual. Between means list entire groups,
+   * differences list earlier then later rows, other fits list the outcome row.
+   */
+  source_rows: number[][];
+}
+/**
+ * Unbalanced Swamy–Arora estimates using the weighted between projection.
+ */
+export interface SwamyArora {
+  /**
+   * Entity identifiers in ascending order.
+   */
+  entities: number[];
+  /**
+   * Entity intercept variance in squared response units, floored at zero.
+   */
+  entity_variance: number;
+  /**
+   * Fraction of each entity mean removed, in the order of the reported entities.
+   */
+  theta: number[];
+  /**
+   * Whether the untruncated entity component was negative.
+   */
+  truncated: boolean;
+  /**
+   * Idiosyncratic variance in squared response units, using within residual degrees of freedom.
+   */
+  within_variance: number;
+}
+/**
+ * Estimate a static panel regression by transformation or categorical absorption.
+ */
+export interface StaticPanelSpec {
+  /**
+   * Classical by default, or entity or entity-period CR0 or CR1.
+   * Between regressions have no time dimension for clustering.
+   */
+  covariance?: Covariance | null;
+  /**
+   * Aligned observations and slope labels.
+   */
+  data: StaticPanelData;
+  /**
+   * For absorption only, one aligned code vector per categorical dimension.
+   * Include entity and period codes explicitly if those effects are desired.
+   */
+  effects?: number[][];
+  /**
+   * Two-sided interval coverage, strictly between zero and one.
+   */
+  level: number;
+  /**
+   * Regression transformation, including its intercept convention.
+   */
+  method: StaticPanelMethod;
+}
+/**
  * Risk counts, survival and cause-specific cumulative probabilities by period.
  */
 export interface SurvivalFit {
@@ -9914,6 +13466,195 @@ export interface SurvivalFit {
    * Population of the observed risk sets.
    */
   population: RiskPopulation;
+}
+/**
+ * A structural regression in the system's common row order.
+ */
+export interface SystemEquation {
+  /**
+   * Unique equation label.
+   */
+  name: string;
+  /**
+   * Unique regressor labels in the order of columns of `x`.
+   */
+  names: string[];
+  /**
+   * Full-column-rank design, observation by term. Include any constant explicitly.
+   */
+  x: number[][];
+  /**
+   * Dependent variable in the supplied measurement units, one value per row.
+   */
+  y: number[];
+}
+/**
+ * Equation-major coefficients in supplied units, model covariance, standard errors, structural fitted values and residuals, McElroy R squared and convergence details. Error covariances divide by the row count. Gaussian log likelihood is available for SUR only.
+ */
+export interface SystemFit {
+  /**
+   * Structural coefficients in original outcome units per unit of regressor.
+   */
+  coefficients: number[];
+  /**
+   * Joint model-based coefficient covariance including cross-equation blocks.
+   */
+  covariance: number[][];
+  /**
+   * Equation labels in stacking order.
+   */
+  equations: string[];
+  /**
+   * Final error covariance across equations, uncentered with divisor N.
+   */
+  error_covariance: number[][];
+  /**
+   * Structural predictions by equation then observation, using the original regressors.
+   */
+  fitted: number[][];
+  /**
+   * Completed GLS updates excluding the equation-wise pilot.
+   */
+  iterations: number;
+  /**
+   * Gaussian log likelihood at the final SUR estimates. Absent for 3SLS.
+   */
+  log_likelihood?: number | null;
+  /**
+   * McElroy system R² with final error weights. Absent if all outcomes are constant.
+   */
+  mcelroy_r_squared?: number | null;
+  /**
+   * Estimator applied to the supplied equations.
+   */
+  method: SystemMethod;
+  /**
+   * Infinity norm of the last coefficient step divided by max(1, previous infinity norm).
+   */
+  relative_change: number;
+  /**
+   * Outcome minus structural prediction by equation then observation.
+   */
+  residuals: number[][];
+  /**
+   * Equality constraints imposed during every GLS solve.
+   */
+  restrictions: SystemRestriction[];
+  /**
+   * Common row identifiers in estimation order.
+   */
+  rows: string[];
+  /**
+   * Model-based standard errors accounting for any linear constraints.
+   */
+  std_errors: number[];
+  /**
+   * Regressor labels for each equation in stacking order.
+   */
+  terms: string[][];
+  /**
+   * Structural error covariance used to weight the last GLS solve, with divisor N.
+   */
+  weight_covariance: number[][];
+}
+/**
+ * A single linear equality imposed on the joint SUR solve.
+ */
+export interface SystemRestriction {
+  /**
+   * Required value of the linear combination.
+   */
+  target: number;
+  /**
+   * Linear combination in equation order, then term order, in original coefficient units.
+   */
+  weights: number[];
+}
+/**
+ * The estimate contains common slopes in original units, issuer-robust covariance, differenced residuals, serial tests and a Hansen test for overidentified two-step fits. Also returns level residuals, instrument metadata and any projection loadings.
+ */
+export interface SystemGmmFit {
+  /**
+   * Selected estimate and diagnostics. Rows and serial tests refer to differences only.
+   */
+  estimate: DynamicPanelFit;
+  /**
+   * Level errors in retained date order, empty for difference GMM.
+   */
+  level_residuals: number[];
+  /**
+   * Raw lag columns by retained components, including column normalization.
+   * Multiply the original lag matrix by this matrix to reproduce the scores.
+   */
+  loadings?: number[][] | null;
+  /**
+   * Instrument order before reduction, lag columns followed by control columns.
+   */
+  raw_instruments: PanelInstrument[];
+  /**
+   * Whether the reported two-step covariance includes the finite-sample correction.
+   */
+  windmeijer: boolean;
+}
+/**
+ * Estimate first-order dynamic panels by difference or system GMM.
+ */
+export interface SystemGmmSpec {
+  /**
+   * Pool dates by lag within each equation instead of using date-specific moments.
+   */
+  collapse: boolean;
+  /**
+   * Number of leading uncentered principal components of unit-norm lag columns
+   * to retain after pooling. Null keeps every moment. Controls remain separate.
+   */
+  components?: number | null;
+  /**
+   * Level observations, lag window and one- or two-step estimation choice.
+   */
+  panel: DynamicPanelSpec;
+  /**
+   * Add levels instrumented by the lagged first difference on each retained date.
+   */
+  system: boolean;
+  /**
+   * Apply Windmeijer's covariance correction. Requires two-step estimation.
+   */
+  windmeijer: boolean;
+}
+/**
+ * Fit seemingly unrelated regressions or projected-design three-stage least squares on common rows.
+ */
+export interface SystemSpec {
+  /**
+   * At least two regressions. Order determines every stacked coefficient index.
+   */
+  equations: SystemEquation[];
+  /**
+   * For 3SLS only, one shared matrix or one per equation, observation by instrument.
+   * Include all exogenous regressors, including any constant. Defaults to empty.
+   */
+  instruments?: number[][][];
+  /**
+   * Positive budget for iterated SUR updates after the OLS pilot, default 100.
+   */
+  max_iterations?: number;
+  /**
+   * Defaults to a single SUR update.
+   */
+  method?: SystemMethod;
+  /**
+   * Independent equalities for either SUR method. Default is unrestricted.
+   */
+  restrictions?: SystemRestriction[];
+  /**
+   * Unique observation identifiers shared by every equation and instrument block.
+   */
+  rows: string[];
+  /**
+   * Relative coefficient tolerance for iterated SUR in (0, 1), default 1e-8.
+   */
+  tolerance?: number;
 }
 /**
  * Selected threshold, regime coefficients and fit diagnostics.
@@ -10180,4 +13921,119 @@ export interface WaldSpec {
    * Right-hand side r in the same order and units as the linear combinations.
    */
   targets: number[];
+}
+/**
+ * One-way clustered OLS design, coefficient grid and wild multiplier schedule.
+ */
+export interface WildClusterSpec {
+  /**
+   * Signed group identifier per row, with at least two distinct groups.
+   */
+  clusters: number[];
+  /**
+   * At least two draws for fixed schedules, one code per ascending cluster ID.
+   * Leave empty for exact or seeded schedules. Reuse the schedule across all nulls.
+   */
+  draws?: number[][];
+  /**
+   * Add a leading constant named `intercept`.
+   */
+  intercept: boolean;
+  /**
+   * Confidence level strictly between zero and one.
+   */
+  level: number;
+  /**
+   * Distinct slope names in predictor order, excluding the optional constant.
+   */
+  names: string[];
+  /**
+   * Nonempty strictly increasing candidate values in coefficient units.
+   */
+  nulls: number[];
+  /**
+   * Number of simulated draws, at least two. Omit for exact or fixed schedules.
+   */
+  replications?: number | null;
+  /**
+   * Impose each null in the residual fit (WCR), or reuse OLS residuals (WCU).
+   */
+  restricted: boolean;
+  /**
+   * Unsigned PCG64 seed for simulated Rademacher or Webb draws. Supply only with replications.
+   */
+  seed?: number | null;
+  /**
+   * Exact coefficient name to test, including the constant if fitted.
+   */
+  term: string;
+  /**
+   * Enumerate signs, replay supplied codes or sample multipliers with replacement.
+   */
+  weights: WildWeights;
+}
+/**
+ * CR1 wild cluster tail counts, probabilities and grid membership.
+ */
+export interface WildClusterTest {
+  /**
+   * Grid membership where the p-value exceeds one minus the level. No interpolation.
+   */
+  accepted: boolean[];
+  /**
+   * Number of independent groups.
+   */
+  cluster_count: number;
+  /**
+   * Unrestricted OLS coefficient.
+   */
+  estimate: number;
+  /**
+   * Counts of absolute bootstrap statistics at least as extreme, including ties.
+   */
+  exceedances: number[];
+  /**
+   * Requested coverage fraction.
+   */
+  level: number;
+  /**
+   * Tested values in coefficient units.
+   */
+  nulls: number[];
+  /**
+   * Empirical two-sided tail fractions without a pseudocount.
+   */
+  p_values: number[];
+  /**
+   * Number of equally weighted draws per candidate.
+   */
+  replications: number;
+  /**
+   * Whether each pilot imposed the candidate restriction.
+   */
+  restricted: boolean;
+  /**
+   * PCG64 seed for simulated schedules, absent for enumeration or fixed codes.
+   */
+  seed?: number | null;
+  /**
+   * Observed signed t statistics.
+   */
+  statistics: number[];
+  /**
+   * One-way CR1 standard error in coefficient units.
+   */
+  std_error: number;
+  /**
+   * Tested coefficient label.
+   */
+  term: string;
+  /**
+   * Inference limitations from the original clustered regression.
+   */
+  warnings: string[];
+  /**
+   * Multiplier law and enumeration policy.
+   */
+  weights: WildWeights;
 }

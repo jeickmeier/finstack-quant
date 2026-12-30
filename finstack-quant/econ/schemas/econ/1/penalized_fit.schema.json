@@ -50,7 +50,7 @@
           "type": "array"
         },
         "fold_mse": {
-          "description": "Mean squared error for each validation date, in squared response units.",
+          "description": "Mean squared error for each validation date or explicit fold, in squared response units.",
           "items": {
             "format": "double",
             "type": "number"
@@ -84,7 +84,7 @@
           "type": "number"
         },
         "validation_mse": {
-          "description": "Equal-date average validation error. Absent for a fixed penalty without validation.",
+          "description": "Equal-fold average validation error. Absent without validation.",
           "format": "double",
           "type": [
             "number",
@@ -323,7 +323,7 @@
       "type": "array"
     },
     "selected": {
-      "description": "Zero-based path index minimizing validation MSE, preferring stronger penalties on ties.",
+      "description": "Zero-based path index minimizing validation MSE or the requested criterion, preferring stronger penalties on ties.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

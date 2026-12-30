@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import init, { econ } from 'finstack-quant-wasm';
 import { runQuarterlyBorrower } from '../../examples/quarterly-borrower.mjs';
 import { investmentCases } from './econ_investment.mjs';
+import { empiricalCallbacks } from './econ_empirical.mjs';
 import { econCases, mean } from './econ_cases.mjs';
 import { financeCases, jointMean, jointScalar } from './econ_finance.mjs';
 
@@ -18,7 +19,10 @@ for (const [name, operation] of Object.entries(econ)) {
   recorded[name] = (...args) => {
     const result = operation(...args);
     // Functions do not survive structuredClone. Replay only the known statistics.
-    if (name === 'metricTest') {
+    if (Object.hasOwn(empiricalCallbacks, name)) {
+      assert.equal(args[1], empiricalCallbacks[name]);
+      args[1] = name;
+    } else if (name === 'metricTest') {
       assert.equal(args[2], mean);
       args[2] = 'mean';
     } else if (name === 'jointMetricTest') {

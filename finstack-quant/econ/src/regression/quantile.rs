@@ -91,7 +91,7 @@ fn check_quantiles(probabilities: &[f64]) -> Result<()> {
     Ok(())
 }
 
-fn check_loss(residuals: &[f64], tau: f64) -> Result<f64> {
+pub(crate) fn check_loss(residuals: &[f64], tau: f64) -> Result<f64> {
     neumaier_sum(
         residuals
             .iter()
@@ -896,7 +896,7 @@ fn crossings(values: &[Vec<f64>], fit: &QuantileFit) -> Result<usize> {
 }
 
 // Budget sparse solver factors, work vectors and all returned quantile rows.
-fn workspace_per_row(k: usize, n_quantiles: usize) -> usize {
+pub(crate) fn workspace_per_row(k: usize, n_quantiles: usize) -> usize {
     k.saturating_mul(32)
         .saturating_add(256)
         .saturating_add(8usize.saturating_mul(n_quantiles))

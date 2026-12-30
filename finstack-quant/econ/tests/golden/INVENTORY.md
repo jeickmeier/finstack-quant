@@ -17,20 +17,24 @@ neither completeness nor statistical equivalence.
 
 | Stage | CSV rows | Partial evidence | No cited case |
 | --- | ---: | ---: | ---: |
-| 8 · Empirical methods | 57 | 16 | 41 |
+| 8 · Empirical methods | 57 | 57 | 0 |
 | 9 · Time series and shocks | 83 | 12 | 71 |
 | 10 · Latent states and simulation | 46 | 5 | 41 |
 | 11 · Input–output economics | 23 | 8 | 15 |
 | 12 · Structural macroeconomics | 54 | 4 | 50 |
 | 13 · Shared capabilities | 75 | 12 | 63 |
-| **Total** | **338** | **57** | **281** |
+| **Total** | **338** | **98** | **240** |
 
 The [22 operations](EVIDENCE.md#case-map) cite 49 distinct IDs. The
 [policy notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/policy_effects.ipynb)
 adds D174 and D177 and also exercises D161. The [vintage study](EVIDENCE.md#forecast-vintages)
 adds D078 and D109. The [installation and replay guide](../../examples/README.md)
-adds D188, D189, D191 and D192. Together these reference 32 manual pages and
-25 export groups. No cited case means that the
+adds D188, D189, D191 and D192. The [29 December inference controls](2026-12-29-inference.md)
+add E110. The [empirical evidence map](2026-12-29-empirical.md) adds
+25 manual pages and 15 export groups. Together these reference 57 manual
+pages and 41 export groups. Each stage 8 row now has a cited case.
+Live Julia comparisons for the new variants, browser runs and release
+qualification are still open. No cited case means that the
 evidence record gives no explicit mapping for that ID. Related code
 can exist elsewhere.
 
@@ -43,15 +47,15 @@ belongs to S8.1 even when used in S8.2. D001 stays in S8.1 for prediction.
 
 | Lead and topic | Rows | Partial evidence IDs | IDs without a cited case |
 | --- | ---: | --- | --- |
-| S8.1 · Linear inference | 13 | D001, E077, E107, E117 | D002–D005, E048, E052, E087, E089, E110 |
-| S8.2 · IV and systems | 4 | D006, E111 | D007, E115 |
-| S8.3 · Moment estimation | 4 | D008, E040, E081 | D009 |
-| S8.4 · Static panels | 4 | D010–D011, E083 | D012 |
-| S8.5 · Dynamic panels | 4 | — | D013–D014, E042, E119 |
-| S8.6 · Limited outcomes | 12 | — | D015–D022, E105–E106, E113, E116 |
-| S8.7 · Quantile and robust fits | 6 | — | D023–D025, E108, E112, E114 |
-| S8.8 · Smoothing and cutoffs | 7 | D030, E109 | D026–D029, E096 |
-| S8.9 · Adoption and event studies | 3 | D031, E084 | D032 |
+| S8.1 · Linear inference | 13 | D001–D005, E048, E052, E077, E087, E089, E107, E110, E117 | — |
+| S8.2 · IV and systems | 4 | D006–D007, E111, E115 | — |
+| S8.3 · Moment estimation | 4 | D008–D009, E040, E081 | — |
+| S8.4 · Static panels | 4 | D010–D012, E083 | — |
+| S8.5 · Dynamic panels | 4 | D013–D014, E042, E119 | — |
+| S8.6 · Limited outcomes | 12 | D015–D022, E105–E106, E113, E116 | — |
+| S8.7 · Quantile and robust fits | 6 | D023–D025, E108, E112, E114 | — |
+| S8.8 · Smoothing and cutoffs | 7 | D026–D030, E096, E109 | — |
+| S8.9 · Adoption and event studies | 3 | D031–D032, E084 | — |
 | S9.1 · Filters and dependence | 11 | D037, E078, E097 | D033–D036, D038–D039, E098, E100 |
 | S9.2 · Persistence and breaks | 12 | — | D040–D046, E041, E043, E045, E049, E051 |
 | S9.3 · Cointegration and distributed lags | 11 | — | D047–D053, E046, E050, E079, E118 |

@@ -1,0 +1,111 @@
+{
+  "$defs": {
+    "CensoredModel": {
+      "description": "Error distribution and observation scheme for a location-scale regression.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Gaussian Tobit.",
+          "type": "string"
+        },
+        {
+          "const": "logistic",
+          "description": "Logistic errors with unit logistic scale before multiplication by scale.",
+          "type": "string"
+        },
+        {
+          "const": "extreme_value",
+          "description": "Minimum type-I extreme-value errors with CDF 1 − exp(−exp(z)).",
+          "type": "string"
+        },
+        {
+          "const": "truncated_normal",
+          "description": "Normal regression conditional on sampling inside the open interval.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/censored_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit a censored location-scale model or a truncated normal regression.",
+  "examples": [
+    {
+      "lower": -2.0,
+      "model": "normal",
+      "names": [],
+      "upper": 2.0,
+      "x": [
+        [],
+        [],
+        [],
+        [],
+        []
+      ],
+      "y": [
+        -2.0,
+        -1.0,
+        0.0,
+        1.0,
+        2.0
+      ]
+    }
+  ],
+  "properties": {
+    "lower": {
+      "description": "Lower limit in outcome units, absent for an unbounded left tail.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "model": {
+      "$ref": "#/$defs/CensoredModel",
+      "description": "Distribution and observation rule."
+    },
+    "names": {
+      "description": "Unique slope labels in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "upper": {
+      "description": "Upper limit in outcome units, absent for an unbounded right tail.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "x": {
+      "description": "Rows of finite regressors, excluding the automatic intercept.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Observed outcomes in original units, including any censored endpoints.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "x",
+    "names",
+    "model"
+  ],
+  "title": "CensoredSpec",
+  "type": "object"
+}

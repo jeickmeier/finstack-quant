@@ -1,0 +1,194 @@
+{
+  "$defs": {
+    "WildWeights": {
+      "description": "Cluster multiplier schedule for the wild bootstrap.",
+      "oneOf": [
+        {
+          "const": "exact",
+          "description": "Enumerate all 2^G Rademacher vectors. Supply an empty draw list.",
+          "type": "string"
+        },
+        {
+          "const": "rademacher",
+          "description": "Equal probability sign draws, coded −1 or 1.",
+          "type": "string"
+        },
+        {
+          "const": "webb",
+          "description": "Equiprobable six-point draws. Codes ±1, ±2 and ±3 give ±√(1/2), ±1 and ±√(3/2).",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/wild_cluster_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "CR1 wild cluster tail counts, probabilities and grid membership.",
+  "examples": [
+    {
+      "accepted": [
+        false,
+        false,
+        true,
+        true,
+        false
+      ],
+      "cluster_count": 4,
+      "estimate": 1.54761904762,
+      "exceedances": [
+        2,
+        2,
+        14,
+        8,
+        2
+      ],
+      "level": 0.75,
+      "nulls": [
+        0.0,
+        1.0,
+        1.5,
+        1.7,
+        2.0
+      ],
+      "p_values": [
+        0.125,
+        0.125,
+        0.875,
+        0.5,
+        0.125
+      ],
+      "replications": 16,
+      "restricted": true,
+      "seed": null,
+      "statistics": [
+        7.06208222116,
+        2.4988906321,
+        0.217294837574,
+        -0.695343480237,
+        -2.06430095695
+      ],
+      "std_error": 0.219144863958,
+      "term": "x",
+      "warnings": [
+        "Only 4 clusters. Small-sample inference may be unreliable."
+      ],
+      "weights": "exact"
+    }
+  ],
+  "properties": {
+    "accepted": {
+      "description": "Grid membership where the p-value exceeds one minus the level. No interpolation.",
+      "items": {
+        "type": "boolean"
+      },
+      "type": "array"
+    },
+    "cluster_count": {
+      "description": "Number of independent groups.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "estimate": {
+      "description": "Unrestricted OLS coefficient.",
+      "format": "double",
+      "type": "number"
+    },
+    "exceedances": {
+      "description": "Counts of absolute bootstrap statistics at least as extreme, including ties.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "level": {
+      "description": "Requested coverage fraction.",
+      "format": "double",
+      "type": "number"
+    },
+    "nulls": {
+      "description": "Tested values in coefficient units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "p_values": {
+      "description": "Empirical two-sided tail fractions without a pseudocount.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "replications": {
+      "description": "Number of equally weighted draws per candidate.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "restricted": {
+      "description": "Whether each pilot imposed the candidate restriction.",
+      "type": "boolean"
+    },
+    "seed": {
+      "description": "PCG64 seed for simulated schedules, absent for enumeration or fixed codes.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "statistics": {
+      "description": "Observed signed t statistics.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "std_error": {
+      "description": "One-way CR1 standard error in coefficient units.",
+      "format": "double",
+      "type": "number"
+    },
+    "term": {
+      "description": "Tested coefficient label.",
+      "type": "string"
+    },
+    "warnings": {
+      "description": "Inference limitations from the original clustered regression.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "weights": {
+      "$ref": "#/$defs/WildWeights",
+      "description": "Multiplier law and enumeration policy."
+    }
+  },
+  "required": [
+    "term",
+    "estimate",
+    "std_error",
+    "cluster_count",
+    "replications",
+    "weights",
+    "restricted",
+    "level",
+    "nulls",
+    "statistics",
+    "exceedances",
+    "p_values",
+    "accepted",
+    "warnings"
+  ],
+  "title": "WildClusterTest",
+  "type": "object"
+}

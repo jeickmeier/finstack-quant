@@ -1,0 +1,81 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/binscatter_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Bin two series after optional controls and one-way fixed-effect adjustment.",
+  "examples": [
+    {
+      "bins": 2,
+      "controls": null,
+      "groups": null,
+      "x": [
+        0.0,
+        1.0,
+        2.0,
+        3.0
+      ],
+      "y": [
+        1.0,
+        3.0,
+        5.0,
+        7.0
+      ]
+    }
+  ],
+  "properties": {
+    "bins": {
+      "description": "Requested number of equal-count bins, from one through sample size.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "controls": {
+      "description": "Optional linear controls, one row per observation without a constant.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "groups": {
+      "description": "Optional one-way fixed-effect codes, one per observation.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "x": {
+      "description": "Finite horizontal coordinates.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Finite vertical coordinates aligned with x.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "x",
+    "y",
+    "bins"
+  ],
+  "title": "BinscatterSpec",
+  "type": "object"
+}

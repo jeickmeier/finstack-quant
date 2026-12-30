@@ -1,0 +1,129 @@
+{
+  "$defs": {
+    "BaconPair": {
+      "additionalProperties": false,
+      "description": "One two-by-two comparison in the static coefficient.",
+      "properties": {
+        "already_treated": {
+          "description": "True for a late entrant compared with already exposed units.",
+          "type": "boolean"
+        },
+        "control": {
+          "description": "Entry period of comparison units, absent for never-treated.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "effect": {
+          "description": "Difference in differences in outcome units.",
+          "format": "double",
+          "type": "number"
+        },
+        "share": {
+          "description": "Normalized nonnegative comparison share.",
+          "format": "double",
+          "type": "number"
+        },
+        "treated": {
+          "description": "Calendar period in which the focal units first enter.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "treated",
+        "already_treated",
+        "share",
+        "effect"
+      ],
+      "type": "object"
+    },
+    "BaconWeight": {
+      "additionalProperties": false,
+      "description": "Contribution weight on the treatment effect of one exposed row.",
+      "properties": {
+        "row": {
+          "description": "Zero-based original input row.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "weight": {
+          "description": "Signed residualized exposure divided by the total over exposed rows.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "row",
+        "weight"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/bacon_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Static effect in outcome units, pair contrasts and shares and signed observation weights for treated rows, including total negative weight.",
+  "examples": [
+    {
+      "effect": 3.0,
+      "negative_weight": 0.0,
+      "pairs": [
+        {
+          "already_treated": false,
+          "control": null,
+          "effect": 3.0,
+          "share": 1.0,
+          "treated": 2
+        }
+      ],
+      "weights": [
+        {
+          "row": 1,
+          "weight": 0.5
+        },
+        {
+          "row": 3,
+          "weight": 0.5
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "effect": {
+      "description": "Static two-way fixed-effects coefficient in outcome units.",
+      "format": "double",
+      "type": "number"
+    },
+    "negative_weight": {
+      "description": "Sum of all strictly negative weights, zero if none.",
+      "format": "double",
+      "type": "number"
+    },
+    "pairs": {
+      "description": "Comparisons ordered by earlier then later adoption date.",
+      "items": {
+        "$ref": "#/$defs/BaconPair"
+      },
+      "type": "array"
+    },
+    "weights": {
+      "description": "Signed weights in entity and calendar order.",
+      "items": {
+        "$ref": "#/$defs/BaconWeight"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "effect",
+    "pairs",
+    "weights",
+    "negative_weight"
+  ],
+  "title": "BaconFit",
+  "type": "object"
+}

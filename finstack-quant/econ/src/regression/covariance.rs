@@ -14,8 +14,8 @@ pub(super) fn calculation_error() -> Error {
     Error::Computation("linear inference cannot be represented in finite precision".into())
 }
 
-pub(super) struct Estimate {
-    pub(super) matrix: Vec<Vec<f64>>,
+pub(crate) struct Estimate {
+    pub(crate) matrix: Vec<Vec<f64>>,
     pub(super) variance_bound: Vec<f64>,
     pub(super) cluster_count: Option<usize>,
     pub(super) other_cluster_count: Option<usize>,
@@ -56,7 +56,7 @@ pub(crate) fn hac_bound(scores: &[f64], bounds: &[f64], bandwidth: usize) -> f64
     (2.0 * bandwidth as f64 + 1.0) * delta * (2.0 * norm(scores) + delta)
 }
 
-pub(super) enum Scaling {
+pub(crate) enum Scaling {
     Classical { sigma: f64, root_weights: Vec<f64> },
     RowMultipliers(Vec<(f64, f64)>),
 }
@@ -64,7 +64,7 @@ pub(super) enum Scaling {
 // The coefficient-major Jacobian B = d(beta)/dy already contains the full
 // analytic weights. Each multiplier and its resolution share the same
 // leverage correction. Reuse the scores and bounds across partitions.
-pub(super) fn estimate(
+pub(crate) fn estimate(
     mut scores: Vec<f64>,
     scaling: &Scaling,
     spec: &LinearSpec,
@@ -241,13 +241,13 @@ pub(super) fn estimate(
     Ok(estimate)
 }
 
-struct Component {
-    count: usize,
-    matrix: Vec<Vec<f64>>,
+pub(crate) struct Component {
+    pub(crate) count: usize,
+    pub(crate) matrix: Vec<Vec<f64>>,
     variance_bound: Vec<f64>,
 }
 
-fn component<K: Ord>(
+pub(crate) fn component<K: Ord>(
     scores: &[f64],
     bounds: &[f64],
     labels: impl ExactSizeIterator<Item = K>,

@@ -1,0 +1,95 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/sandwich_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Coefficient labels, estimates, covariance and standard errors in original units, counts by increasing cluster intersection mask and number of clipped eigenvalues.",
+  "examples": [
+    {
+      "clipped": 0,
+      "clusters": [],
+      "coefficients": [
+        0.0357142857143,
+        1.54761904762
+      ],
+      "covariance": [
+        [
+          0.182952198737,
+          -0.0263966077502
+        ],
+        [
+          -0.0263966077502,
+          0.00860589771623
+        ]
+      ],
+      "names": [
+        "intercept",
+        "x"
+      ],
+      "std_errors": [
+        0.427729118411,
+        0.09276797786
+      ]
+    }
+  ],
+  "properties": {
+    "clipped": {
+      "description": "Number of strictly negative eigenvalues replaced by zero.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "clusters": {
+      "description": "Intersection counts in ascending nonzero subset mask order, dimension zero in the low bit.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "coefficients": {
+      "description": "Least-squares estimates in original units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Covariance after any requested projection.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Coefficient order on both covariance axes.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Standard errors in coefficient units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "coefficients",
+    "covariance",
+    "std_errors",
+    "clusters",
+    "clipped"
+  ],
+  "title": "SandwichFit",
+  "type": "object"
+}

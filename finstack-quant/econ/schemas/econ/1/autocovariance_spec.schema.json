@@ -1,0 +1,44 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/autocovariance_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate consecutive autocovariances and their observation-level influence contributions.",
+  "examples": [
+    {
+      "max_lag": 1,
+      "standardized": true,
+      "values": [
+        1.0,
+        2.0,
+        3.0
+      ]
+    }
+  ],
+  "properties": {
+    "max_lag": {
+      "description": "Largest lag included, from zero to sample size minus one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "standardized": {
+      "description": "Divide by the lag-zero covariance to estimate autocorrelations.",
+      "type": "boolean"
+    },
+    "values": {
+      "description": "Finite observations in chronological order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "values",
+    "max_lag",
+    "standardized"
+  ],
+  "title": "AutocovarianceSpec",
+  "type": "object"
+}

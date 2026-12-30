@@ -148,6 +148,36 @@ files = [
     "finstack-quant/econ/tests/golden/arima.json",
 ]
 
+[external_generator.econ_choice]
+script = "finstack-quant/econ/tests/golden/choice.R"
+files = [
+    "finstack-quant/econ/tests/golden/choice.json",
+]
+
+[external_generator.econ_comparisons]
+script = "finstack-quant/econ/tests/golden/comparisons.R"
+files = [
+    "finstack-quant/econ/tests/golden/comparisons.json",
+]
+
+[external_generator.econ_limited]
+script = "finstack-quant/econ/tests/golden/limited.R"
+files = [
+    "finstack-quant/econ/tests/golden/limited.json",
+]
+
+[external_generator.econ_panel_ardl]
+script = "finstack-quant/econ/tests/golden/panel_ardl.R"
+files = [
+    "finstack-quant/econ/tests/golden/panel_ardl.json",
+]
+
+[external_generator.econ_smooth]
+script = "finstack-quant/econ/tests/golden/smooth.R"
+files = [
+    "finstack-quant/econ/tests/golden/smooth.json",
+]
+
 [external_generator.econ_conditional]
 script = "finstack-quant/econ/tests/golden/conditional.R"
 files = [
@@ -273,6 +303,12 @@ files = [
 script = "finstack-quant/econ/tests/golden/volatility.py"
 files = [
     "finstack-quant/econ/tests/golden/volatility.json",
+]
+
+[external_generator.econ_wild]
+script = "finstack-quant/econ/tests/golden/wild.R"
+files = [
+    "finstack-quant/econ/tests/golden/wild.json",
 ]
 
 [external_generator.entity_recovery]
@@ -522,6 +558,11 @@ files = [
 
 [inputs]
 files = [
+    "finstack-quant/econ/tests/golden/adoption_coverage.txt",
+    "finstack-quant/econ/tests/golden/model_search.json",
+    "finstack-quant/econ/tests/golden/moments.csv",
+    "finstack-quant/econ/tests/golden/penalty_path.json",
+    "finstack-quant/econ/tests/golden/static_panel_grunfeld.json",
     "finstack-quant/analytics/tests/data/price_returns.csv",
     "finstack-quant/analytics/tests/data/w60_inputs.csv",
     "finstack-quant/models/benches/support/quadratic500.json",

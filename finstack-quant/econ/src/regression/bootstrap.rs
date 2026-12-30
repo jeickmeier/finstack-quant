@@ -62,7 +62,7 @@ pub struct BootstrapFit {
     pub warnings: Vec<String>,
 }
 
-fn groups(ids: &[i32], n: usize) -> Result<Vec<Vec<usize>>> {
+pub(super) fn groups(ids: &[i32], n: usize) -> Result<Vec<Vec<usize>>> {
     if ids.len() != n {
         return Err(Error::Validation(
             "bootstrap needs one cluster code per row".into(),

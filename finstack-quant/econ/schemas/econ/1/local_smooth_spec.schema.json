@@ -1,0 +1,175 @@
+{
+  "$defs": {
+    "DensityKernel": {
+      "description": "Shape of a nonnegative kernel.",
+      "oneOf": [
+        {
+          "const": "gaussian",
+          "description": "Normal density, supported on the entire real line.",
+          "type": "string"
+        },
+        {
+          "const": "epanechnikov",
+          "description": "Concave quadratic taper with bounded support.",
+          "type": "string"
+        },
+        {
+          "const": "triangular",
+          "description": "Linear taper with bounded support.",
+          "type": "string"
+        },
+        {
+          "const": "uniform",
+          "description": "Constant weight through both endpoints.",
+          "type": "string"
+        }
+      ]
+    },
+    "LocalMethod": {
+      "description": "Neighborhood and polynomial selection.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Weighted regression on centered powers.",
+          "properties": {
+            "polynomial": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidths": {
+                  "description": "Positive radii in x units (standard deviations for Gaussian).\nSupply several for leave-one-out mean squared error selection.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "degree": {
+                  "description": "Degree from zero through three.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kernel": {
+                  "$ref": "#/$defs/DensityKernel",
+                  "description": "Compact shape on the unit radius, or a standard Gaussian."
+                }
+              },
+              "required": [
+                "degree",
+                "kernel",
+                "bandwidths"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "polynomial"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Tricube local linear fit with bisquare robustness weights.",
+          "properties": {
+            "lowess": {
+              "additionalProperties": false,
+              "properties": {
+                "iterations": {
+                  "description": "Number of additional reweighting rounds after the initial fit.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "span": {
+                  "description": "Neighborhood fraction in (0, 1]. Uses floor(span times n) nearest rows, at least four.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "span",
+                "iterations"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "lowess"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/local_smooth_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit local polynomials or robust LOWESS at supplied points.",
+  "examples": [
+    {
+      "grid": [
+        0.0,
+        3.0
+      ],
+      "method": {
+        "polynomial": {
+          "bandwidths": [
+            3.0
+          ],
+          "degree": 1,
+          "kernel": "uniform"
+        }
+      },
+      "x": [
+        0.0,
+        1.0,
+        2.0,
+        3.0
+      ],
+      "y": [
+        1.0,
+        3.0,
+        5.0,
+        7.0
+      ]
+    }
+  ],
+  "properties": {
+    "grid": {
+      "description": "Nonempty prediction points in x units, evaluated independently.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/LocalMethod",
+      "description": "Kernel polynomial or robust nearest-neighbor smoother."
+    },
+    "x": {
+      "description": "Nonempty finite predictor values.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Finite responses in predictor order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "x",
+    "y",
+    "grid",
+    "method"
+  ],
+  "title": "LocalSmoothSpec",
+  "type": "object"
+}

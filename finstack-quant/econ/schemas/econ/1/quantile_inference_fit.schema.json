@@ -1,0 +1,298 @@
+{
+  "$defs": {
+    "BootstrapFit": {
+      "additionalProperties": false,
+      "description": "Bootstrap inference for every coefficient, flattened in quantile then coefficient order.\n\nUncertainty is absent if fewer than two draws succeed or more than 5% fail.\nIntervals are pointwise. They do not provide simultaneous coverage across terms.",
+      "properties": {
+        "cluster_count": {
+          "description": "Distinct resampling groups, absent for independent rows.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "failed": {
+          "description": "Number of failed fits omitted from every coefficient's distribution.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "Requested central coverage probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Lower interpolated percentiles in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "replications": {
+          "description": "Number of attempted draws, including failures.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Initial seed used for all requested terms.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "std_errors": {
+          "description": "Sample deviations of successful estimates, in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Upper interpolated percentiles in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "warnings": {
+          "description": "Limitations from small group counts, failed draws or suppressed inference.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "level",
+        "failed",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_inference_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Quantile-major coefficients (constant first), fitted responses, residuals, summed check losses, iteration counts, objective gap bounds and solver feasibility diagnostics. Analytic inference includes bandwidths, covariance matrices and coefficient standard errors. Pairs inference reports flattened quantile-major bootstrap summaries, including failed draws.",
+  "examples": [
+    {
+      "bandwidths": [
+        2.0
+      ],
+      "bootstrap": null,
+      "coefficients": [
+        [
+          3.0
+        ]
+      ],
+      "covariance": [
+        [
+          [
+            4.87825607984
+          ]
+        ]
+      ],
+      "feasibility": [
+        0.0
+      ],
+      "fitted": [
+        [
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0
+        ]
+      ],
+      "iterations": [
+        0
+      ],
+      "names": [
+        "intercept"
+      ],
+      "objective_gaps": [
+        0.0
+      ],
+      "objectives": [
+        52.0
+      ],
+      "quantiles": [
+        0.5
+      ],
+      "residuals": [
+        [
+          -3.0,
+          -2.0,
+          0.0,
+          2.0,
+          97.0
+        ]
+      ],
+      "std_errors": [
+        [
+          2.20867745038
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "bandwidths": {
+      "description": "Probability (Hall–Sheather) or response (Powell) bandwidths, empty for pairs.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "bootstrap": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BootstrapFit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Pairs-bootstrap results flattened by probability then coefficient, absent for analytic methods."
+    },
+    "coefficients": {
+      "description": "Coefficients per probability, in design order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Analytic covariance in coefficient order per quantile, empty for pairs.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "feasibility": {
+      "description": "Normalized constraint violations of the certifying primal-dual solutions.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Predicted responses per probability in training order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Solver iterations per probability, zero for exact order statistics.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Coefficient names, constant first when included.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "objective_gaps": {
+      "description": "Absolute objective gap bounds from the primal-dual certificate, in response units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "objectives": {
+      "description": "Summed check losses in response units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "quantiles": {
+      "description": "Requested probabilities.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Observed minus fitted responses per probability.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Analytic standard errors in coefficient order per quantile, empty for pairs.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "quantiles",
+    "coefficients",
+    "fitted",
+    "residuals",
+    "objectives",
+    "iterations",
+    "objective_gaps",
+    "feasibility",
+    "bandwidths",
+    "covariance",
+    "std_errors"
+  ],
+  "title": "QuantileInferenceFit",
+  "type": "object"
+}

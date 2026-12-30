@@ -1,11 +1,15 @@
 //! Host conversions and registration for the econometric estimators.
 
 mod credit;
+mod custom;
 mod diagnostics;
 mod dynamics;
+mod empirical;
 mod estimators;
 mod evaluation;
 mod fundamentals;
+mod moments;
+
 mod input;
 mod markets;
 mod models;
@@ -83,6 +87,45 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(spreads::kpss, &m)?)?;
     m.add_function(wrap_pyfunction!(models::leontief, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::linear, &m)?)?;
+    m.add_function(wrap_pyfunction!(estimators::wild_cluster, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::adoption, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::anderson_rubin_set, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::attention, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::attention_logit, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::autocovariances, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::bacon, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::binscatter, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::censored, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::choice, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::compare_groups, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::count_regression, &m)?)?;
+    m.add_function(wrap_pyfunction!(custom::custom_covariance, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::density, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::density_jump, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::discontinuity, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::goodness_of_fit, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::heckman, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::k_class, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::local_smooth, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::model_search, &m)?)?;
+    m.add_function(wrap_pyfunction!(moments::nonlinear_gmm, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::normality, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::panel_ardl, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::panel_choice, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::panel_errors, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::panel_iv, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::panel_test, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::penalty_path, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::quantile_inference, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::regression_diagnostic, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::resistant, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::sandwich, &m)?)?;
+    m.add_function(wrap_pyfunction!(moments::smm, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::spline, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::static_panel, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::system_gmm, &m)?)?;
+    m.add_function(wrap_pyfunction!(empirical::systems, &m)?)?;
+
     m.add_function(wrap_pyfunction!(estimators::logit, &m)?)?;
     m.add_function(wrap_pyfunction!(diagnostics::mean_reversion, &m)?)?;
     m.add_function(wrap_pyfunction!(diagnostics::metric_test, &m)?)?;
@@ -328,6 +371,44 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "vecm_table",
             "volatility_forecast",
             "wald_test",
+            "wild_cluster",
+            "adoption",
+            "anderson_rubin_set",
+            "attention",
+            "attention_logit",
+            "autocovariances",
+            "bacon",
+            "binscatter",
+            "censored",
+            "choice",
+            "compare_groups",
+            "count_regression",
+            "custom_covariance",
+            "density",
+            "density_jump",
+            "discontinuity",
+            "goodness_of_fit",
+            "heckman",
+            "k_class",
+            "local_smooth",
+            "model_search",
+            "nonlinear_gmm",
+            "normality",
+            "panel_ardl",
+            "panel_choice",
+            "panel_errors",
+            "panel_iv",
+            "panel_test",
+            "penalty_path",
+            "quantile_inference",
+            "regression_diagnostic",
+            "resistant",
+            "sandwich",
+            "smm",
+            "spline",
+            "static_panel",
+            "system_gmm",
+            "systems",
             "penalized_table",
             "encompassing_table",
             "model_confidence_set_table",

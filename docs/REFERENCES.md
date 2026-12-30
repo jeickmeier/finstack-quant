@@ -2964,6 +2964,9 @@ each implementation. The sources below describe the underlying methods.
 - Cameron, A. C. and D. L. Miller (2015). [A Practitioner’s Guide to
   Cluster-Robust Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf).
   Cluster scores, degrees of freedom and limitations with few clusters.
+- MacKinnon, J. G., M. Ø. Nielsen and M. D. Webb (2023).
+  [Cluster-robust inference: A guide to empirical practice](https://pure.au.dk/ws/portalfiles/portal/391370322/1-s2.0-S0304407622000781-main.pdf).
+  Restricted and unrestricted wild cluster tests and multiplier choices.
 - Cook, R. D. (1977). [Detection of Influential Observation in Linear
   Regression](https://doi.org/10.1080/00401706.1977.10489493).
   Deletion influence measured in fitted-value space.

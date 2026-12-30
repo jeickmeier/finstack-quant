@@ -1,0 +1,72 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/binscatter_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Mean x and y per occupied bin in increasing adjusted x order, observations per bin and zero-based bin membership in original row order.",
+  "examples": [
+    {
+      "counts": [
+        2,
+        2
+      ],
+      "membership": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "x": [
+        0.5,
+        2.5
+      ],
+      "y": [
+        2.0,
+        6.0
+      ]
+    }
+  ],
+  "properties": {
+    "counts": {
+      "description": "Number of observations per bin.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "membership": {
+      "description": "Zero-based occupied-bin index for each input row.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "x": {
+      "description": "Bin means in original horizontal units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Bin means in original vertical units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "x",
+    "y",
+    "counts",
+    "membership"
+  ],
+  "title": "BinscatterFit",
+  "type": "object"
+}

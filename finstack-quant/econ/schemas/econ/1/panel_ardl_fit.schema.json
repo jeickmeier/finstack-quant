@@ -1,0 +1,472 @@
+{
+  "$defs": {
+    "ArdlOrder": {
+      "additionalProperties": false,
+      "description": "Autoregressive and distributed lag counts in calendar periods.",
+      "properties": {
+        "p": {
+          "description": "Previous outcomes. Forecast ARDL permits zero while panel ARDL requires at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Last lag of each driver, zero for contemporaneous inputs only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p",
+        "q"
+      ],
+      "type": "object"
+    },
+    "PanelArdlHausman": {
+      "additionalProperties": false,
+      "description": "Joint test of equality to the unrestricted mean group long-run slopes.",
+      "properties": {
+        "df": {
+          "description": "Number of driver coefficients compared.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mean_group": {
+          "description": "Unrestricted mean group estimate on the same sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "p_value": {
+          "description": "Asymptotic upper-tail chi-squared probability under the pooling restrictions.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Quadratic form using mean group covariance less restricted covariance.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "mean_group",
+        "statistic",
+        "df",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "PanelArdlMethod": {
+      "description": "Restrictions imposed across entities.",
+      "oneOf": [
+        {
+          "const": "mg",
+          "description": "Mean group. Average the unrestricted unit long-run vectors with equal weights.",
+          "type": "string"
+        },
+        {
+          "const": "pmg",
+          "description": "Pooled mean group. Only long-run slopes are common.",
+          "type": "string"
+        },
+        {
+          "const": "dfe",
+          "description": "Dynamic fixed effects. All slopes and the innovation variance are common.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelArdlTrend": {
+      "description": "Deterministic terms in the first-difference equation, outside the long-run relation.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms, including no unit effects.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Separate constant for each entity.",
+          "type": "string"
+        },
+        {
+          "const": "linear",
+          "description": "Unit constants and elapsed periods since the first input date for each entity.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelArdlUnit": {
+      "additionalProperties": false,
+      "description": "Fitted equation for one entity.",
+      "properties": {
+        "adjustment": {
+          "description": "Loading on the lagged disequilibrium, in inverse periods.",
+          "format": "double",
+          "type": "number"
+        },
+        "entity": {
+          "description": "Entity identifier.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Constant in outcome units per period, absent under the no-trend specification.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "long_run": {
+          "description": "Outcome per driver unit, common under PMG and DFE. Weak unrestricted ratios are absent.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "radius": {
+          "description": "Largest autoregressive companion eigenvalue modulus. Values at least one imply instability.",
+          "format": "double",
+          "type": "number"
+        },
+        "residuals": {
+          "description": "Outcome innovations in retained row order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Retained zero-based source row numbers in calendar order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "short_run": {
+          "description": "Slopes on differences and any linear trend, in short_run_names order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "variance": {
+          "description": "Gaussian maximum likelihood variance in squared outcome units, pooled for DFE.",
+          "format": "double",
+          "type": "number"
+        },
+        "weak_adjustment": {
+          "description": "Absolute adjustment at most the square root of machine epsilon.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "entity",
+        "rows",
+        "adjustment",
+        "weak_adjustment",
+        "short_run",
+        "radius",
+        "residuals",
+        "variance"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_ardl_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Unit adjustments and short-run terms, long-run outcome per driver unit, covariance, likelihood and convergence diagnostics. Unidentified mean group ratios, nonconverged inference and invalid Hausman comparisons are omitted or null with warnings.",
+  "examples": [
+    {
+      "adjustment": -0.818338799091,
+      "converged": true,
+      "covariance": [
+        [
+          0.142970491744
+        ]
+      ],
+      "hausman": null,
+      "iterations": 0,
+      "log_likelihood": -33.6286677976,
+      "long_run": [
+        1.27989977755
+      ],
+      "method": "mg",
+      "names": [
+        "x"
+      ],
+      "order": {
+        "p": 1,
+        "q": 1
+      },
+      "short_run": [
+        0.507418631927
+      ],
+      "short_run_names": [
+        "d(x)[0]"
+      ],
+      "std_errors": [
+        0.37811438976
+      ],
+      "trend": "constant",
+      "units": [
+        {
+          "adjustment": -0.843552077736,
+          "entity": 1,
+          "intercept": 0.117978005929,
+          "long_run": [
+            1.12096895174
+          ],
+          "radius": 0.156447922264,
+          "residuals": [
+            0.517910376546,
+            0.961455400912,
+            -0.878764996193,
+            -0.617084924664,
+            -1.11913558861,
+            0.357116332911,
+            0.622128085072,
+            0.418285657385,
+            -0.261910343354
+          ],
+          "rows": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "short_run": [
+            0.0873560023152
+          ],
+          "variance": 0.484027687017,
+          "weak_adjustment": false
+        },
+        {
+          "adjustment": -0.840815136139,
+          "entity": 2,
+          "intercept": -0.325945914315,
+          "long_run": [
+            1.99965201656
+          ],
+          "radius": 0.159184863861,
+          "residuals": [
+            1.67944434377,
+            -0.589984558812,
+            -0.714918490161,
+            -0.883865469125,
+            0.165367945756,
+            0.209966172851,
+            -0.243099601323,
+            0.166245714976,
+            0.210843942071
+          ],
+          "rows": [
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19
+          ],
+          "short_run": [
+            0.882264720095
+          ],
+          "variance": 0.518173807954,
+          "weak_adjustment": false
+        },
+        {
+          "adjustment": -0.770649183399,
+          "entity": 3,
+          "intercept": -0.361450955141,
+          "long_run": [
+            0.71907836435
+          ],
+          "radius": 0.229350816601,
+          "residuals": [
+            -1.30931335246,
+            -0.979258131866,
+            0.700501473199,
+            0.0297371656032,
+            0.117582782103,
+            2.67173993639,
+            0.451384417257,
+            -0.232941130559,
+            -1.44943315967
+          ],
+          "rows": [
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29
+          ],
+          "short_run": [
+            0.552635173369
+          ],
+          "variance": 1.4084133891,
+          "weak_adjustment": false
+        }
+      ],
+      "warnings": []
+    }
+  ],
+  "properties": {
+    "adjustment": {
+      "description": "Equal-weight mean adjustment in inverse periods.",
+      "format": "double",
+      "type": "number"
+    },
+    "converged": {
+      "description": "Whether a direct fit completed or the PMG scoring step met tolerance.",
+      "type": "boolean"
+    },
+    "covariance": {
+      "description": "MG between-unit covariance of the mean, PMG inverse efficient information or\nDFE delta-method entity-clustered CR1. Absent for undefined ratios or failed convergence.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "hausman": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PanelArdlHausman"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Restricted versus MG comparison, absent for MG or an unidentified comparison."
+    },
+    "iterations": {
+      "description": "Number of accepted PMG updates, zero for direct fits.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Gaussian conditional log likelihood, including the normalizing constant.",
+      "format": "double",
+      "type": "number"
+    },
+    "long_run": {
+      "description": "Equal-weight average under MG, common vector otherwise. Absent for weak MG or DFE ratios.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "method": {
+      "$ref": "#/$defs/PanelArdlMethod",
+      "description": "Pooling restrictions used in the fit."
+    },
+    "names": {
+      "description": "Labels for long-run slopes and both covariance axes.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "order": {
+      "$ref": "#/$defs/ArdlOrder",
+      "description": "Fitted lag orders in calendar periods."
+    },
+    "short_run": {
+      "description": "Equal-weight mean of the unit short-run slopes in short_run_names order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "short_run_names": {
+      "description": "Labels for differenced outcome lags, differenced drivers by lag, and optional time slope.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Long-run standard errors in driver order, absent when covariance is unavailable.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "trend": {
+      "$ref": "#/$defs/PanelArdlTrend",
+      "description": "Fitted deterministic terms."
+    },
+    "units": {
+      "description": "Conditional equation estimates by entity.",
+      "items": {
+        "$ref": "#/$defs/PanelArdlUnit"
+      },
+      "type": "array"
+    },
+    "warnings": {
+      "description": "Weak adjustment, unstable dynamics, failed convergence or unavailable test diagnostics.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "method",
+    "order",
+    "trend",
+    "names",
+    "short_run_names",
+    "short_run",
+    "adjustment",
+    "units",
+    "log_likelihood",
+    "iterations",
+    "converged",
+    "warnings"
+  ],
+  "title": "PanelArdlFit",
+  "type": "object"
+}

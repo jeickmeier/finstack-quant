@@ -1,0 +1,856 @@
+{
+  "$defs": {
+    "Covariance": {
+      "description": "Sampling covariance of the coefficient vector.",
+      "oneOf": [
+        {
+          "const": "classical",
+          "description": "Independent errors with common variance after whitening.",
+          "type": "string"
+        },
+        {
+          "const": "hc0",
+          "description": "Independent score products with no finite-sample multiplier.",
+          "type": "string"
+        },
+        {
+          "const": "hc1",
+          "description": "HC0 times the ratio of observations to residual degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "hc2",
+          "description": "Divide each squared residual by one minus its full leverage.",
+          "type": "string"
+        },
+        {
+          "const": "hc3",
+          "description": "Use leave-one-out residuals in the independent score products.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Serially robust covariance without prewhitening or finite-sample correction.",
+          "properties": {
+            "hac": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Largest included calendar lag, from zero through the sample size minus one.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kernel": {
+                  "$ref": "#/$defs/HacKernel",
+                  "description": "Bartlett for Newey–West, or the cubic Parzen lag window."
+                }
+              },
+              "required": [
+                "bandwidth",
+                "kernel"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hac"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "cr0",
+          "description": "Sum score vectors within cluster before taking outer products.",
+          "type": "string"
+        },
+        {
+          "const": "cr1",
+          "description": "CR0 times G/(G−1) times (N−1)/(N−K), including absorbed rank in K.",
+          "type": "string"
+        },
+        {
+          "const": "cr0_two_way",
+          "description": "Marginal CR0 covariances summed, minus the joint-cell CR0 covariance.",
+          "type": "string"
+        },
+        {
+          "const": "cr1_two_way",
+          "description": "Two-way clustering with each marginal and joint CR1 correction applied separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "FoldsFit": {
+      "additionalProperties": false,
+      "description": "Training and scoring partitions with issuer holdouts isolated throughout.",
+      "properties": {
+        "folds": {
+          "description": "Walk-forward partitions in chronological order.",
+          "items": {
+            "$ref": "#/$defs/TimeFold"
+          },
+          "type": "array"
+        },
+        "holdout": {
+          "description": "All reserved issuer rows, regardless of maturity.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "refit": {
+          "description": "Final estimation rows inside the window ending at as_of, without a validation embargo.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "folds",
+        "refit",
+        "holdout"
+      ],
+      "type": "object"
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
+    },
+    "LinearDesign": {
+      "description": "Design used to estimate a vector of coefficients.",
+      "oneOf": [
+        {
+          "const": "with_intercept",
+          "description": "Ordinary or weighted regression with a leading constant.",
+          "type": "string"
+        },
+        {
+          "const": "through_origin",
+          "description": "Ordinary or weighted regression without a constant.",
+          "type": "string"
+        },
+        {
+          "const": "absorbed",
+          "description": "Slopes after removal of entity or entity and period effects.",
+          "type": "string"
+        },
+        {
+          "const": "instrumented",
+          "description": "Regression using the instrument space, possibly after absorption.",
+          "type": "string"
+        }
+      ]
+    },
+    "LinearFit": {
+      "additionalProperties": false,
+      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.",
+      "properties": {
+        "cluster_count": {
+          "description": "Number of distinct groups along the first clustering dimension.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "coefficients": {
+          "description": "Original-unit coefficients, with an estimated intercept first.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "cooks_distance": {
+          "description": "Cook's distances for linear fits, absent for a unit leverage or zero residual scale.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "covariance": {
+          "description": "Symmetric sampling covariance in the order of `names` on both axes.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "cutoff": {
+          "description": "Numerical singular-value threshold on the scaled non-absorbed design.",
+          "format": "double",
+          "type": "number"
+        },
+        "design": {
+          "$ref": "#/$defs/LinearDesign",
+          "description": "Model design governing which out-of-sample operations are defined."
+        },
+        "intersection_count": {
+          "description": "Number of occupied joint cells, for two-way clustering.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "level": {
+          "description": "Coverage probability for the reported intervals.",
+          "format": "double",
+          "type": "number"
+        },
+        "leverage": {
+          "description": "Full diagonal of the whitened projection, available for ordinary linear fits.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "lower": {
+          "description": "Lower pointwise bounds in coefficient units, absent for unsupported inference.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "method": {
+          "$ref": "#/$defs/Covariance",
+          "description": "Covariance estimator and small-sample correction used."
+        },
+        "n_obs": {
+          "description": "Number of retained observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Labels for coefficients, both covariance axes and all coefficient summaries.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "negligible_residuals": {
+          "description": "Whether all residuals are indistinguishable from zero at the fitted response scale.",
+          "type": "boolean"
+        },
+        "other_cluster_count": {
+          "description": "Number of distinct groups along the second dimension, for two-way clustering.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "p_values": {
+          "description": "Two-sided Student-t probabilities, absent for undefined tests.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "rank": {
+          "description": "Full design rank including the constant and any absorbed effects.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reference_df": {
+          "description": "Reference t degrees of freedom. For clustering, the smaller marginal count minus one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residual_df": {
+          "description": "Retained sample size less full design rank.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residuals": {
+          "description": "Unwhitened residuals in the retained response order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Original zero-based row indices corresponding to the residuals.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "rss": {
+          "description": "Raw sum of squared residuals in outcome units squared, before weighting.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistics": {
+          "description": "Signed t statistics for the null of a zero coefficient, when defined.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "std_errors": {
+          "description": "Nonnegative square roots of covariance diagonal entries.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper pointwise bounds in coefficient units, absent with the lower bound.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "description": "Inference limitations, such as few clusters or undefined coefficient tests.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "weighted": {
+          "description": "Whether analytic weights were supplied.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "design",
+        "names",
+        "coefficients",
+        "covariance",
+        "std_errors",
+        "statistics",
+        "p_values",
+        "lower",
+        "upper",
+        "residuals",
+        "negligible_residuals",
+        "rows",
+        "n_obs",
+        "rank",
+        "residual_df",
+        "reference_df",
+        "level",
+        "cutoff",
+        "rss",
+        "weighted",
+        "method",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "PenalizedFit": {
+      "additionalProperties": false,
+      "description": "Cross-validation scores, final coefficients and their exact data partitions.",
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/PenaltyModel",
+          "description": "Selected coefficients for prediction."
+        },
+        "path": {
+          "description": "Penalties and estimates in decreasing penalty order.",
+          "items": {
+            "$ref": "#/$defs/PenaltyCandidate"
+          },
+          "type": "array"
+        },
+        "selected": {
+          "description": "Zero-based path index minimizing validation MSE or the requested criterion, preferring stronger penalties on ties.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "splits": {
+          "$ref": "#/$defs/FoldsFit",
+          "description": "Final training and tuning row evidence."
+        }
+      },
+      "required": [
+        "splits",
+        "path",
+        "selected",
+        "model"
+      ],
+      "type": "object"
+    },
+    "PenaltyCandidate": {
+      "additionalProperties": false,
+      "description": "One point of the penalty path fitted on the final training rows.",
+      "properties": {
+        "coefficients": {
+          "description": "Original-unit slopes on the final training window.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fold_mse": {
+          "description": "Mean squared error for each validation date or explicit fold, in squared response units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Original-unit fitted intercept.",
+          "format": "double",
+          "type": "number"
+        },
+        "iterations": {
+          "description": "Coordinate sweeps to convergence, warm-started along the path.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kkt_error": {
+          "description": "Maximum absolute free intercept or standardized slope optimality violation.",
+          "format": "double",
+          "type": "number"
+        },
+        "lambda": {
+          "description": "Positive regularization strength.",
+          "format": "double",
+          "type": "number"
+        },
+        "objective": {
+          "description": "Half training MSE plus the penalty on standardized slopes.",
+          "format": "double",
+          "type": "number"
+        },
+        "validation_mse": {
+          "description": "Equal-fold average validation error. Absent without validation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "lambda",
+        "coefficients",
+        "intercept",
+        "objective",
+        "kkt_error",
+        "iterations",
+        "fold_mse"
+      ],
+      "type": "object"
+    },
+    "PenaltyModel": {
+      "additionalProperties": false,
+      "description": "Original-unit coefficients and the optional training-only imputation rule.",
+      "properties": {
+        "coefficients": {
+          "description": "Slopes per original unit of each named predictor.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "imputation": {
+          "description": "Column means in training units, present only when imputation was requested.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "intercept": {
+          "description": "Unpenalized constant in original response units.",
+          "format": "double",
+          "type": "number"
+        },
+        "names": {
+          "description": "Distinct predictor labels in slope order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "intercept",
+        "coefficients"
+      ],
+      "type": "object"
+    },
+    "TimeFold": {
+      "additionalProperties": false,
+      "description": "One fold of original zero-based row indices in source order.",
+      "properties": {
+        "cutoff": {
+          "description": "Last allowed training release, equal to origin − 1 − gap.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "origin": {
+          "description": "Decision period for all validation rows.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "pending": {
+          "description": "Rows at origin whose labels remain unavailable at as_of.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "purged": {
+          "description": "Prior rows excluded for embargo, overlapping outcome or late publication, within the window.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "training": {
+          "description": "Eligible observations inside the training window.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "validation": {
+          "description": "Rows at origin with labels released by as_of.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "origin",
+        "cutoff",
+        "training",
+        "purged",
+        "validation",
+        "pending"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/penalty_path_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Path, selected model and splits, sorted fold labels, adaptive L1 factors and information scores when requested. Slopes use original predictor units. Post-selection OLS intervals are unadjusted for tuning or selection.",
+  "examples": [
+    {
+      "adaptive_weights": [
+        1.0,
+        4.0
+      ],
+      "fit": {
+        "model": {
+          "coefficients": [
+            1.75,
+            0.0
+          ],
+          "imputation": null,
+          "intercept": 10.0,
+          "names": [
+            "x",
+            "z"
+          ]
+        },
+        "path": [
+          {
+            "coefficients": [
+              1.0,
+              0.0
+            ],
+            "fold_mse": [
+              5.25,
+              5.25
+            ],
+            "intercept": 10.0,
+            "iterations": 1,
+            "kkt_error": 0.0,
+            "lambda": 1.0,
+            "objective": 2.125,
+            "validation_mse": 5.25
+          },
+          {
+            "coefficients": [
+              1.75,
+              0.0
+            ],
+            "fold_mse": [
+              4.3125,
+              4.3125
+            ],
+            "intercept": 10.0,
+            "iterations": 1,
+            "kkt_error": 0.0,
+            "lambda": 0.25,
+            "objective": 1.09375,
+            "validation_mse": 4.3125
+          }
+        ],
+        "selected": 1,
+        "splits": {
+          "folds": [],
+          "holdout": [],
+          "refit": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ]
+        }
+      },
+      "fold_labels": [
+        2,
+        7
+      ],
+      "post_ols": {
+        "cluster_count": null,
+        "coefficients": [
+          10.0,
+          2.0
+        ],
+        "cooks_distance": [
+          0.3,
+          0.0333333333333,
+          0.3,
+          0.0333333333333,
+          0.0333333333333,
+          0.3,
+          0.0333333333333,
+          0.3
+        ],
+        "covariance": [
+          [
+            0.208333333333,
+            0.0
+          ],
+          [
+            0.0,
+            0.208333333333
+          ]
+        ],
+        "cutoff": 2.00971834712e-14,
+        "design": "with_intercept",
+        "intersection_count": null,
+        "level": 0.95,
+        "leverage": [
+          0.25,
+          0.25,
+          0.25,
+          0.25,
+          0.25,
+          0.25,
+          0.25,
+          0.25
+        ],
+        "lower": [
+          8.88314265242,
+          0.883142652418
+        ],
+        "method": "classical",
+        "n_obs": 8,
+        "names": [
+          "intercept",
+          "x"
+        ],
+        "negligible_residuals": false,
+        "other_cluster_count": null,
+        "p_values": [
+          5.90766554956e-7,
+          0.00465921494399
+        ],
+        "rank": 2,
+        "reference_df": 6,
+        "residual_df": 6,
+        "residuals": [
+          -1.5,
+          -0.5,
+          -1.5,
+          -0.5,
+          0.5,
+          1.5,
+          0.5,
+          1.5
+        ],
+        "rows": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "rss": 10.0,
+        "statistics": [
+          21.9089023002,
+          4.38178046004
+        ],
+        "std_errors": [
+          0.456435464588,
+          0.456435464588
+        ],
+        "upper": [
+          11.1168573476,
+          3.11685734758
+        ],
+        "warnings": [
+          "Conventional tests and intervals are unadjusted for model search or penalty selection."
+        ],
+        "weighted": false
+      },
+      "refit_fold_ids": [
+        2,
+        2,
+        2,
+        2,
+        7,
+        7,
+        7,
+        7
+      ],
+      "scores": null
+    }
+  ],
+  "properties": {
+    "adaptive_weights": {
+      "description": "Final training L1 multipliers in predictor order when adaptive weighting is enabled.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "fit": {
+      "$ref": "#/$defs/PenalizedFit",
+      "description": "Path, chosen model, dated partitions and retained row numbers."
+    },
+    "fold_labels": {
+      "description": "Validation origins or sorted explicit labels, in fold_mse order.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "post_ols": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LinearFit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Classical 95% OLS inference after selection, with original row indices and no selection correction."
+    },
+    "refit_fold_ids": {
+      "description": "Explicit labels in final estimation row order. Absent for ordered schedules.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "scores": {
+      "description": "Information score by penalty, absent if no criterion was requested.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "fit",
+    "fold_labels"
+  ],
+  "title": "PenaltyPathFit",
+  "type": "object"
+}

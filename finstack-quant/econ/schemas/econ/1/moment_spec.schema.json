@@ -1,0 +1,179 @@
+{
+  "$defs": {
+    "MomentWeighting": {
+      "description": "Weight applied to the mean discrepancy vector.",
+      "oneOf": [
+        {
+          "const": "identity",
+          "description": "Unit weight in original moment units.",
+          "type": "string"
+        },
+        {
+          "const": "supplied",
+          "description": "A fixed positive definite matrix supplied by the caller.",
+          "type": "string"
+        },
+        {
+          "const": "optimal",
+          "description": "Invert the moment covariance evaluated at the caller's consistent pilot.",
+          "type": "string"
+        },
+        {
+          "const": "two_step",
+          "description": "Estimate with identity, then invert moment covariance at that solution.",
+          "type": "string"
+        },
+        {
+          "const": "iterated",
+          "description": "Reestimate covariance and minimize until optimizer coordinates stabilize\nwithin 1e-8 times one plus their magnitude, allowing at most 64 stages.",
+          "type": "string"
+        },
+        {
+          "const": "cue",
+          "description": "Invert moment covariance at every objective evaluation.",
+          "type": "string"
+        }
+      ]
+    },
+    "ParameterBound": {
+      "additionalProperties": false,
+      "description": "Open interval for one parameter, in model units.",
+      "properties": {
+        "lower": {
+          "description": "Strict lower limit, omitted for no lower limit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Strict upper limit, omitted for no upper limit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/moment_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit observation-level generalized moments with a deterministic model callback.",
+  "examples": [
+    {
+      "bandwidth": 0,
+      "bounds": null,
+      "center": false,
+      "initial": [
+        2.0
+      ],
+      "moments": [
+        "mean"
+      ],
+      "observed": [
+        [
+          1.0
+        ],
+        [
+          2.0
+        ],
+        [
+          6.0
+        ]
+      ],
+      "parameters": [
+        "location"
+      ],
+      "weight": null,
+      "weighting": "identity"
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "default": 0,
+      "description": "Number of positive Bartlett lags, zero by default for independent observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "bounds": {
+      "description": "One open interval per parameter, omitted for an unconstrained fit.",
+      "items": {
+        "$ref": "#/$defs/ParameterBound"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "center": {
+      "default": false,
+      "description": "Center scores for covariance estimation. Defaults to false. SMM always centers.",
+      "type": "boolean"
+    },
+    "initial": {
+      "description": "Finite starting coefficients strictly inside any bounds.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "moments": {
+      "description": "Unique discrepancy labels in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "observed": {
+      "description": "Finite observed contributions, one row per consecutive period, oldest first.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "parameters": {
+      "description": "Unique parameter names in callback order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "weight": {
+      "description": "Square symmetric positive definite matrix, required only for supplied weighting.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "weighting": {
+      "$ref": "#/$defs/MomentWeighting",
+      "description": "Criterion weight policy. Optimal requires a consistent initial estimate."
+    }
+  },
+  "required": [
+    "parameters",
+    "moments",
+    "initial",
+    "observed",
+    "weighting"
+  ],
+  "title": "MomentSpec",
+  "type": "object"
+}

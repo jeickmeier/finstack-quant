@@ -1,7 +1,26 @@
 //! Cross-method integration checks for econometric workflows.
 #[path = "series/adf.rs"]
 mod adf;
+mod adoption;
 mod applied_coverage;
+mod choice;
+mod comparisons;
+mod custom;
+mod diagnostics;
+mod instruments;
+mod limited;
+mod model_search;
+mod moments;
+mod panel_ardl;
+mod panel_choice;
+mod panel_errors;
+mod resistant;
+mod sandwich;
+mod smooth;
+mod static_panel;
+mod system_gmm;
+mod systems;
+
 #[path = "series/arima.rs"]
 mod arima;
 #[path = "macro_econ/balance.rs"]
@@ -70,3 +89,5 @@ mod transform;
 #[path = "series/var.rs"]
 mod var;
 mod volatility;
+#[path = "regression/wild.rs"]
+mod wild;

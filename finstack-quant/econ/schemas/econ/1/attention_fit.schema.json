@@ -1,0 +1,157 @@
+{
+  "$defs": {
+    "AttentionPolicy": {
+      "additionalProperties": false,
+      "description": "Information allocation, induced policy and optimality checks for one menu.",
+      "properties": {
+        "active": {
+          "description": "Choices with marginal share at least 1e−15 at the certified solution, in input order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "choices": {
+          "description": "Column labels, including choices with zero marginal probability.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "expected_value": {
+          "description": "Average utility before information cost in input units.",
+          "format": "double",
+          "type": "number"
+        },
+        "information": {
+          "description": "Shannon mutual information between state and action, in nats.",
+          "format": "double",
+          "type": "number"
+        },
+        "iterations": {
+          "description": "Fixed-point sweeps at the final price.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "optimality_gap": {
+          "description": "Largest violation of the active equalities or inactive inequalities on marginal utility ratios.",
+          "format": "double",
+          "type": "number"
+        },
+        "price": {
+          "description": "Positive information price in utility per nat, inferred for a capacity constraint.",
+          "format": "double",
+          "type": "number"
+        },
+        "probabilities": {
+          "description": "Conditional choice probabilities with states in rows and choices in columns.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "residual": {
+          "description": "Maximum absolute difference between supplied and induced marginal shares.",
+          "format": "double",
+          "type": "number"
+        },
+        "unconditional": {
+          "description": "Marginal choice probabilities integrated over the state prior.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "choices",
+        "active",
+        "unconditional",
+        "probabilities",
+        "price",
+        "information",
+        "expected_value",
+        "residual",
+        "optimality_gap",
+        "iterations"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/attention_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Baseline policy with state probabilities, marginal shares, active choices, fixed-point diagnostics, price, information in nats and expected utility. Optional changed policy and largest absolute log-odds shift for jointly active alternatives quantify departures from IIA.",
+  "examples": [
+    {
+      "changed": null,
+      "max_log_odds_change": null,
+      "policy": {
+        "active": [
+          "a",
+          "b"
+        ],
+        "choices": [
+          "a",
+          "b"
+        ],
+        "expected_value": 0.823959216501,
+        "information": 0.130812035941,
+        "iterations": 1,
+        "optimality_gap": 0.0,
+        "price": 1.0,
+        "probabilities": [
+          [
+            0.75,
+            0.25
+          ],
+          [
+            0.25,
+            0.75
+          ]
+        ],
+        "residual": 5.55111512313e-17,
+        "unconditional": [
+          0.5,
+          0.5
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "changed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AttentionPolicy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Reoptimized policy after deletion, when requested."
+    },
+    "max_log_odds_change": {
+      "description": "Largest absolute change in conditional log odds over states and shared active pairs.\nAbsent without at least two common active choices.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "policy": {
+      "$ref": "#/$defs/AttentionPolicy",
+      "description": "Solution on the original menu."
+    }
+  },
+  "required": [
+    "policy"
+  ],
+  "title": "AttentionFit",
+  "type": "object"
+}

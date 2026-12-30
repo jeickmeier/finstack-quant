@@ -1,0 +1,63 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/normality_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Diagnose univariate or joint normality with moment and characteristic-function tests.",
+  "examples": [
+    {
+      "rows": [
+        [
+          -5.0
+        ],
+        [
+          -4.0
+        ],
+        [
+          -3.0
+        ],
+        [
+          -2.0
+        ],
+        [
+          -1.0
+        ],
+        [
+          0.0
+        ],
+        [
+          1.0
+        ],
+        [
+          2.0
+        ],
+        [
+          3.0
+        ],
+        [
+          4.0
+        ],
+        [
+          5.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "rows": {
+      "description": "At least eight finite rows, each containing the same ordered variables.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "rows"
+  ],
+  "title": "NormalitySpec",
+  "type": "object"
+}

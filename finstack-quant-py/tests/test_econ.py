@@ -1626,3 +1626,83 @@ def test_unsupported_estimates_raise_mapped_errors(name: str, reason: str) -> No
     error = RuntimeError if name == "bellman" else ValueError
     with pytest.raises(error, match=reason):
         getattr(econ, name)(*args)
+
+
+def test_wild_cluster_fixed_and_enumerated_cr1() -> None:
+    path = Path(__file__).parents[2] / "finstack-quant/econ/tests/golden/wild.json"
+    cases = json.loads(path.read_text())["cases"]
+    assert len(cases) == 6
+    for case in cases:
+        spec = case["spec"]
+        fit = econ.wild_cluster(np.array(case["x"]).reshape(-1, 1), case["y"], spec)
+        _check_wire("wild_cluster_spec", spec)
+        _check_wire("wild_cluster_test", fit)
+        assert fit["cluster_count"] == 4
+        assert fit["nulls"] == spec["nulls"]
+        assert fit["estimate"] == pytest.approx(case["estimate"], abs=2e-12)
+        assert fit["std_error"] == pytest.approx(case["std_error"], abs=2e-12)
+        assert fit["statistics"] == pytest.approx(case["statistics"], abs=2e-12)
+        assert fit["p_values"] == pytest.approx(case["p_values"], abs=2e-12)
+        assert fit["exceedances"] == case["exceedances"]
+        assert fit["accepted"] == case["accepted"]
+    with pytest.raises(ValueError, match="multiplier"):
+        econ.wild_cluster(np.array(case["x"]).reshape(-1, 1), case["y"], {**spec, "draws": [[0], [1]]})
+
+
+def test_wild_cluster_seeded_webb() -> None:
+    # NumPy PCG64 schedule, R offset regression and dense CR1 in 2026-12-29-inference.md.
+    fit = econ.wild_cluster(
+        [[1.0], [2.0], [3.0], [4.0], [5.0], [6.0], [7.0], [8.0]],
+        [1, 4, 3, 8, 9, 8, 10, 13],
+        {
+            "names": ["x"],
+            "intercept": True,
+            "clusters": [4, -1, 4, 3, 0, -1, 3, 0],
+            "term": "x",
+            "nulls": [0, 1, 1.5, 1.7, 2],
+            "level": 0.75,
+            "restricted": True,
+            "weights": "webb",
+            "seed": 42,
+            "replications": 31,
+        },
+    )
+    assert fit.get("seed") == 42
+    assert fit["exceedances"] == [3, 1, 24, 15, 3]
+
+
+def test_calendar_gap_against_consecutive_rows_and_dated_hac() -> None:
+    y = [1.0, 3.0, 5.0, 8.0, 2.0, 9.0, 4.0]
+    for kernel, regular, dated in (
+        ("bartlett", 1.9744897959183676, 1.9336734693877553),
+        ("parzen", 1.7838010204081631, 1.3692602040816324),
+    ):
+        settings: wire.CorrelogramSpec = {
+            "other": [4, 0, 2, 1, 6, 3, 5],
+            "max_lag": 3,
+            "fit_df": 1,
+            "bandwidth": 3,
+            "kernel": kernel,
+            "demean": True,
+        }
+        rows = econ.correlogram(y, settings)
+        assert rows.pair_counts == [7, 6, 5, 4]
+        assert rows.acf[1] == pytest.approx(-0.303951367781155, abs=2e-12)
+        assert rows.ljung_box == pytest.approx(1.6684266980049145, abs=2e-12)
+        assert rows.long_run_covariance[0][1] == pytest.approx(regular, abs=2e-12)
+        calendar = econ.correlogram(y, {**settings, "periods": [1, 2, 3, 4, 5, 7, 8]})
+        assert calendar.pair_counts == [7, 5, 4, 4]
+        assert calendar.acf[1] == pytest.approx(-0.09194528875379938, abs=2e-12)
+        assert calendar.long_run_covariance[0][1] == pytest.approx(dated, abs=2e-12)
+        assert calendar.ljung_box is None
+        assert calendar.p_value is None
+    x = [[1.0], [2.0], [3.0], [4.0], [5.0], [6.0], [7.0], [8.0]]
+    outcome = [1.0, 4.0, 3.0, 8.0, 9.0, 8.0, 10.0, 13.0]
+    model: wire.LinearSpec = {
+        **LINEAR,
+        "periods": [-2, -1, 1, 4, 5, 6, 7, 8],
+        "covariance": {"hac": {"bandwidth": 2, "kernel": "bartlett"}},
+    }
+    assert econ.linear(x, outcome, model).covariance[1][1] == pytest.approx(0.00834204776644849, abs=2e-12)
+    with pytest.raises(ValueError, match="increasing"):
+        econ.linear(x, outcome, {**model, "periods": [1, 1, 2, 3, 4, 5, 6, 7]})

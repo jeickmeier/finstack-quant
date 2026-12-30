@@ -1,0 +1,160 @@
+{
+  "$defs": {
+    "SplinePenalty": {
+      "description": "Penalty added to the residual sum of squares on original response units.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "Ordinary least squares.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Positive multiplier on squared spline coefficients.",
+          "properties": {
+            "ridge": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "ridge"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Positive multiplier on squared second differences of spline coefficients.",
+          "properties": {
+            "roughness": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "roughness"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/spline_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit a clamped B-spline with optional linear controls and smoothing penalty.",
+  "examples": [
+    {
+      "controls": null,
+      "degree": 2,
+      "grid": [
+        0.0,
+        2.5,
+        5.0
+      ],
+      "grid_controls": null,
+      "knots": [
+        2.5
+      ],
+      "penalty": "none",
+      "x": [
+        0.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0
+      ],
+      "y": [
+        1.0,
+        3.0,
+        5.0,
+        7.0,
+        9.0,
+        11.0
+      ]
+    }
+  ],
+  "properties": {
+    "controls": {
+      "description": "Optional finite unpenalized linear controls in observation order, no constant.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "degree": {
+      "description": "Degree of each polynomial piece, one through five.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "grid": {
+      "description": "Nonempty finite prediction points within the observed predictor range.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "grid_controls": {
+      "description": "Prediction controls in grid order, required exactly when training controls are present.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "knots": {
+      "description": "Strictly increasing interior knots in x units, possibly empty.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "penalty": {
+      "$ref": "#/$defs/SplinePenalty",
+      "description": "Optional shrinkage or discrete roughness penalty."
+    },
+    "x": {
+      "description": "Finite predictor values. The observed extrema define the boundary knots.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Finite responses in predictor order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "x",
+    "y",
+    "grid",
+    "degree",
+    "knots",
+    "penalty"
+  ],
+  "title": "SplineSpec",
+  "type": "object"
+}

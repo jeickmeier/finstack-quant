@@ -311,3 +311,60 @@ fn invalid_dates_lengths_moments_and_orders_fail_before_estimation() {
     };
     assert!(correlogram(&vec![0.; 40_001], &large).is_err());
 }
+
+#[test]
+fn calendar_gap_and_consecutive_rows_are_distinct_information_sets() {
+    // R stats::acf, Box.test and dense kernel matrices, see 2026-12-29-inference.md.
+    let y = [1., 3., 5., 8., 2., 9., 4.];
+    for (kernel, consecutive, dated) in [
+        (
+            HacKernel::Bartlett,
+            [4.817784256559768, 1.9744897959183676, 3.2142857142857144],
+            [4.446064139941691, 1.9336734693877553, 3.0714285714285716],
+        ),
+        (
+            HacKernel::Parzen,
+            [4.863520408163266, 1.7838010204081631, 3.6160714285714284],
+            [5.348396501457727, 1.3692602040816324, 3.2767857142857144],
+        ),
+    ] {
+        let mut config = CorrelogramSpec {
+            other: Some(vec![4., 0., 2., 1., 6., 3., 5.]),
+            max_lag: 3,
+            fit_df: 1,
+            bandwidth: 3,
+            kernel,
+            ..spec()
+        };
+        let rows = correlogram(&y, &config).unwrap();
+        assert_eq!(rows.pair_counts, [7, 6, 5, 4]);
+        close(
+            &rows.acf,
+            &[
+                1.,
+                -0.303951367781155,
+                0.16071428571428573,
+                -0.15387537993920966,
+            ],
+        );
+        close(&[rows.ljung_box.unwrap()], &[1.6684266980049145]);
+        close(&rows.long_run_covariance[0], &consecutive[..2]);
+        close(&rows.long_run_covariance[1], &consecutive[1..]);
+        config.periods = Some(vec![1, 2, 3, 4, 5, 7, 8]);
+        let calendar = correlogram(&y, &config).unwrap();
+        assert_eq!(calendar.pair_counts, [7, 5, 4, 4]);
+        close(
+            &calendar.acf,
+            &[
+                1.,
+                -0.09194528875379938,
+                -0.36132218844984804,
+                0.15729483282674778,
+            ],
+        );
+        assert_eq!(calendar.ljung_box, None);
+        assert_eq!(calendar.p_value, None);
+        close(&calendar.long_run_covariance[0], &dated[..2]);
+        close(&calendar.long_run_covariance[1], &dated[1..]);
+    }
+}

@@ -27,6 +27,8 @@ from finstack_quant._wire.econ import (
     RdSpec,
     RobustFit,
     RobustSpec,
+    WildClusterSpec,
+    WildClusterTest,
 )
 from finstack_quant.core.math.stats import MatrixInput, SeriesInput
 from finstack_quant.core.table import ArrowTable
@@ -97,6 +99,71 @@ def linear(
     >>> exact = econ.linear([[-1], [0], [1]], [1, 2, 3], spec)
     >>> exact.lower, exact.upper
     ([None, None], [None, None])
+    """
+    ...
+
+def wild_cluster(x: MatrixInput, y: SeriesInput, spec: WildClusterSpec) -> WildClusterTest:
+    """Test one OLS coefficient by one-way wild cluster bootstrap.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite predictor rows in slope order without the constant. Use [] for an intercept alone.
+    y : SeriesInput
+        Finite unweighted outcomes aligned to the predictor rows.
+    spec : WildClusterSpec
+        Supply slope names, intercept flag, signed 32-bit cluster codes (at least two groups),
+        exact term name and increasing nulls in coefficient units. Set level in (0, 1) and
+        restricted to impose each null or False to use unrestricted residuals. Use weights
+        "exact" with empty draws for all sign vectors. For "rademacher" or "webb" supply
+        at least two rows of codes in ascending cluster order or leave draws empty
+        and set an unsigned 32-bit seed and replications of at least two. Simulations
+        draw equiprobable codes with replacement from PCG64 stream zero and reuse
+        the schedule across nulls. Rademacher codes are ±1. Webb codes ±1, ±2 and
+        ±3 denote signed square roots of 0.5, 1 and 1.5 respectively.
+
+    Returns
+    -------
+    WildClusterTest
+        Estimate, CR1 error, signed statistics, inclusive two-sided tail counts and fractions
+        without a pseudocount. Accepted marks grid points with p above one minus level.
+        The discrete set can have gaps. No interpolation is performed. Seed is present
+        for simulated schedules and None otherwise.
+
+    Raises
+    ------
+    TypeError
+        Inputs cannot be converted to numeric arrays or the specification is not a dict.
+    ValueError
+        Invalid design, rank, grouping, schedule, grid, level or resource request, or
+        unresolved original standard error.
+    RuntimeError
+        A numerical calculation fails or a bootstrap statistic is undefined.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-linear
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> result = econ.wild_cluster(
+    ...     [],
+    ...     [1, 2, 3],
+    ...     {
+    ...         "names": [],
+    ...         "intercept": True,
+    ...         "term": "intercept",
+    ...         "clusters": [1, 2, 3],
+    ...         "nulls": [0],
+    ...         "level": 0.75,
+    ...         "restricted": True,
+    ...         "weights": "exact",
+    ...         "draws": [],
+    ...     },
+    ... )
+    >>> result["p_values"]
+    [0.25]
     """
     ...
 

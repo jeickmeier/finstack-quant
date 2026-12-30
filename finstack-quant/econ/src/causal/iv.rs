@@ -141,47 +141,50 @@ pub fn anderson_rubin(
     spec: &IvSpec,
     null: f64,
 ) -> Result<InstrumentTest> {
-    if !null.is_finite() {
-        return Err(Error::Validation(
-            "Anderson–Rubin null must be finite".into(),
-        ));
-    }
-    let sample = Sample::prepare(controls, y, treatment, instruments, spec)?;
-    let adjusted: Vec<_> = sample
-        .y
-        .iter()
-        .zip(&sample.d)
-        .map(|(&y, &d)| (-null).mul_add(d, y))
-        .collect();
-    if adjusted.iter().any(|v| !v.is_finite()) {
-        return Err(Error::Computation(
-            "Anderson–Rubin adjusted outcome overflowed".into(),
-        ));
-    }
-    let solution = sample.reduced_form(&adjusted)?;
-    let floor = residual_tolerance(&sample.y, spec.intercept)
-        + null.abs() * residual_tolerance(&sample.d, spec.intercept);
-    sample.test(
-        &solution,
-        &adjusted,
-        spec.instruments.len(),
-        Some(null),
-        floor,
-    )
+    Sample::prepare(controls, y, treatment, instruments, spec)?.test_null(spec, null)
 }
 
-struct Sample {
-    y: Vec<f64>,
-    d: Vec<f64>,
+pub(crate) struct Sample {
+    pub(crate) y: Vec<f64>,
+    pub(crate) d: Vec<f64>,
     // Controls followed by excluded instruments, in retained observation order.
-    design: Vec<f64>,
-    reduced: LinearSpec,
-    rows: Vec<usize>,
-    panel: Option<PanelSummary>,
+    pub(crate) design: Vec<f64>,
+    pub(crate) reduced: LinearSpec,
+    pub(crate) rows: Vec<usize>,
+    pub(crate) panel: Option<PanelSummary>,
 }
 
 impl Sample {
-    fn prepare(
+    pub(crate) fn test_null(&self, spec: &IvSpec, null: f64) -> Result<InstrumentTest> {
+        if !null.is_finite() {
+            return Err(Error::Validation(
+                "Anderson–Rubin null must be finite".into(),
+            ));
+        }
+        let adjusted: Vec<_> = self
+            .y
+            .iter()
+            .zip(&self.d)
+            .map(|(&y, &d)| (-null).mul_add(d, y))
+            .collect();
+        if adjusted.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Computation(
+                "Anderson–Rubin adjusted outcome overflowed".into(),
+            ));
+        }
+        let solution = self.reduced_form(&adjusted)?;
+        let floor = residual_tolerance(&self.y, spec.intercept)
+            + null.abs() * residual_tolerance(&self.d, spec.intercept);
+        self.test(
+            &solution,
+            &adjusted,
+            spec.instruments.len(),
+            Some(null),
+            floor,
+        )
+    }
+
+    pub(crate) fn prepare(
         controls: &[f64],
         y: &[f64],
         treatment: &[f64],
@@ -332,7 +335,7 @@ impl Sample {
         })
     }
 
-    fn test(
+    pub(crate) fn test(
         &self,
         solution: &LeastSquares,
         outcome: &[f64],

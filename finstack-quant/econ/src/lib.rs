@@ -38,46 +38,129 @@
 //! [`forward_returns()`] prepares the sample for [`signal_study()`] and
 //! [`fama_macbeth()`]. [`risk_replay()`] scores one-period risk forecasts.
 
+mod adoption;
 mod bayesian;
 mod calibration;
 mod causal;
 mod checks;
+mod choice;
 mod cointegration;
+mod comparisons;
 mod correction;
 mod correlation;
+mod custom;
 mod diagnostic;
+mod diagnostics;
 mod dynamic_panel;
 mod evaluation;
 mod factors;
 mod fit;
 mod forecast;
 mod hierarchical;
+mod instruments;
 mod joint;
+mod limited;
 mod macro_econ;
 mod migration;
+mod model_search;
+mod moments;
 mod optimize;
 mod panel;
+mod panel_ardl;
+mod panel_choice;
+mod panel_errors;
 mod persistence;
 mod projection;
 mod regression;
 mod regularization;
+mod resistant;
 mod returns;
 mod risk;
+mod sandwich;
 mod scale;
 pub mod schema;
 mod selection;
 mod series;
 mod signal_evaluation;
 mod signals;
+mod smooth;
+mod static_panel;
 mod structural_change;
 mod survival;
 mod switching;
+mod system_gmm;
+mod systems;
 mod tables;
 mod volatility;
 
 pub(crate) use checks::{
     MAX_WORK, check_finite, check_level, check_names, check_work, check_workspace,
     ensure_finite_computation, map_core_numeric, max_abs, normal_critical, with_intercept_name,
+};
+
+pub use adoption::{
+    AdoptionCell, AdoptionEvent, AdoptionFit, AdoptionMethod, AdoptionSpec, BaconFit, BaconPair,
+    BaconSpec, BaconWeight, CleanProjection, ExposureRule, TrendBounds, adoption, bacon,
+};
+pub use choice::{ChoiceDiagnostic, ChoiceEffects, ChoiceFit, ChoiceModel, ChoiceSpec, choice};
+pub use comparisons::{
+    ComparisonFit, ComparisonLaw, ComparisonMethod, ComparisonSpec, MedianTies, compare_groups,
+};
+pub use custom::{
+    CovarianceInput, CovarianceOutput, CustomCovarianceFit, CustomCovarianceSpec, custom_covariance,
+};
+pub use diagnostics::{
+    DiagnosticFit, DiagnosticLaw, DiagnosticSpec, DiagnosticTest, GoodnessDistribution,
+    GoodnessFit, GoodnessSpec, GoodnessTest, NormalityFit, NormalitySpec, NormalityTest,
+    goodness_of_fit, normality, regression_diagnostic,
+};
+pub use instruments::{
+    AndersonRubinComponent, AndersonRubinSetFit, AndersonRubinSetSpec, IvRelevance, KClassFit,
+    KClassMethod, KClassSpec, SarganTest, anderson_rubin_set, k_class,
+};
+pub use limited::{
+    CensoredEffect, CensoredFit, CensoredModel, CensoredSpec, CountFit, CountModel, CountSpec,
+    DispersionTest, HeckmanFit, HeckmanMethod, HeckmanSpec, censored, count_regression, heckman,
+};
+pub use model_search::{
+    AdaptivePenalty, ModelSearchFit, ModelSearchSpec, PenaltyPathFit, PenaltyPathSpec,
+    SearchCriterion, SearchMethod, SearchStep, model_search, penalty_path,
+};
+pub use moments::{
+    AutocovarianceFit, AutocovarianceSpec, MomentFit, MomentSpec, MomentTest, MomentWeighting,
+    ParameterBound, SmmSpec, WeightUpdate, autocovariances, nonlinear_gmm, smm,
+};
+pub use panel_ardl::{
+    PanelArdlFit, PanelArdlHausman, PanelArdlMethod, PanelArdlRow, PanelArdlSpec, PanelArdlTrend,
+    PanelArdlUnit, panel_ardl,
+};
+pub use panel_choice::{
+    AttentionEnvironment, AttentionFit, AttentionLogitFit, AttentionLogitSpec, AttentionPolicy,
+    AttentionSpec, PanelChoiceFit, PanelChoiceModel, PanelChoiceSpec, PanelLink, attention,
+    attention_logit, panel_choice,
+};
+pub use panel_errors::{
+    PanelAr, PanelCovariance, PanelErrorsFit, PanelErrorsSpec, PanelIvFit, PanelIvMethod,
+    PanelIvSpec, panel_errors, panel_iv,
+};
+pub use resistant::{
+    QuantileInference, QuantileInferenceFit, QuantileInferenceSpec, QuantileSolver, ResistantFit,
+    ResistantMethod, ResistantSpec, quantile_inference, resistant,
+};
+pub use sandwich::{Conley, DistanceMetric, SandwichFit, SandwichSpec, sandwich};
+pub use smooth::{
+    BinscatterFit, BinscatterSpec, CutoffKernel, DensityBandwidth, DensityFit, DensityJumpFit,
+    DensityJumpSpec, DensityKernel, DensitySpec, DiscontinuityFit, DiscontinuitySpec, LocalMethod,
+    LocalSmoothFit, LocalSmoothSpec, SplineFit, SplinePenalty, SplineSpec, binscatter, density,
+    density_jump, discontinuity, local_smooth, spline,
+};
+pub use static_panel::{
+    CategoricalAbsorption, PanelDiagnostic, PanelTestFit, PanelTestSpec, StaticPanelData,
+    StaticPanelFit, StaticPanelMethod, StaticPanelSpec, SwamyArora, panel_test, static_panel,
+};
+pub use system_gmm::{PanelInstrument, SystemGmmFit, SystemGmmSpec, system_gmm};
+pub use systems::{
+    SystemEquation, SystemFit, SystemMethod, SystemRestriction, SystemSpec, systems,
 };
 
 pub use bayesian::{BvarDraw, BvarFit, BvarSpec, bvar};
@@ -193,6 +276,7 @@ pub use regression::quantile::{
 };
 pub use regression::report::{Prediction, coefficient_table, predict};
 pub use regression::robust::{RobustFit, RobustSpec, predict_robust, robust};
+pub use regression::wild::{WildClusterSpec, WildClusterTest, WildWeights, wild_cluster};
 pub use regularization::{
     FoldRow, FoldsFit, FoldsSpec, PenalizedFit, PenalizedSpec, PenaltyCandidate, PenaltyModel,
     PredictPenalizedFit, PredictPenalizedSpec, TimeFold, folds, penalized, predict_penalized,

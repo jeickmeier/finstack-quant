@@ -1,0 +1,89 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/attention_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Solve finite rational inattention with Shannon costs and optional menu deletion.",
+  "examples": [
+    {
+      "capacity": null,
+      "choices": [
+        "a",
+        "b"
+      ],
+      "omit": null,
+      "price": 1.0,
+      "prior": [
+        0.5,
+        0.5
+      ],
+      "values": [
+        [
+          1.09861228867,
+          0.0
+        ],
+        [
+          0.0,
+          1.09861228867
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "capacity": {
+      "description": "Interior information budget in nats, exclusive of price.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "choices": {
+      "description": "Ordered nonempty distinct choice labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "omit": {
+      "description": "Optionally remove this label and solve again at the same price or capacity.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "price": {
+      "description": "Utility paid per nat of mutual information, positive and exclusive of capacity.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "prior": {
+      "description": "Strictly positive state probabilities summing to one.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "values": {
+      "description": "Utility by state (rows) and choice (columns), before information costs.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "choices",
+    "prior",
+    "values"
+  ],
+  "title": "AttentionSpec",
+  "type": "object"
+}

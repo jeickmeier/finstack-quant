@@ -9,36 +9,49 @@ use finstack_quant_core::schema::{SchemaArtifact, example};
 use super::{causal, credit, evaluation, finance, forecast, macro_econ, regression, series};
 
 use crate::{
-    AdfSpec, AdfTest, ArchLmSpec, ArchLmTest, ArdlFit, ArdlPrediction, ArdlPredictionSpec,
-    ArdlSimulation, ArdlSimulationSpec, ArdlSpec, ArimaFit, ArimaSpec, BalanceFit, BalanceSpec,
-    BellmanFit, BellmanSpec, BreaksFit, BreaksSpec, BvarFit, BvarSpec, ChowTest, CombinationResult,
-    CombinationSpec, CompetingRisksFit, CompetingRisksSpec, ConditionalVarFit, ConditionalVarSpec,
-    CorrelogramFit, CorrelogramSpec, Covariance, CusumTest, DccFit, DccSpec, DecompositionFit,
-    DecompositionSpec, DeflatedSharpe, DeflatedSharpeSpec, DidFit, DidSpec, DistributionFit,
-    DistributionSpec, DriverSpliceSpec, DynamicFactorFit, DynamicFactorSpec, DynamicPanelFit,
-    DynamicPanelSpec, DynamicRegressionFit, DynamicRegressionSpec, EcmFit, EcmSpec, EconomySpec,
-    EncompassingFit, EncompassingSpec, EngleGrangerSpec, EngleGrangerTest, EquilibriumFit,
-    EvaluateMigrationFit, EvaluateMigrationSpec, EvaluateSignalsFit, EvaluateSignalsSpec,
-    EvaluateSurvivalFit, EvaluateSurvivalSpec, EventEvaluation, EventEvaluationSpec, EventStudyFit,
-    EventStudySpec, ExplanationSpec, FacilityPathFit, FacilityPathSpec, FactorNowcastFit,
-    FactorNowcastSpec, FamaMacBethFit, FamaMacBethSpec, FeFit, FeSpec, FoldsFit, FoldsSpec,
-    ForecastEvaluation, ForecastEvaluationSpec, ForecastExplanation, ForwardReturns, ForwardSpec,
-    GarchFit, GarchSpec, GmmFit, GmmSpec, HalfLifeInterval, HalfLifeSpec, HurstFit, InstrumentTest,
-    IoFit, IoSpec, IvFit, IvSpec, JohansenSpec, JohansenTest, JointMetricSpec, JointMetricTest,
-    KalmanFit, KalmanSpec, KpssSpec, KpssTest, LagSelection, LinearFit, LinearSpec,
-    LocalProjectionSpec, LogitFit, LogitSpec, MeanReversion, MetricSpec, MetricTest, MigrationFit,
+    AdfSpec, AdfTest, AdoptionFit, AdoptionSpec, AndersonRubinSetFit, AndersonRubinSetSpec,
+    ArchLmSpec, ArchLmTest, ArdlFit, ArdlPrediction, ArdlPredictionSpec, ArdlSimulation,
+    ArdlSimulationSpec, ArdlSpec, ArimaFit, ArimaSpec, AttentionFit, AttentionLogitFit,
+    AttentionLogitSpec, AttentionSpec, AutocovarianceFit, AutocovarianceSpec, BaconFit, BaconSpec,
+    BalanceFit, BalanceSpec, BellmanFit, BellmanSpec, BinscatterFit, BinscatterSpec, BreaksFit,
+    BreaksSpec, BvarFit, BvarSpec, CensoredFit, CensoredSpec, ChoiceFit, ChoiceSpec, ChowTest,
+    CombinationResult, CombinationSpec, ComparisonFit, ComparisonSpec, CompetingRisksFit,
+    CompetingRisksSpec, ConditionalVarFit, ConditionalVarSpec, CorrelogramFit, CorrelogramSpec,
+    CountFit, CountSpec, Covariance, CustomCovarianceFit, CustomCovarianceSpec, CusumTest, DccFit,
+    DccSpec, DecompositionFit, DecompositionSpec, DeflatedSharpe, DeflatedSharpeSpec, DensityFit,
+    DensityJumpFit, DensityJumpSpec, DensitySpec, DiagnosticFit, DiagnosticSpec, DidFit, DidSpec,
+    DiscontinuityFit, DiscontinuitySpec, DistributionFit, DistributionSpec, DriverSpliceSpec,
+    DynamicFactorFit, DynamicFactorSpec, DynamicPanelFit, DynamicPanelSpec, DynamicRegressionFit,
+    DynamicRegressionSpec, EcmFit, EcmSpec, EconomySpec, EncompassingFit, EncompassingSpec,
+    EngleGrangerSpec, EngleGrangerTest, EquilibriumFit, EvaluateMigrationFit,
+    EvaluateMigrationSpec, EvaluateSignalsFit, EvaluateSignalsSpec, EvaluateSurvivalFit,
+    EvaluateSurvivalSpec, EventEvaluation, EventEvaluationSpec, EventStudyFit, EventStudySpec,
+    ExplanationSpec, FacilityPathFit, FacilityPathSpec, FactorNowcastFit, FactorNowcastSpec,
+    FamaMacBethFit, FamaMacBethSpec, FeFit, FeSpec, FoldsFit, FoldsSpec, ForecastEvaluation,
+    ForecastEvaluationSpec, ForecastExplanation, ForwardReturns, ForwardSpec, GarchFit, GarchSpec,
+    GmmFit, GmmSpec, GoodnessFit, GoodnessSpec, HalfLifeInterval, HalfLifeSpec, HeckmanFit,
+    HeckmanSpec, HurstFit, InstrumentTest, IoFit, IoSpec, IvFit, IvSpec, JohansenSpec,
+    JohansenTest, JointMetricSpec, JointMetricTest, KClassFit, KClassSpec, KalmanFit, KalmanSpec,
+    KpssSpec, KpssTest, LagSelection, LinearFit, LinearSpec, LocalProjectionSpec, LocalSmoothFit,
+    LocalSmoothSpec, LogitFit, LogitSpec, MeanReversion, MetricSpec, MetricTest, MigrationFit,
     MigrationSpec, MixedEffectsFit, MixedEffectsSpec, ModelConfidenceSetFit,
-    ModelConfidenceSetSpec, NardlFit, NardlSpec, NewsFit, NewsSpec, NowcastFit, NowcastSpec, OuFit,
-    PanelDependence, PanelProjectionSpec, PcaFit, PcaSpec, PenalizedFit, PenalizedSpec,
+    ModelConfidenceSetSpec, ModelSearchFit, ModelSearchSpec, MomentFit, MomentSpec, NardlFit,
+    NardlSpec, NewsFit, NewsSpec, NormalityFit, NormalitySpec, NowcastFit, NowcastSpec, OuFit,
+    PanelArdlFit, PanelArdlSpec, PanelChoiceFit, PanelChoiceSpec, PanelDependence, PanelErrorsFit,
+    PanelErrorsSpec, PanelIvFit, PanelIvSpec, PanelProjectionSpec, PanelTestFit, PanelTestSpec,
+    PcaFit, PcaSpec, PenalizedFit, PenalizedSpec, PenaltyPathFit, PenaltyPathSpec,
     PredictMigrationFit, PredictMigrationSpec, PredictMixedFit, PredictMixedSpec,
     PredictPenalizedFit, PredictPenalizedSpec, PredictSurvivalFit, PredictSurvivalSpec, Prediction,
-    PredictiveFit, PredictiveSpec, ProjectionFit, QuantileFit, QuantilePrediction, QuantileSpec,
-    RdFit, RdSpec, RecalibrateFit, RecalibrateSpec, RegimeFit, RegimeSpec, ReleaseRow,
-    ReleasesAsOfSpec, ReversionReport, ReversionSpec, RiskBacktest, RiskReplay, RiskReplaySpec,
-    RiskSpec, RobustFit, RobustSpec, RollingFit, RollingSpec, Sample, SampleSpec, SelectionSpec,
-    SelectionTest, SharpeSpec, SharpeTest, SignalSpec, SignalStudy, SpreadStudy, SpreadStudySpec,
-    SurvivalFit, SurvivalSpec, ThresholdFit, ThresholdSpec, VarFit, VarSpec, VarianceRatioTest,
-    VecmFit, VecmSpec, VolatilityForecast, VolatilitySpec, WaldSpec, WaldTest,
+    PredictiveFit, PredictiveSpec, ProjectionFit, QuantileFit, QuantileInferenceFit,
+    QuantileInferenceSpec, QuantilePrediction, QuantileSpec, RdFit, RdSpec, RecalibrateFit,
+    RecalibrateSpec, RegimeFit, RegimeSpec, ReleaseRow, ReleasesAsOfSpec, ResistantFit,
+    ResistantSpec, ReversionReport, ReversionSpec, RiskBacktest, RiskReplay, RiskReplaySpec,
+    RiskSpec, RobustFit, RobustSpec, RollingFit, RollingSpec, Sample, SampleSpec, SandwichFit,
+    SandwichSpec, SelectionSpec, SelectionTest, SharpeSpec, SharpeTest, SignalSpec, SignalStudy,
+    SmmSpec, SplineFit, SplineSpec, SpreadStudy, SpreadStudySpec, StaticPanelFit, StaticPanelSpec,
+    SurvivalFit, SurvivalSpec, SystemFit, SystemGmmFit, SystemGmmSpec, SystemSpec, ThresholdFit,
+    ThresholdSpec, VarFit, VarSpec, VarianceRatioTest, VecmFit, VecmSpec, VolatilityForecast,
+    VolatilitySpec, WaldSpec, WaldTest, WildClusterSpec, WildClusterTest,
 };
 
 macro_rules! econ_schema {
@@ -63,6 +76,34 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Unit-root statistic, asymptotic probability and finite-sample critical values.",
         crate::adf(&series::SPREAD, &series::adf_spec())?
+    ),
+    econ_schema!(
+        AdoptionFit,
+        "adoption_fit",
+        Output,
+        "Effects, retained input rows for local contrasts, cluster counts and covariance, equal-horizon pooled post effect, pretrend test, optional bands and conservative sensitivity intervals in outcome units. Missing support or insufficient clusters can withhold inference.",
+        crate::adoption(&super::adoption::adoption())?
+    ),
+    econ_schema!(
+        AdoptionSpec,
+        "adoption_spec",
+        Input,
+        "Estimate an event-time path for staggered adoption or reversible exposure.",
+        super::adoption::adoption()
+    ),
+    econ_schema!(
+        AndersonRubinSetFit,
+        "anderson_rubin_set_fit",
+        Output,
+        "Accepted components in outcome units per treatment unit, retained row numbers and candidate tests. Missing endpoints denote proven infinite tails. Truncated components stop at a grid boundary. Grid runs describe only the tested points.",
+        crate::anderson_rubin_set(&super::instruments::anderson_rubin_set())?
+    ),
+    econ_schema!(
+        AndersonRubinSetSpec,
+        "anderson_rubin_set_spec",
+        Input,
+        "Invert a scalar Anderson–Rubin test on a finite grid or analytically under classical covariance.",
+        super::instruments::anderson_rubin_set()
     ),
     econ_schema!(
         ArchLmSpec,
@@ -135,6 +176,62 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         series::arima_spec()
     ),
     econ_schema!(
+        AttentionFit,
+        "attention_fit",
+        Output,
+        "Baseline policy with state probabilities, marginal shares, active choices, fixed-point diagnostics, price, information in nats and expected utility. Optional changed policy and largest absolute log-odds shift for jointly active alternatives quantify departures from IIA.",
+        crate::attention(&super::panel_choice::attention())?
+    ),
+    econ_schema!(
+        AttentionLogitFit,
+        "attention_logit_fit",
+        Output,
+        "Maximum-likelihood coefficients, local observed-information standard errors, log likelihood, iterations and one policy per environment in input order. Price fixes the utility scale.",
+        crate::attention_logit(&super::panel_choice::attention_logit())?
+    ),
+    econ_schema!(
+        AttentionLogitSpec,
+        "attention_logit_spec",
+        Input,
+        "Estimate common linear utility slopes for rational inattention across environments.",
+        super::panel_choice::attention_logit()
+    ),
+    econ_schema!(
+        AttentionSpec,
+        "attention_spec",
+        Input,
+        "Solve finite rational inattention with Shannon costs and optional menu deletion.",
+        super::panel_choice::attention()
+    ),
+    econ_schema!(
+        AutocovarianceFit,
+        "autocovariance_fit",
+        Output,
+        "Mean in input units, values from lag zero through max_lag using the full sample divisor, and an observation-by-lag influence matrix. Values and influences are in squared input units for raw estimates or unitless for standardized estimates.",
+        crate::autocovariances(&super::moments::autocovariances())?
+    ),
+    econ_schema!(
+        AutocovarianceSpec,
+        "autocovariance_spec",
+        Input,
+        "Estimate consecutive autocovariances and their observation-level influence contributions.",
+        super::moments::autocovariances()
+    ),
+    econ_schema!(
+        BaconFit,
+        "bacon_fit",
+        Output,
+        "Static effect in outcome units, pair contrasts and shares and signed observation weights for treated rows, including total negative weight.",
+        crate::bacon(&super::adoption::bacon())?
+    ),
+    econ_schema!(
+        BaconSpec,
+        "bacon_spec",
+        Input,
+        "Decompose the static two-way fixed effect into weighted two-by-two differences.",
+        super::adoption::bacon()
+    ),
+    econ_schema!(
         BalanceFit,
         "balance_fit",
         Output,
@@ -161,6 +258,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "State and action labels, transition probabilities, rewards and discount factor.",
         macro_econ::bellman_spec()
+    ),
+    econ_schema!(
+        BinscatterFit,
+        "binscatter_fit",
+        Output,
+        "Mean x and y per occupied bin in increasing adjusted x order, observations per bin and zero-based bin membership in original row order.",
+        crate::binscatter(&super::smooth::binscatter())?
+    ),
+    econ_schema!(
+        BinscatterSpec,
+        "binscatter_spec",
+        Input,
+        "Bin two series after optional controls and one-way fixed-effect adjustment.",
+        super::smooth::binscatter()
     ),
     econ_schema!(
         BreaksFit,
@@ -191,6 +302,34 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         series::bvar_example()
     ),
     econ_schema!(
+        CensoredFit,
+        "censored_fit",
+        Output,
+        "Latent coefficients, error scale, observed-information coefficient covariance, log likelihood, fitted means and average McDonald–Moffitt derivatives in slope order. Truncated means condition on inclusion.",
+        crate::censored(&super::limited::censored())?
+    ),
+    econ_schema!(
+        CensoredSpec,
+        "censored_spec",
+        Input,
+        "Fit a censored location-scale model or a truncated normal regression.",
+        super::limited::censored()
+    ),
+    econ_schema!(
+        ChoiceFit,
+        "choice_fit",
+        Output,
+        "Original-unit coefficients and inverse Fisher covariance for independent choices, row probabilities and index scores, classification and confusion counts, slope odds ratios for binary or ordered logit, and category-by-predictor probability derivatives per predictor unit with conditional delta standard errors. Requested diagnostics report unavailable inference for indefinite or singular covariance differences.",
+        crate::choice(&super::choice::choice())?
+    ),
+    econ_schema!(
+        ChoiceSpec,
+        "choice_spec",
+        Input,
+        "Fit a pooled binary, ordered or multinomial response and calculate continuous marginal effects.",
+        super::choice::choice()
+    ),
+    econ_schema!(
         ChowTest,
         "chow_test",
         Output,
@@ -218,6 +357,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Combination weighting rule, matured history, current point predictions and draws.",
         forecast::combination_spec()
+    ),
+    econ_schema!(
+        ComparisonFit,
+        "comparison_fit",
+        Output,
+        "Test statistic, reference law, applicable degrees of freedom, p-value and original group sizes. Mean tests and Pearson (n > 3) give central confidence bounds. Rank tests report tied block sizes and discarded zeros. Exact tails apply to untied rank sums and nonzero signed ranks up to 50 observations and untied Kendall up to 30 pairs. Larger or tied samples use normal approximations with a half-unit correction for rank sums and signed ranks. Spearman uses a t approximation.",
+        crate::compare_groups(&super::comparisons::compare_groups())?
+    ),
+    econ_schema!(
+        ComparisonSpec,
+        "comparison_spec",
+        Input,
+        "Test differences in location or scale, or association between paired observations.",
+        super::comparisons::compare_groups()
     ),
     econ_schema!(
         CompetingRisksFit,
@@ -260,6 +413,34 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Period alignment, dependence lags and long-run covariance options.",
         series::correlogram_spec()
+    ),
+    econ_schema!(
+        CountFit,
+        "count_fit",
+        Output,
+        "Coefficients, rate ratios and average count derivatives in slope order, fitted counts, robust and model covariance, log likelihood and a one-sided overdispersion test. NB2 reports quadratic variance coefficient alpha.",
+        crate::count_regression(&super::limited::count_regression())?
+    ),
+    econ_schema!(
+        CountSpec,
+        "count_spec",
+        Input,
+        "Estimate a log-link Poisson quasi-likelihood or NB2 count regression.",
+        super::limited::count_regression()
+    ),
+    econ_schema!(
+        CustomCovarianceFit,
+        "custom_covariance_fit",
+        Output,
+        "Coefficients and residuals, callback context, validated named covariance estimate and standard errors in coefficient units.",
+        super::custom::custom_covariance_fit()?
+    ),
+    econ_schema!(
+        CustomCovarianceSpec,
+        "custom_covariance_spec",
+        Input,
+        "Fit weighted least squares with a synchronous coefficient covariance callback.",
+        super::custom::custom_covariance()
     ),
     econ_schema!(
         CusumTest,
@@ -311,6 +492,48 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         finance::deflated_spec()
     ),
     econ_schema!(
+        DensityFit,
+        "density_fit",
+        Output,
+        "Density per x unit in grid order, actual bandwidth, kernel and observation count.",
+        crate::density(&super::smooth::density())?
+    ),
+    econ_schema!(
+        DensityJumpFit,
+        "density_jump_fit",
+        Output,
+        "One-sided densities and right-minus-left difference per score unit with delete-one jackknife standard error and two-sided normal probability when defined.",
+        crate::density_jump(&super::smooth::density_jump())?
+    ),
+    econ_schema!(
+        DensityJumpSpec,
+        "density_jump_spec",
+        Input,
+        "Screen for a discontinuity in the running-variable density separately from treatment effects.",
+        super::smooth::density_jump()
+    ),
+    econ_schema!(
+        DensitySpec,
+        "density_spec",
+        Input,
+        "Estimate a univariate kernel density on a supplied grid.",
+        super::smooth::density()
+    ),
+    econ_schema!(
+        DiagnosticFit,
+        "diagnostic_fit",
+        Output,
+        "Test, effective row count, dimensionless statistic, law, applicable degrees of freedom and nominal p-value. Durbin-Watson is descriptive. Fitted degrees reduce portmanteau degrees or the ARCH multiplier.",
+        crate::regression_diagnostic(&super::diagnostics::regression_diagnostic())?
+    ),
+    econ_schema!(
+        DiagnosticSpec,
+        "diagnostic_spec",
+        Input,
+        "Test consecutive residuals or fit aligned mean or volatility equations and diagnose their innovations.",
+        super::diagnostics::regression_diagnostic()
+    ),
+    econ_schema!(
         DidFit,
         "did_fit",
         Output,
@@ -323,6 +546,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Staggered-adoption panel specification and support rules.",
         causal::did_spec()
+    ),
+    econ_schema!(
+        DiscontinuityFit,
+        "discontinuity_fit",
+        Output,
+        "Conventional and robust bias-corrected effects, HC0 standard errors, intervals, effective rows, bandwidths and pilot settings. Fuzzy results linearize the effect ratio.",
+        crate::discontinuity(&super::smooth::discontinuity())?
+    ),
+    econ_schema!(
+        DiscontinuitySpec,
+        "discontinuity_spec",
+        Input,
+        "Estimate sharp or fuzzy cutoff effects with local linear or quadratic bias correction.",
+        super::smooth::discontinuity()
     ),
     econ_schema!(
         DistributionFit,
@@ -668,6 +905,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         causal::gmm_spec()
     ),
     econ_schema!(
+        GoodnessFit,
+        "goodness_fit",
+        Output,
+        "Sample size, test, distribution, fitted flag and parameters in input order, dimensionless statistic, plus-one Monte Carlo upper-tail probability, exceedances, simulations and seed. Simulation error depends on replicate count.",
+        crate::goodness_of_fit(&super::diagnostics::goodness_of_fit())?
+    ),
+    econ_schema!(
+        GoodnessSpec,
+        "goodness_spec",
+        Input,
+        "Calibrate empirical distribution tests against a fixed or re-estimated continuous null by simulation.",
+        super::diagnostics::goodness_of_fit()
+    ),
+    econ_schema!(
         HalfLifeInterval,
         "half_life_interval",
         Output,
@@ -680,6 +931,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Seed, replication count and coverage for autoregressive grid inference.",
         finance::half_life_spec()
+    ),
+    econ_schema!(
+        HeckmanFit,
+        "heckman_fit",
+        Output,
+        "Outcome and probit coefficients with covariance matrices, outcome error scale, error correlation and number of observed outcomes. Two-step outcome covariance includes first-stage uncertainty.",
+        crate::heckman(&super::limited::heckman())?
+    ),
+    econ_schema!(
+        HeckmanSpec,
+        "heckman_spec",
+        Input,
+        "Estimate a normal sample-selection model with correlated outcome and selection errors.",
+        super::limited::heckman()
     ),
     econ_schema!(
         HurstFit,
@@ -752,6 +1017,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         finance::joint_fit()?
     ),
     econ_schema!(
+        KClassFit,
+        "k_class_fit",
+        Output,
+        "Structural coefficients in intercept, control and treatment order, covariance based on structural residuals holding kappa fixed, estimated kappa, ranks, partial strength and joint first-stage tests. Cragg–Donald and Sargan diagnostics require independent homoskedastic errors.",
+        crate::k_class(&super::instruments::k_class())?
+    ),
+    econ_schema!(
+        KClassSpec,
+        "k_class_spec",
+        Input,
+        "Estimate a structural equation with one or more endogenous regressors by k-class instrumental variables.",
+        super::instruments::k_class()
+    ),
+    econ_schema!(
         KalmanFit,
         "kalman_fit",
         Output,
@@ -806,6 +1085,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Dated observations, shock and outcome units, lags, horizons and inference settings. Supply each current state. The estimator uses the preceding period.",
         causal::local_projection_example()
+    ),
+    econ_schema!(
+        LocalSmoothFit,
+        "local_smooth_fit",
+        Output,
+        "Estimated y values and effective positive-weight counts in grid order, with polynomial bandwidth and optional cross-validation scores.",
+        crate::local_smooth(&super::smooth::local_smooth())?
+    ),
+    econ_schema!(
+        LocalSmoothSpec,
+        "local_smooth_spec",
+        Input,
+        "Fit local polynomials or robust LOWESS at supplied points.",
+        super::smooth::local_smooth()
     ),
     econ_schema!(
         LogitFit,
@@ -889,6 +1182,34 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         evaluation::model_confidence_set_example()
     ),
     econ_schema!(
+        ModelSearchFit,
+        "model_search_fit",
+        Output,
+        "Selected linear fit, evaluated terms and acceptance history, retained forced terms, omitted aliases, slope VIFs, deleted residuals in outcome units and studentized influence measures. Undefined deletion quantities are null. Intervals after selection are unadjusted for search.",
+        crate::model_search(&super::model_search::model_search())?
+    ),
+    econ_schema!(
+        ModelSearchSpec,
+        "model_search_spec",
+        Input,
+        "Select a named least-squares model and report variance inflation and deletion diagnostics.",
+        super::model_search::model_search()
+    ),
+    econ_schema!(
+        MomentFit,
+        "moment_fit",
+        Output,
+        "Structural coefficients, criterion, derivative, sandwich, weight diagnostics and an efficient overidentification test when applicable.",
+        super::moments::nonlinear_gmm_fit()?
+    ),
+    econ_schema!(
+        MomentSpec,
+        "moment_spec",
+        Input,
+        "Fit observation-level generalized moments with a deterministic model callback.",
+        super::moments::nonlinear_gmm()
+    ),
+    econ_schema!(
         NardlFit,
         "nardl_fit",
         Output,
@@ -917,6 +1238,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         forecast::news_example()
     ),
     econ_schema!(
+        NormalityFit,
+        "normality_fit",
+        Output,
+        "Sample size, marginal Jarque-Bera tests in column order and joint Jarque-Bera, Doornik-Hansen, Mardia skewness and kurtosis and Henze-Zirkler tests. Statistics and asymptotic p-values use population divisors and symmetric whitening for joint moment tests.",
+        crate::normality(&super::diagnostics::normality())?
+    ),
+    econ_schema!(
+        NormalitySpec,
+        "normality_spec",
+        Input,
+        "Diagnose univariate or joint normality with moment and characteristic-function tests.",
+        super::diagnostics::normality()
+    ),
+    econ_schema!(
         NowcastFit,
         "nowcast_fit",
         Output,
@@ -938,6 +1273,34 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         crate::ou_fit(&series::SPREAD, 1.0)?
     ),
     econ_schema!(
+        PanelArdlFit,
+        "panel_ardl_fit",
+        Output,
+        "Unit adjustments and short-run terms, long-run outcome per driver unit, covariance, likelihood and convergence diagnostics. Unidentified mean group ratios, nonconverged inference and invalid Hausman comparisons are omitted or null with warnings.",
+        crate::panel_ardl(&super::panel_ardl::panel_ardl())?
+    ),
+    econ_schema!(
+        PanelArdlSpec,
+        "panel_ardl_spec",
+        Input,
+        "Fit a panel autoregressive distributed lag model in error correction form.",
+        super::panel_ardl::panel_ardl()
+    ),
+    econ_schema!(
+        PanelChoiceFit,
+        "panel_choice_fit",
+        Output,
+        "Coefficient names, estimates and observed-information standard errors, log likelihood, iterations, retained row indices, excluded entity IDs and optional latent Gaussian scale. Population probabilities follow input order. Mean probability derivatives per predictor unit hold entity means fixed and include delta-method errors. Conditioning omits probabilities and effects.",
+        crate::panel_choice(&super::panel_choice::panel_choice())?
+    ),
+    econ_schema!(
+        PanelChoiceSpec,
+        "panel_choice_spec",
+        Input,
+        "Fit a binary pooled, Gaussian random-intercept, Mundlak or conditional panel likelihood.",
+        super::panel_choice::panel_choice()
+    ),
+    econ_schema!(
         PanelDependence,
         "panel_dependence",
         Output,
@@ -945,11 +1308,53 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         crate::panel_dependence(&causal::fe_fit()?)?
     ),
     econ_schema!(
+        PanelErrorsFit,
+        "panel_errors_fit",
+        Output,
+        "Coefficients in outcome units per predictor unit, sampling covariance and standard errors, transformed residuals, retained source rows, lag or overlap counts and any estimated AR coefficients. Inference is conditional on the AR estimates.",
+        crate::panel_errors(&super::panel_errors::panel_errors())?
+    ),
+    econ_schema!(
+        PanelErrorsSpec,
+        "panel_errors_spec",
+        Input,
+        "Estimate panel coefficients with Driscoll–Kraay or panel-corrected standard errors.",
+        super::panel_errors::panel_errors()
+    ),
+    econ_schema!(
+        PanelIvFit,
+        "panel_iv_fit",
+        Output,
+        "Structural coefficients in named order, entity-clustered CR1 covariance, transformed residuals and original source rows. Returns exact pair support and any estimated variance ratio and quasi-demeaning factors. Each difference is indexed by its later row.",
+        crate::panel_iv(&super::panel_errors::panel_iv())?
+    ),
+    econ_schema!(
+        PanelIvSpec,
+        "panel_iv_spec",
+        Input,
+        "Fit first-difference, error-components or Hausman–Taylor panel 2SLS.",
+        super::panel_errors::panel_iv()
+    ),
+    econ_schema!(
         PanelProjectionSpec,
         "panel_projection_spec",
         Input,
         "Labelled panel observations on a common period grid, shocks, controls and projection settings.",
         causal::panel_projection_example()
+    ),
+    econ_schema!(
+        PanelTestFit,
+        "panel_test_fit",
+        Output,
+        "Test statistic, reference law, degrees of freedom, upper-tail probability and original source rows. Singular comparisons and insufficient samples raise a validation error.",
+        crate::panel_test(&super::static_panel::panel_test())?
+    ),
+    econ_schema!(
+        PanelTestSpec,
+        "panel_test_spec",
+        Input,
+        "Test entity effects, slope consistency, serial dependence or unequal unit variances in a static panel.",
+        super::static_panel::panel_test()
     ),
     econ_schema!(
         PcaFit,
@@ -978,6 +1383,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Row-aligned predictors and outcomes, fold settings, mixing fraction from zero for ridge to one for lasso, penalties and training-only imputation choice.",
         regression::penalized_example()
+    ),
+    econ_schema!(
+        PenaltyPathFit,
+        "penalty_path_fit",
+        Output,
+        "Path, selected model and splits, sorted fold labels, adaptive L1 factors and information scores when requested. Slopes use original predictor units. Post-selection OLS intervals are unadjusted for tuning or selection.",
+        crate::penalty_path(&super::model_search::penalty_path())?
+    ),
+    econ_schema!(
+        PenaltyPathSpec,
+        "penalty_path_spec",
+        Input,
+        "Tune a Gaussian elastic-net path with optional adaptive penalties and post-selection OLS.",
+        super::model_search::penalty_path()
     ),
     econ_schema!(
         PredictMigrationFit,
@@ -1080,6 +1499,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         regression::quantile_fit()?
     ),
     econ_schema!(
+        QuantileInferenceFit,
+        "quantile_inference_fit",
+        Output,
+        "Quantile-major coefficients (constant first), fitted responses, residuals, summed check losses, iteration counts, objective gap bounds and solver feasibility diagnostics. Analytic inference includes bandwidths, covariance matrices and coefficient standard errors. Pairs inference reports flattened quantile-major bootstrap summaries, including failed draws.",
+        crate::quantile_inference(&super::resistant::quantile_inference())?
+    ),
+    econ_schema!(
+        QuantileInferenceSpec,
+        "quantile_inference_spec",
+        Input,
+        "Fit multiple linear quantiles with analytic or pairs-bootstrap inference.",
+        super::resistant::quantile_inference()
+    ),
+    econ_schema!(
         QuantilePrediction,
         "quantile_prediction",
         Output,
@@ -1148,6 +1581,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Dated release archive, entity, series names, last quarter and information cutoff.",
         forecast::releases_as_of_spec()
+    ),
+    econ_schema!(
+        ResistantFit,
+        "resistant_fit",
+        Output,
+        "Coefficients in design order (constant first), scale in response units, fitted responses, residuals, final weights, refinement counts, covariance and standard errors. Sandwich errors assume independent observations with conditionally symmetric errors and a regular score derivative.",
+        crate::resistant(&super::resistant::resistant())?
+    ),
+    econ_schema!(
+        ResistantSpec,
+        "resistant_spec",
+        Input,
+        "Fit robust regression with empirical score sandwich uncertainty.",
+        super::resistant::resistant()
     ),
     econ_schema!(
         ReversionReport,
@@ -1239,6 +1686,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         causal::sample_example()
     ),
     econ_schema!(
+        SandwichFit,
+        "sandwich_fit",
+        Output,
+        "Coefficient labels, estimates, covariance and standard errors in original units, counts by increasing cluster intersection mask and number of clipped eigenvalues.",
+        crate::sandwich(&super::sandwich::sandwich())?
+    ),
+    econ_schema!(
+        SandwichSpec,
+        "sandwich_spec",
+        Input,
+        "Estimate multiway cluster or Conley spatial and space-time covariance for least squares.",
+        super::sandwich::sandwich()
+    ),
+    econ_schema!(
         SelectionSpec,
         "selection_spec",
         Input,
@@ -1281,6 +1742,27 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         crate::signal_study(&finance::panel()?, &finance::signal_spec())?
     ),
     econ_schema!(
+        SmmSpec,
+        "smm_spec",
+        Input,
+        "Fit simulated moments under common random numbers.",
+        super::moments::smm()
+    ),
+    econ_schema!(
+        SplineFit,
+        "spline_fit",
+        Output,
+        "Predictor grid, fitted responses, basis rows and coefficients in increasing basis order followed by control coefficients.",
+        crate::spline(&super::smooth::spline())?
+    ),
+    econ_schema!(
+        SplineSpec,
+        "spline_spec",
+        Input,
+        "Fit a clamped B-spline with optional linear controls and smoothing penalty.",
+        super::smooth::spline()
+    ),
+    econ_schema!(
         SpreadStudy,
         "spread_study",
         Output,
@@ -1295,6 +1777,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         finance::spread_spec()
     ),
     econ_schema!(
+        StaticPanelFit,
+        "static_panel_fit",
+        Output,
+        "Linear fit with transformed residuals, original source rows per estimate row and applicable variance components or absorption diagnostics. First differences and absorbed regressions omit a constant.",
+        crate::static_panel(&super::static_panel::static_panel())?
+    ),
+    econ_schema!(
+        StaticPanelSpec,
+        "static_panel_spec",
+        Input,
+        "Estimate a static panel regression by transformation or categorical absorption.",
+        super::static_panel::static_panel()
+    ),
+    econ_schema!(
         SurvivalFit,
         "survival_fit",
         Output,
@@ -1307,6 +1803,34 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Dated risk histories with observed exit causes and censoring. Use one time grid and one risk population.",
         credit::survival_example()
+    ),
+    econ_schema!(
+        SystemFit,
+        "system_fit",
+        Output,
+        "Equation-major coefficients in supplied units, model covariance, standard errors, structural fitted values and residuals, McElroy R squared and convergence details. Error covariances divide by the row count. Gaussian log likelihood is available for SUR only.",
+        crate::systems(&super::systems::systems())?
+    ),
+    econ_schema!(
+        SystemGmmFit,
+        "system_gmm_fit",
+        Output,
+        "The estimate contains common slopes in original units, issuer-robust covariance, differenced residuals, serial tests and a Hansen test for overidentified two-step fits. Also returns level residuals, instrument metadata and any projection loadings.",
+        crate::system_gmm(&super::system_gmm::system_gmm())?
+    ),
+    econ_schema!(
+        SystemGmmSpec,
+        "system_gmm_spec",
+        Input,
+        "Estimate first-order dynamic panels by difference or system GMM.",
+        super::system_gmm::system_gmm()
+    ),
+    econ_schema!(
+        SystemSpec,
+        "system_spec",
+        Input,
+        "Fit seemingly unrelated regressions or projected-design three-stage least squares on common rows.",
+        super::systems::systems()
     ),
     econ_schema!(
         ThresholdFit,
@@ -1384,5 +1908,23 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Joint test of restrictions using the fitted coefficient covariance.",
         crate::wald_test(&regression::linear_fit()?, &finance::wald_spec())?
+    ),
+    econ_schema!(
+        WildClusterSpec,
+        "wild_cluster_spec",
+        Input,
+        "One-way clustered OLS design, coefficient grid and wild multiplier schedule.",
+        regression::wild_spec()
+    ),
+    econ_schema!(
+        WildClusterTest,
+        "wild_cluster_test",
+        Output,
+        "CR1 wild cluster tail counts, probabilities and grid membership.",
+        crate::wild_cluster(
+            &[1.,2.,3.,4.,5.,6.,7.,8.],
+            &[1.,4.,3.,8.,9.,8.,10.,13.],
+            &regression::wild_spec()
+        )?
     ),
 ];

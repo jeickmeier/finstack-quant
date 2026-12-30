@@ -39,6 +39,7 @@ node finstack-quant-wasm/benchmarks/econ.mjs unbalanced_fe
 node finstack-quant-wasm/benchmarks/econ.mjs two_way_fe
 node finstack-quant-wasm/benchmarks/econ.mjs quantile_bootstrap
 node finstack-quant-wasm/benchmarks/econ.mjs robust_bootstrap
+node finstack-quant-wasm/benchmarks/econ.mjs wild_cluster
 node finstack-quant-wasm/benchmarks/econ.mjs wide_pca
 ```
 
@@ -52,6 +53,11 @@ Inputs match the [Rust Econ benchmark](../../finstack-quant/econ/benches/econ.rs
 - The bootstrap cases fit 144 observations for 48 issuers with 99 resamples
   per call. The 10th percentile regression resamples independent rows.
   Huber regression resamples entire issuer histories.
+- The [empirical controls](../../finstack-quant/econ/tests/golden/2026-12-29-empirical.md)
+  pair `panel_iv`, `two_step`, `grunfeld`, `pmg`, `joint_selection`,
+  `three_quantiles`, `automatic_rd` and `joint_bands` with the same
+  independent inputs in Criterion. Each accepts the case name as the
+  single argument to `econ.mjs`. JSON sizes include the argument list.
 - `wide_pca` retains three components of 512 standardized series over 120
   months. Together they explain about 95.3% of the variance.
 

@@ -1,0 +1,25 @@
+# Independent base R controls for D001. No Quant dependencies.
+options(digits = 16)
+x <- 1:8
+y <- c(1,4,3,8,9,8,10,13)
+fit <- lm(y ~ x)
+X <- model.matrix(fit)
+b <- solve(crossprod(X), t(X)) %*% diag(resid(fit))
+g1 <- rep(1:4, each = 2)
+g2 <- rep(1:2, 4)
+g3 <- c(1,2,2,3,3,4,4,1)
+same <- function(x) outer(x, x, "==")
+report <- function(w) {
+    V <- b %*% w %*% t(b)
+    print(V)
+    e <- eigen(V, symmetric = TRUE)
+    if (min(e$values) < 0)
+        print(e$vectors %*% diag(pmax(e$values,0)) %*% t(e$vectors))
+}
+report(pmax(1 - as.matrix(dist(x))/2,0))
+report(as.matrix(dist(x)) <= 1)
+report(pmax(1 - as.matrix(dist(x))/3,0) * pmax(1 - as.matrix(dist(g1))/2,0))
+report(same(g1) | same(g2) | same(g3))
+report(same(g1))
+report(same(g1) * 4/3 * 7/6)
+report(pmax(1 - as.matrix(dist(x))*pi*6371.0088/180/200,0))

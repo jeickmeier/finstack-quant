@@ -250,7 +250,7 @@
       ]
     },
     "instrument_rows": {
-      "description": "Count of available observations per instrument, including observed zeros.",
+      "description": "Available equations per instrument including observed zeros. For principal\ncomponents this counts rows supporting at least one resolved loading.",
       "items": {
         "format": "uint",
         "minimum": 0,
@@ -259,7 +259,7 @@
       "type": "array"
     },
     "instruments": {
-      "description": "Instruments in order, first lagged levels then differenced controls.",
+      "description": "Retained instruments in estimation order, with control instruments last.",
       "items": {
         "type": "string"
       },
@@ -309,7 +309,7 @@
       "type": "array"
     },
     "two_step": {
-      "description": "Whether the efficient second step and Windmeijer correction were used.",
+      "description": "Whether the efficient second step was used.",
       "type": "boolean"
     },
     "unavailable": {

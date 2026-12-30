@@ -1,0 +1,62 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/autocovariance_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Mean in input units, values from lag zero through max_lag using the full sample divisor, and an observation-by-lag influence matrix. Values and influences are in squared input units for raw estimates or unitless for standardized estimates.",
+  "examples": [
+    {
+      "influence": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      "mean": 2.0,
+      "values": [
+        1.0,
+        0.0
+      ]
+    }
+  ],
+  "properties": {
+    "influence": {
+      "description": "Centered influence terms by observation and lag, before division by n.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "mean": {
+      "description": "Full sample mean in the original units.",
+      "format": "double",
+      "type": "number"
+    },
+    "values": {
+      "description": "Raw or variance-standardized values at lags zero through the maximum.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "mean",
+    "values",
+    "influence"
+  ],
+  "title": "AutocovarianceFit",
+  "type": "object"
+}

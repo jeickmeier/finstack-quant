@@ -319,7 +319,7 @@
       "type": "array"
     },
     "max_lag": {
-      "description": "Last instrument lag, inclusive. One instrument column per lag across all dates.",
+      "description": "Last instrument lag, inclusive. Collapse pools instrument columns across dates.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -346,7 +346,7 @@
       "type": "array"
     },
     "two_step": {
-      "description": "Update the weight with one-step issuer moment products and correct the covariance.",
+      "description": "Update the weight with one-step issuer moment products (corrected by default).",
       "type": "boolean"
     },
     "x": {

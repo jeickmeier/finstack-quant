@@ -161,3 +161,19 @@ pub(crate) fn predict_mixed_example() -> Result<PredictMixedSpec> {
         x: vec![],
     })
 }
+
+pub(super) fn wild_spec() -> crate::WildClusterSpec {
+    crate::WildClusterSpec {
+        names: vec!["x".into()],
+        intercept: true,
+        clusters: vec![4, -1, 4, 3, 0, -1, 3, 0],
+        term: "x".into(),
+        nulls: vec![0., 1., 1.5, 1.7, 2.],
+        level: 0.75,
+        restricted: true,
+        weights: crate::WildWeights::Exact,
+        seed: None,
+        replications: None,
+        draws: vec![],
+    }
+}

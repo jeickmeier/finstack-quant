@@ -1,0 +1,191 @@
+{
+  "$defs": {
+    "CountModel": {
+      "description": "Count likelihood with a log link.",
+      "oneOf": [
+        {
+          "const": "poisson",
+          "description": "Poisson quasi-likelihood, robust to misspecified variance.",
+          "type": "string"
+        },
+        {
+          "const": "nb2",
+          "description": "Negative binomial with variance mu + alpha times mu squared.",
+          "type": "string"
+        }
+      ]
+    },
+    "DispersionTest": {
+      "additionalProperties": false,
+      "description": "One-sided test of a Poisson variance against NB2 overdispersion.",
+      "properties": {
+        "p_value": {
+          "description": "Upper-tail standard normal probability or boundary mixture probability for NB2.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Cameron–Trivedi auxiliary z for Poisson or twice the likelihood gain for NB2.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "p_value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/count_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Coefficients, rate ratios and average count derivatives in slope order, fitted counts, robust and model covariance, log likelihood and a one-sided overdispersion test. NB2 reports quadratic variance coefficient alpha.",
+  "examples": [
+    {
+      "alpha": null,
+      "coefficients": [
+        -2.22044604925e-16
+      ],
+      "covariance": [
+        [
+          0.125
+        ]
+      ],
+      "dispersion": {
+        "p_value": 0.158655253931,
+        "statistic": 1.0
+      },
+      "effects": [],
+      "fitted": [
+        2.0,
+        2.0,
+        2.0,
+        2.0
+      ],
+      "iterations": 0,
+      "log_likelihood": -7.93546147886,
+      "model": "poisson",
+      "names": [
+        "intercept"
+      ],
+      "rate_ratios": [],
+      "robust_covariance": [
+        [
+          0.21875
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "alpha": {
+      "description": "NB2 quadratic variance coefficient, absent for Poisson.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "coefficients": {
+      "description": "Log-rate coefficients in name order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Model-based covariance for the coefficients.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "dispersion": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DispersionTest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Overdispersion test, absent if the Poisson auxiliary variance is zero."
+    },
+    "effects": {
+      "description": "Mean derivative of fitted counts in slope order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Expected counts at the supplied exposure and offset, in row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Accepted steps including the initial Poisson fit for NB2.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Total log likelihood including factorial terms.",
+      "format": "double",
+      "type": "number"
+    },
+    "model": {
+      "$ref": "#/$defs/CountModel",
+      "description": "Fitted count distribution."
+    },
+    "names": {
+      "description": "Intercept and slope labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rate_ratios": {
+      "description": "Rate multipliers for a one-unit increase in each slope regressor.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "robust_covariance": {
+      "description": "Independent-row HC0 sandwich covariance for the coefficients.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "model",
+    "names",
+    "coefficients",
+    "covariance",
+    "robust_covariance",
+    "rate_ratios",
+    "effects",
+    "fitted",
+    "log_likelihood",
+    "iterations"
+  ],
+  "title": "CountFit",
+  "type": "object"
+}

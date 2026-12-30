@@ -1,0 +1,143 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_choice_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Coefficient names, estimates and observed-information standard errors, log likelihood, iterations, retained row indices, excluded entity IDs and optional latent Gaussian scale. Population probabilities follow input order. Mean probability derivatives per predictor unit hold entity means fixed and include delta-method errors. Conditioning omits probabilities and effects.",
+  "examples": [
+    {
+      "coefficients": [
+        1.09861228867
+      ],
+      "dropped_entities": [
+        5
+      ],
+      "effect_std_errors": null,
+      "iterations": 0,
+      "log_likelihood": -2.24934057848,
+      "marginal_effects": null,
+      "names": [
+        "x"
+      ],
+      "probabilities": null,
+      "rows": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "sigma": null,
+      "std_errors": [
+        1.15470056212
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Index coefficients per original predictor unit, in label order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "dropped_entities": {
+      "description": "Sorted IDs of entities with no within-entity outcome variation excluded by conditioning.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "effect_std_errors": {
+      "description": "Delta-method errors including random scale uncertainty, in marginal effect order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "iterations": {
+      "description": "Number of likelihood optimization updates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Summed log likelihood, conditional on entity totals for fixed effects.",
+      "format": "double",
+      "type": "number"
+    },
+    "marginal_effects": {
+      "description": "Mean probability derivative per original predictor unit, in input label order.\nEntity means are held fixed. Unidentified under conditioning.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "names": {
+      "description": "Intercept if present, input columns and any additional mean columns.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "probabilities": {
+      "description": "Population success probabilities in input order, unidentified under conditioning.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "rows": {
+      "description": "Retained zero-based input indices in ascending order.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "sigma": {
+      "description": "Gaussian random-intercept standard deviation in latent index units, when fitted.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "std_errors": {
+      "description": "Model-based slope and intercept standard errors in coefficient order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "coefficients",
+    "std_errors",
+    "log_likelihood",
+    "rows",
+    "dropped_entities",
+    "iterations"
+  ],
+  "title": "PanelChoiceFit",
+  "type": "object"
+}

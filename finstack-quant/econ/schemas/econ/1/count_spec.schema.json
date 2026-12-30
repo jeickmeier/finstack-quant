@@ -1,0 +1,110 @@
+{
+  "$defs": {
+    "CountModel": {
+      "description": "Count likelihood with a log link.",
+      "oneOf": [
+        {
+          "const": "poisson",
+          "description": "Poisson quasi-likelihood, robust to misspecified variance.",
+          "type": "string"
+        },
+        {
+          "const": "nb2",
+          "description": "Negative binomial with variance mu + alpha times mu squared.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/count_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate a log-link Poisson quasi-likelihood or NB2 count regression.",
+  "examples": [
+    {
+      "exposure": [
+        2.0,
+        2.0,
+        2.0,
+        2.0
+      ],
+      "model": "poisson",
+      "names": [],
+      "offset": null,
+      "x": [
+        [],
+        [],
+        [],
+        []
+      ],
+      "y": [
+        0.0,
+        1.0,
+        2.0,
+        5.0
+      ]
+    }
+  ],
+  "properties": {
+    "exposure": {
+      "description": "Positive exposure times or sizes, default one, entering in logs.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "model": {
+      "$ref": "#/$defs/CountModel",
+      "description": "Working distribution for the count response."
+    },
+    "names": {
+      "description": "Unique slope labels in design order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "offset": {
+      "description": "Known additive log offsets in observation order, default zero.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "x": {
+      "description": "One row per count, excluding the automatic intercept.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Nonnegative integral event counts with at least one positive value.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "x",
+    "names",
+    "model"
+  ],
+  "title": "CountSpec",
+  "type": "object"
+}

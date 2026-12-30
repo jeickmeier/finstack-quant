@@ -1,0 +1,240 @@
+{
+  "$defs": {
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelAr": {
+      "description": "Optional single feasible Prais–Winsten transformation of a pooled equation.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "Leave observations unwhitened.",
+          "type": "string"
+        },
+        {
+          "const": "common",
+          "description": "Pool lag products over all units for one AR coefficient.",
+          "type": "string"
+        },
+        {
+          "const": "individual",
+          "description": "Estimate one AR coefficient per unit.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelCovariance": {
+      "description": "Contemporaneous or serial covariance for a panel estimator.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Unscaled HAC of date sums of coefficient influences.",
+          "properties": {
+            "driscoll_kraay": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Largest exact calendar lag, strictly below the number of retained dates.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kernel": {
+                  "$ref": "#/$defs/HacKernel",
+                  "description": "Lag window evaluated at lag divided by one plus bandwidth."
+                }
+              },
+              "required": [
+                "bandwidth",
+                "kernel"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "driscoll_kraay"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "pairwise",
+          "description": "Estimate each residual second moment on its pair's common dates.",
+          "type": "string"
+        },
+        {
+          "const": "casewise",
+          "description": "Estimate every residual second moment on dates observed for all units.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelIndex": {
+      "additionalProperties": false,
+      "description": "Aligned unit and date codes for an unweighted panel.",
+      "properties": {
+        "entities": {
+          "description": "Entity codes, one per input row. Codes may be nonconsecutive.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Ordered integer periods in the original row order. Gaps are allowed,\nand each entity-period pair must be unique.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "time_effects": {
+          "description": "Absorb date effects as well as entity effects when true.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "entities",
+        "periods",
+        "time_effects"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_errors_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate panel coefficients with Driscoll–Kraay or panel-corrected standard errors.",
+  "examples": [
+    {
+      "ar": "none",
+      "covariance": {
+        "driscoll_kraay": {
+          "bandwidth": 1,
+          "kernel": "bartlett"
+        }
+      },
+      "intercept": true,
+      "names": [
+        "x"
+      ],
+      "panel": {
+        "entities": [
+          1,
+          1,
+          1,
+          2,
+          2,
+          2,
+          3,
+          3,
+          3
+        ],
+        "periods": [
+          1,
+          2,
+          4,
+          1,
+          2,
+          4,
+          1,
+          2,
+          4
+        ],
+        "time_effects": false
+      },
+      "within": false,
+      "x": [
+        1.0,
+        3.0,
+        4.0,
+        2.0,
+        3.0,
+        7.0,
+        4.0,
+        7.0,
+        8.0
+      ],
+      "y": [
+        1.0,
+        4.0,
+        3.0,
+        3.0,
+        6.0,
+        7.0,
+        8.0,
+        12.0,
+        14.0
+      ]
+    }
+  ],
+  "properties": {
+    "ar": {
+      "$ref": "#/$defs/PanelAr",
+      "description": "Residual AR correction, available for pooled estimation only."
+    },
+    "covariance": {
+      "$ref": "#/$defs/PanelCovariance",
+      "description": "Dependence model for inference after any transformation."
+    },
+    "intercept": {
+      "description": "Include a leading constant in the pooled equation.",
+      "type": "boolean"
+    },
+    "names": {
+      "description": "Distinct slope labels in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "panel": {
+      "$ref": "#/$defs/PanelIndex",
+      "description": "Unique unit and date keys. Time effects require within estimation."
+    },
+    "within": {
+      "description": "Absorb entity and optionally time effects instead of pooling.",
+      "type": "boolean"
+    },
+    "x": {
+      "description": "Flat row-major predictors, excluding any constant.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Outcomes in input row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "x",
+    "y",
+    "names",
+    "panel",
+    "intercept",
+    "within",
+    "ar",
+    "covariance"
+  ],
+  "title": "PanelErrorsSpec",
+  "type": "object"
+}

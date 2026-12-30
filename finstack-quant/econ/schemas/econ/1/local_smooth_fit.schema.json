@@ -1,0 +1,75 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/local_smooth_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimated y values and effective positive-weight counts in grid order, with polynomial bandwidth and optional cross-validation scores.",
+  "examples": [
+    {
+      "bandwidth": 3.0,
+      "cv_scores": [],
+      "fitted": [
+        1.0,
+        7.0
+      ],
+      "grid": [
+        0.0,
+        3.0
+      ],
+      "support": [
+        4,
+        4
+      ]
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Fixed or selected radius, absent for LOWESS.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cv_scores": {
+      "description": "Leave-one-out mean squared errors in candidate order, empty for fixed fits and LOWESS.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Response-scale estimates in grid order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "grid": {
+      "description": "Unmodified predictor grid.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "support": {
+      "description": "Count of strictly positive final weights at each grid point.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "grid",
+    "fitted",
+    "support",
+    "cv_scores"
+  ],
+  "title": "LocalSmoothFit",
+  "type": "object"
+}

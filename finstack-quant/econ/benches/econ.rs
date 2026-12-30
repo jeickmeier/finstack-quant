@@ -1,6 +1,8 @@
 //! Panel inference, bootstrap regression, wide factors and forecast kernels.
 //! Keep the synthetic designs in sync with the WASM Econ benchmarks.
 
+#[path = "econ/empirical.rs"]
+mod empirical;
 #[path = "econ/estimation.rs"]
 mod estimation;
 #[path = "econ/quantile_prediction.rs"]
@@ -12,8 +14,8 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_econ::{
     ArdlOrder, ArdlSimulationSpec, ArdlSpec, BridgeRule, ConditionalVarSpec, Covariance, FeSpec,
     FiscalPeriod, InitialMoments, MonthlyRelease, NowcastSpec, PanelIndex, PcaSpec, Release,
-    Scenario, SimulationSpec, ardl, conditional_var, fixed_effects, nowcast, pca, quantile, robust,
-    simulate_ardl,
+    Scenario, SimulationSpec, WildClusterSpec, WildWeights, ardl, conditional_var, fixed_effects,
+    nowcast, pca, quantile, robust, simulate_ardl, wild_cluster,
 };
 use serde::Deserialize;
 use std::hint::black_box;
@@ -73,6 +75,35 @@ mod bootstrap_controls;
 fn bootstrap(c: &mut Criterion) {
     for case in bootstrap_controls::cases() {
         case.verify();
+        if case.name == "bootstrap_scale/groups12" {
+            let design = case.huber();
+            let spec = WildClusterSpec {
+                names: design.names,
+                intercept: true,
+                clusters: design
+                    .bootstrap
+                    .and_then(|b| b.clusters)
+                    .expect("12 issuer groups"),
+                term: "growth".into(),
+                nulls: vec![0.],
+                restricted: true,
+                weights: WildWeights::Exact,
+                seed: None,
+                replications: None,
+                draws: vec![],
+                level: 0.95,
+            };
+            let run = || {
+                wild_cluster(black_box(&case.x), black_box(&case.y), black_box(&spec))
+                    .expect("valid restricted wild bootstrap")
+            };
+            // Independent offset regression and dense CR1 in 2026-12-29-inference.md.
+            let fit = run();
+            assert_eq!(fit.replications, 4096);
+            assert_eq!(fit.exceedances, [2]);
+            assert!((fit.std_error - 0.0936453349667582).abs() < 2e-12);
+            c.bench_function("wild_cluster", |b| b.iter(run));
+        }
         if case.name == "quantile_bootstrap" {
             let spec = case.tail();
             c.bench_function(&case.name, |b| {
@@ -256,6 +287,7 @@ criterion_group!(
     bootstrap,
     wide_pca,
     forecast_kernels,
+    empirical::studies,
     estimation::checks,
     quantile_prediction::wide,
     research::stages

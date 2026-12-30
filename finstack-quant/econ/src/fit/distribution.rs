@@ -192,40 +192,21 @@ fn estimate(y: &[f64], family: DistributionFamily) -> Result<Density> {
 }
 
 fn statistics(y: &mut [f64], fit: &Density) -> Result<(f64, f64)> {
-    let n = y.len() as f64;
-    y.sort_unstable_by(f64::total_cmp);
-    let mut ks: f64 = 0.0;
-    let mut ad = NeumaierAccumulator::new();
-    for (i, x) in y.iter().enumerate() {
+    let result = crate::diagnostics::edf(y, |x| {
         let z = (x - fit.location) / fit.scale;
-        let (lo, hi) = if let Some(df) = fit.df {
+        if let Some(df) = fit.df {
             let tail = student_t_cdf(-z.abs(), df)?;
             let other = elementary::log1p(-tail);
             if z < 0.0 {
-                (elementary::log(tail), other)
+                Ok((elementary::log(tail), other))
             } else {
-                (other, elementary::log(tail))
+                Ok((other, elementary::log(tail)))
             }
         } else {
-            (log_norm_cdf(z)?, log_norm_cdf(-z)?)
-        };
-        let rank = i as f64;
-        ks = ks
-            .max((rank + 1.0) / n - elementary::exp(lo))
-            .max(elementary::exp(lo) - rank / n);
-        let term = -((2.0 * rank + 1.0) * lo + (2.0 * (n - rank) - 1.0) * hi);
-        if !term.is_finite() {
-            return Err(Error::Computation(
-                "Unresolved Anderson–Darling log probability".into(),
-            ));
+            Ok((log_norm_cdf(z)?, log_norm_cdf(-z)?))
         }
-        ad.add(term)
-            .map_err(|err| map_core_numeric("Unresolved Anderson–Darling log probability", err))?;
-    }
-    let ad = ad
-        .get_total()
-        .map_err(|err| map_core_numeric("Unresolved Anderson–Darling log probability", err))?;
-    Ok((ks, ad / n - n))
+    })?;
+    Ok((result.ks, result.ad))
 }
 
 /// Fit a Normal or Student-t density and test both central and tail agreement.

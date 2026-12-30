@@ -119,3 +119,32 @@ pub fn sinh(x: f64) -> f64 {
 pub fn tanh(x: f64) -> f64 {
     libm::tanh(x)
 }
+/// Sine using the portable binary64 implementation.
+///
+/// # Arguments
+/// * `x` - Finite angle in radians.
+#[inline]
+#[must_use]
+pub fn sin(x: f64) -> f64 {
+    libm::sin(x)
+}
+
+/// Cosine using the portable binary64 implementation.
+///
+/// # Arguments
+/// * `x` - Finite angle in radians.
+#[inline]
+#[must_use]
+pub fn cos(x: f64) -> f64 {
+    libm::cos(x)
+}
+
+/// Inverse sine in radians using the portable binary64 implementation.
+///
+/// # Arguments
+/// * `x` - Dimensionless sine in the closed interval from −1 to 1. Returns NaN outside it.
+#[inline]
+#[must_use]
+pub fn asin(x: f64) -> f64 {
+    libm::asin(x)
+}

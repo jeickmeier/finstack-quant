@@ -79,7 +79,7 @@ pub use student_t::{
     student_t_cdf, student_t_inv_cdf, student_t_log_normalizer, student_t_log_pdf,
     student_t_unit_variance_abs_moment, student_t_unit_variance_log_normalizer,
 };
-pub use survival::{chi_squared_survival, f_survival};
+pub use survival::{chi_squared_survival, f_survival, f_survival_fractional};
 
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,182 @@
+{
+  "$defs": {
+    "PanelDiagnostic": {
+      "description": "Null hypothesis and reference distribution for a static panel.",
+      "oneOf": [
+        {
+          "const": "fixed_f",
+          "description": "Equal unit intercepts, comparing pooled and within residual sums of squares.",
+          "type": "string"
+        },
+        {
+          "const": "random_lm",
+          "description": "Zero entity variance, two-sided unbalanced Breusch–Pagan score test.",
+          "type": "string"
+        },
+        {
+          "const": "hausman",
+          "description": "Equal within and GLS slopes, with the common within variance.",
+          "type": "string"
+        },
+        {
+          "const": "wooldridge_ar",
+          "description": "No serial correlation in levels, testing a difference residual slope of −1/2.",
+          "type": "string"
+        },
+        {
+          "const": "modified_wald",
+          "description": "Common variance across entities, using within residual fourth moments.",
+          "type": "string"
+        }
+      ]
+    },
+    "StaticPanelData": {
+      "additionalProperties": false,
+      "description": "Complete observations for a static regression. Input order is arbitrary.",
+      "properties": {
+        "entities": {
+          "description": "Entity identifiers, one per observation.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Distinct labels for the slopes. Reserve \"intercept\" for the fitted constant.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Ordinal dates, unique within each entity. A unit step means consecutive dates.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "x": {
+          "description": "Finite predictor rows, one entry per name, without an intercept.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Finite outcomes aligned with the predictor rows.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "x",
+        "y",
+        "entities",
+        "periods"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_test_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test entity effects, slope consistency, serial dependence or unequal unit variances in a static panel.",
+  "examples": [
+    {
+      "data": {
+        "entities": [
+          1,
+          1,
+          1,
+          2,
+          2,
+          2,
+          3,
+          3,
+          3
+        ],
+        "names": [
+          "x"
+        ],
+        "periods": [
+          1,
+          2,
+          4,
+          1,
+          2,
+          4,
+          1,
+          2,
+          4
+        ],
+        "x": [
+          [
+            1.0
+          ],
+          [
+            2.0
+          ],
+          [
+            3.0
+          ],
+          [
+            1.0
+          ],
+          [
+            2.0
+          ],
+          [
+            3.0
+          ],
+          [
+            1.0
+          ],
+          [
+            2.0
+          ],
+          [
+            3.0
+          ]
+        ],
+        "y": [
+          1.0,
+          3.0,
+          4.0,
+          2.0,
+          5.0,
+          6.0,
+          0.0,
+          1.0,
+          4.0
+        ]
+      },
+      "method": "fixed_f"
+    }
+  ],
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/StaticPanelData",
+      "description": "Complete observations, without an intercept column."
+    },
+    "method": {
+      "$ref": "#/$defs/PanelDiagnostic",
+      "description": "Diagnostic with its specified variance and reference-law convention."
+    }
+  },
+  "required": [
+    "data",
+    "method"
+  ],
+  "title": "PanelTestSpec",
+  "type": "object"
+}

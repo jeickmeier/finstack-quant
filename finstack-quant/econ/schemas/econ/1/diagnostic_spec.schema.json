@@ -1,0 +1,257 @@
+{
+  "$defs": {
+    "DiagnosticTest": {
+      "description": "Null hypotheses and auxiliary regressions for consecutive innovations.",
+      "oneOf": [
+        {
+          "const": "reset",
+          "description": "Ramsey F test adding fitted powers two through order.",
+          "type": "string"
+        },
+        {
+          "const": "bds",
+          "description": "Brock–Dechert–Scheinkman independence test at one embedding dimension.",
+          "type": "string"
+        },
+        {
+          "const": "likelihood_ratio",
+          "description": "Gaussian likelihood ratio for excluded mean regressors.",
+          "type": "string"
+        },
+        {
+          "const": "score",
+          "description": "Gaussian score test for excluded mean regressors.",
+          "type": "string"
+        },
+        {
+          "const": "white",
+          "description": "Squared residual LM test on the design and all quadratic products.",
+          "type": "string"
+        },
+        {
+          "const": "breusch_pagan",
+          "description": "Studentized Breusch–Pagan test on squared residuals.",
+          "type": "string"
+        },
+        {
+          "const": "glejser",
+          "description": "Absolute residual LM test.",
+          "type": "string"
+        },
+        {
+          "const": "harvey",
+          "description": "Log squared residual LM test.",
+          "type": "string"
+        },
+        {
+          "const": "arch",
+          "description": "Engle squared residual lag regression.",
+          "type": "string"
+        },
+        {
+          "const": "durbin_watson",
+          "description": "First difference energy divided by residual energy.",
+          "type": "string"
+        },
+        {
+          "const": "breusch_godfrey",
+          "description": "Residual lag LM test with zero initial conditions.",
+          "type": "string"
+        },
+        {
+          "const": "box_pierce",
+          "description": "Sum of squared sample autocorrelations times sample size.",
+          "type": "string"
+        },
+        {
+          "const": "ljung_box",
+          "description": "Finite sample weighted portmanteau statistic.",
+          "type": "string"
+        },
+        {
+          "const": "sign_bias",
+          "description": "Joint Engle–Ng sign and size test on standardized innovations.",
+          "type": "string"
+        }
+      ]
+    },
+    "GarchModel": {
+      "description": "Variance recursion driven by the last standardized shock and variance.",
+      "oneOf": [
+        {
+          "const": "garch",
+          "description": "Stationary GARCH(1,1) in squared return units.",
+          "type": "string"
+        },
+        {
+          "const": "gjr_garch",
+          "description": "GJR-GARCH(1,1,1) with separate squared-shock effects by sign.",
+          "type": "string"
+        },
+        {
+          "const": "egarch",
+          "description": "EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.",
+          "type": "string"
+        }
+      ]
+    },
+    "GarchSpec": {
+      "additionalProperties": false,
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "properties": {
+        "distribution": {
+          "$ref": "#/$defs/VolatilityDistribution",
+          "default": "normal",
+          "description": "Distribution of the independent standardized innovations."
+        },
+        "mean": {
+          "$ref": "#/$defs/VolatilityMean",
+          "default": "zero",
+          "description": "Fixed zero or estimated constant mean."
+        },
+        "model": {
+          "$ref": "#/$defs/GarchModel",
+          "default": "garch",
+          "description": "Equation for the conditional variance."
+        }
+      },
+      "type": "object"
+    },
+    "VolatilityDistribution": {
+      "description": "Unit-variance shock density used for fitting and prediction.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Standard Gaussian shocks.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Standardized Student t with estimated degrees of freedom in (2, 500].",
+          "type": "string"
+        }
+      ]
+    },
+    "VolatilityMean": {
+      "description": "Location of the conditional return distribution.",
+      "oneOf": [
+        {
+          "const": "zero",
+          "description": "The supplied series has zero conditional mean.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Estimate one common mean jointly with volatility.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/diagnostic_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test consecutive residuals or fit aligned mean or volatility equations and diagnose their innovations.",
+  "examples": [
+    {
+      "additions": null,
+      "epsilon": null,
+      "fit_df": null,
+      "order": null,
+      "test": "durbin_watson",
+      "volatility": null,
+      "x": null,
+      "y": [
+        1.0,
+        -1.0,
+        1.0,
+        -1.0
+      ]
+    }
+  ],
+  "properties": {
+    "additions": {
+      "description": "Extra aligned columns for the unrestricted likelihood ratio or score regression.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "epsilon": {
+      "description": "Strictly positive BDS proximity threshold in innovation units.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "fit_df": {
+      "description": "Optional fitted parameter adjustment for ARCH or portmanteau tests, default zero.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "order": {
+      "description": "Serial lag count, maximum RESET power or BDS embedding dimension.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "test": {
+      "$ref": "#/$defs/DiagnosticTest",
+      "description": "One test, with an automatic intercept for every regression."
+    },
+    "volatility": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GarchSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional GARCH settings for converting returns into standardized innovations."
+    },
+    "x": {
+      "description": "Optional aligned OLS design excluding the intercept, one row per response.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "y": {
+      "description": "Consecutive finite innovations, or responses when x or volatility is present.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "test",
+    "y"
+  ],
+  "title": "DiagnosticSpec",
+  "type": "object"
+}

@@ -1,0 +1,301 @@
+{
+  "$defs": {
+    "Covariance": {
+      "description": "Sampling covariance of the coefficient vector.",
+      "oneOf": [
+        {
+          "const": "classical",
+          "description": "Independent errors with common variance after whitening.",
+          "type": "string"
+        },
+        {
+          "const": "hc0",
+          "description": "Independent score products with no finite-sample multiplier.",
+          "type": "string"
+        },
+        {
+          "const": "hc1",
+          "description": "HC0 times the ratio of observations to residual degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "hc2",
+          "description": "Divide each squared residual by one minus its full leverage.",
+          "type": "string"
+        },
+        {
+          "const": "hc3",
+          "description": "Use leave-one-out residuals in the independent score products.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Serially robust covariance without prewhitening or finite-sample correction.",
+          "properties": {
+            "hac": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Largest included calendar lag, from zero through the sample size minus one.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kernel": {
+                  "$ref": "#/$defs/HacKernel",
+                  "description": "Bartlett for Newey–West, or the cubic Parzen lag window."
+                }
+              },
+              "required": [
+                "bandwidth",
+                "kernel"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hac"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "cr0",
+          "description": "Sum score vectors within cluster before taking outer products.",
+          "type": "string"
+        },
+        {
+          "const": "cr1",
+          "description": "CR0 times G/(G−1) times (N−1)/(N−K), including absorbed rank in K.",
+          "type": "string"
+        },
+        {
+          "const": "cr0_two_way",
+          "description": "Marginal CR0 covariances summed, minus the joint-cell CR0 covariance.",
+          "type": "string"
+        },
+        {
+          "const": "cr1_two_way",
+          "description": "Two-way clustering with each marginal and joint CR1 correction applied separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
+    },
+    "IvSpec": {
+      "additionalProperties": false,
+      "description": "Common design for a single endogenous treatment and one or more instruments.",
+      "properties": {
+        "controls": {
+          "description": "Exogenous columns included in both stages, in input order. May be empty.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "$ref": "#/$defs/Covariance",
+          "description": "Classical or HC1 for cross sections, entity-clustered CR0 or CR1 for panels."
+        },
+        "instruments": {
+          "description": "Excluded instrument names in input order, disjoint from controls and treatment.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Include a constant in both stages. Fixed effects require `false`.",
+          "type": "boolean"
+        },
+        "level": {
+          "description": "Two-sided coefficient interval coverage as a fraction strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "panel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PanelIndex"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Unit and period identifiers for fixed effects. Omit for cross sections."
+        },
+        "treatment": {
+          "description": "Name of the single endogenous regressor, reported last in the structural fit.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "controls",
+        "instruments",
+        "treatment",
+        "intercept",
+        "covariance",
+        "level"
+      ],
+      "type": "object"
+    },
+    "PanelIndex": {
+      "additionalProperties": false,
+      "description": "Aligned unit and date codes for an unweighted panel.",
+      "properties": {
+        "entities": {
+          "description": "Entity codes, one per input row. Codes may be nonconsecutive.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Ordered integer periods in the original row order. Gaps are allowed,\nand each entity-period pair must be unique.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "time_effects": {
+          "description": "Absorb date effects as well as entity effects when true.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "entities",
+        "periods",
+        "time_effects"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/anderson_rubin_set_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Invert a scalar Anderson–Rubin test on a finite grid or analytically under classical covariance.",
+  "examples": [
+    {
+      "controls": [],
+      "grid": [
+        0.0,
+        2.0,
+        4.0
+      ],
+      "instruments": [
+        -1.0,
+        -1.0,
+        -1.0,
+        -1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "model": {
+        "controls": [],
+        "covariance": "classical",
+        "instruments": [
+          "z"
+        ],
+        "intercept": true,
+        "level": 0.95,
+        "panel": null,
+        "treatment": "d"
+      },
+      "treatment": [
+        -3.0,
+        -3.0,
+        -1.0,
+        -1.0,
+        1.0,
+        1.0,
+        3.0,
+        3.0
+      ],
+      "y": [
+        -4.0,
+        -2.0,
+        0.0,
+        2.0,
+        4.0,
+        6.0,
+        8.0,
+        10.0
+      ]
+    }
+  ],
+  "properties": {
+    "controls": {
+      "description": "Flat observation-major exogenous predictors in control-label order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "grid": {
+      "description": "Strictly increasing finite candidate effects in outcome units per treatment unit.\nOmit for analytic inversion of the classical F test.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "instruments": {
+      "description": "Flat observation-major excluded instruments in instrument-label order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "model": {
+      "$ref": "#/$defs/IvSpec",
+      "description": "Reduced-form design, covariance, coverage probability and optional fixed effects."
+    },
+    "treatment": {
+      "description": "One endogenous regressor in outcome row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Original outcomes, one per observation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "controls",
+    "y",
+    "treatment",
+    "instruments",
+    "model"
+  ],
+  "title": "AndersonRubinSetSpec",
+  "type": "object"
+}

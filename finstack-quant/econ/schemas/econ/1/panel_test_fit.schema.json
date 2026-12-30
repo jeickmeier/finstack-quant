@@ -1,0 +1,149 @@
+{
+  "$defs": {
+    "PanelDiagnostic": {
+      "description": "Null hypothesis and reference distribution for a static panel.",
+      "oneOf": [
+        {
+          "const": "fixed_f",
+          "description": "Equal unit intercepts, comparing pooled and within residual sums of squares.",
+          "type": "string"
+        },
+        {
+          "const": "random_lm",
+          "description": "Zero entity variance, two-sided unbalanced Breusch–Pagan score test.",
+          "type": "string"
+        },
+        {
+          "const": "hausman",
+          "description": "Equal within and GLS slopes, with the common within variance.",
+          "type": "string"
+        },
+        {
+          "const": "wooldridge_ar",
+          "description": "No serial correlation in levels, testing a difference residual slope of −1/2.",
+          "type": "string"
+        },
+        {
+          "const": "modified_wald",
+          "description": "Common variance across entities, using within residual fourth moments.",
+          "type": "string"
+        }
+      ]
+    },
+    "TestLaw": {
+      "description": "Reference distribution of a joint excluded-instrument test.",
+      "oneOf": [
+        {
+          "const": "f",
+          "description": "Classical finite-sample F statistic under homoskedastic normal errors.",
+          "type": "string"
+        },
+        {
+          "const": "chi_squared",
+          "description": "Asymptotic Wald chi-square under robust or clustered covariance.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_test_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test statistic, reference law, degrees of freedom, upper-tail probability and original source rows. Singular comparisons and insufficient samples raise a validation error.",
+  "examples": [
+    {
+      "denominator_df": 5,
+      "df": 2,
+      "law": "f",
+      "method": "fixed_f",
+      "p_value": 0.00788308381002,
+      "source_rows": [
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6
+        ],
+        [
+          7
+        ],
+        [
+          8
+        ]
+      ],
+      "statistic": 14.8484848485
+    }
+  ],
+  "properties": {
+    "denominator_df": {
+      "description": "Denominator degrees of freedom for F tests only.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "df": {
+      "description": "Chi-square degrees of freedom or F numerator degrees of freedom.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "law": {
+      "$ref": "#/$defs/TestLaw",
+      "description": "Reference distribution under the null."
+    },
+    "method": {
+      "$ref": "#/$defs/PanelDiagnostic",
+      "description": "Hypothesis evaluated."
+    },
+    "p_value": {
+      "description": "Upper-tail probability in the reported reference distribution.",
+      "format": "double",
+      "type": "number"
+    },
+    "source_rows": {
+      "description": "Original zero-based input indices, one per row or a consecutive\ntriple per observation of the Wooldridge auxiliary regression.",
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "statistic": {
+      "description": "Nonnegative F or chi-square statistic.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "method",
+    "statistic",
+    "law",
+    "df",
+    "p_value",
+    "source_rows"
+  ],
+  "title": "PanelTestFit",
+  "type": "object"
+}

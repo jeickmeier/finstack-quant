@@ -274,7 +274,97 @@ function replicate(rows, count, key) {
   ).flat();
 }
 
+function golden(name) {
+  const path = new URL(`../../finstack-quant/econ/tests/golden/${name}.json`, import.meta.url);
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+// Match benches/econ/empirical.rs. Preflight the fields against the same
+// independent controls and keep fixture loading outside the measurement.
+function empirical(args, estimate, field, target, tolerance) {
+  return research(
+    args,
+    (input) => estimate(...input),
+    (fit) => {
+      assert.ok(Math.abs(field(fit) - target) <= tolerance);
+    },
+    (fit) => ({ value: field(fit) })
+  );
+}
+
 const cases = {
+  panel_iv() {
+    const { controls, y, treatment, instruments, spec } = golden('iv').cases.at(-1);
+    return empirical(
+      [controls, y, treatment, instruments, spec],
+      econ.iv,
+      (fit) => fit.fit.coefficients[1],
+      2.9826314991180167,
+      1e-9
+    );
+  },
+  two_step() {
+    const { x, y, instruments, spec } = golden('gmm').cases.at(-1);
+    return empirical(
+      [x, y, instruments, spec],
+      econ.gmm,
+      (fit) => fit.hansen_j,
+      4.181065815488679,
+      1e-9
+    );
+  },
+  grunfeld() {
+    const data = golden('static_panel_grunfeld');
+    return empirical(
+      [{ data, method: 'random', level: 0.95 }],
+      econ.staticPanel,
+      (fit) => fit.fit.coefficients[0],
+      -57.8344149,
+      5e-8
+    );
+  },
+  pmg() {
+    const { spec } = golden('panel_ardl').cases.at(-1);
+    return empirical([spec], econ.panelArdl, (fit) => fit.long_run[0], 0.7649144741868458, 1e-7);
+  },
+  joint_selection() {
+    const { spec } = golden('limited').cases.at(-1).selection;
+    return empirical([spec], econ.heckman, (fit) => fit.selected, 328, 0);
+  },
+  three_quantiles() {
+    const { x, y, spec } = golden('quantile').cases.at(-1);
+    return empirical(
+      [x, y, spec],
+      econ.quantile,
+      (fit) => fit.objectives[1],
+      9.007280701754386,
+      1e-8
+    );
+  },
+  automatic_rd() {
+    const { spec } = golden('smooth').cases[12];
+    return empirical(
+      [spec],
+      econ.discontinuity,
+      (fit) => fit.fit.bias_corrected,
+      1.3616443336791613,
+      2e-11
+    );
+  },
+  joint_bands() {
+    const { spec: panel, y: outcomes, treated } = golden('did').cases.at(-1);
+    const spec = {
+      panel,
+      outcomes,
+      treated,
+      method: 'group_time',
+      horizons: [-2, 0, 1, 2],
+      seed: 419,
+      draws: 999,
+      sensitivity: { relative: 1.5, smoothness: 0.1 },
+    };
+    return empirical([spec], econ.adoption, (fit) => fit.pooled, 7.257936507936487, 5e-9);
+  },
   penalized() {
     const spec = example('penalized');
     spec.splits.rows = replicate(spec.splits.rows, 30, 'entity');
@@ -383,6 +473,35 @@ const cases = {
   two_way_fe: () => panelCase(true, true),
   quantile_bootstrap: () => bootstrapCase(false),
   robust_bootstrap: () => bootstrapCase(true),
+  wild_cluster: () => {
+    const file = new URL('../../finstack-quant/econ/tests/data/bootstrap.json', import.meta.url);
+    const sample = JSON.parse(readFileSync(file, 'utf8')).find(
+      (row) => row.name === 'bootstrap_scale/groups12'
+    );
+    const x = new Float64Array(sample.x);
+    const y = new Float64Array(sample.y);
+    const spec = {
+      names: ['growth', 'margin'],
+      intercept: true,
+      term: 'growth',
+      clusters: sample.clusters,
+      nulls: [0],
+      level: 0.95,
+      restricted: true,
+      weights: 'exact',
+      draws: [],
+    };
+    return {
+      inputBytes: x.byteLength + y.byteLength,
+      operation: () => econ.wildCluster(x, y, spec),
+      validate({ replications, exceedances, std_error }) {
+        assert.equal(replications, 4096);
+        assert.deepEqual(exceedances, [2]);
+        assert.ok(Math.abs(std_error - 0.0936453349667582) < 2e-12);
+      },
+      snapshot: ({ estimate, std_error, p_values }) => ({ estimate, std_error, p_values }),
+    };
+  },
   wide_pca: widePca,
 };
 const name = process.argv[2];

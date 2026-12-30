@@ -1,0 +1,316 @@
+{
+  "$defs": {
+    "DynamicPanelSpec": {
+      "additionalProperties": false,
+      "description": "One lagged dependent variable and contemporaneous strictly exogenous controls.",
+      "properties": {
+        "entities": {
+          "description": "Issuer identifiers, one per level observation, in any input order.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "max_lag": {
+          "description": "Last instrument lag, inclusive. Collapse pools instrument columns across dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_lag": {
+          "description": "First instrument lag in periods, at least two. Every equation needs this much history.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Strictly exogenous control names in column order, excluding the lag and intercept.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Integer calendar periods, unique within each issuer. Gaps start new runs.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "two_step": {
+          "description": "Update the weight with one-step issuer moment products (corrected by default).",
+          "type": "boolean"
+        },
+        "x": {
+          "description": "Finite control levels, flat by row. Use an empty array for no controls.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Finite outcome levels, one per entity and period in consistent units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entities",
+        "periods",
+        "y",
+        "names",
+        "x",
+        "min_lag",
+        "max_lag",
+        "two_step"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/system_gmm_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate first-order dynamic panels by difference or system GMM.",
+  "examples": [
+    {
+      "collapse": false,
+      "components": null,
+      "panel": {
+        "entities": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          2,
+          2,
+          2,
+          2,
+          2,
+          3,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4,
+          4,
+          4,
+          4,
+          5,
+          5,
+          5,
+          5,
+          5,
+          6,
+          6,
+          6,
+          6,
+          6,
+          7,
+          7,
+          7,
+          7,
+          7,
+          8,
+          8,
+          8,
+          8,
+          8,
+          9,
+          9,
+          9,
+          9,
+          9,
+          10,
+          10,
+          10,
+          10,
+          10,
+          11,
+          11,
+          11,
+          11,
+          11,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "max_lag": 4,
+        "min_lag": 2,
+        "names": [],
+        "periods": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          1,
+          2,
+          3,
+          4,
+          5,
+          1,
+          2,
+          3,
+          4,
+          5,
+          1,
+          2,
+          3,
+          4,
+          5,
+          1,
+          2,
+          3,
+          4,
+          5,
+          1,
+          2,
+          3,
+          4,
+          5,
+          1,
+          2,
+          3,
+          4,
+          5,
+          1,
+          2,
+          3,
+          4,
+          5,
+          1,
+          2,
+          3,
+          4,
+          5,
+          1,
+          2,
+          3,
+          4,
+          5,
+          1,
+          2,
+          3,
+          4,
+          5,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "two_step": true,
+        "x": [],
+        "y": [
+          2.0,
+          3.0,
+          7.0,
+          5.0,
+          8.0,
+          4.0,
+          7.0,
+          9.0,
+          6.0,
+          1.0,
+          9.0,
+          4.0,
+          1.0,
+          8.0,
+          5.0,
+          3.0,
+          3.0,
+          0.0,
+          1.0,
+          4.0,
+          1.0,
+          5.0,
+          2.0,
+          3.0,
+          2.0,
+          7.0,
+          1.0,
+          4.0,
+          9.0,
+          8.0,
+          2.0,
+          5.0,
+          2.0,
+          3.0,
+          8.0,
+          1.0,
+          9.0,
+          7.0,
+          8.0,
+          2.0,
+          5.0,
+          7.0,
+          3.0,
+          8.0,
+          0.0,
+          3.0,
+          4.0,
+          2.0,
+          6.0,
+          8.0,
+          0.0,
+          2.0,
+          3.0,
+          5.0,
+          1.0,
+          9.0,
+          3.0,
+          5.0,
+          0.0,
+          7.0
+        ]
+      },
+      "system": true,
+      "windmeijer": true
+    }
+  ],
+  "properties": {
+    "collapse": {
+      "description": "Pool dates by lag within each equation instead of using date-specific moments.",
+      "type": "boolean"
+    },
+    "components": {
+      "description": "Number of leading uncentered principal components of unit-norm lag columns\nto retain after pooling. Null keeps every moment. Controls remain separate.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "panel": {
+      "$ref": "#/$defs/DynamicPanelSpec",
+      "description": "Level observations, lag window and one- or two-step estimation choice."
+    },
+    "system": {
+      "description": "Add levels instrumented by the lagged first difference on each retained date.",
+      "type": "boolean"
+    },
+    "windmeijer": {
+      "description": "Apply Windmeijer's covariance correction. Requires two-step estimation.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "panel",
+    "system",
+    "collapse",
+    "windmeijer"
+  ],
+  "title": "SystemGmmSpec",
+  "type": "object"
+}

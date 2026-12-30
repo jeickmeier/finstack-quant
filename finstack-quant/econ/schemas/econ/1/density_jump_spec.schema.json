@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "CutoffKernel": {
+      "description": "Compact kernels for local cutoff regressions.",
+      "oneOf": [
+        {
+          "const": "triangular",
+          "description": "Linearly declining weights, excluding the bandwidth endpoints.",
+          "type": "string"
+        },
+        {
+          "const": "uniform",
+          "description": "Constant weights, including both endpoints.",
+          "type": "string"
+        },
+        {
+          "const": "epanechnikov",
+          "description": "Quadratically declining weights, excluding the bandwidth endpoints.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/density_jump_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Screen for a discontinuity in the running-variable density separately from treatment effects.",
+  "examples": [
+    {
+      "bandwidth": 5.0,
+      "cutoff": 0.0,
+      "degree": 1,
+      "kernel": "uniform",
+      "score": [
+        -5.0,
+        -4.0,
+        -3.0,
+        -2.0,
+        -1.0,
+        0.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0
+      ]
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Positive half-width in score units, fixed across jackknife replications.",
+      "format": "double",
+      "type": "number"
+    },
+    "cutoff": {
+      "description": "Finite cutoff in score units, including ties on the right.",
+      "format": "double",
+      "type": "number"
+    },
+    "degree": {
+      "description": "One-sided empirical CDF polynomial degree, one or two.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "kernel": {
+      "$ref": "#/$defs/CutoffKernel",
+      "description": "Kernel used on both sides."
+    },
+    "score": {
+      "description": "Finite running-variable observations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "score",
+    "cutoff",
+    "bandwidth",
+    "degree",
+    "kernel"
+  ],
+  "title": "DensityJumpSpec",
+  "type": "object"
+}

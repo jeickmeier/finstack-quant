@@ -1,0 +1,295 @@
+{
+  "$defs": {
+    "Alternative": {
+      "description": "Evidence counted against the specified null for all members of a family.",
+      "oneOf": [
+        {
+          "const": "two_sided",
+          "description": "Test differences of either sign.",
+          "type": "string"
+        },
+        {
+          "const": "greater",
+          "description": "Test whether the metric exceeds the null value.",
+          "type": "string"
+        },
+        {
+          "const": "less",
+          "description": "Test whether the metric is below the null value.",
+          "type": "string"
+        }
+      ]
+    },
+    "ComparisonLaw": {
+      "description": "Distribution used to evaluate a comparison.",
+      "oneOf": [
+        {
+          "const": "student_t",
+          "description": "Student t, including the correlation transform for Pearson and Spearman.",
+          "type": "string"
+        },
+        {
+          "const": "fisher_f",
+          "description": "Fisher F.",
+          "type": "string"
+        },
+        {
+          "const": "chi_squared",
+          "description": "Upper tail of chi-squared.",
+          "type": "string"
+        },
+        {
+          "const": "exact",
+          "description": "Finite permutation or sign distribution with inclusive tails.",
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "description": "Large-sample normal approximation with tie-adjusted variance.",
+          "type": "string"
+        }
+      ]
+    },
+    "ComparisonMethod": {
+      "description": "Null hypothesis, sampling design and test statistic.",
+      "oneOf": [
+        {
+          "const": "one_sample_t",
+          "description": "Mean of one sample.",
+          "type": "string"
+        },
+        {
+          "const": "paired_t",
+          "description": "Mean of aligned first-minus-second differences.",
+          "type": "string"
+        },
+        {
+          "const": "pooled_t",
+          "description": "Independent mean difference with common variance.",
+          "type": "string"
+        },
+        {
+          "const": "welch_t",
+          "description": "Independent mean difference with Welch–Satterthwaite degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "anova",
+          "description": "Equal means under a common variance.",
+          "type": "string"
+        },
+        {
+          "const": "welch_anova",
+          "description": "Equal means under unequal variances.",
+          "type": "string"
+        },
+        {
+          "const": "mann_whitney",
+          "description": "First sample's U from pooled midranks.",
+          "type": "string"
+        },
+        {
+          "const": "wilcoxon",
+          "description": "Sum of positive signed ranks for one sample or paired differences.",
+          "type": "string"
+        },
+        {
+          "const": "kruskal_wallis",
+          "description": "Equality of distributions via pooled midranks.",
+          "type": "string"
+        },
+        {
+          "const": "van_der_waerden",
+          "description": "Equality of distributions via inverse normal scores of pooled midranks.",
+          "type": "string"
+        },
+        {
+          "const": "median",
+          "description": "Mood's pooled median contingency test without Yates correction.",
+          "type": "string"
+        },
+        {
+          "const": "variance_ratio",
+          "description": "Equality of two variances, first divided by second.",
+          "type": "string"
+        },
+        {
+          "const": "bartlett",
+          "description": "Bartlett's test of equal normal population variances.",
+          "type": "string"
+        },
+        {
+          "const": "levene",
+          "description": "Equal dispersion using absolute deviations from group means.",
+          "type": "string"
+        },
+        {
+          "const": "brown_forsythe",
+          "description": "Equal dispersion using absolute deviations from group medians.",
+          "type": "string"
+        },
+        {
+          "const": "siegel_tukey",
+          "description": "Dispersion test with common location. Smaller ranks indicate greater spread.",
+          "type": "string"
+        },
+        {
+          "const": "pearson",
+          "description": "Zero linear correlation.",
+          "type": "string"
+        },
+        {
+          "const": "spearman",
+          "description": "Zero midrank correlation.",
+          "type": "string"
+        },
+        {
+          "const": "kendall",
+          "description": "Zero tie-adjusted Kendall tau-b.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/comparison_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test statistic, reference law, applicable degrees of freedom, p-value and original group sizes. Mean tests and Pearson (n > 3) give central confidence bounds. Rank tests report tied block sizes and discarded zeros. Exact tails apply to untied rank sums and nonzero signed ranks up to 50 observations and untied Kendall up to 30 pairs. Larger or tied samples use normal approximations with a half-unit correction for rank sums and signed ranks. Spearman uses a t approximation.",
+  "examples": [
+    {
+      "alternative": "two_sided",
+      "continuity_correction": false,
+      "denominator_df": null,
+      "df": 6.76395526432,
+      "estimate": -2.8,
+      "excluded": 0,
+      "group_sizes": [
+        5,
+        5
+      ],
+      "interval": [
+        -8.25140125601,
+        2.65140125601
+      ],
+      "law": "student_t",
+      "method": "welch_t",
+      "p_value": 0.262158101985,
+      "standard_error": 2.28910462845,
+      "statistic": -1.22318567933,
+      "ties": []
+    }
+  ],
+  "properties": {
+    "alternative": {
+      "$ref": "#/$defs/Alternative",
+      "description": "Requested direction. Omnibus tests use the upper tail."
+    },
+    "continuity_correction": {
+      "description": "Whether the normal approximation uses a half-unit continuity correction.",
+      "type": "boolean"
+    },
+    "denominator_df": {
+      "description": "Denominator degrees of freedom for F tests.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "df": {
+      "description": "t, numerator F or chi-square degrees of freedom.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "estimate": {
+      "description": "Sample mean or mean difference, variance ratio or correlation, when applicable.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "excluded": {
+      "description": "Zero differences removed before ranking, or median observations discarded.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "group_sizes": {
+      "description": "Original sample counts before any zero or median exclusions.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "interval": {
+      "description": "Central t bounds, or Fisher z bounds transformed back to Pearson r for n > 3.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "law": {
+      "$ref": "#/$defs/ComparisonLaw",
+      "description": "Reference distribution for inference."
+    },
+    "method": {
+      "$ref": "#/$defs/ComparisonMethod",
+      "description": "Selected comparison."
+    },
+    "p_value": {
+      "description": "Null probability of an outcome at least as extreme.",
+      "format": "double",
+      "type": "number"
+    },
+    "standard_error": {
+      "description": "Standard error in sample units for a mean or mean difference.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "statistic": {
+      "description": "t, F, chi-square, U, positive rank sum or correlation coefficient.",
+      "format": "double",
+      "type": "number"
+    },
+    "ties": {
+      "description": "Sizes of nonsingleton tie runs in sorted order for pooled or absolute\nranks. For rank correlations, one vector per margin. For Mood, the\ncount at the median. Empty for methods without tie adjustments.",
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "method",
+    "group_sizes",
+    "alternative",
+    "statistic",
+    "p_value",
+    "law",
+    "ties",
+    "excluded",
+    "continuity_correction"
+  ],
+  "title": "ComparisonFit",
+  "type": "object"
+}

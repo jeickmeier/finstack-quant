@@ -1,0 +1,397 @@
+{
+  "$defs": {
+    "Covariance": {
+      "description": "Sampling covariance of the coefficient vector.",
+      "oneOf": [
+        {
+          "const": "classical",
+          "description": "Independent errors with common variance after whitening.",
+          "type": "string"
+        },
+        {
+          "const": "hc0",
+          "description": "Independent score products with no finite-sample multiplier.",
+          "type": "string"
+        },
+        {
+          "const": "hc1",
+          "description": "HC0 times the ratio of observations to residual degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "hc2",
+          "description": "Divide each squared residual by one minus its full leverage.",
+          "type": "string"
+        },
+        {
+          "const": "hc3",
+          "description": "Use leave-one-out residuals in the independent score products.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Serially robust covariance without prewhitening or finite-sample correction.",
+          "properties": {
+            "hac": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Largest included calendar lag, from zero through the sample size minus one.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kernel": {
+                  "$ref": "#/$defs/HacKernel",
+                  "description": "Bartlett for Newey–West, or the cubic Parzen lag window."
+                }
+              },
+              "required": [
+                "bandwidth",
+                "kernel"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hac"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "cr0",
+          "description": "Sum score vectors within cluster before taking outer products.",
+          "type": "string"
+        },
+        {
+          "const": "cr1",
+          "description": "CR0 times G/(G−1) times (N−1)/(N−K), including absorbed rank in K.",
+          "type": "string"
+        },
+        {
+          "const": "cr0_two_way",
+          "description": "Marginal CR0 covariances summed, minus the joint-cell CR0 covariance.",
+          "type": "string"
+        },
+        {
+          "const": "cr1_two_way",
+          "description": "Two-way clustering with each marginal and joint CR1 correction applied separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
+    },
+    "InstrumentTest": {
+      "additionalProperties": false,
+      "description": "Joint test on the excluded instruments in a reduced-form regression.",
+      "properties": {
+        "denominator_df": {
+          "description": "Reduced-form residual degrees of freedom for a classical F test only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "df": {
+          "description": "Number of excluded instruments, also the F numerator or chi-square degrees of freedom.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "law": {
+          "$ref": "#/$defs/TestLaw",
+          "description": "Reference law for the reported statistic."
+        },
+        "n_obs": {
+          "description": "Retained observations after any singleton pruning.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "null": {
+          "description": "Hypothesized outcome change per treatment unit. Absent for first-stage relevance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p_value": {
+          "description": "Upper-tail probability under the stated law, absent when the test is unavailable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "F or Wald statistic, absent when its covariance cannot support the restrictions.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason a valid design has no estimable test statistic or p-value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "law",
+        "df",
+        "n_obs"
+      ],
+      "type": "object"
+    },
+    "IvRelevance": {
+      "additionalProperties": false,
+      "description": "Relevance of excluded instruments for one endogenous variable.",
+      "properties": {
+        "partial_r_squared": {
+          "description": "Fraction of variation after controls explained by excluded instruments.",
+          "format": "double",
+          "type": "number"
+        },
+        "test": {
+          "$ref": "#/$defs/InstrumentTest",
+          "description": "Joint test of excluded instruments with the requested sampling covariance."
+        },
+        "treatment": {
+          "description": "Endogenous variable label.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "treatment",
+        "partial_r_squared",
+        "test"
+      ],
+      "type": "object"
+    },
+    "SarganTest": {
+      "additionalProperties": false,
+      "description": "Auxiliary 2SLS overidentification test under independent homoskedastic errors.",
+      "properties": {
+        "df": {
+          "description": "Excluded instruments less endogenous regressors.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Asymptotic chi-square upper-tail probability for valid instruments.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Sample size times explained fraction of structural residual variation.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "df",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "TestLaw": {
+      "description": "Reference distribution of a joint excluded-instrument test.",
+      "oneOf": [
+        {
+          "const": "f",
+          "description": "Classical finite-sample F statistic under homoskedastic normal errors.",
+          "type": "string"
+        },
+        {
+          "const": "chi_squared",
+          "description": "Asymptotic Wald chi-square under robust or clustered covariance.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/k_class_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Structural coefficients in intercept, control and treatment order, covariance based on structural residuals holding kappa fixed, estimated kappa, ranks, partial strength and joint first-stage tests. Cragg–Donald and Sargan diagnostics require independent homoskedastic errors.",
+  "examples": [
+    {
+      "coefficients": [
+        3.0,
+        2.0
+      ],
+      "covariance": [
+        [
+          0.166666666667,
+          0.0
+        ],
+        [
+          0.0,
+          0.0416666666667
+        ]
+      ],
+      "covariance_method": "classical",
+      "cragg_donald": 24.0,
+      "first_stage": [
+        {
+          "partial_r_squared": 0.8,
+          "test": {
+            "denominator_df": 6,
+            "df": 1,
+            "law": "f",
+            "n_obs": 8,
+            "null": null,
+            "p_value": 0.00271368203509,
+            "statistic": 24.0,
+            "unavailable": null
+          },
+          "treatment": "d"
+        }
+      ],
+      "first_stage_rank": 1,
+      "instrument_rank": 2,
+      "kappa": 1.0,
+      "names": [
+        "intercept",
+        "d"
+      ],
+      "residual_df": 6,
+      "residuals": [
+        -1.0,
+        1.0,
+        -1.0,
+        1.0,
+        -1.0,
+        1.0,
+        -1.0,
+        1.0
+      ],
+      "sargan": null
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Structural outcome change per regressor unit in label order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Covariance of the coefficients, conditional on kappa, in label order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "covariance_method": {
+      "$ref": "#/$defs/Covariance",
+      "description": "Sampling assumption for coefficient covariance and first-stage relevance tests."
+    },
+    "cragg_donald": {
+      "description": "Cragg–Donald minimum-eigenvalue Wald F under independent homoskedastic\nerrors. Compare with design-specific weak-instrument critical values.\nAbsent for a singular first-stage error block or nonclassical covariance.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "first_stage": {
+      "description": "Individual relevance diagnostics in treatment order.",
+      "items": {
+        "$ref": "#/$defs/IvRelevance"
+      },
+      "type": "array"
+    },
+    "first_stage_rank": {
+      "description": "Joint rank of projected treatments after partialling out included controls.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "instrument_rank": {
+      "description": "Rank of the full instrument space including controls and any intercept.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "kappa": {
+      "description": "Fitted k-class weight after any Fuller adjustment.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
+      "description": "Intercept if requested, then included controls, then endogenous regressors.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "residual_df": {
+      "description": "Observations less the structural rank.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "residuals": {
+      "description": "Observed outcome less the structural prediction, in input order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sargan": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SarganTest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Classical auxiliary 2SLS test. Absent for exact identification,\nzero structural residual variation or nonclassical covariance."
+    }
+  },
+  "required": [
+    "names",
+    "coefficients",
+    "residuals",
+    "covariance",
+    "covariance_method",
+    "kappa",
+    "residual_df",
+    "instrument_rank",
+    "first_stage_rank",
+    "first_stage"
+  ],
+  "title": "KClassFit",
+  "type": "object"
+}

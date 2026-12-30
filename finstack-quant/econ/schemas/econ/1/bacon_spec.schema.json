@@ -1,0 +1,116 @@
+{
+  "$defs": {
+    "DidSpec": {
+      "additionalProperties": false,
+      "description": "Observation keys and interval coverage for an unadjusted adoption study.",
+      "properties": {
+        "entities": {
+          "description": "Entity codes in outcome row order. Each entity must have the same dates.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "level": {
+          "description": "Two-sided pointwise confidence level, strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "periods": {
+          "description": "Integer calendar periods. A difference of one denotes one time step.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entities",
+        "periods",
+        "level"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/bacon_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Decompose the static two-way fixed effect into weighted two-by-two differences.",
+  "examples": [
+    {
+      "outcomes": [
+        1.0,
+        5.0,
+        1.0,
+        5.0,
+        1.0,
+        2.0,
+        1.0,
+        2.0
+      ],
+      "panel": {
+        "entities": [
+          1,
+          1,
+          2,
+          2,
+          3,
+          3,
+          4,
+          4
+        ],
+        "level": 0.95,
+        "periods": [
+          1,
+          2,
+          1,
+          2,
+          1,
+          2,
+          1,
+          2
+        ]
+      },
+      "treated": [
+        false,
+        true,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false
+      ]
+    }
+  ],
+  "properties": {
+    "outcomes": {
+      "description": "Finite outcomes in common units in input row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "panel": {
+      "$ref": "#/$defs/DidSpec",
+      "description": "Consecutive balanced panel keys. The level is validated but no intervals are fitted."
+    },
+    "treated": {
+      "description": "Exposure status by row, absorbing after onset.",
+      "items": {
+        "type": "boolean"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "panel",
+    "outcomes",
+    "treated"
+  ],
+  "title": "BaconSpec",
+  "type": "object"
+}

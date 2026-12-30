@@ -1956,33 +1956,48 @@
     "keys": [
       "adf",
       "adjustPValues",
+      "adoption",
       "andersonRubin",
+      "andersonRubinSet",
       "archLm",
       "ardl",
       "ardlSimulationTable",
       "arima",
       "arimaTable",
+      "attention",
+      "attentionLogit",
+      "autocovariances",
+      "bacon",
       "balance",
       "balanceTable",
       "bellman",
+      "binscatter",
       "breaks",
       "bvar",
+      "censored",
+      "choice",
       "chowTest",
       "coefficientTable",
       "combineForecasts",
+      "compareGroups",
       "competingRisks",
       "conditionalVar",
       "conditionalVarTable",
       "correlogram",
       "correlogramTable",
+      "countRegression",
+      "customCovariance",
       "cusumTest",
       "dcc",
       "dccScoresTable",
       "decompose",
       "decomposeTable",
       "deflatedSharpe",
+      "density",
+      "densityJump",
       "did",
       "didTable",
+      "discontinuity",
       "distributionFit",
       "dynamicFactor",
       "dynamicFactorTable",
@@ -2017,19 +2032,23 @@
       "garch",
       "garchTable",
       "gmm",
+      "goodnessOfFit",
       "halfLifeInterval",
+      "heckman",
       "hurst",
       "inverseTransform",
       "iv",
       "johansen",
       "jointMetricTable",
       "jointMetricTest",
+      "kClass",
       "kalman",
       "kalmanTable",
       "kpss",
       "leontief",
       "linear",
       "localProjection",
+      "localSmooth",
       "logit",
       "meanReversion",
       "metricTest",
@@ -2038,18 +2057,27 @@
       "mixedEffectsTable",
       "modelConfidenceSet",
       "modelConfidenceSetTable",
+      "modelSearch",
       "nardl",
       "news",
       "newsTable",
+      "nonlinearGmm",
+      "normality",
       "nowcast",
       "nowcastTable",
       "ouFit",
+      "panelArdl",
+      "panelChoice",
       "panelDependence",
+      "panelErrors",
+      "panelIv",
       "panelProjection",
+      "panelTest",
       "pca",
       "pcaTable",
       "penalized",
       "penalizedTable",
+      "penaltyPath",
       "predict",
       "predictArdl",
       "predictLogit",
@@ -2063,6 +2091,7 @@
       "predictiveTable",
       "projectPca",
       "quantile",
+      "quantileInference",
       "quantileTable",
       "rd",
       "realityCheck",
@@ -2070,7 +2099,9 @@
       "reconstructPca",
       "regime",
       "regimeTable",
+      "regressionDiagnostic",
       "releasesAsOf",
+      "resistant",
       "reversionReport",
       "reversionTable",
       "riskBacktest",
@@ -2080,6 +2111,7 @@
       "rollingLinear",
       "rollingLinearTable",
       "sample",
+      "sandwich",
       "schema",
       "selectLags",
       "sharpeTest",
@@ -2087,11 +2119,16 @@
       "signalStudyTable",
       "signalsTable",
       "simulateArdl",
+      "smm",
       "spaTest",
       "spliceDrivers",
+      "spline",
       "spreadStudy",
       "spreadStudyTable",
+      "staticPanel",
       "survival",
+      "systemGmm",
+      "systems",
       "threshold",
       "transform",
       "trialStdDev",
@@ -2102,7 +2139,8 @@
       "vecm",
       "vecmTable",
       "volatilityForecast",
-      "waldTest"
+      "waldTest",
+      "wildCluster"
     ]
   },
   "econ.schema": {
@@ -2371,6 +2409,120 @@
     "kind": "function"
   },
   "econ.waldTest": {
+    "kind": "function"
+  },
+  "econ.wildCluster": {
+    "kind": "function"
+  },
+  "econ.adoption": {
+    "kind": "function"
+  },
+  "econ.andersonRubinSet": {
+    "kind": "function"
+  },
+  "econ.attention": {
+    "kind": "function"
+  },
+  "econ.attentionLogit": {
+    "kind": "function"
+  },
+  "econ.autocovariances": {
+    "kind": "function"
+  },
+  "econ.bacon": {
+    "kind": "function"
+  },
+  "econ.binscatter": {
+    "kind": "function"
+  },
+  "econ.censored": {
+    "kind": "function"
+  },
+  "econ.choice": {
+    "kind": "function"
+  },
+  "econ.compareGroups": {
+    "kind": "function"
+  },
+  "econ.countRegression": {
+    "kind": "function"
+  },
+  "econ.customCovariance": {
+    "kind": "function"
+  },
+  "econ.density": {
+    "kind": "function"
+  },
+  "econ.densityJump": {
+    "kind": "function"
+  },
+  "econ.discontinuity": {
+    "kind": "function"
+  },
+  "econ.goodnessOfFit": {
+    "kind": "function"
+  },
+  "econ.heckman": {
+    "kind": "function"
+  },
+  "econ.kClass": {
+    "kind": "function"
+  },
+  "econ.localSmooth": {
+    "kind": "function"
+  },
+  "econ.modelSearch": {
+    "kind": "function"
+  },
+  "econ.nonlinearGmm": {
+    "kind": "function"
+  },
+  "econ.normality": {
+    "kind": "function"
+  },
+  "econ.panelArdl": {
+    "kind": "function"
+  },
+  "econ.panelChoice": {
+    "kind": "function"
+  },
+  "econ.panelErrors": {
+    "kind": "function"
+  },
+  "econ.panelIv": {
+    "kind": "function"
+  },
+  "econ.panelTest": {
+    "kind": "function"
+  },
+  "econ.penaltyPath": {
+    "kind": "function"
+  },
+  "econ.quantileInference": {
+    "kind": "function"
+  },
+  "econ.regressionDiagnostic": {
+    "kind": "function"
+  },
+  "econ.resistant": {
+    "kind": "function"
+  },
+  "econ.sandwich": {
+    "kind": "function"
+  },
+  "econ.smm": {
+    "kind": "function"
+  },
+  "econ.spline": {
+    "kind": "function"
+  },
+  "econ.staticPanel": {
+    "kind": "function"
+  },
+  "econ.systemGmm": {
+    "kind": "function"
+  },
+  "econ.systems": {
     "kind": "function"
   },
   "econ.chowTest": {

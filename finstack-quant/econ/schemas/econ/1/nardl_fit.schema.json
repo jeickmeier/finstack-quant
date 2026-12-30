@@ -88,10 +88,10 @@
     },
     "ArdlOrder": {
       "additionalProperties": false,
-      "description": "One autoregressive distributed lag candidate. Every equation has a constant.",
+      "description": "Autoregressive and distributed lag counts in calendar periods.",
       "properties": {
         "p": {
-          "description": "Number of previous quarterly outcomes, zero for no autoregression.",
+          "description": "Previous outcomes. Forecast ARDL permits zero while panel ARDL requires at least one.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

@@ -90,6 +90,7 @@ mod chi_squared;
 pub use chi_squared::{MAX_CHI_SQUARED_DF, chi_squared_quantile};
 
 pub(crate) mod incomplete_gamma;
+pub use incomplete_gamma::gamma_log_tails;
 
 #[cfg(test)]
 mod tests;

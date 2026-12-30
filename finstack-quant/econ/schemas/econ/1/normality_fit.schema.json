@@ -1,0 +1,121 @@
+{
+  "$defs": {
+    "NormalityTest": {
+      "additionalProperties": false,
+      "description": "Dimensionless normality statistic with its nominal asymptotic probability.",
+      "properties": {
+        "df": {
+          "description": "Degrees of freedom for chi-squared tests, absent for other laws.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "p_value": {
+          "description": "Upper-tail probability, two-sided for Mardia kurtosis.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Test statistic on the indicated reference scale.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "p_value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/normality_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Sample size, marginal Jarque-Bera tests in column order and joint Jarque-Bera, Doornik-Hansen, Mardia skewness and kurtosis and Henze-Zirkler tests. Statistics and asymptotic p-values use population divisors and symmetric whitening for joint moment tests.",
+  "examples": [
+    {
+      "components": [
+        {
+          "df": 2,
+          "p_value": 0.710993730794,
+          "statistic": 0.682183333333
+        }
+      ],
+      "doornik_hansen": {
+        "df": 2,
+        "p_value": 0.807948461343,
+        "statistic": 0.426514015925
+      },
+      "henze_zirkler": {
+        "df": null,
+        "p_value": 0.635403976577,
+        "statistic": 0.0907173366711
+      },
+      "joint": {
+        "df": 2,
+        "p_value": 0.710993730794,
+        "statistic": 0.682183333333
+      },
+      "mardia_kurtosis": {
+        "df": null,
+        "p_value": 0.408835913554,
+        "statistic": -0.825943904471
+      },
+      "mardia_skewness": {
+        "df": 1,
+        "p_value": 1.0,
+        "statistic": 0.0
+      },
+      "n_obs": 11
+    }
+  ],
+  "properties": {
+    "components": {
+      "description": "Jarque–Bera statistics on the original variables in input column order.",
+      "items": {
+        "$ref": "#/$defs/NormalityTest"
+      },
+      "type": "array"
+    },
+    "doornik_hansen": {
+      "$ref": "#/$defs/NormalityTest",
+      "description": "Sum of transformed squared skewness and kurtosis scores after whitening."
+    },
+    "henze_zirkler": {
+      "$ref": "#/$defs/NormalityTest",
+      "description": "Henze–Zirkler statistic with lognormal approximation."
+    },
+    "joint": {
+      "$ref": "#/$defs/NormalityTest",
+      "description": "Sum of Jarque–Bera statistics after symmetric correlation whitening."
+    },
+    "mardia_kurtosis": {
+      "$ref": "#/$defs/NormalityTest",
+      "description": "Mardia kurtosis standardized under its asymptotic Gaussian law."
+    },
+    "mardia_skewness": {
+      "$ref": "#/$defs/NormalityTest",
+      "description": "Mardia skewness times N / 6, with chi-squared reference."
+    },
+    "n_obs": {
+      "description": "Number of complete observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "n_obs",
+    "components",
+    "joint",
+    "doornik_hansen",
+    "mardia_skewness",
+    "mardia_kurtosis",
+    "henze_zirkler"
+  ],
+  "title": "NormalityFit",
+  "type": "object"
+}

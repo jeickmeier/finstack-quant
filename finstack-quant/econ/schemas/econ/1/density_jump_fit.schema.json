@@ -1,0 +1,53 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/density_jump_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One-sided densities and right-minus-left difference per score unit with delete-one jackknife standard error and two-sided normal probability when defined.",
+  "examples": [
+    {
+      "jump": 4.16333634234e-17,
+      "left": 0.1,
+      "p_value": 1.0,
+      "right": 0.1,
+      "std_error": 0.07027642215
+    }
+  ],
+  "properties": {
+    "jump": {
+      "description": "Right minus left density per score unit.",
+      "format": "double",
+      "type": "number"
+    },
+    "left": {
+      "description": "Left-hand density per score unit.",
+      "format": "double",
+      "type": "number"
+    },
+    "p_value": {
+      "description": "Two-sided normal tail probability, absent for zero jackknife variation.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "right": {
+      "description": "Right-hand density per score unit.",
+      "format": "double",
+      "type": "number"
+    },
+    "std_error": {
+      "description": "Delete-one jackknife standard error per score unit.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "left",
+    "right",
+    "jump",
+    "std_error"
+  ],
+  "title": "DensityJumpFit",
+  "type": "object"
+}

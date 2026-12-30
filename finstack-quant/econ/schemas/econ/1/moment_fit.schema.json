@@ -1,0 +1,352 @@
+{
+  "$defs": {
+    "MomentTest": {
+      "additionalProperties": false,
+      "description": "Efficient overidentification test and Andrews–Lu model and moment selection criteria.",
+      "properties": {
+        "df": {
+          "description": "Number of moments minus number of parameters.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hansen_j": {
+          "description": "Sample size times the minimized efficient criterion.",
+          "format": "double",
+          "type": "number"
+        },
+        "mmsc_aic": {
+          "description": "J minus twice the excess moment count. Smaller is preferred.",
+          "format": "double",
+          "type": "number"
+        },
+        "mmsc_bic": {
+          "description": "J minus log(n) times the excess moment count.",
+          "format": "double",
+          "type": "number"
+        },
+        "mmsc_hqic": {
+          "description": "J minus 2.01 log(log(n)) times the excess moment count.",
+          "format": "double",
+          "type": "number"
+        },
+        "p_value": {
+          "description": "Upper chi-square probability under the joint moment restrictions.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "hansen_j",
+        "df",
+        "p_value",
+        "mmsc_aic",
+        "mmsc_bic",
+        "mmsc_hqic"
+      ],
+      "type": "object"
+    },
+    "MomentWeighting": {
+      "description": "Weight applied to the mean discrepancy vector.",
+      "oneOf": [
+        {
+          "const": "identity",
+          "description": "Unit weight in original moment units.",
+          "type": "string"
+        },
+        {
+          "const": "supplied",
+          "description": "A fixed positive definite matrix supplied by the caller.",
+          "type": "string"
+        },
+        {
+          "const": "optimal",
+          "description": "Invert the moment covariance evaluated at the caller's consistent pilot.",
+          "type": "string"
+        },
+        {
+          "const": "two_step",
+          "description": "Estimate with identity, then invert moment covariance at that solution.",
+          "type": "string"
+        },
+        {
+          "const": "iterated",
+          "description": "Reestimate covariance and minimize until optimizer coordinates stabilize\nwithin 1e-8 times one plus their magnitude, allowing at most 64 stages.",
+          "type": "string"
+        },
+        {
+          "const": "cue",
+          "description": "Invert moment covariance at every objective evaluation.",
+          "type": "string"
+        }
+      ]
+    },
+    "WeightUpdate": {
+      "additionalProperties": false,
+      "description": "Numerical diagnostics for one criterion weight, including each CUE evaluation.",
+      "properties": {
+        "condition": {
+          "description": "Spectral condition number of the weight.",
+          "format": "double",
+          "type": "number"
+        },
+        "rank": {
+          "description": "Number of resolved positive eigenvalues.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rank",
+        "condition"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/moment_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Structural coefficients, criterion, derivative, sandwich, weight diagnostics and an efficient overidentification test when applicable.",
+  "examples": [
+    {
+      "coefficients": [
+        3.0
+      ],
+      "covariance": [
+        [
+          1.55555555556
+        ]
+      ],
+      "iterations": 4,
+      "jacobian": [
+        [
+          -1.0
+        ]
+      ],
+      "means": [
+        9.98756632953e-13
+      ],
+      "moment_covariance": [
+        [
+          4.66666666667
+        ]
+      ],
+      "moments": [
+        "mean"
+      ],
+      "nobs": 3,
+      "objective": 9.97514811867e-25,
+      "parameters": [
+        "location"
+      ],
+      "simulation_length": null,
+      "simulation_multiplier": 1.0,
+      "simulation_ratio": null,
+      "std_errors": [
+        1.24721912892
+      ],
+      "test": null,
+      "transform_jacobian": [
+        1.0
+      ],
+      "unconstrained": [
+        3.0
+      ],
+      "updates": [
+        {
+          "condition": 1.0,
+          "rank": 1
+        }
+      ],
+      "weight": [
+        [
+          1.0
+        ]
+      ],
+      "weighting": "identity"
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Final parameters in model units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Sandwich covariance of the estimated coefficients, including simulation noise.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Total optimizer iterations across fixed-weight stages.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "jacobian": {
+      "description": "Derivatives of mean discrepancies by structural coefficient, moments by parameters.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "means": {
+      "description": "Mean observed minus implied contributions.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "moment_covariance": {
+      "description": "Final long-run covariance of root-n mean discrepancies.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "moments": {
+      "description": "Names in discrepancy order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "nobs": {
+      "description": "Number of observed periods.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "objective": {
+      "description": "Final weighted squared norm of the mean discrepancies, without a sample-size factor.",
+      "format": "double",
+      "type": "number"
+    },
+    "parameters": {
+      "description": "Names in coefficient order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "simulation_length": {
+      "description": "Retained simulated periods, absent for GMM.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "simulation_multiplier": {
+      "description": "Variance inflation of one plus inverse length ratio, or one for GMM.",
+      "format": "double",
+      "type": "number"
+    },
+    "simulation_ratio": {
+      "description": "Retained simulation length divided by observed sample size, absent for GMM.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "std_errors": {
+      "description": "Square roots of the diagonal of the coefficient covariance.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "test": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MomentTest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Available only for efficient weighting with more moments than coefficients."
+    },
+    "transform_jacobian": {
+      "description": "Diagonal of the derivative of coefficients with respect to optimizer coordinates.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "unconstrained": {
+      "description": "Optimizer coordinates before imposing bounds.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "updates": {
+      "description": "Weight diagnostics in computation order, including the final weight.",
+      "items": {
+        "$ref": "#/$defs/WeightUpdate"
+      },
+      "type": "array"
+    },
+    "weight": {
+      "description": "Final weight in discrepancy order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "weighting": {
+      "$ref": "#/$defs/MomentWeighting",
+      "description": "Policy used to estimate the criterion weight."
+    }
+  },
+  "required": [
+    "nobs",
+    "parameters",
+    "moments",
+    "coefficients",
+    "unconstrained",
+    "transform_jacobian",
+    "means",
+    "jacobian",
+    "covariance",
+    "std_errors",
+    "moment_covariance",
+    "weighting",
+    "weight",
+    "updates",
+    "objective",
+    "iterations",
+    "simulation_multiplier"
+  ],
+  "title": "MomentFit",
+  "type": "object"
+}

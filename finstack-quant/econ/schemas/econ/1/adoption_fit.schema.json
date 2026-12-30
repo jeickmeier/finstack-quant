@@ -1,0 +1,408 @@
+{
+  "$defs": {
+    "AdoptionCell": {
+      "additionalProperties": false,
+      "description": "Input support and estimate for one origin and horizon.",
+      "properties": {
+        "clean_end": {
+          "description": "Last clean calendar date required of controls, if in bounds.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "clean_start": {
+          "description": "Earliest clean calendar date required for a projection, if in bounds.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "control_rows": {
+          "description": "Original origin-row indices of clean controls.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "effect": {
+          "description": "Direction-adjusted cohort estimate when fitted separately.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "exit": {
+          "description": "True for exits in a switching comparison.",
+          "type": "boolean"
+        },
+        "horizon": {
+          "description": "Signed target offset.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "origin": {
+          "description": "Calendar period of the transition.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "propensity": {
+          "description": "Fixed or fitted entry probabilities in switch-row then control-row order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "switch_rows": {
+          "description": "Original row indices of eligible switchers at the origin.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "unavailable": {
+          "description": "Reason an origin could not contribute, including missing clean controls.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "origin",
+        "horizon",
+        "exit",
+        "switch_rows",
+        "control_rows"
+      ],
+      "type": "object"
+    },
+    "AdoptionEvent": {
+      "additionalProperties": false,
+      "description": "Event-time contrast with cluster uncertainty and support.",
+      "properties": {
+        "clusters": {
+          "description": "Number of distinct contributing unit clusters.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "effect": {
+          "description": "Estimated effect in original outcome units, absent without support.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "horizon": {
+          "description": "Signed calendar offset from the transition.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "pointwise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectionBand"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Normal pointwise interval in outcome units."
+        },
+        "relative": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectionBand"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Conservative interval allowing the requested relative trend deviations."
+        },
+        "simultaneous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectionBand"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Common multiplier maximum-statistic band in outcome units."
+        },
+        "smooth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectionBand"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Conservative interval allowing the requested changes of slope."
+        },
+        "std_error": {
+          "description": "Unit-clustered standard error, absent with inadequate independent support.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "switches": {
+          "description": "Retained transitions at this horizon.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unavailable": {
+          "description": "Reason the estimate or its uncertainty was withheld.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "horizon",
+        "switches",
+        "clusters"
+      ],
+      "type": "object"
+    },
+    "AdoptionMethod": {
+      "description": "Construction of the treatment contrast.",
+      "oneOf": [
+        {
+          "const": "group_time",
+          "description": "Cohort-date contrasts with never or not-yet treated controls.",
+          "type": "string"
+        },
+        {
+          "const": "sun_abraham",
+          "description": "Fully saturated cohort by event-time interactions with never-treated controls.",
+          "type": "string"
+        },
+        {
+          "const": "dynamic_twfe",
+          "description": "Two-way fixed effects with event indicators and omitted reference −1.",
+          "type": "string"
+        },
+        {
+          "const": "imputation",
+          "description": "Untreated-only unit and time effects imputed at exposed observations.",
+          "type": "string"
+        },
+        {
+          "const": "switching",
+          "description": "Direction-adjusted contrasts of switchers against stable same-origin peers.",
+          "type": "string"
+        },
+        {
+          "const": "lp_did",
+          "description": "Horizon-specific clean-control local projections with date effects.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProjectionBand": {
+      "additionalProperties": false,
+      "description": "Two-sided interval in outcome units per unit of shock.",
+      "properties": {
+        "lower": {
+          "description": "Lower bound.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Upper bound.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/adoption_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Effects, retained input rows for local contrasts, cluster counts and covariance, equal-horizon pooled post effect, pretrend test, optional bands and conservative sensitivity intervals in outcome units. Missing support or insufficient clusters can withhold inference.",
+  "examples": [
+    {
+      "cells": [
+        {
+          "clean_end": null,
+          "clean_start": null,
+          "control_rows": [
+            5,
+            7
+          ],
+          "effect": 3.0,
+          "exit": false,
+          "horizon": 0,
+          "origin": 2,
+          "propensity": null,
+          "switch_rows": [
+            1,
+            3
+          ],
+          "unavailable": null
+        }
+      ],
+      "covariance": [
+        [
+          0.0
+        ]
+      ],
+      "critical_value": null,
+      "events": [
+        {
+          "clusters": 4,
+          "effect": 3.0,
+          "horizon": 0,
+          "pointwise": {
+            "lower": 3.0,
+            "upper": 3.0
+          },
+          "relative": null,
+          "simultaneous": null,
+          "smooth": null,
+          "std_error": 0.0,
+          "switches": 2,
+          "unavailable": null
+        }
+      ],
+      "method": "group_time",
+      "pooled": 3.0,
+      "pooled_std_error": 0.0,
+      "pretrend": null,
+      "pretrend_df": 0,
+      "pretrend_p_value": null,
+      "supported": [
+        0
+      ],
+      "warnings": []
+    }
+  ],
+  "properties": {
+    "cells": {
+      "description": "Cohort or transition support by horizon. Empty for global TWFE and imputation.",
+      "items": {
+        "$ref": "#/$defs/AdoptionCell"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Entity-clustered influence covariance for estimable events, in squared units.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "critical_value": {
+      "description": "Common multiplier critical value, absent without supported simultaneous inference.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "events": {
+      "description": "Requested event times in order, retaining unsupported horizons.",
+      "items": {
+        "$ref": "#/$defs/AdoptionEvent"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/AdoptionMethod",
+      "description": "Estimator used for this path."
+    },
+    "pooled": {
+      "description": "Equal-horizon average over estimable post-entry events.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "pooled_std_error": {
+      "description": "Standard error of the equal-horizon average, accounting for dependence.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "pretrend": {
+      "description": "Wald chi-square statistic for zero supported pre-treatment effects.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "pretrend_df": {
+      "description": "Number of estimable leads in the joint pretrend test.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "pretrend_p_value": {
+      "description": "Chi-square upper tail, absent for a singular or empty pretrend test.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "supported": {
+      "description": "Signed event times indexing both axes of the joint covariance.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "warnings": {
+      "description": "Inference and support limitations affecting the path.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "method",
+    "cells",
+    "events",
+    "supported",
+    "covariance",
+    "pretrend_df",
+    "warnings"
+  ],
+  "title": "AdoptionFit",
+  "type": "object"
+}

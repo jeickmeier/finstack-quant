@@ -43,6 +43,23 @@ pub(super) fn linear<'py>(
     Ok(super::results::PyLinearFit { inner: fit })
 }
 
+#[doc = pydoc!("finstack_quant.econ._estimators", "wild_cluster")]
+#[pyfunction]
+pub(super) fn wild_cluster<'py>(
+    py: Python<'py>,
+    x: &Bound<'py, PyAny>,
+    y: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let spec: econ::WildClusterSpec = py_to_serde(py, spec, "WildClusterSpec")?;
+    let y = vector(y, "y")?;
+    let x = design(x, "x", y.len(), spec.names.len())?;
+    let fit = py
+        .detach(|| econ::wild_cluster(&x, &y, &spec))
+        .map_err(core_to_py)?;
+    serde_to_py(py, &fit)
+}
+
 #[doc = pydoc!("finstack_quant.econ._estimators", "logit")]
 #[pyfunction]
 pub(super) fn logit<'py>(

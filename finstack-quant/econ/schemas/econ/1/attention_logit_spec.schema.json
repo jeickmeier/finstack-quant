@@ -1,0 +1,188 @@
+{
+  "$defs": {
+    "AttentionEnvironment": {
+      "additionalProperties": false,
+      "description": "One independent decision problem and its observed conditional frequencies.",
+      "properties": {
+        "choices": {
+          "description": "Distinct labels in local menu order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "counts": {
+          "description": "Observed nonnegative frequencies by state and choice, conditional on realized states.",
+          "items": {
+            "items": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "prior": {
+          "description": "Strictly positive, normalized subjective probabilities in state order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "x": {
+          "description": "State-by-choice-by-coefficient characteristics for linear utility.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "choices",
+        "prior",
+        "x",
+        "counts"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/attention_logit_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate common linear utility slopes for rational inattention across environments.",
+  "examples": [
+    {
+      "environments": [
+        {
+          "choices": [
+            "a",
+            "b"
+          ],
+          "counts": [
+            [
+              3,
+              1
+            ],
+            [
+              1,
+              3
+            ]
+          ],
+          "prior": [
+            0.5,
+            0.5
+          ],
+          "x": [
+            [
+              [
+                1.0
+              ],
+              [
+                0.0
+              ]
+            ],
+            [
+              [
+                0.0
+              ],
+              [
+                1.0
+              ]
+            ]
+          ]
+        },
+        {
+          "choices": [
+            "b",
+            "a"
+          ],
+          "counts": [
+            [
+              1,
+              3
+            ],
+            [
+              3,
+              1
+            ]
+          ],
+          "prior": [
+            0.5,
+            0.5
+          ],
+          "x": [
+            [
+              [
+                0.0
+              ],
+              [
+                1.0
+              ]
+            ],
+            [
+              [
+                1.0
+              ],
+              [
+                0.0
+              ]
+            ]
+          ]
+        }
+      ],
+      "initial": [
+        1.0
+      ],
+      "names": [
+        "match"
+      ],
+      "price": 1.0
+    }
+  ],
+  "properties": {
+    "environments": {
+      "description": "Decision problems, each with its own prior, menu and endogenous marginal shares.",
+      "items": {
+        "$ref": "#/$defs/AttentionEnvironment"
+      },
+      "type": "array"
+    },
+    "initial": {
+      "description": "Starting slopes in label order, with every observed choice active.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Nonempty distinct characteristic labels, shared across environments.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "price": {
+      "description": "Fixed positive information cost per nat, in utility units.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "names",
+    "initial",
+    "price",
+    "environments"
+  ],
+  "title": "AttentionLogitSpec",
+  "type": "object"
+}

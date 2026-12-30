@@ -1,0 +1,89 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/custom_covariance_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit weighted least squares with a synchronous coefficient covariance callback.",
+  "examples": [
+    {
+      "groups": [
+        [
+          "9007199254740993",
+          "9007199254740994"
+        ]
+      ],
+      "intercept": true,
+      "names": [],
+      "weights": null,
+      "x": [
+        [],
+        []
+      ],
+      "y": [
+        0.0,
+        2.0
+      ]
+    }
+  ],
+  "properties": {
+    "groups": {
+      "default": [],
+      "description": "Optional grouping dimensions, each containing one nonblank string ID per observation.",
+      "items": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Estimate a constant before the slopes.",
+      "type": "boolean"
+    },
+    "names": {
+      "description": "Unique nonblank slope names in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "weights": {
+      "description": "Positive finite analytic inverse-variance weights. Omit for unit weights.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "x": {
+      "description": "One finite row per observation, excluding the constant.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Finite outcomes in row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "intercept",
+    "x",
+    "y"
+  ],
+  "title": "CustomCovarianceSpec",
+  "type": "object"
+}

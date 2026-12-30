@@ -1,0 +1,375 @@
+{
+  "$defs": {
+    "ChoiceDiagnostic": {
+      "additionalProperties": false,
+      "description": "Joint chi-square test of the requested specification restriction.",
+      "properties": {
+        "df": {
+          "description": "Number of slope contrasts or shared coefficients.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Upper chi-square probability if the statistic is supported.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "Wald statistic when the covariance of the differences is positive definite.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "test": {
+          "description": "Either brant or hausman_mcfadden.",
+          "type": "string"
+        },
+        "unavailable": {
+          "description": "Reason for suppressed inference, absent on success.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "test",
+        "df"
+      ],
+      "type": "object"
+    },
+    "ChoiceEffects": {
+      "description": "Location for evaluating derivatives of category probabilities.",
+      "oneOf": [
+        {
+          "const": "average",
+          "description": "Average observation-specific derivatives with equal row weights.",
+          "type": "string"
+        },
+        {
+          "const": "means",
+          "description": "Evaluate at the vector of arithmetic predictor means.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Evaluate at one finite row in original predictor units.",
+          "properties": {
+            "profile": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "profile"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ChoiceModel": {
+      "description": "Conditional response distribution and index convention.",
+      "oneOf": [
+        {
+          "const": "binary_logit",
+          "description": "Logistic probability of code one, including an intercept.",
+          "type": "string"
+        },
+        {
+          "const": "binary_probit",
+          "description": "Standard normal probability of code one, including an intercept.",
+          "type": "string"
+        },
+        {
+          "const": "ordered_logit",
+          "description": "Logistic latent error and a common slope vector across cutpoints.",
+          "type": "string"
+        },
+        {
+          "const": "ordered_probit",
+          "description": "Standard normal latent error and a common slope vector across cutpoints.",
+          "type": "string"
+        },
+        {
+          "const": "multinomial_logit",
+          "description": "Alternative-specific intercepts and slopes relative to code zero.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/choice_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Original-unit coefficients and inverse Fisher covariance for independent choices, row probabilities and index scores, classification and confusion counts, slope odds ratios for binary or ordered logit, and category-by-predictor probability derivatives per predictor unit with conditional delta standard errors. Requested diagnostics report unavailable inference for indefinite or singular covariance differences.",
+  "examples": [
+    {
+      "categories": [
+        "no",
+        "yes"
+      ],
+      "classification": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "coefficients": [
+        1.09861228867
+      ],
+      "confusion": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          3
+        ]
+      ],
+      "covariance": [
+        [
+          1.33333333333
+        ]
+      ],
+      "diagnostic": null,
+      "effect_std_errors": [
+        [],
+        []
+      ],
+      "effects": "average",
+      "generalized_residuals": [
+        [
+          -0.75
+        ],
+        [
+          0.25
+        ],
+        [
+          0.25
+        ],
+        [
+          0.25
+        ]
+      ],
+      "iterations": 5,
+      "log_likelihood": -2.24934057848,
+      "marginal_effects": [
+        [],
+        []
+      ],
+      "model": "binary_logit",
+      "names": [],
+      "odds_ratios": [],
+      "probabilities": [
+        [
+          0.25,
+          0.75
+        ],
+        [
+          0.25,
+          0.75
+        ],
+        [
+          0.25,
+          0.75
+        ],
+        [
+          0.25,
+          0.75
+        ]
+      ],
+      "std_errors": [
+        1.15470053838
+      ],
+      "terms": [
+        "intercept"
+      ]
+    }
+  ],
+  "properties": {
+    "categories": {
+      "description": "Probability and classification axis in original code order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "classification": {
+      "description": "Predicted code by row. Multiclass ties take the first maximum.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "coefficients": {
+      "description": "Binary intercept and slopes, ordered slopes then cuts, or nonbase intercept and slopes by alternative.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "confusion": {
+      "description": "Counts indexed by observed code then predicted code.",
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Inverse summed expected Fisher information in original parameter units.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "diagnostic": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChoiceDiagnostic"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Requested proportionality or substitution diagnostic."
+    },
+    "effect_std_errors": {
+      "description": "Delta-method standard errors conditional on the evaluation rows.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "effects": {
+      "$ref": "#/$defs/ChoiceEffects",
+      "description": "Evaluation convention for continuous partial derivatives."
+    },
+    "generalized_residuals": {
+      "description": "Score with respect to each linear index, one row per observation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Number of scoring updates at convergence.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Summed conditional log likelihood.",
+      "format": "double",
+      "type": "number"
+    },
+    "marginal_effects": {
+      "description": "Probability change per predictor unit, category by predictor.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "model": {
+      "$ref": "#/$defs/ChoiceModel",
+      "description": "Fitted link and parameter convention."
+    },
+    "names": {
+      "description": "Predictor order for the effect columns.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "odds_ratios": {
+      "description": "One-unit slope odds ratios for binary and ordered logit, absent otherwise.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "probabilities": {
+      "description": "Training row by category probabilities.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Model-based standard errors in coefficient order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "terms": {
+      "description": "Parameter labels on both covariance axes.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "model",
+    "names",
+    "categories",
+    "terms",
+    "coefficients",
+    "covariance",
+    "std_errors",
+    "probabilities",
+    "generalized_residuals",
+    "classification",
+    "confusion",
+    "effects",
+    "marginal_effects",
+    "effect_std_errors",
+    "log_likelihood",
+    "iterations"
+  ],
+  "title": "ChoiceFit",
+  "type": "object"
+}

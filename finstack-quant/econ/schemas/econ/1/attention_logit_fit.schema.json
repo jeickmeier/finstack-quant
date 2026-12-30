@@ -1,0 +1,221 @@
+{
+  "$defs": {
+    "AttentionPolicy": {
+      "additionalProperties": false,
+      "description": "Information allocation, induced policy and optimality checks for one menu.",
+      "properties": {
+        "active": {
+          "description": "Choices with marginal share at least 1e−15 at the certified solution, in input order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "choices": {
+          "description": "Column labels, including choices with zero marginal probability.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "expected_value": {
+          "description": "Average utility before information cost in input units.",
+          "format": "double",
+          "type": "number"
+        },
+        "information": {
+          "description": "Shannon mutual information between state and action, in nats.",
+          "format": "double",
+          "type": "number"
+        },
+        "iterations": {
+          "description": "Fixed-point sweeps at the final price.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "optimality_gap": {
+          "description": "Largest violation of the active equalities or inactive inequalities on marginal utility ratios.",
+          "format": "double",
+          "type": "number"
+        },
+        "price": {
+          "description": "Positive information price in utility per nat, inferred for a capacity constraint.",
+          "format": "double",
+          "type": "number"
+        },
+        "probabilities": {
+          "description": "Conditional choice probabilities with states in rows and choices in columns.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "residual": {
+          "description": "Maximum absolute difference between supplied and induced marginal shares.",
+          "format": "double",
+          "type": "number"
+        },
+        "unconditional": {
+          "description": "Marginal choice probabilities integrated over the state prior.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "choices",
+        "active",
+        "unconditional",
+        "probabilities",
+        "price",
+        "information",
+        "expected_value",
+        "residual",
+        "optimality_gap",
+        "iterations"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/attention_logit_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Maximum-likelihood coefficients, local observed-information standard errors, log likelihood, iterations and one policy per environment in input order. Price fixes the utility scale.",
+  "examples": [
+    {
+      "coefficients": [
+        1.09861228422
+      ],
+      "iterations": 6,
+      "log_likelihood": -8.9973623139,
+      "names": [
+        "match"
+      ],
+      "policies": [
+        {
+          "active": [
+            "a",
+            "b"
+          ],
+          "choices": [
+            "a",
+            "b"
+          ],
+          "expected_value": 0.823959212246,
+          "information": 0.130812035024,
+          "iterations": 1,
+          "optimality_gap": 0.0,
+          "price": 1.0,
+          "probabilities": [
+            [
+              0.749999999165,
+              0.250000000835
+            ],
+            [
+              0.250000000835,
+              0.749999999165
+            ]
+          ],
+          "residual": 0.0,
+          "unconditional": [
+            0.5,
+            0.5
+          ]
+        },
+        {
+          "active": [
+            "b",
+            "a"
+          ],
+          "choices": [
+            "b",
+            "a"
+          ],
+          "expected_value": 0.823959212246,
+          "information": 0.130812035024,
+          "iterations": 1,
+          "optimality_gap": 0.0,
+          "price": 1.0,
+          "probabilities": [
+            [
+              0.250000000835,
+              0.749999999165
+            ],
+            [
+              0.749999999165,
+              0.250000000835
+            ]
+          ],
+          "residual": 0.0,
+          "unconditional": [
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "std_errors": [
+        0.577350253936
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Estimated utility per characteristic unit, in label order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Number of outer optimization steps.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Sum of count-weighted log conditional probabilities, excluding multinomial constants.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
+      "description": "Shared utility characteristic labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "policies": {
+      "description": "Policies in environment order at the fitted slopes.",
+      "items": {
+        "$ref": "#/$defs/AttentionPolicy"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Local observed-information standard errors in coefficient order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "coefficients",
+    "std_errors",
+    "log_likelihood",
+    "policies",
+    "iterations"
+  ],
+  "title": "AttentionLogitFit",
+  "type": "object"
+}
