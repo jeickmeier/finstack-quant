@@ -1,6 +1,6 @@
 {
   "closed_form.forward_greeks": {
-    "source": "QuantLib 1.43 BlackCalculator and Bachelier closed forms, undiscounted forward derivatives. Binary64 CDF allowance.",
+    "source": "QuantLib BlackCalculator and Bachelier closed forms, undiscounted forward derivatives. Binary64 CDF allowance.",
     "abs_tol": 1e-12,
     "expected": [
       {
@@ -23,11 +23,11 @@
         "gamma": 36.13782623682877,
         "vega": 0.5420673935524316
       },
-      0.015791217374724303
+      0.0157912173747243
     ]
   },
   "closed_form.barrier_option_price": {
-    "source": "QuantLib 1.43 continuous monitoring, analytic single barrier with zero rebate, 365 days. CDF rounding.",
+    "source": "QuantLib continuous monitoring, analytic single barrier with zero rebate, 365 days. CDF rounding.",
     "abs_tol": 1e-12,
     "expected": [
       8.6708398441921,
@@ -41,8 +41,8 @@
     "abs_tol": 1e-11,
     "expected": [
       6.174171148981108,
-      3.651734175909669,
-      10.450583572185577
+      3.6517341759096515,
+      10.45058357218557
     ]
   },
   "closed_form.quanto": {
@@ -54,7 +54,7 @@
     ]
   },
   "fourier.heston": {
-    "source": "QuantLib 1.43 AnalyticHestonEngine with 192 Gauss-Laguerre nodes. Integration error below 1e-8 currency units.",
+    "source": "QuantLib AnalyticHestonEngine with 192 Gauss-Laguerre nodes. Integration error below 1e-8 currency units.",
     "abs_tol": 1e-08,
     "expected": [
       10.394218565150169,
@@ -65,14 +65,14 @@
     "source": "Independent QuantLib Black mixtures. 400-point Legendre integration of the variance-gamma clock and 30 Poisson jump counts. COS absolute convergence budget.",
     "abs_tol": 1e-08,
     "expected": [
-      10.608436380654576,
-      3.9760210521414727,
+      10.608436380654606,
+      3.9760210521415065,
       11.661674787503713,
       4.876183253160557
     ]
   },
   "hull_white.params": {
-    "source": "Constant 1% Gaussian OU segment through year two, analytic variance and covariance, QuantLib zero bond volatility. Binary64 allowance.",
+    "source": "Constant 1% Gaussian OU segment through year two, analytic variance, covariance and zero bond volatility. Binary64 allowance.",
     "abs_tol": 1e-12,
     "expected": [
       0.012,
@@ -89,9 +89,9 @@
       7.077071381153274e-05,
       0.03536610521116691,
       0.007424854040681853,
-      0.009694414737133922,
+      0.009694414737133924,
       0.00203606566357003,
-      0.0006706489888743725
+      0.0006706489888743173
     ]
   },
   "dtsm.yield_panel": {
@@ -240,19 +240,19 @@
         0.041623365357309004
       ],
       [
-        1.32201592846709e-05,
-        1.0124073945523101e-06
+        1.3220159284670896e-05,
+        1.0124073945523086e-06
       ],
       [
-        0.0022512768573979946,
-        0.0018552373132927496,
-        0.0014262876977989504,
-        0.0016357596738178816
+        0.002251276857397994,
+        0.0018552373132927475,
+        0.0014262876977989517,
+        0.0016357596738178807
       ],
       [
         0.8926795658459448,
-        0.9610414799475477,
-        0.9981128931720744,
+        0.9610414799475475,
+        0.9981128931720742,
         1.0
       ]
     ]
@@ -281,22 +281,22 @@
     "source": "QuantLib ATM normal and Black prices inverted by the unit-normal density and inverse CDF. Allow numerical inversion error.",
     "abs_tol": 1e-12,
     "expected": [
-      0.005980059857420178,
-      0.20067137404001512,
-      0.00996676642903363
+      0.005980059857420179,
+      0.2006713740400151,
+      0.009966766429033633
     ]
   },
   "volatility.cube_slices": {
-    "source": "MODELS-ANALYTIC-13; sabr_smile_reference.sabr_vol evaluated with 80-digit Decimal at each knot in its requested native Black or Normal quote. Bilinear interpolation and boundary clamping of the materialized volatilities. Binary64 rounding.",
+    "source": "sabr_smile_reference.sabr_vol evaluated with 80-digit Decimal at each knot in its requested native Black or Normal quote. Bilinear interpolation and boundary clamping of the materialized volatilities. Binary64 rounding.",
     "abs_tol": 1e-12,
     "expected": [
       [
         0.16520091094051756,
         0.11679998268683797,
-        0.11594390952992602,
-        0.21443837871852117,
-        0.17333456854090337,
-        0.15696665793716782
+        0.11594390952992603,
+        0.21443837871852114,
+        0.17333456854090334,
+        0.1569666579371678
       ],
       [
         0.004071614855078641,
@@ -304,12 +304,12 @@
         0.0040283624046972425,
         0.005731761677754257,
         0.005609412711056049,
-        0.005865901649779356
+        0.005865901649779355
       ],
       [
         0.16520091094051756,
         0.11679998268683797,
-        0.11594390952992602
+        0.11594390952992603
       ],
       [
         0.004071614855078641,
@@ -317,22 +317,22 @@
         0.0040283624046972425
       ],
       0.167443460221695,
-      0.15696665793716782
+      0.1569666579371678
     ]
   },
   "volatility.cube_expiry_slice": {
-    "source": "MODELS-ANALYTIC-13; sabr_smile_reference.sabr_vol evaluated with 80-digit Decimal for the unshifted Black knots. Direct volatility interpolation and boundary clamping of these knots and of the authored GRID quotes. Binary64 rounding.",
+    "source": "sabr_smile_reference.sabr_vol evaluated with 80-digit Decimal for the unshifted Black knots. Direct volatility interpolation and boundary clamping of these knots and of the authored GRID quotes. Binary64 rounding.",
     "abs_tol": 1e-12,
     "expected": [
       {
         "vols_row_major": [
           0.16520091094051756,
           0.11679998268683797,
-          0.11594390952992602
+          0.11594390952992603
         ]
       },
       0.14100044681367777,
-      0.11594390952992602,
+      0.11594390952992603,
       0.27,
       0.3,
       0.25
@@ -363,16 +363,16 @@
       {
         "local_vols": [
           0.283111940212691,
-          0.24123433844055567,
+          0.24123433844055572,
           0.19556819146001436,
           0.18035362231369942,
           0.17711215427836743,
-          0.2865929099215429,
-          0.24383387487134892,
+          0.28659290992154285,
+          0.2438338748713489,
           0.19198419667492708,
           0.1785304301723761,
           0.17497330394348087,
-          0.2912731227799236,
+          0.2912731227799237,
           0.24725592463936838,
           0.18469163107465383,
           0.17468980048786986,
@@ -380,7 +380,7 @@
           0.3069694821051357,
           0.2591971016076946,
           0.17300560145784588,
-          0.16819412079949791,
+          0.16819412079949794,
           0.16362465041555227
         ]
       },
@@ -391,18 +391,18 @@
           0.2510275428562667,
           0.2328942675375889,
           0.20207404319125516,
-          0.18300754104983866,
+          0.18300754104983868,
           0.18009031207847712,
           0.2544223120547554,
           0.2362056793816982,
-          0.2012814682552079,
-          0.18093526837723276,
+          0.20128146825520787,
+          0.18093526837723273,
           0.17766797316833827,
           0.26019362378101846,
           0.24173515978996504,
           0.19880812837670606,
           0.176640016412484,
-          0.17326347031593015,
+          0.17326347031593012,
           0.27610732448195113,
           0.2577165497578811,
           0.19574943085426694,

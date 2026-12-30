@@ -28,7 +28,7 @@
     "expected": 0.7146009264872785
   },
   "merton.spreads": {
-    "source": "Five-year 40% recovery zero, QuantLib 1.43 equity complement for risky debt, quarterly ACT/360 CDS with midpoint protection and half accrual on default.",
+    "source": "Five-year 40% recovery zero, QuantLib equity complement for risky debt, quarterly ACT/360 CDS with midpoint protection and half accrual on default.",
     "abs_tol": 1e-12,
     "expected": [
       0.03756480008763062,
@@ -37,10 +37,10 @@
     ]
   },
   "merton.implied_equity": {
-    "source": "QuantLib 1.43 BlackCalculator, one-year call value and delta elasticity.",
+    "source": "QuantLib BlackCalculator, one-year call value and delta elasticity.",
     "abs_tol": 1e-12,
     "expected": [
-      25.412511998314315,
+      25.41251199831433,
       0.8738875255852858
     ]
   },
@@ -50,7 +50,7 @@
     "expected": 70
   },
   "merton.from_equity": {
-    "source": "QuantLib 1.43 BlackCalculator fixed point for equity 30 with volatility 60%. Tolerance covers nonlinear solver termination.",
+    "source": "QuantLib BlackCalculator fixed point for equity 30 with volatility 60%. Tolerance covers nonlinear solver termination.",
     "abs_tol": 1e-07,
     "expected": [
       105.92643847983234,
@@ -60,17 +60,17 @@
   "merton.from_cds_spread": {
     "source": "Bisection on quarterly 40% recovery midpoint CDS at 250 bp, ACT/360 with half default accrual. Allow numerical root termination.",
     "abs_tol": 1e-09,
-    "expected": 0.18496545472407028
+    "expected": 0.18496545472407022
   },
   "merton.from_target_pd": {
     "source": "NormalDist 5th percentile of lognormal assets, 3% payout. Quantile rounding allowance.",
     "abs_tol": 1e-10,
-    "expected": 65.54302382185297
+    "expected": 65.54302382185296
   },
   "merton.credit_grades": {
     "source": "Finger et al. 2002 CreditGrades survival, 5 years, assets 70 and mean barrier 30 with log dispersion 0.30.",
     "abs_tol": 1e-12,
-    "expected": 0.1764545062591013
+    "expected": 0.17645450625910153
   },
   "merton.new_with_dynamics": {
     "source": "Reflection principle for first passage of log assets against a 2% growing barrier and 1% payout.",
@@ -98,7 +98,7 @@
     "abs_tol": 1e-12,
     "expected": [
       0.15774409656148783,
-      0.1822118800390509,
+      0.18221188003905092,
       0.13,
       0.1
     ]
@@ -142,7 +142,7 @@
       0.04,
       0.6,
       0.09761146288641434,
-      0.7513953742698183
+      0.7513953742698185
     ]
   },
   "lgd.workout": {
@@ -163,7 +163,7 @@
     }
   },
   "lgd.downturn": {
-    "source": "NormalDist 99.9% systematic shock to 35% LGD, sensitivity 0.30 and asset correlation 0.15. Regulatory floors from models/data/credit/credit_assumptions.v1.json.",
+    "source": "NormalDist 99.9% systematic shock to 35% LGD, sensitivity 0.30 and asset correlation 0.15. Add-on 8 points with a 10% floor.",
     "abs_tol": 1e-12,
     "expected": {
       "0": 0.5212571503246161,
@@ -176,14 +176,14 @@
     "source": "USD 600 drawn and 400 undrawn, 75% and 40% conversions. Observed exposure USD 800 and fully drawn USD 500 loans.",
     "abs_tol": 1e-12,
     "expected": [
-      900,
+      900.0,
       0.6,
       1000,
       0.5,
-      760,
+      760.0,
       500,
       500,
-      900
+      900.0
     ]
   },
   "pd.cycle": {
@@ -196,7 +196,7 @@
     ]
   },
   "pd.master_scale": {
-    "source": "Contract bands at 1%, 10% and 100% with eight grades per models/data/credit/credit_assumptions.v1.json.",
+    "source": "Contract bands at 1%, 10% and 100%.",
     "abs_tol": 1e-12,
     "expected": {
       "0": {
@@ -414,14 +414,14 @@
       0.08,
       [
         [
-          0.83103141465772,
+          0.8310314146577199,
           0.11936237586411463,
-          0.04960620947816554
+          0.0496062094781655
         ],
         [
-          0.14920296983014336,
-          0.6818284448275768,
-          0.16896858534228015
+          0.14920296983014328,
+          0.6818284448275767,
+          0.16896858534228007
         ],
         [
           0.0,
@@ -452,9 +452,9 @@
     "source": "96-node Gauss-Hermite integration of logit-normal recovery at 40% location, 25% dispersion, 40% market loading and fixed sample shocks.",
     "abs_tol": 1e-12,
     "expected": [
-      0.41793410996248154,
-      0.2596593216495609,
-      0.41579596812139963,
+      0.4179341099624816,
+      0.25965932164956096,
+      0.41579596812139974,
       0.5887711189574556,
       0.4294500774294832,
       0.4,
@@ -468,9 +468,9 @@
     "abs_tol": 1e-12,
     "expected": [
       [
-        0.056,
+        0.05600000000000001,
         0.044,
-        0.144,
+        0.14400000000000002,
         0.756
       ],
       0.56,
@@ -483,7 +483,7 @@
     ]
   },
   "correlation.latent": {
-    "source": "NumPy Cholesky decompositions at -30% and 50% correlation with stated marginal volatilities and standard RMBS/CLO parameters.",
+    "source": "NumPy Cholesky decompositions at -30% and 50% correlation with stated marginal volatilities.",
     "abs_tol": 1e-12,
     "expected": {
       "0": [
@@ -547,7 +547,7 @@
     "expected": [
       0.04,
       0.01,
-      0.16666666666666666,
+      0.16666666666666669,
       [
         [
           0.04,
@@ -571,11 +571,11 @@
           "position_id": "A",
           "avg_tail_pnl": -3.5,
           "tail_loss_share": 0.6363636363636364,
-          "worst_scenario_pnl": -4
+          "worst_scenario_pnl": -4.0
         },
         {
           "position_id": "B",
-          "avg_tail_pnl": -2,
+          "avg_tail_pnl": -2.0,
           "tail_loss_share": 0.36363636363636365,
           "worst_scenario_pnl": -2.5
         }
@@ -607,12 +607,12 @@
       "8": {
         "lvar": -2000,
         "lvar_ratio": 2,
-        "spread_cost": 1000,
+        "spread_cost": 1000.0,
         "var": -1000
       },
       "9": {
         "lvar": -1,
-        "spread_cost": 1,
+        "spread_cost": 1.0,
         "var": 0
       },
       "10": {
@@ -628,7 +628,7 @@
     "abs_tol": 1e-09,
     "expected": [
       {
-        "permanent_impact": 125,
+        "permanent_impact": 125.0,
         "temporary_impact": 500.0,
         "total_cost": 625.0,
         "cost_bp": 1.25,
@@ -647,7 +647,7 @@
           50000.0,
           6766.763414278987,
           915.7763195655286,
-          123.8960326527315,
+          123.89603265273149,
           16.465920811397975,
           0.0
         ],
@@ -655,10 +655,10 @@
           43233.23658572101,
           5850.987094713458,
           791.8802869127971,
-          107.43011184133353,
+          107.43011184133351,
           16.465920811397975
         ],
-        "expected_cost": 2028.9856824037083
+        "expected_cost": 2028.9856824037086
       },
       [
         100,
@@ -672,7 +672,7 @@
     "expected": [
       1e-07,
       {
-        "permanent_impact": 125,
+        "permanent_impact": 125.0,
         "temporary_impact": 0.0,
         "total_cost": 125.0,
         "cost_bp": 0.25,
