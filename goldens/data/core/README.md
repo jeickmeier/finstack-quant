@@ -293,9 +293,10 @@ class's coverage, and lookups and searches at the -9999..9999 year limits.
 
 Six fixtures from Python `decimal` and NumPy, driven by
 `goldens/rust/tests/core/numerics.rs`. The Python and WASM suites repeat the
-correlation factor and the CPI curve, the two that they expose. Regenerate them
-with `uv run --no-sync python goldens/data/core/generate_numerics.py`. Its
-docstring gives each method.
+correlation factor, the nearest correlation matrix and the CPI curve, the three
+that they expose. Regenerate the files with
+`uv run --no-sync python goldens/data/core/generate_numerics.py`. Its docstring
+gives each method.
 
 | File | Checks | Bound |
 |------|--------|-------|

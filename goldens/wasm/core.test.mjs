@@ -53,6 +53,21 @@ test('choleskyCorrelation matches NumPy on a rank-deficient matrix', () => {
   );
 });
 
+test('nearestCorrelation matches NumPy projections', () => {
+  const { meta, cases } = load('core/nearest_correlation.json');
+  assert.equal(cases.length, 2);
+  for (const { id, matrix, n, nearest } of cases) {
+    const actual = models.correlation.nearestCorrelation(matrix, n).flat();
+    assert.equal(actual.length, nearest.length);
+    actual.forEach((entry, i) =>
+      assert.ok(
+        Math.abs(entry - nearest[i]) <= meta.extra.tolerance.absolute,
+        `${id} entry ${i}: ${entry}`
+      )
+    );
+  }
+});
+
 test('InflationCurve.cpi matches its closed form between knots', () => {
   const { meta, cases } = load('core/interpolation.json');
   const { knots, queries } = cases.find(({ curve }) => curve === 'cpi');

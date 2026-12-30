@@ -12,7 +12,7 @@ import pytest
 from finstack_quant.core.dates import Schedule
 from finstack_quant.core.market_data import InflationCurve
 from finstack_quant.core.math.stats import realized_variance_ohlc
-from finstack_quant.models.correlation import cholesky_correlation
+from finstack_quant.models.correlation import cholesky_correlation, nearest_correlation
 
 from .fixtures import load
 
@@ -53,6 +53,17 @@ def test_rank_deficient_correlation_factor_matches_numpy() -> None:
     factor = cholesky_correlation(case["matrix"], case["n"], case["pivot_tolerance"])
     entries = [entry for row in factor for entry in row]
     assert entries == pytest.approx(case["factor"], rel=0, abs=suite["meta"]["extra"]["tolerance"]["absolute"])
+
+
+def test_nearest_correlation_matches_numpy_projections() -> None:
+    """The projection keeps every eigenvalue at or above the documented floor."""
+    suite = load("core/nearest_correlation.json")
+    bound = suite["meta"]["extra"]["tolerance"]["absolute"]
+    assert len(suite["cases"]) == 2
+    for case in suite["cases"]:
+        rows = nearest_correlation(case["matrix"], case["n"])
+        entries = [entry for row in rows for entry in row]
+        assert entries == pytest.approx(case["nearest"], rel=0, abs=bound), case["id"]
 
 
 def test_cpi_between_knots_matches_its_closed_form() -> None:

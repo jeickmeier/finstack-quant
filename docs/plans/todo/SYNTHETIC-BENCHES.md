@@ -205,6 +205,9 @@ precondition, which rule 2 allows.
   scrambling, the one-segment integral and the conversion at an f64 rate.
 - The tenth stays as it is. The pivoted factor product is held at 1e-13, not bit
   for bit as in the bench, because no contract promises its order of summation.
+- The rows to delete were read again too. Two behaviours had no Rust test and now
+  have one: the currency of a model value, and an unconstrained curve fit that
+  reports no constraints.
 - The usual causes were a looser bound, a smaller input that misses a branch, and
   a test that compares the engine with itself.
 
@@ -395,7 +398,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | curve_operations.rs | 79–81, 86, 223–224, 266–268, 294 | curve reports its id, base date, style, recovery and knots | Delete | Restates builder input; serde and builder tests exercise these accessors broadly. |
 | curve_operations.rs | 49, 71, 82–83, 98, 225, 245 | curve point counts, results finite | Stays | |
 | dates_extended.rs | 32, 423 | year fractions of the extended day counts | Covered | `daycount_matches_quantlib`, `daycount_matches_cited_formulas`, `daycount_matches_isda_30_360_workbook`, `act_act_afb_matches_quantlib_across_leap_and_century_boundaries`, `fa1_t1_daycount_all_14_variants_and_signed_symmetry` |
-| dates_extended.rs | 107–108 | joint calendar id is normalized and closes on member holidays | Covered | `fa1_t1_calendars_warm_2151_joint_and_bdc_adjust`, `joint_id_resolves_to_union_calendar_and_is_interned` |
+| dates_extended.rs | 107–108 | joint calendar id is normalized and closes on member holidays | Covered | `business_days_match_quantlib`, `fa1_t1_calendars_warm_2151_joint_and_bdc_adjust`, `joint_id_resolves_to_union_calendar_and_is_interned` |
 | dates_extended.rs | 130, 158 | joint 2025 business days and counts | Covered | `business_days_match_quantlib`, `builtin_composite_bitmask_count_matches_scan_across_edge_cases`, `builtin_holiday_tables_match_the_pinned_digest` |
 | dates_extended.rs | 209, 238 | adjust under each convention and add_business_days | Covered | `business_days_match_quantlib`, `fa1_t1_calendars_warm_2151_joint_and_bdc_adjust` |
 | dates_extended.rs | 490–491, 502, 520 | tenor parse and add with end-of-month and calendar adjustment | Covered | `test_parse_valid_tenors`, `test_add_to_date_end_of_month`, `fa1_t1_tenor_date_extensions_and_volatility_clock` |
@@ -431,12 +434,12 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | money_operations.rs | 164, 173, 182, 190, 204, 226 | add, subtract, multiply, divide and exact sum | Covered | `money_sums_and_differences_follow_decision_d7`, `money_decimal_scalars_round_once_half_even`, `fa3_t1_money_checked_arithmetic_rounding_formatting_and_config`, `checked_sum_is_exact_while_the_total_fits` |
 | money_operations.rs | 279 | round_to_scale, half-even and half-away | Covered | `money_rounding_matches_decimal_quantize`, `fa3_t1_money_checked_arithmetic_rounding_formatting_and_config` |
 | money_operations.rs | 302, 318 | converted money carries the target currency | Covered | `money_conversion_at_resolved_rate`, `fa3_t1_money_checked_arithmetic_rounding_formatting_and_config` |
-| money_operations.rs | 303, 319 | convert_at_rate with Decimal and f64 rate | Covered | `money_conversion_at_resolved_rate`, `fa3_t1_money_checked_arithmetic_rounding_formatting_and_config` |
+| money_operations.rs | 303, 319 | convert_at_rate with Decimal and f64 rate | Covered | `convert_at_rate_preserves_decimal_amount_precision`, `money_conversion_at_resolved_rate`, `fa3_t1_money_checked_arithmetic_rounding_formatting_and_config` |
 | money_operations.rs | 339, 349, 357, 366 | formatted text: default, grouped, Display | Covered | `fa3_t1_money_checked_arithmetic_rounding_formatting_and_config` |
 | money_operations.rs | 387 | currency parsed from code, any case | Covered | `fa3_t1_currency_parsing_ordering_and_metadata` |
-| money_operations.rs | 24, 36, 49, 60, 72, 85, 163, 172, 181, 189, 203, 225, 278 | constructed, added, scaled or rounded money keeps its currency | Delete | Restates the operand currency; the arithmetic, currency-mismatch and formatting tests exercise it broadly. |
+| money_operations.rs | 24, 36, 49, 60, 72, 85, 163, 172, 181, 189, 203, 225, 278 | constructed, added, scaled or rounded money keeps its currency | Delete | Restates the operand currency; the arithmetic, currency-mismatch and formatting tests exercise it broadly, and `a_model_value_rounds_to_decimal_scale_and_keeps_its_currency` covers the model-value constructor. |
 | money_operations.rs | 422 | BTreeMap keyed by currency returns inserted rates | Delete | Tests the standard map with the bench input; currency ordering is held by fa3_t1_currency_parsing_ordering_and_metadata. |
-| quadrature.rs | shared | Gauss-Hermite nodes and weights, lognormal moment | Covered | `gauss_hermite_supported_orders_match_standard_normal_moments`, `gauss_hermite_ten_point_integrates_a_kink`, `fa6_t1_interpolators_compounding_piecewise_rounding_quadrature` |
+| quadrature.rs | shared | Gauss-Hermite nodes and weights, lognormal moment | Covered | `gauss_hermite_rules_match_numpy`, `gauss_hermite_supported_orders_match_standard_normal_moments`, `gauss_hermite_ten_point_integrates_a_kink`, `fa6_t1_interpolators_compounding_piecewise_rounding_quadrature` |
 | quadrature.rs | shared | composite and adaptive Gauss-Legendre integrals | Covered | `gauss_legendre_rules_share_orientation_and_zero_width_semantics`, `gauss_legendre_adaptive_counts_work_and_reuses_child_estimates`, `fa6_t1_interpolators_compounding_piecewise_rounding_quadrature` |
 | quadrature.rs | shared | adaptive Simpson integrals, scalar and paired | Covered | `adaptive_simpson_pair_shares_callback_work_and_preserves_node_order`, `adaptive_simpson_pair_refines_distinct_localized_components`, `fa6_t1_interpolators_compounding_piecewise_rounding_quadrature` |
 | quadrature.rs | 201, 241, 287, 322, 365, 403 | adaptive rules actually refine (evaluation count floors) | Covered | `gauss_legendre_adaptive_counts_work_and_reuses_child_estimates`, `adaptive_simpson_pair_shares_callback_work_and_preserves_node_order` |
@@ -451,7 +454,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | schedule_generation.rs | 38 | schedule dates strictly increase | Delete | Implied by the exact dates. |
 | schedule_generation.rs | 317, 324 | iterating a schedule yields its dates, count and checksum | Delete | The iterator returns the stored dates already asserted; the checksum restates the same table. |
 | schedule_generation.rs | 34, 264 | one payment date per period; adjusted payment fixture differs from the unadjusted dates | Stays | |
-| sobol.rs | 56 | Sobol normals, plain and scrambled with seed 42 | Covered | `full_width_normals_and_digit_permutations_match_independent_points`, `incremental_state_matches_from_scratch_definition`, `sobol_direction_numbers_match_joe_kuo_table` |
+| sobol.rs | 56 | Sobol normals, plain and scrambled with seed 42 | Covered | `low_digits_are_permuted_as_in_the_reference_hash`, `full_width_normals_and_digit_permutations_match_independent_points`, `incremental_state_matches_from_scratch_definition`, `sobol_direction_numbers_match_joe_kuo_table` |
 | sobol.rs | 61 | batch fill equals point-by-point fill, bit for bit | Covered | `full_width_normals_and_digit_permutations_match_independent_points`, `batched_fill_matches_consecutive_points` |
 | sobol.rs | 38, 44, 60 | known seed, 1024 reference rows, values finite | Stays | |
 | solver_operations.rs | 170 | XIRR, periodic IRR and Brent roots | Covered | `periodic_irr_matches_high_precision_roots`, `xirr_matches_high_precision_roots`, `fa4_t1_xirr_standard_leap_year_and_multi_flow_schedule`, `fa4_t1_irr_investment_borrowing_and_zero_period_preservation`, `fa6_t1_solvers_brent_and_lm_fd_and_analytical_jacobian`, `test_brent_solver` |
@@ -465,8 +468,8 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | solver_operations.rs | 306, 323 | residual at the Brent root is small | Delete | Implied by the root value. |
 | solver_operations.rs | 428 | one-step rank-one fit is not converged | Delete | Follows from the MaxIterations reason asserted for the same solve. |
 | solver_operations.rs | 35, 39, 44, 66, 99–100, 116–117, 136, 169, 182–183, 185–186, 207, 232, 242, 252, 311, 347, 353, 436 | system shapes, diagonal dominance, flow counts, permuted order; roots, parameters and diagnostics are finite | Stays | |
-| special_functions.rs | shared | erf, ln_gamma and Student t CDF values | Covered | `fa6_t1_binomial_pmf_special_functions_and_distributions`, `ln_gamma_matches_high_precision_references`, `test_student_t_cdf` |
-| special_functions.rs | shared | piecewise-constant weighted integral | Covered | `piecewise_constant_integrates_exp_weight_across_knots`, `weighted_variance_retains_accuracy_near_zero_mean_reversion`, `fa6_t1_binomial_pmf_special_functions_and_distributions` |
+| special_functions.rs | shared | erf, ln_gamma and Student t CDF values | Covered | `test_erf`, `fa6_t1_binomial_pmf_special_functions_and_distributions`, `ln_gamma_matches_high_precision_references`, `test_student_t_cdf` |
+| special_functions.rs | shared | piecewise-constant weighted integral | Covered | `one_segment_matches_its_antiderivative_over_a_long_period`, `piecewise_constant_integrates_exp_weight_across_knots`, `weighted_variance_retains_accuracy_near_zero_mean_reversion`, `fa6_t1_binomial_pmf_special_functions_and_distributions` |
 | special_functions.rs | 20 | normal CDF, PDF, log CDF and inverse, scalar and batch | Covered | `fa6_t1_binomial_pmf_special_functions_and_distributions`, `erf_inv_erfc_inv_and_norm_inv_hit_double_precision`, `logarithmic_normal_cdf_preserves_underflowed_tails`, `norm_cdf_is_monotonic_and_smooth_across_former_statrs_knots` |
 | special_functions.rs | 41, 151 | unchecked normal CDF equals the checked one by bits | Covered | `fa6_t1_binomial_pmf_special_functions_and_distributions` |
 | special_functions.rs | 274 | Student t 97.5% quantile | Covered | `test_student_t_roundtrip`, `fa6_t1_binomial_pmf_special_functions_and_distributions` |
@@ -497,7 +500,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | curve_fit_fit.rs | shared | published curve value at x=7.3, base and JPY level | Covered | `a_published_curve_is_served_as_an_independent_interpolation_serves_it` |
 | curve_fit_fit.rs | 255 | first and last fitted values of pooled, cohort and Huber fits | Covered | `a_penalized_weighted_fit_equals_mgcv`, `a_huber_fit_equals_the_reference_loop_and_an_independent_minimizer`, `frozen_huber_fit_matches_independent_solution`, `a_categorical_fit_equals_a_direct_constrained_solve`, `a_joint_fit_with_a_shared_effect_equals_a_direct_constrained_solve`, `a_joint_huber_fit_keeps_one_scale_per_cohort_as_the_reference_loop_does` |
 | curve_fit_fit.rs | 283, 291 | ordered-cohort slacks and first binding flag | Covered | `cohorts_held_in_order_equal_an_independent_quadratic_program`, `a_curve_held_rising_capped_and_pinned_equals_an_independent_quadratic_program` |
-| curve_fit_fit.rs | 296–297, 317 | unordered or pooled fixture has no order or JPY entry | Delete | 296 and 317 check the reference file against the case name; 297 says a spec with no constraint reports none. |
+| curve_fit_fit.rs | 296–297, 317 | unordered or pooled fixture has no order or JPY entry | Delete | 296 and 317 check the reference file against the case name; 297 says a spec with no constraint reports none, which `a_penalized_weighted_fit_equals_mgcv` now asserts. |
 | curve_fit_fit.rs | 263, 265, 277–278, 280–281, 420, 504 | cohort, constraint and prediction counts; every cohort converged, every constraint enforced | Stays | |
 
 #### cashflows

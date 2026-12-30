@@ -595,6 +595,15 @@ fn addition_never_discards_a_cent() {
 }
 
 #[test]
+fn a_model_value_rounds_to_decimal_scale_and_keeps_its_currency() {
+    assert!(Money::new(1e-30, Currency::EUR).is_err());
+    assert_eq!(
+        Money::from_model_value(1e-30, Currency::EUR).expect("tiny model value"),
+        Money::zero(Currency::EUR)
+    );
+}
+
+#[test]
 fn decimal_scalar_operations_are_canonical_and_f64_adapters_delegate() {
     let m = usd("100.10");
     assert_eq!(
@@ -613,6 +622,7 @@ fn decimal_scalar_operations_are_canonical_and_f64_adapters_delegate() {
         m.checked_div_f64(4.0).expect("div f64"),
         m.checked_div(rust_decimal::Decimal::from(4)).expect("div")
     );
+    assert_eq!(m.checked_div_f64(4.0).expect("div f64"), usd("25.025"));
     let tiny = usd("0.0000000000000000000000000001");
     assert!(matches!(
         tiny.checked_div(rust_decimal::Decimal::from(3)),

@@ -91,6 +91,7 @@ fn a_penalized_weighted_fit_equals_mgcv() {
     )
     .expect("fit");
     converged(&model);
+    assert!(model.get_diagnostics().constraints.is_empty());
 
     let grid = numbers(&expected["grid"]);
     assert_close(
