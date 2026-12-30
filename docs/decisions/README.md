@@ -63,6 +63,7 @@ decision still requires explicit agreement.
 | [0019](project/0019-final-release-qualification.md) | Qualify the declared release scope and exact shipped artifacts before final publication. |
 | [0025](project/0025-auditable-results-and-replay.md) | Preserve audit/replay evidence with caller-owned archives and explicit limits on reproducibility. |
 | [0048](project/0048-reference-provenance-and-version-pinning.md) | Make reference provenance attributable per case, pin effective methodology/parameters, and support measured accuracy with recorded execution evidence and distinct evidence statuses. |
+| [0051](project/0051-goldens-harness.md) | Keep every external-source golden, with its data, generator and reconciliation, in one harness that uses public API only. |
 
 ## Code standards
 

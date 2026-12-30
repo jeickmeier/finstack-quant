@@ -17,8 +17,8 @@ and the retired catch-all ``generator`` table explicitly banned):
   hand-coded Python mirrors.
 - ``external_generator.<name>``: an in-tree script named by ``script`` invoking
   an independent third-party library (QuantLib engines, R packages, SciPy /
-  statsmodels) or a declared non-financial schema/registry snapshot generator.
-  Python scripts are AST-checked to never import ``finstack_quant``.
+  statsmodels). A snapshot of this repository's own schemas or registries is a
+  ``regression_pin``. Python scripts are AST-checked to never import ``finstack_quant``.
 - ``cited_formula.<name>``: a short standalone script under
   ``scripts/golden/academic/`` implementing a simple closed-form formula from
   an explicitly cited paper or textbook. AST-checked to never import

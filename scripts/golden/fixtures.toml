@@ -3,6 +3,8 @@
 # `[unverified]` and the retired `[generator.*]` table banned. Valid tables:
 # `[inputs]`, `[vendor]`, `[earlier]`, `[regression_pin]`,
 # `[external_generator.<name>]`, and `[cited_formula.<name>]`.
+# An external generator calls an independent library. A snapshot of this
+# repository's own schemas or registries is a `regression_pin`.
 
 [cited_formula.cms_floorlet]
 script = "scripts/golden/academic/cms_floorlet_reference.py"
@@ -14,6 +16,12 @@ files = [
 script = "scripts/golden/academic/daycount_formula_reference.py"
 files = [
     "finstack-quant/core/tests/golden/data/daycount_formula.json",
+]
+
+[cited_formula.entity_recovery]
+script = "scripts/golden/academic/entity_recovery_reference.py"
+files = [
+    "finstack-quant/models/tests/fixtures/entity_recovery.json",
 ]
 
 [cited_formula.flat_discount_reference]
@@ -250,12 +258,6 @@ files = [
     "finstack-quant/econ/tests/golden/forecast_inference.json",
 ]
 
-[external_generator.econ_investment_cases]
-script = "finstack-quant/econ/tests/golden/investment_cases.py"
-files = [
-    "finstack-quant/econ/tests/golden/investment_cases.json",
-]
-
 [external_generator.econ_io]
 script = "finstack-quant/econ/tests/golden/io.R"
 files = [
@@ -359,12 +361,6 @@ files = [
     "finstack-quant/econ/tests/golden/wild.json",
 ]
 
-[external_generator.entity_recovery]
-script = "finstack-quant/models/tests/fixtures/generate_entity_recovery_references.py"
-files = [
-    "finstack-quant/models/tests/fixtures/entity_recovery.json",
-]
-
 [external_generator.exotics_barrier_boundary_quantlib]
 script = "finstack-quant/valuations/exotics/tests/barrier_option/generate_barrier_boundary_quantlib.py"
 files = [
@@ -381,6 +377,12 @@ files = [
 script = "scripts/golden/quantlib/lr_quantlib_reference.py"
 files = [
     "finstack-quant/models/tests/fixtures/production_lr_quantlib.json",
+]
+
+[external_generator.merton]
+script = "finstack-quant/models/tests/golden/data/gen_merton_golden.py"
+files = [
+    "finstack-quant/models/tests/golden/data/merton_reference.json",
 ]
 
 [external_generator.quantlib]
@@ -507,12 +509,6 @@ files = [
     "finstack-quant/models/tests/fixtures/quantlib_implied_vol.json",
 ]
 
-[external_generator.registry_snapshot]
-script = "finstack-quant/valuations/tests/valuations/registry_snapshot.rs"
-files = [
-    "finstack-quant/valuations/tests/data/registry_snapshot.json",
-]
-
 [external_generator.spx_intervals]
 script = "scripts/golden/quantlib/variance.py"
 files = [
@@ -531,10 +527,10 @@ files = [
     "finstack-quant/valuations/tests/fixtures/vendor_swaption.json",
 ]
 
-[external_generator.wasm_facade_snapshots]
-script = "finstack-quant-wasm/scripts/gen-facade-snapshots.mjs"
+[external_generator.vol_models]
+script = "finstack-quant/models/tests/golden/data/gen_vol_golden.py"
 files = [
-    "finstack-quant-wasm/tests/facade/schema_parity.golden.json",
+    "finstack-quant/models/tests/golden/data/vol_models_quantlib.json",
 ]
 
 [vendor]
@@ -796,6 +792,7 @@ files = [
 
 [regression_pin]
 files = [
+    "finstack-quant-wasm/tests/facade/schema_parity.golden.json",
     # Independently evaluated binary64 and rational controls.
     "finstack-quant/analytics/tests/data/derived_v2.json",
     "finstack-quant/analytics/tests/data/risk_v2.json",
@@ -955,6 +952,7 @@ files = [
     "finstack-quant/econ/tests/data/quarterly_factor_releases.json",
     "finstack-quant/econ/tests/data/quarterly_forecasts.json",
     "finstack-quant/econ/tests/data/quarterly_lag_archive.json",
+    "finstack-quant/econ/tests/golden/investment_cases.json",
     # Offline rational and Decimal benchmark controls. See credit_controls/README.md.
     "finstack-quant/factor/benches/support/credit_controls/distinct_off50.json",
     "finstack-quant/factor/benches/support/credit_controls/distinct_off500.json",
@@ -1070,6 +1068,8 @@ files = [
     "finstack-quant/models/tests/fixtures/lmm_paths.json",
     "finstack-quant/models/tests/fixtures/lmm_paths_remaining.json",
     "finstack-quant/models/tests/fixtures/sabr_cube_quotes.json",
+    # High-precision Decimal derivatives for a unit test of private items.
+    "finstack-quant/models/tests/fixtures/sabr_derivative_references.json",
     "finstack-quant/models/tests/fixtures/schwartz_smith_moments.json",
     "finstack-quant/models/tests/fixtures/sobol_bridge.json",
     "finstack-quant/portfolio/tests/data/linked_return_status.json",
@@ -1096,6 +1096,7 @@ files = [
     "finstack-quant/valuations/rates/tests/performance/lmm_consumer.json",
     "finstack-quant/valuations/structured-credit/src/cmo/tests/accrual_cashflows.json",
     "finstack-quant/valuations/structured-credit/tests/structured_credit/unit/mortgage_pool.in",
+    "finstack-quant/valuations/tests/data/registry_snapshot.json",
     "finstack-quant/valuations/tests/fixtures/variance_observations_host.json",
     "finstack-quant/valuations/tests/fixtures/host_valuation_references.json",
     "finstack-quant/valuations/tests/fixtures/vendor_bond.json",
@@ -1165,9 +1166,6 @@ files = [
     "finstack-quant/analytics/tests/data/api_invariants_data.json",
     "finstack-quant/analytics/tests/data/fiscal_buckets.json",
     "finstack-quant/econ/tests/golden/crossed_medians.json",
-    "finstack-quant/models/tests/fixtures/sabr_derivative_references.json",
-    "finstack-quant/models/tests/golden/data/merton_reference.json",
-    "finstack-quant/models/tests/golden/data/vol_models_quantlib.json",
     "finstack-quant/portfolio/tests/fixtures/host_parity.json",
     "finstack-quant/statements-analytics/tests/checks/golden/three_statement_report.json",
     "finstack-quant/tests/fixtures/credit_review.json",

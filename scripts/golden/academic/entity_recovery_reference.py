@@ -1,10 +1,15 @@
 """Reference recoveries for random groups of entities.
 
-Implements the published rules on its own, with 40-digit decimals and payments
-settled to 1e-20, and shares no code with the engine. Run it to rewrite
-``entity_recovery.json``:
+Implements the cited rules on its own, with 40-digit decimals and payments
+settled to 1e-20, and shares no code with the engine. Run it from the repository
+root, then move the output to ``finstack-quant/models/tests/fixtures/``:
 
-    python generate_entity_recovery_references.py > entity_recovery.json
+    uv run --no-sync python -m scripts.golden.academic.entity_recovery_reference > entity_recovery.json
+
+References:
+- Ivanhoe Building & Loan Ass'n v. Orr, 295 U.S. 243 (1935): a creditor proves its
+  full claim against an obligor, whatever another party's property paid.
+- 11 U.S.C. section 506(a): an undersecured claim is unsecured for the deficiency.
 """
 
 from __future__ import annotations

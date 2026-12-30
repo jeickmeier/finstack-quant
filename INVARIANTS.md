@@ -5182,9 +5182,10 @@ Testing policy is maintained in the governing decisions:
 | Independently justified expected values and protected tolerances | [ADR 0014](docs/decisions/project/0014-financial-reference-evidence.md) |
 | Evidence for every promised execution mode and thread-count class; tolerance tests do not prove bit identity | [ADR 0021](docs/decisions/standards/0021-reproducibility-guarantees.md) |
 | Shared definitions for scoped and full verification | [ADR 0034](docs/decisions/standards/0034-code-standards-authority.md) |
-| Case-attributable golden metadata and permitted fixture/provenance locations | [ADR 0048](docs/decisions/project/0048-reference-provenance-and-version-pinning.md) |
+| Case-attributable golden metadata and permitted provenance locations | [ADR 0048](docs/decisions/project/0048-reference-provenance-and-version-pinning.md) |
+| One harness for external-source goldens, using public API only | [ADR 0051](docs/decisions/project/0051-goldens-harness.md) |
 
-[Clause map T01–T07](docs/decisions/INVARIANT_MAP.md#6-test-discipline) records
+[Clause map T01–T08](docs/decisions/INVARIANT_MAP.md#6-test-discipline) records
 the accepted testing policy and reference details; enforcement remains subject
 to verification.
 
@@ -5197,10 +5198,12 @@ The detailed reference-evidence conventions retained here are:
   case-specific overrides. Identify genuinely inapplicable fields with a
   reason rather than inventing dates or versions; methodology, inputs, units
   and tolerance rationale remain required.
-- Rust and Python golden suites may share fixtures. Do not require all goldens
-  to live directly under a Rust `<crate>/tests/` directory. Shared host runs do
-  not create independent reference sources, and fixture location or metadata
-  completeness does not establish financial correctness.
+- A golden compares public API output with values produced outside this
+  repository. Goldens and their external data live in `goldens/`, where the Rust,
+  Python and WASM suites share fixtures. Unit tests and regression pins stay in
+  their crates and are not called goldens.
+- Shared host runs do not create independent reference sources, and fixture
+  location or metadata completeness does not establish financial correctness.
 
 The [canonical tasks](mise-tasks.toml) implement scoped and full test runs;
 [CONTRIBUTING.md](CONTRIBUTING.md) describes the workflow. Remaining evidence
