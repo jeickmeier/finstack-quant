@@ -74,6 +74,7 @@ export const statements_analytics = {
   computeImpairedEclWeighted: wasm.computeImpairedEclWeighted,
   computeImpairedEcl: wasm.computeImpairedEcl,
   impairedEclResultTable: wasm.impairedEclResultTable,
+  internalScorecardTemplate: wasm.internalScorecardTemplate,
   weightedImpairedEclResultTable: wasm.weightedImpairedEclResultTable,
   weightedEclResultScenariosTable: wasm.weightedEclResultScenariosTable,
   computeCecl: wasm.computeCecl,

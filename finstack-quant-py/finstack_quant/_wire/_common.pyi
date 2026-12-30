@@ -56,6 +56,9 @@ from finstack_quant.core.market_data import VolCube as _host_VolCube
 from finstack_quant.core.market_data import VolSurface as _host_VolSurface
 from finstack_quant.core.math import Compounding as _host_Compounding
 from finstack_quant.core.money import Money as _host_Money
+from finstack_quant.core.rating_scales import RatingLevel as _host_RatingLevel
+from finstack_quant.core.rating_scales import RatingScaleEntry as _host_RatingScaleEntry
+from finstack_quant.core.rating_scales import ScorecardScale as _host_ScorecardScale
 from finstack_quant.core.types import Attributes as _host_Attributes
 from finstack_quant.core.types import CreditRating as _host_CreditRating
 from finstack_quant.covenants import ComparisonRounding as _host_ComparisonRounding
@@ -1748,6 +1751,20 @@ class CirParams(TypedDict):
     theta: float
     """
     Long-term mean (θ)
+    """
+
+class ClaimLien(TypedDict):
+    """
+    Security of a claim over one pool.
+    """
+
+    pool: str
+    """
+    Pool identifier.
+    """
+    rank: int
+    """
+    Lien rank on the pool. The lowest is paid first and equal ranks share.
     """
 
 class ClawbackSpec(TypedDict):
@@ -6085,6 +6102,32 @@ Determines how a node's value is computed:
 - **Mixed**: Value OR Forecast OR Formula (precedence: Value > Forecast > Formula)
 """
 
+class NodeValueTypeMonetary(TypedDict):
+    """
+    Monetary value with a specific currency (e.g., revenue, costs, balance sheet items)
+    """
+
+    currency: Currency
+    """
+    Currency of the monetary value
+    """
+    type: Literal["monetary"]
+
+class NodeValueTypeScalar(TypedDict):
+    """
+    Unitless scalar value (e.g., ratios, percentages, counts)
+    """
+
+    type: Literal["scalar"]
+
+NodeValueType: TypeAlias = NodeValueTypeMonetary | NodeValueTypeScalar
+"""
+Node value type classification.
+
+Determines whether a node represents monetary values (with a specific currency)
+or scalar values (ratios, percentages, counts, etc.).
+"""
+
 class NonFiniteCheck(TypedDict):
     """
     Detects values that are not valid numbers: a NaN or an infinity.
@@ -7829,6 +7872,25 @@ class RateSpecFixed(TypedDict):
 
     fixed: Fixed
 
+class RatingLevelDict(TypedDict):
+    """
+    One band of a scorecard scale: a label, its representative score and the
+    band's lower bound.
+    """
+
+    min_score: float
+    """
+    Inclusive lower bound of the band on the 0–100 scale.
+    """
+    name: str
+    """
+    Band label, for example `AAA` or `Aaa`; outer whitespace trimmed.
+    """
+    score: float
+    """
+    Representative score of the band on the inclusive 0–100 scale.
+    """
+
 RealEstatePropertyType: TypeAlias = Literal[
     "office", "multifamily", "retail", "industrial", "hospitality", "mixed_use", "other"
 ]
@@ -7902,6 +7964,30 @@ RecipientType: TypeAlias = (
 """
 Recipient of waterfall payments
 """
+
+class RecoveryEntity(TypedDict):
+    """
+    One legal entity.
+    """
+
+    administrative_cost: NotRequired[Money | None]
+    """
+    Cost of the proceedings, paid before every claim on the entity.
+    """
+    assets: Money
+    """
+    Realizable value of what the entity itself owns, with its cash. Leave out
+    its collateral pools, its shares in other entities and its intercompany
+    loans: the engine adds them.
+    """
+    id: str
+    """
+    Identifier.
+    """
+    owner: NotRequired[str | None]
+    """
+    Entity that holds the shares. Without one the surplus leaves the group.
+    """
 
 class RecoveryModelSpecDict(TypedDict):
     """
@@ -8710,6 +8796,29 @@ SchemeSpec: TypeAlias = Literal["default", "euler", "log_euler", "milstein"]
 """
 Time-discretization scheme used to advance the process.
 """
+
+class ScorecardScaleDict(TypedDict):
+    """
+    Scorecard rating-scale definition: a named, best-to-worst list of bands
+    that covers the whole `[0, 100]` score domain.
+
+    Named `ScorecardScale` (rather than just `RatingScale`) to disambiguate
+    from `finstack_quant_models::credit::migration::RatingScale`, which models
+    the ordered state set of a credit-migration / transition matrix.
+    """
+
+    description: NotRequired[str | None]
+    """
+    Human-readable description.
+    """
+    ratings: list[RatingLevel]
+    """
+    Bands ordered best to worst.
+    """
+    scale_name: str
+    """
+    Scale name, for example `Internal corporate`; outer whitespace trimmed.
+    """
 
 ScoringZone: TypeAlias = Literal["safe", "grey", "distress"]
 """
@@ -12465,6 +12574,25 @@ class CheyetteRoughVolParams(TypedDict):
     Base volatility term structure σ₀(t) for the rate process.
     """
 
+class ClaimObligor(TypedDict):
+    """
+    Liability of one entity for a claim.
+    """
+
+    cap: NotRequired[Money | None]
+    """
+    Most the entity owes on the claim, as under a capped guarantee. The claim
+    also counts at no more than this against the entity's other creditors.
+    """
+    entity: str
+    """
+    Entity identifier.
+    """
+    rank: int
+    """
+    Rank at the entity. The lowest is paid first and equal ranks share.
+    """
+
 class CmoTranche(TypedDict):
     """
     CMO tranche definition.
@@ -12549,6 +12677,28 @@ class CollateralEligibility(TypedDict):
     Minimum credit rating requirement (e.g., "A-", "BBB")
 
     If None, no rating constraint applies.
+    """
+
+class CollateralPool(TypedDict):
+    """
+    Assets pledged to claims.
+    """
+
+    entity: str
+    """
+    Entity that owns the assets.
+    """
+    haircut: NotRequired[ClosedUnitIntervalF64Wire]
+    """
+    Fraction of the value lost on realization, from 0 to 1.
+    """
+    id: str
+    """
+    Identifier.
+    """
+    value: Money
+    """
+    Value before the haircut.
     """
 
 class CollateralSpec(TypedDict):
@@ -13930,6 +14080,28 @@ class EndogenousHazardSpecDict(TypedDict):
     Mapping function from leverage to hazard rate.
     """
 
+class EntityClaim(TypedDict):
+    """
+    Claim of a creditor outside the group. It needs a lien or an obligor.
+    """
+
+    amount: Money
+    """
+    Allowed amount: principal, accrued interest and fees.
+    """
+    id: str
+    """
+    Identifier.
+    """
+    liens: NotRequired[list[ClaimLien]]
+    """
+    Pools pledged to the claim, in the order they pay it.
+    """
+    obligors: NotRequired[list[ClaimObligor]]
+    """
+    Borrowers and guarantors, in the order they pay it.
+    """
+
 class EntityOutcome(TypedDict):
     """
     Cash of one entity. What it has and receives is exactly what it pays, the
@@ -15046,6 +15218,32 @@ class InstrumentExerciseOverride(TypedDict):
     put: NotRequired[PutExercisePolicy | None]
     """
     Put policy for this instrument; `None` keeps the deal-level policy.
+    """
+
+class IntercompanyClaim(TypedDict):
+    """
+    Loan from one entity of the group to another.
+    """
+
+    amount: Money
+    """
+    Amount owed.
+    """
+    borrower: str
+    """
+    Entity that owes it.
+    """
+    id: str
+    """
+    Identifier.
+    """
+    lender: str
+    """
+    Entity that is owed the money.
+    """
+    rank: int
+    """
+    Rank at the borrower, on the same scale as [`ClaimObligor::rank`].
     """
 
 class IntercompanyRecovery(TypedDict):
@@ -16598,6 +16796,24 @@ class RateCalibrationExecution(TypedDict):
     Discount or projection evaluator parameters, including pricing dependencies.
     """
 
+class RatingScaleEntryDict(TypedDict):
+    """
+    One registered scorecard scale with its normalized id and the provenance of its numbers.
+    """
+
+    id: str
+    """
+    Scale identifier, outer-trimmed and ASCII-lowercased.
+    """
+    scale: ScorecardScale
+    """
+    The scale definition.
+    """
+    source: str
+    """
+    Provenance of the scale's numbers (policy, owner, vintage).
+    """
+
 class Recipient(TypedDict):
     """
     Individual payment recipient within a tier
@@ -16636,6 +16852,31 @@ class RecoverySource(TypedDict):
     kind: RecoverySourceKind
     """
     Kind of source.
+    """
+
+class RecoveryStructure(TypedDict):
+    """
+    A group of entities with everything they own and owe, in one currency.
+
+    Amounts are rounded to the currency's minor unit before use. Identifiers are
+    case-sensitive and unique within their list.
+    """
+
+    claims: NotRequired[list[EntityClaim]]
+    """
+    Claims of creditors outside the group.
+    """
+    entities: list[RecoveryEntity]
+    """
+    Legal entities of the group.
+    """
+    intercompany: NotRequired[list[IntercompanyClaim]]
+    """
+    Loans between entities of the group.
+    """
+    pools: NotRequired[list[CollateralPool]]
+    """
+    Collateral pledged to claims.
     """
 
 class RetainedEarningsReconciliation(TypedDict):
@@ -31910,6 +32151,10 @@ QuantoOption: TypeAlias = _host_QuantoOption | QuantoOptionDict
 
 RangeAccrual: TypeAlias = _host_RangeAccrual | RangeAccrualDict
 
+RatingLevel: TypeAlias = _host_RatingLevel | RatingLevelDict
+
+RatingScaleEntry: TypeAlias = _host_RatingScaleEntry | RatingScaleEntryDict
+
 RealEstateAsset: TypeAlias = _host_RealEstateAsset | RealEstateAssetDict
 
 RecoveryModelSpec: TypeAlias = _host_RecoveryModelSpec | RecoveryModelSpecDict
@@ -31929,6 +32174,8 @@ SabrParameters: TypeAlias = _host_SabrParameters | SabrParametersDict
 ScalarTimeSeries: TypeAlias = _host_ScalarTimeSeries | ScalarTimeSeriesDict
 
 ScheduleParams: TypeAlias = _host_ScheduleParams | ScheduleParamsDict
+
+ScorecardScale: TypeAlias = _host_ScorecardScale | ScorecardScaleDict
 
 ScoringResult: TypeAlias = _host_ScoringResult | ScoringResultDict
 
@@ -32111,6 +32358,8 @@ __all__ = [
     "CheckSummary",
     "CheyetteRoughVolParams",
     "CirParams",
+    "ClaimLien",
+    "ClaimObligor",
     "ClaimRecovery",
     "ClawbackSpec",
     "ClearingStatus",
@@ -32125,6 +32374,7 @@ __all__ = [
     "CmsSwap",
     "CollateralAssetClass",
     "CollateralEligibility",
+    "CollateralPool",
     "CollateralSpec",
     "CollateralType",
     "CommitmentFeeBase",
@@ -32259,6 +32509,7 @@ __all__ = [
     "EligibilityRule",
     "EligibleCollateralSchedule",
     "EndogenousHazardSpec",
+    "EntityClaim",
     "EntityOutcome",
     "EntityRecovery",
     "Equity",
@@ -32395,6 +32646,7 @@ __all__ = [
     "InstrumentPricingOverrides",
     "InstrumentSchema",
     "InstrumentType",
+    "IntercompanyClaim",
     "IntercompanyRecovery",
     "InterestRateFuture",
     "InterestRateFutureOption",
@@ -32484,6 +32736,7 @@ __all__ = [
     "NettingSetId",
     "NodeSelection",
     "NodeType",
+    "NodeValueType",
     "NonFiniteCheck",
     "NonFiniteF64Wire",
     "NonFiniteSentinel",
@@ -32570,6 +32823,8 @@ __all__ = [
     "RateOptionType",
     "RateQuoteBinding",
     "RateSpec",
+    "RatingLevel",
+    "RatingScaleEntry",
     "RealEstateAsset",
     "RealEstateFinancing",
     "RealEstatePropertyType",
@@ -32578,10 +32833,12 @@ __all__ = [
     "RebalanceRule",
     "Recipient",
     "RecipientType",
+    "RecoveryEntity",
     "RecoveryModelSpec",
     "RecoverySource",
     "RecoverySourceKind",
     "RecoverySpec",
+    "RecoveryStructure",
     "ReinvestmentAssumptions",
     "ReinvestmentCriteria",
     "ReinvestmentPeriod",
@@ -32626,6 +32883,7 @@ __all__ = [
     "ScheduledFee",
     "SchemaVersion",
     "SchemeSpec",
+    "ScorecardScale",
     "ScoringResult",
     "ScoringZone",
     "SeasonalMode",

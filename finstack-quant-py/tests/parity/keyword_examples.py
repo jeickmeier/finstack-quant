@@ -679,13 +679,12 @@ def _statement_analytics(calls: _Calls) -> None:
     calls(sa.render_check_report_text, sa.run_checks(model, "full_snapshot", suite))
     import json
 
-    from tests.test_statements_wasm_parity import INPUTS, MODEL, RatingScaleRegistry
+    from tests.test_statements_wasm_parity import INPUTS, MODEL
 
-    ratings = RatingScaleRegistry.from_json(json.dumps(INPUTS["rating_scales"]))
     config = sa.ScorecardConfig.from_json(json.dumps(INPUTS["scorecard_config"]))
-    calls(sa.ScorecardConfig, "sp", config.metrics)
-    calls(config.validate, ratings)
-    calls(sa.CreditScorecardExtension(config, ratings).execute, MODEL, s.Evaluator().evaluate(MODEL))
+    calls(sa.ScorecardConfig, config.template, "2025Q1", config.analyst_scores, config.adjustments, "A")
+    sourced = s.ModelBuilder.from_spec(MODEL).source_snapshot("accounts-2025").build()
+    calls(sa.CreditScorecardExtension(config).execute, sourced, s.Evaluator().evaluate(sourced))
     cork = s.ModelBuilder("cork").periods("2025Q1..Q2", None)
     cork.value_scalar("cash", {"2025Q1": 100.0, "2025Q2": 120.0})
     cork.value_scalar("inflow", {"2025Q1": 0.0, "2025Q2": 20.0})

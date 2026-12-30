@@ -94,7 +94,6 @@ from finstack_quant.statements_analytics import ScenarioResults as _host_Scenari
 from finstack_quant.statements_analytics import ScenarioSet as _host_ScenarioSet
 from finstack_quant.statements_analytics import ScoreSeries as _host_ScoreSeries
 from finstack_quant.statements_analytics import ScorecardConfig as _host_ScorecardConfig
-from finstack_quant.statements_analytics import ScorecardMetric as _host_ScorecardMetric
 from finstack_quant.statements_analytics import ScorecardReport as _host_ScorecardReport
 from finstack_quant.statements_analytics import ScoringDimension as _host_ScoringDimension
 from finstack_quant.statements_analytics import SensitivityConfig as _host_SensitivityConfig
@@ -139,8 +138,11 @@ from finstack_quant._wire._common import (
     CheckSeverity as CheckSeverity,
     CheckSuiteSpec as CheckSuiteSpec,
     CheckSummary as CheckSummary,
+    ClaimLien as ClaimLien,
+    ClaimObligor as ClaimObligor,
     ClaimRecovery as ClaimRecovery,
     ClosedUnitIntervalF64Wire as ClosedUnitIntervalF64Wire,
+    CollateralPool as CollateralPool,
     ComparisonRounding as ComparisonRounding,
     Covenant as Covenant,
     CovenantConsequence as CovenantConsequence,
@@ -162,6 +164,7 @@ from finstack_quant._wire._common import (
     DistributionParams as DistributionParams,
     DownturnLgd as DownturnLgd,
     DownturnMethod as DownturnMethod,
+    EntityClaim as EntityClaim,
     EntityOutcome as EntityOutcome,
     EntityRecovery as EntityRecovery,
     EquityBridge as EquityBridge,
@@ -182,6 +185,7 @@ from finstack_quant._wire._common import (
     Id as Id,
     IndeterminatePolicy as IndeterminatePolicy,
     IndeterminateReason as IndeterminateReason,
+    IntercompanyClaim as IntercompanyClaim,
     IntercompanyRecovery as IntercompanyRecovery,
     Materiality as Materiality,
     MeanRevertingParams as MeanRevertingParams,
@@ -190,6 +194,7 @@ from finstack_quant._wire._common import (
     MonteCarloSamplingMeta as MonteCarloSamplingMeta,
     NodeSelection as NodeSelection,
     NodeType as NodeType,
+    NodeValueType as NodeValueType,
     NonFiniteCheck as NonFiniteCheck,
     NonFiniteF64Wire as NonFiniteF64Wire,
     NonFiniteSentinel as NonFiniteSentinel,
@@ -199,8 +204,12 @@ from finstack_quant._wire._common import (
     PeriodId as PeriodId,
     PeriodScope as PeriodScope,
     PositiveF64Wire as PositiveF64Wire,
+    RatingLevel as RatingLevel,
+    RatingScaleEntry as RatingScaleEntry,
+    RecoveryEntity as RecoveryEntity,
     RecoverySource as RecoverySource,
     RecoverySourceKind as RecoverySourceKind,
+    RecoveryStructure as RecoveryStructure,
     ReportCureStatus as ReportCureStatus,
     ResultsMeta as ResultsMeta,
     RetainedEarningsReconciliation as RetainedEarningsReconciliation,
@@ -208,6 +217,7 @@ from finstack_quant._wire._common import (
     RoundingMode as RoundingMode,
     RunProvenance as RunProvenance,
     SamplingEndpointFlag as SamplingEndpointFlag,
+    ScorecardScale as ScorecardScale,
     ScoringResult as ScoringResult,
     ScoringZone as ScoringZone,
     SeasonalMode as SeasonalMode,
@@ -235,6 +245,20 @@ AccountType: TypeAlias = _host_AccountType | Literal["asset", "liability", "equi
 """
 Type of balance sheet account.
 """
+
+class AnalystScore(TypedDict):
+    """
+    A grade entered by an analyst.
+    """
+
+    rating: str
+    """
+    Grade on the scale of the factor's group.
+    """
+    rationale: str
+    """
+    Why, never blank.
+    """
 
 ArticulationCheck: TypeAlias = Literal["auto", "required", "skip"]
 """
@@ -1566,6 +1590,13 @@ ExtremeKind: TypeAlias = Literal["min", "max"]
 Direction of an extreme over a multi-period horizon target.
 """
 
+class FactorScoringAnalyst(TypedDict):
+    """
+    A grade the analyst enters in [`ScorecardConfig::analyst_scores`].
+    """
+
+    kind: Literal["analyst"]
+
 class FirstConstraintNone(TypedDict):
     """
     Every test on every date passed.
@@ -1827,6 +1858,48 @@ GoalSeekTarget: TypeAlias = GoalSeekTargetCell | GoalSeekTargetHorizonExtreme
 """
 Target metric matched by [`goal_seek`].
 """
+
+class GroupClaim(TypedDict):
+    """
+    Who and what stands behind one tranche.
+    """
+
+    liens: NotRequired[list[ClaimLien]]
+    """
+    Pools pledged to the tranche, in the order they pay it.
+    """
+    obligors: NotRequired[list[ClaimObligor]]
+    """
+    Borrowers and guarantors, in the order they pay it.
+    """
+
+class GroupEntity(TypedDict):
+    """
+    One legal entity of a [`RecoveryGroup`].
+    """
+
+    id: str
+    """
+    Identifier.
+    """
+    owner: NotRequired[str | None]
+    """
+    Entity that holds the shares. Without one the surplus leaves the group.
+    """
+
+class GroupPool(TypedDict):
+    """
+    One collateral pool of a [`RecoveryGroup`].
+    """
+
+    entity: str
+    """
+    Entity that owns the assets.
+    """
+    id: str
+    """
+    Identifier.
+    """
 
 class ImpairedEclOutcomeUnavailable(TypedDict):
     """
@@ -2313,6 +2386,11 @@ class MaturityWallBucketDict(TypedDict):
     Calendar year of the principal due in this bucket.
     """
 
+MetricDirection: TypeAlias = Literal["higher_is_better", "lower_is_better"]
+"""
+Which end of a metric's values is better.
+"""
+
 class MetricExtractorNamed(TypedDict):
     """
     A named field (e.g., "leverage", "oas_bp", "ebitda_margin").
@@ -2326,6 +2404,11 @@ class MetricExtractorCustom(TypedDict):
     """
 
     custom: str
+
+MinimumCheck: TypeAlias = Literal["passed", "failed", "incomplete"]
+"""
+Outcome of the minimum-grade check.
+"""
 
 Multiple: TypeAlias = Literal[
     "ev_ebitda",
@@ -2347,6 +2430,46 @@ Enterprise value multiples use EV as the numerator. Equity multiples
 use market capitalization or share price. Credit multiples use spread
 or yield as the numerator and a fundamental metric as denominator.
 """
+
+class NotchAdjustment(TypedDict):
+    """
+    A dated change of the grade by whole notches.
+    """
+
+    date: DateWire
+    """
+    Date of the decision.
+    """
+    name: str
+    """
+    Name of the template's [`NotchRule`].
+    """
+    notches: int
+    """
+    Notches, positive to raise the grade.
+    """
+    rationale: str
+    """
+    Why, never blank.
+    """
+
+class NotchRule(TypedDict):
+    """
+    One notch adjustment a [`ScorecardTemplate`] allows.
+    """
+
+    max_down: int
+    """
+    Most notches it may lower the grade.
+    """
+    max_up: int
+    """
+    Most notches it may raise the grade.
+    """
+    name: str
+    """
+    Name, unique in the template.
+    """
 
 PathShockMode: TypeAlias = Literal["absolute", "additive", "multiplicative_pct"]
 """
@@ -2530,10 +2653,42 @@ class RecoveryEvidenceDict(TypedDict):
     Approved recovery estimate or sourced cash-recovery record.
     """
 
+class RecoveryGroup(TypedDict):
+    """
+    Legal entities behind a borrower's debt.
+
+    Claim amounts come from the model and values from each case, so the group
+    holds only who owes, owns and secures what.
+    """
+
+    cash_entity: str
+    """
+    Entity that holds the estate cash.
+    """
+    claims: dict[str, GroupClaim]
+    """
+    Liens and obligors of every tranche of the capital structure, by tranche id.
+    """
+    entities: list[GroupEntity]
+    """
+    Legal entities.
+    """
+    intercompany: NotRequired[list[IntercompanyClaim]]
+    """
+    Loans between the entities.
+    """
+    pools: NotRequired[list[GroupPool]]
+    """
+    Collateral pools.
+    """
+
 class RecoveryTrancheClaim(TypedDict):
     """
     Default claim sizing, attachment/detachment points, and optional market
     creation metrics for one tranche in a [`RecoveryWaterfallReport`].
+
+    Amounts are rounded to the minor unit. Attachment and creation figures rank the
+    whole debt by payment class; a [`RecoveryGroup`] does not change them.
     """
 
     accrued_claim: Money
@@ -3093,35 +3248,121 @@ class ScoreSeriesDict(TypedDict):
     Native scoring results in the same order as the fiscal periods.
     """
 
-class ScorecardMetricDict(TypedDict):
+class ScorecardAggregationWeighted(TypedDict):
     """
-    Definition of a scorecard metric.
-    """
-
-    description: NotRequired[str | None]
-    """
-    Description
-    """
-    formula: str
-    """
-    Formula to calculate the metric (DSL syntax)
-    """
-    name: str
-    """
-    Metric name
-    """
-    thresholds: NotRequired[dict[str, tuple[float, float] | list[float]]]
-    """
-    Rating thresholds: rating → [min, max]
-    """
-    weight: NotRequired[float]
-    """
-    Weight in overall score (0.0 to 1.0)
+    The weighted average score, classified on the template's scale.
     """
 
-ScorecardStatus: TypeAlias = Literal["success", "failed"]
+    kind: Literal["weighted"]
+    weights: dict[str, float]
+    """
+    Weight of every group, not negative, with one above zero. Zero turns the
+    group off.
+    """
+
+class ScorecardAggregationMatrix(TypedDict):
+    """
+    A table of two group results, such as business risk by financial risk.
+    """
+
+    columns: str
+    """
+    Group whose grade picks the column.
+    """
+    grades: dict[str, dict[str, str]]
+    """
+    Grade by row and then column. Every pair needs one.
+    """
+    kind: Literal["matrix"]
+    rows: str
+    """
+    Group whose grade picks the row.
+    """
+
+ScorecardAggregation: TypeAlias = ScorecardAggregationWeighted | ScorecardAggregationMatrix
 """
-Status of a scorecard run.
+How group results give the grade.
+"""
+
+class ScorecardFactorResult(TypedDict):
+    """
+    Result of one factor.
+    """
+
+    effective_weight: float
+    """
+    Share after missing evidence is left out. Zero when there is no grade.
+    """
+    factor: str
+    """
+    Factor.
+    """
+    group: str
+    """
+    Group of the factor.
+    """
+    rating: NotRequired[str | None]
+    """
+    Grade, absent without evidence.
+    """
+    rationale: NotRequired[str | None]
+    """
+    The analyst's reason for the score.
+    """
+    reason: NotRequired[str | None]
+    """
+    Why there is no evidence.
+    """
+    score: NotRequired[float | None]
+    """
+    Score of the grade, 0 to 100.
+    """
+    unit: NotRequired[NodeValueType | None]
+    """
+    Units of the value.
+    """
+    value: NotRequired[float | None]
+    """
+    Value of the formula, absent for an analyst score.
+    """
+    weight: float
+    """
+    Share of the total weight, or of the group's weight in a matrix.
+    """
+
+class ScorecardGroupResult(TypedDict):
+    """
+    Result of one group of factors.
+    """
+
+    coverage: float
+    """
+    Share of the group's weight with evidence.
+    """
+    group: str
+    """
+    Group.
+    """
+    rating: NotRequired[str | None]
+    """
+    Grade of the score on the group's scale.
+    """
+    rating_scale: str
+    """
+    Id of the group's scale.
+    """
+    score: NotRequired[float | None]
+    """
+    Weighted average score of the factors with evidence.
+    """
+    weight: float
+    """
+    Share of the total weight, 0 to 1. Always 1 in a matrix.
+    """
+
+ScorecardStatus: TypeAlias = Literal["complete", "partial", "incomplete"]
+"""
+Whether a scorecard gave a grade.
 """
 
 SensitivityMode: TypeAlias = Literal["diagonal", "full_grid", "tornado"]
@@ -3654,7 +3895,24 @@ class ValuationInputEbitdaMultiple(TypedDict):
     Non-negative finite EV / LTM EBITDA multiple (`5.0` means 5.0x).
     """
 
-ValuationInput: TypeAlias = ValuationInputEnterpriseValue | ValuationInputEbitdaMultiple
+class ValuationInputGroupValues(TypedDict):
+    """
+    Value of each part of a [`RecoveryGroup`], which every case of a group uses.
+    """
+
+    entities: dict[str, Money]
+    """
+    Value of what each entity itself owns, by entity id, before fees and
+    cash. Leave out its collateral pools, shares in other entities and
+    intercompany loans. Every entity needs a value, zero included.
+    """
+    kind: Literal["group_values"]
+    pools: NotRequired[dict[str, Money]]
+    """
+    Realizable value of each collateral pool, by pool id.
+    """
+
+ValuationInput: TypeAlias = ValuationInputEnterpriseValue | ValuationInputEbitdaMultiple | ValuationInputGroupValues
 """
 Valuation input defining reorganization enterprise value for one recovery case.
 """
@@ -5010,6 +5268,36 @@ class ExposureDict(TypedDict):
     `drawn + undrawn × ccf` via core `EadCalculator`.
     """
 
+class FactorScoringMetric(TypedDict):
+    """
+    A formula on the statement model, graded by bands.
+    """
+
+    bands: dict[str, tuple[float, float] | list[float]]
+    """
+    Inclusive `[low, high]` range of each grade. The ranges must follow the
+    scale's order and touch, so that they cover one domain. A value on a
+    shared end gets the better grade, and one outside the domain has none.
+    """
+    direction: MetricDirection
+    """
+    Which end of the values is better.
+    """
+    formula: str
+    """
+    Statement formula, such as `debt / ttm(ebitda)`.
+    """
+    kind: Literal["metric"]
+    unit: NodeValueType
+    """
+    Units the formula must have in the model.
+    """
+
+FactorScoring: TypeAlias = FactorScoringMetric | FactorScoringAnalyst
+"""
+Where a factor's grade comes from.
+"""
+
 class FinancialObservation(TypedDict):
     """
     Discrete single-quarter flows and closing balances after source mapping.
@@ -5656,6 +5944,8 @@ class RecoveryCaseResult(TypedDict):
     admin_costs: Money
     """
     Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`).
+    In a group each entity bears the fraction of its own value, pools included,
+    up to the assets it has.
     """
     case_name: str
     """
@@ -5674,6 +5964,10 @@ class RecoveryCaseResult(TypedDict):
     """
     Reorganization enterprise value before fees and cash.
     """
+    entity_recovery: NotRequired[EntityRecovery | None]
+    """
+    Payments by pool, entity and intercompany loan. Absent for one company.
+    """
     fulcrum_tranche_ids: list[str]
     """
     Identifiers of all fulcrum tranches (`0 < recovered < claim`).
@@ -5681,6 +5975,12 @@ class RecoveryCaseResult(TypedDict):
     residual_equity_value: Money
     """
     Residual value left for common equity (`distributable_value - total_recovered`).
+    """
+    structure: NotRequired[RecoveryStructure | None]
+    """
+    Group that was solved, ready for
+    [`lme_recovery`](finstack_quant_models::credit::lme_recovery::lme_recovery).
+    Absent for one company.
     """
     total_claims: Money
     """
@@ -5753,6 +6053,12 @@ class RecoveryWaterfallSpec(TypedDict):
     cases: list[RecoveryValuationCase]
     """
     Non-empty list of reorganization enterprise valuation cases to evaluate.
+    """
+    group: NotRequired[RecoveryGroup | None]
+    """
+    Legal entities behind the debt. Without them the borrower is one company
+    that pays its tranches by payment-class rank. With them every case is
+    [`ValuationInput::GroupValues`], and ranks come from the group.
     """
     include_accrued_interest: NotRequired[bool]
     """
@@ -6020,60 +6326,187 @@ class ScenarioSetDict(TypedDict):
     Map of scenario name → definition.
     """
 
-class ScorecardConfigDict(TypedDict):
+class ScorecardFactor(TypedDict):
     """
-    Configuration for credit scorecard analysis.
+    One factor of a [`ScorecardGroup`].
     """
 
-    metrics: NotRequired[list[ScorecardMetric]]
+    description: NotRequired[str | None]
     """
-    List of metrics to evaluate
+    What the factor measures.
     """
-    min_rating: NotRequired[str | None]
+    name: str
     """
-    Minimum acceptable rating. A complete grade below it fails the
-    scorecard but remains available for diagnostics.
+    Name, unique in the template.
     """
-    period: NotRequired[str | None]
+    scoring: FactorScoring
     """
-    Period to rate, as a parseable `PeriodId` string (e.g. `"2025Q4"`).
+    Where the factor's grade comes from.
+    """
+    weight: float
+    """
+    Weight relative to the other factors of the group, not negative. Zero turns
+    the factor off; each group needs one above zero.
+    """
 
-    When `None`, the scorecard rates the last *actual* period in the model
-    if any exists, otherwise the last model period. Metric formulas see
-    only periods up to (and including) the rated period as history.
+class ScorecardGroup(TypedDict):
     """
-    rating_scale: str
+    Factors that are scored together.
     """
-    Id of the scale in the supplied registry; lookup ignores outer
-    whitespace and ASCII case. Required: there is no default scale.
+
+    factors: list[ScorecardFactor]
+    """
+    Factors of the group.
+    """
+    name: str
+    """
+    Name, unique in the template.
+    """
+    rating_scale: NotRequired[str | None]
+    """
+    Scale of the group's factors and result. Defaults to the template's
+    `rating_scale`, which a weighted aggregation requires.
     """
 
 class ScorecardReportDict(TypedDict):
     """
-    Report produced by `CreditScorecardExtension::execute`.
+    Internal credit score with its groups, factors and adjustments.
     """
 
-    data: NotRequired[dict[str, Any]]
+    adjustments: list[NotchAdjustment]
     """
-    Structured output (rating, total_score, metric_scores, rating_scale).
-    With incomplete positive-weight evidence or a metric execution failure,
-    rating and total_score are null, partial is true, and status is Failed.
+    Notch adjustments as entered.
     """
-    errors: NotRequired[list[str]]
+    anchor_rating: NotRequired[str | None]
     """
-    Errors (per-metric failures)
+    Grade before notch adjustments.
+    """
+    coverage: float
+    """
+    Share of the weight with evidence, 0 to 1. For a matrix, that of the group
+    with least.
+    """
+    edition: str
+    """
+    Edition of the template.
+    """
+    edition_date: DateWire
+    """
+    Date of the edition.
+    """
+    factors: list[ScorecardFactorResult]
+    """
+    Results by factor.
+    """
+    forecast: bool
+    """
+    Whether the period is a forecast.
+    """
+    groups: list[ScorecardGroupResult]
+    """
+    Results by group.
     """
     message: str
     """
-    Human-readable summary
+    One-line summary.
+    """
+    min_rating: NotRequired[str | None]
+    """
+    Minimum grade that was set.
+    """
+    minimum_check: NotRequired[MinimumCheck | None]
+    """
+    Whether the minimum is met, when one was set.
+    """
+    notches: NotRequired[int | None]
+    """
+    Notches applied after the caps and the ends of the scale, positive when up.
+    """
+    period: PeriodId
+    """
+    Graded period.
+    """
+    rating: NotRequired[str | None]
+    """
+    Final grade, absent when evidence is too short.
+    """
+    rating_scale: str
+    """
+    Id of the grade's scale.
+    """
+    rating_scale_source: str
+    """
+    Source of the grade's scale.
+    """
+    source: str
+    """
+    Publisher or policy of the template.
     """
     status: ScorecardStatus
     """
-    Overall execution status
+    Whether there is a grade.
     """
-    warnings: NotRequired[list[str]]
+    template: str
     """
-    Warnings (non-fatal)
+    Name of the template.
+    """
+    total_score: NotRequired[float | None]
+    """
+    Weighted average score, 0 to 100. A matrix has none.
+    """
+
+class ScorecardTemplate(TypedDict):
+    """
+    A versioned method for an internal credit score.
+
+    The result is an internal score, never an agency rating. A published agency
+    grid may be entered only by a caller who is licensed to use it.
+    """
+
+    adjustments: NotRequired[list[NotchRule]]
+    """
+    Notch adjustments the method allows.
+    """
+    aggregation: ScorecardAggregation
+    """
+    How the groups give a grade.
+    """
+    date: DateWire
+    """
+    Date of the edition.
+    """
+    edition: str
+    """
+    Edition or version.
+    """
+    groups: list[ScorecardGroup]
+    """
+    Groups of factors.
+    """
+    max_total_notches: NotRequired[int | None]
+    """
+    Most notches, up or down, that all adjustments together may move the grade.
+    """
+    min_evidence: NotRequired[float | None]
+    """
+    Smallest share of the weight, above 0 and at most 1, that needs evidence for
+    an advisory partial grade. Without it all evidence is required.
+    """
+    name: str
+    """
+    Name of the method.
+    """
+    rating_scale: str
+    """
+    Id of the scale of the final grade. One notch is one level of it.
+    """
+    scales: list[RatingScaleEntry]
+    """
+    Rating scales the method uses, by id.
+    """
+    source: str
+    """
+    Who published the method, or the policy it comes from.
     """
 
 class ScoringDimensionDict(TypedDict):
@@ -6743,6 +7176,32 @@ class ScenarioDiffDict(TypedDict):
     Underlying variance report.
     """
 
+class ScorecardConfigDict(TypedDict):
+    """
+    A scorecard template applied to one borrower and period.
+    """
+
+    adjustments: NotRequired[list[NotchAdjustment]]
+    """
+    Notch adjustments, at most one for each rule of the template.
+    """
+    analyst_scores: NotRequired[dict[str, AnalystScore]]
+    """
+    Grades the analyst enters, by factor name.
+    """
+    min_rating: NotRequired[str | None]
+    """
+    Lowest acceptable final grade. Only a complete result can meet it.
+    """
+    period: PeriodId
+    """
+    Period to grade. Formulas read it and the periods before it.
+    """
+    template: ScorecardTemplate
+    """
+    Method.
+    """
+
 class WatchlistBorrower(TypedDict):
     """
     Evidence on one borrower at the review date.
@@ -7006,8 +7465,6 @@ ScoreSeries: TypeAlias = _host_ScoreSeries | ScoreSeriesDict
 
 ScorecardConfig: TypeAlias = _host_ScorecardConfig | ScorecardConfigDict
 
-ScorecardMetric: TypeAlias = _host_ScorecardMetric | ScorecardMetricDict
-
 ScorecardReport: TypeAlias = _host_ScorecardReport | ScorecardReportDict
 
 ScoringDimension: TypeAlias = _host_ScoringDimension | ScoringDimensionDict
@@ -7050,6 +7507,7 @@ __all__ = [
     "AccountType",
     "AllNodes",
     "AmountOrScalar",
+    "AnalystScore",
     "ArticulationCheck",
     "Attributes",
     "BalanceSheetArticulation",
@@ -7078,8 +7536,11 @@ __all__ = [
     "CheckSeverity",
     "CheckSuiteSpec",
     "CheckSummary",
+    "ClaimLien",
+    "ClaimObligor",
     "ClaimRecovery",
     "ClosedUnitIntervalF64Wire",
+    "CollateralPool",
     "CompanyId",
     "CompanyMetrics",
     "ComparisonRounding",
@@ -7172,6 +7633,7 @@ __all__ = [
     "EclScenario",
     "EclScenarioMeasurement",
     "EclScenarioOutcome",
+    "EntityClaim",
     "EntityOutcome",
     "EntityRecovery",
     "EquityBridge",
@@ -7179,6 +7641,7 @@ __all__ = [
     "ExplanationStep",
     "Exposure",
     "ExtremeKind",
+    "FactorScoring",
     "FadeToTargetParams",
     "FinancialObservation",
     "FinancialPlan",
@@ -7204,6 +7667,9 @@ __all__ = [
     "GoalSeekSearch",
     "GoalSeekSpec",
     "GoalSeekTarget",
+    "GroupClaim",
+    "GroupEntity",
+    "GroupPool",
     "GrowthPctParams",
     "HeadroomOverflow",
     "Id",
@@ -7213,6 +7679,7 @@ __all__ = [
     "ImpairedExposure",
     "IndeterminatePolicy",
     "IndeterminateReason",
+    "IntercompanyClaim",
     "IntercompanyRecovery",
     "LboAcquisition",
     "LboCheckPolicies",
@@ -7237,17 +7704,22 @@ __all__ = [
     "Materiality",
     "MaturityWallBucket",
     "MeanRevertingParams",
+    "MetricDirection",
     "MetricExtractor",
+    "MinimumCheck",
     "MissingValueCheck",
     "Money",
     "MonteCarloSamplingMeta",
     "Multiple",
     "NodeSelection",
     "NodeType",
+    "NodeValueType",
     "NonFiniteCheck",
     "NonFiniteF64Wire",
     "NonFiniteSentinel",
     "NonNegativeF64Wire",
+    "NotchAdjustment",
+    "NotchRule",
     "ObservationCutoff",
     "OverrideParams",
     "ParameterSpec",
@@ -7262,10 +7734,15 @@ __all__ = [
     "PropertyTemplateNodes",
     "QualitativeFlags",
     "RateShockCurveKind",
+    "RatingLevel",
+    "RatingScaleEntry",
     "RecoveryCaseResult",
+    "RecoveryEntity",
     "RecoveryEvidence",
+    "RecoveryGroup",
     "RecoverySource",
     "RecoverySourceKind",
+    "RecoveryStructure",
     "RecoveryTrancheClaim",
     "RecoveryValuationCase",
     "RecoveryWaterfallReport",
@@ -7306,10 +7783,16 @@ __all__ = [
     "ScenarioSet",
     "ScoreDirection",
     "ScoreSeries",
+    "ScorecardAggregation",
     "ScorecardConfig",
-    "ScorecardMetric",
+    "ScorecardFactor",
+    "ScorecardFactorResult",
+    "ScorecardGroup",
+    "ScorecardGroupResult",
     "ScorecardReport",
+    "ScorecardScale",
     "ScorecardStatus",
+    "ScorecardTemplate",
     "ScoringDimension",
     "ScoringResult",
     "ScoringZone",

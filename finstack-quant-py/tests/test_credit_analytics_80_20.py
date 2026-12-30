@@ -356,6 +356,46 @@ def test_slice4_capital_structure_upgrades_and_recovery_waterfall() -> None:
     assert report.to_pandas().shape[0] == 4
     assert report.to_pyarrow().num_rows == 4
 
+    # The operating company owes the senior bond, secured by a plant. The holding
+    # company, which has the cash, owes the subordinated bond.
+    amount = lambda value: {"amount": str(value), "currency": "USD"}  # noqa: E731
+    by_entity = recovery_waterfall(
+        results=results,
+        model=model,
+        spec={
+            "summary_config": {"period": "2025Q4", "ebitda_node": "ebitda", "cash_node": "cash"},
+            "group": {
+                "entities": [{"id": "HoldCo"}, {"id": "OpCo", "owner": "HoldCo"}],
+                "pools": [{"id": "plant", "entity": "OpCo"}],
+                "claims": {
+                    "SENIOR": {
+                        "liens": [{"pool": "plant", "rank": 1}],
+                        "obligors": [{"entity": "OpCo", "rank": 1}],
+                    },
+                    "SUB": {"obligors": [{"entity": "HoldCo", "rank": 1}]},
+                },
+                "cash_entity": "HoldCo",
+            },
+            "cases": [
+                {
+                    "name": "downside",
+                    "valuation": {
+                        "kind": "group_values",
+                        "entities": {"HoldCo": amount(50_000), "OpCo": amount(90_000)},
+                        "pools": {"plant": amount(100_000)},
+                    },
+                }
+            ],
+        },
+    )
+    group_case = by_entity.cases[0]
+    # Plant 100,000 and the other 90,000 for the senior bond; 50,000 and the cash
+    # of 20,000 for the subordinated bond.
+    assert [row["recovered"] for row in group_case["tranches"]] == [amount(190_000), amount(70_000)]
+    assert group_case["residual_equity_value"] == amount(0)
+    assert group_case["entity_recovery"]["entities"][0]["id"] == "HoldCo"
+    assert [entity["id"] for entity in group_case["structure"]["entities"]] == ["HoldCo", "OpCo"]
+
 
 def test_slice5_market_sensitivity_scenarios_horizon_goal_seek_and_covenant_cushions() -> None:
     as_of = date(2024, 12, 14)

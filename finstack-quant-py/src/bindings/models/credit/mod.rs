@@ -3,6 +3,7 @@
 mod entity_recovery;
 pub(crate) mod lgd;
 mod liability_management;
+mod lme_recovery;
 mod migration;
 mod pd;
 mod scoring;
@@ -43,6 +44,7 @@ pub(crate) fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "entity_recovery",
             "lgd",
             "liability_management",
+            "lme_recovery",
             "merton_report",
             "migration",
             "pd",
@@ -66,6 +68,7 @@ pub(crate) fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
             migration::register(m)?;
             entity_recovery::register(m)?;
             liability_management::register(m)?;
+            lme_recovery::register(m)?;
             Ok(())
         },
     )

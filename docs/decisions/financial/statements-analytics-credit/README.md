@@ -90,6 +90,7 @@ The WARM exposure-years contract was accepted on 2026-11-15. It covers verified 
 | Immediate historical reversion | Convert annual PD to hazard; split at forecast boundary | Immediate enum; forecast horizon; historical PD | [STATEMENTS-ANALYTICS-CREDIT-17](17-cecl-forecast-reversion.md) | cecl.rs; reversion smoke and configuration tests | Boundary/zero/one-PD qualification |
 | Linear hazard reversion | Midpoint blend; boundary hazard estimated over current segment width | Linear duration; no split at reversion end | [STATEMENTS-ANALYTICS-CREDIT-17](17-cecl-forecast-reversion.md) | cecl.rs; reversion smoke and configuration tests | Grid-dependent anchor; custom-PD transformation before checks |
 | CECL WARM | Annual loss rate × midpoint exposure-years | Warm enum plus explicit rate; bypass PD/impairment/discount | [STATEMENTS-ANALYTICS-CREDIT-18](18-cecl-warm.md) | cecl.rs; constant/amortizing golden tests | Eligible population, ignored controls, EAD-knot error and provenance |
+| Recovery waterfall by legal entity | Model-sized claims distributed by `entity_recovery` | One company by payment class, or a stated group with a value for each entity | [STATEMENTS-ANALYTICS-CREDIT-19](19-recovery-waterfall.md) | recovery_waterfall.rs; hand-worked group test | Attachment points stay consolidated |
 
 ## Evidence and interpretation
 

@@ -1226,6 +1226,7 @@ public = [
     "entity_recovery",
     "lgd",
     "liability_management",
+    "lme_recovery",
     "merton_report",
     "migration",
     "pd",
@@ -1289,6 +1290,12 @@ public = [
 public = [
     "EntityRecovery",
     "entity_recovery",
+]
+
+[crates.models.module_symbols."credit.lme_recovery"]
+public = [
+    "LmeRecovery",
+    "lme_recovery",
 ]
 
 [crates.models.module_symbols."credit.liability_management"]
@@ -1546,7 +1553,6 @@ public = [
     "ScenarioResults",
     "ScenarioSet",
     "ScorecardConfig",
-    "ScorecardMetric",
     "ScorecardReport",
     "ScoringDimension",
     "SensitivityConfig",
@@ -1613,6 +1619,7 @@ public = [
     "forecast_statement_covenants",
     "generate_tornado_entries",
     "goal_seek",
+    "internal_scorecard_template",
     "peer_stats",
     "percentile_rank",
     "pl_summary_report",
@@ -1642,7 +1649,7 @@ public = [
 # Staging PDs are explicit classify_stage parameters in Rust, Python and WASM.
 [crates.statements_analytics.modules]
 analysis                    = { python = "finstack_quant.statements_analytics",                  status = "flattened", note = "Bindings (including pub(crate) analysis::comps comparable-company helpers) are exported flat on finstack_quant.statements_analytics." }
-extensions                  = { python = "finstack_quant.statements_analytics",                  status = "flattened", note = "Credit-scorecard and corkscrew extensions exposed flat on finstack_quant.statements_analytics (ScorecardMetric/Config/Report, CreditScorecardExtension, AccountType, CorkscrewAccount/Config/Report, CorkscrewExtension)" }
+extensions                  = { python = "finstack_quant.statements_analytics",                  status = "flattened", note = "Credit-scorecard and corkscrew extensions exposed flat on finstack_quant.statements_analytics (ScorecardConfig/Report, internal_scorecard_template, CreditScorecardExtension, AccountType, CorkscrewAccount/Config/Report, CorkscrewExtension)" }
 schema                      = { python = "finstack_quant.statements_analytics.schema",           status = "missing", note = "Compiled-in Rust JSON Schema registry; not yet bound as a host sub-namespace." }
 templates                   = { python = "finstack_quant.statements_analytics",                  status = "flattened", note = "Vintage, roll-forward, and real-estate templates mutate an active ModelBuilder. Both hosts export the add functions and use the native builder handle, with WASM spec inputs represented as plain objects." }
 
@@ -2769,6 +2776,10 @@ types = { MasterScaleGrade = "MasterScaleGrade", MasterScaleResult = "MasterScal
 js = "models.credit.entityRecovery"
 types = { EntityRecovery = "EntityRecovery" }
 
+[parity.modules."finstack_quant.models.credit.lme_recovery"]
+js = "models.credit.lmeRecovery"
+types = { LmeRecovery = "LmeRecovery" }
+
 [parity.modules."finstack_quant.models.credit.scoring"]
 js = "models.credit.scoring"
 constructors = { AltmanZScoreInput = "models.credit.scoring.altmanZScoreInput", AltmanZPrimeInput = "models.credit.scoring.altmanZPrimeInput", AltmanZDoublePrimeInput = "models.credit.scoring.altmanZDoublePrimeInput", OhlsonOScoreInput = "models.credit.scoring.ohlsonOScoreInput", ZmijewskiInput = "models.credit.scoring.zmijewskiInput" }
@@ -3042,7 +3053,7 @@ js = "statements.schema"
 [parity.modules."finstack_quant.statements_analytics"]
 js = "statements_analytics"
 renames = { PLSummaryReport = { js = "statements_analytics.plSummaryReport", reason = "the Rust PLSummaryReport borrows the statement result, so it is not a WASM handle; plSummaryReport returns its to_table TableEnvelope and plSummaryReportText its text rendering" } }
-types = { ScoreSeries = "ScoreSeries", CeclConfig = "CeclConfig", CeclResult = "CeclResult", EclConfig = "EclConfig", GoalSeekSpec = "GoalSeekSpec", CovenantCushionRow = "CovenantCushionRow", LeveragedTaxNodes = "LeveragedTaxNodes", RecoveryWaterfallReport = "RecoveryWaterfallReport", WorkingCapitalNodes = "WorkingCapitalNodes", ImpairedEclScenario = "ImpairedEclScenario", WeightedImpairedEclResult = "WeightedImpairedEclResult", ImpairedExposure = "ImpairedExposure", RecoveryEvidence = "RecoveryEvidence", ImpairedEclResult = "ImpairedEclResult", StatementCovenantSpec = "StatementCovenantSpec", StatementCovenantAssessment = "StatementCovenantAssessment", StatementCovenantForecast = "StatementCovenantForecast", CreditScoringModel = "CreditScoringModel", CreditContextReport = "CreditContextReport", CreditContextSpec = "CreditContextSpec", CreditMeasureRow = "CreditMeasureRow", LboRequest = "LboRequest", LboResult = "LboResult", LboEarnings = "LboEarnings", LboDebtFunding = "LboDebtFunding", LboFunding = "LboFunding", LboFundingResult = "LboFundingResult", LboExitBridge = "LboExitBridge", EclScenario = "EclScenario", EclScenarioOutcome = "EclScenarioOutcome", CorporateDcfRequest = "CorporateDcfRequest", StatementValuationCut = "StatementValuationCut", DcfProjection = "DcfProjection", TerminalFcffBasis = "TerminalFcffBasis", DcfInputs = "DcfInputs", DcfOptions = "DcfOptions", DcfGoalSeekSpec = "DcfGoalSeekSpec", DcfGoalSeekResult = "DcfGoalSeekResult", DcfSensitivityGridSpec = "DcfSensitivityGridSpec", DcfSensitivityGridResult = "DcfSensitivityGridResult", DcfDistributionResult = "DcfDistributionResult", DcfScenarioResults = "DcfScenarioResults", AccountType = "AccountType", BridgeChart = "BridgeChart", BridgeStep = "BridgeStep", CapitalStructureSummary = "CapitalStructureSummary", CapitalStructureTranche = "CapitalStructureTranche", CompanyMetrics = "CompanyMetrics", CorkscrewAccount = "CorkscrewAccount", CorkscrewConfig = "CorkscrewConfig", CorkscrewReport = "CorkscrewReport", CorporateAnalysis = "CorporateAnalysis", CorporateValuationResult = "CorporateValuationResult", CreditAssessment = "CreditAssessment", CreditAssessmentPoint = "CreditAssessmentPoint", CreditPolicy = "CreditPolicy", DcfSensitivityEndpoint = "DcfSensitivityEndpoint", DcfSensitivityPair = "DcfSensitivityPair", DcfShockReport = "DcfShockReport", DependencyTree = "DependencyTree", DimensionScore = "DimensionScore", EclBucket = "EclBucket", EclResult = "EclResult", EquityBridge = "EquityBridge", Explanation = "Explanation", ExplanationStep = "ExplanationStep", Exposure = "Exposure", ForecastMetrics = "ForecastMetrics", FreeRentWindowSpec = "FreeRentWindowSpec", GoalSeekResult = "GoalSeekResult", LboCheckPolicies = "LboCheckPolicies", LeaseGrowthConvention = "LeaseGrowthConvention", LeaseSpec = "LeaseSpec", ManagementFeeBase = "ManagementFeeBase", ManagementFeeSpec = "ManagementFeeSpec", MaturityWallBucket = "MaturityWallBucket", ParameterSpec = "ParameterSpec", PeerFilter = "PeerFilter", PeerSet = "PeerSet", PeerStats = "PeerStats", PropertyTemplateNodes = "PropertyTemplateNodes", QualitativeFlags = "QualitativeFlags", RegressionResult = "RegressionResult", RelativeValueCompany = "RelativeValueCompany", RelativeValueDimension = "RelativeValueDimension", RelativeValueMultiple = "RelativeValueMultiple", RelativeValuePoint = "RelativeValuePoint", RelativeValueReport = "RelativeValueReport", RelativeValueResult = "RelativeValueResult", RenewalSpec = "RenewalSpec", RentRollOutputNodes = "RentRollOutputNodes", RentStepSpec = "RentStepSpec", ScenarioDiff = "ScenarioDiff", ScenarioResults = "ScenarioResults", ScenarioSet = "ScenarioSet", ScorecardConfig = "ScorecardConfig", ScorecardMetric = "ScorecardMetric", ScorecardReport = "ScorecardReport", ScoringDimension = "ScoringDimension", SensitivityConfig = "SensitivityConfig", SensitivityResult = "SensitivityResult", Stage = "Stage", StageResult = "StageResult", StagingConfig = "StagingConfig", TerminalValueSpec = "TerminalValueSpec", ThreeStatementPolicy = "ThreeStatementPolicy", TornadoEntry = "TornadoEntry", ValuationDiscounts = "ValuationDiscounts", VarianceConfig = "VarianceConfig", VarianceReport = "VarianceReport", VarianceRow = "VarianceRow", WeightedEclResult = "WeightedEclResult", WaccInputs = "WaccInputs"}
+types = { ScoreSeries = "ScoreSeries", CeclConfig = "CeclConfig", CeclResult = "CeclResult", EclConfig = "EclConfig", GoalSeekSpec = "GoalSeekSpec", CovenantCushionRow = "CovenantCushionRow", LeveragedTaxNodes = "LeveragedTaxNodes", RecoveryWaterfallReport = "RecoveryWaterfallReport", WorkingCapitalNodes = "WorkingCapitalNodes", ImpairedEclScenario = "ImpairedEclScenario", WeightedImpairedEclResult = "WeightedImpairedEclResult", ImpairedExposure = "ImpairedExposure", RecoveryEvidence = "RecoveryEvidence", ImpairedEclResult = "ImpairedEclResult", StatementCovenantSpec = "StatementCovenantSpec", StatementCovenantAssessment = "StatementCovenantAssessment", StatementCovenantForecast = "StatementCovenantForecast", CreditScoringModel = "CreditScoringModel", CreditContextReport = "CreditContextReport", CreditContextSpec = "CreditContextSpec", CreditMeasureRow = "CreditMeasureRow", LboRequest = "LboRequest", LboResult = "LboResult", LboEarnings = "LboEarnings", LboDebtFunding = "LboDebtFunding", LboFunding = "LboFunding", LboFundingResult = "LboFundingResult", LboExitBridge = "LboExitBridge", EclScenario = "EclScenario", EclScenarioOutcome = "EclScenarioOutcome", CorporateDcfRequest = "CorporateDcfRequest", StatementValuationCut = "StatementValuationCut", DcfProjection = "DcfProjection", TerminalFcffBasis = "TerminalFcffBasis", DcfInputs = "DcfInputs", DcfOptions = "DcfOptions", DcfGoalSeekSpec = "DcfGoalSeekSpec", DcfGoalSeekResult = "DcfGoalSeekResult", DcfSensitivityGridSpec = "DcfSensitivityGridSpec", DcfSensitivityGridResult = "DcfSensitivityGridResult", DcfDistributionResult = "DcfDistributionResult", DcfScenarioResults = "DcfScenarioResults", AccountType = "AccountType", BridgeChart = "BridgeChart", BridgeStep = "BridgeStep", CapitalStructureSummary = "CapitalStructureSummary", CapitalStructureTranche = "CapitalStructureTranche", CompanyMetrics = "CompanyMetrics", CorkscrewAccount = "CorkscrewAccount", CorkscrewConfig = "CorkscrewConfig", CorkscrewReport = "CorkscrewReport", CorporateAnalysis = "CorporateAnalysis", CorporateValuationResult = "CorporateValuationResult", CreditAssessment = "CreditAssessment", CreditAssessmentPoint = "CreditAssessmentPoint", CreditPolicy = "CreditPolicy", DcfSensitivityEndpoint = "DcfSensitivityEndpoint", DcfSensitivityPair = "DcfSensitivityPair", DcfShockReport = "DcfShockReport", DependencyTree = "DependencyTree", DimensionScore = "DimensionScore", EclBucket = "EclBucket", EclResult = "EclResult", EquityBridge = "EquityBridge", Explanation = "Explanation", ExplanationStep = "ExplanationStep", Exposure = "Exposure", ForecastMetrics = "ForecastMetrics", FreeRentWindowSpec = "FreeRentWindowSpec", GoalSeekResult = "GoalSeekResult", LboCheckPolicies = "LboCheckPolicies", LeaseGrowthConvention = "LeaseGrowthConvention", LeaseSpec = "LeaseSpec", ManagementFeeBase = "ManagementFeeBase", ManagementFeeSpec = "ManagementFeeSpec", MaturityWallBucket = "MaturityWallBucket", ParameterSpec = "ParameterSpec", PeerFilter = "PeerFilter", PeerSet = "PeerSet", PeerStats = "PeerStats", PropertyTemplateNodes = "PropertyTemplateNodes", QualitativeFlags = "QualitativeFlags", RegressionResult = "RegressionResult", RelativeValueCompany = "RelativeValueCompany", RelativeValueDimension = "RelativeValueDimension", RelativeValueMultiple = "RelativeValueMultiple", RelativeValuePoint = "RelativeValuePoint", RelativeValueReport = "RelativeValueReport", RelativeValueResult = "RelativeValueResult", RenewalSpec = "RenewalSpec", RentRollOutputNodes = "RentRollOutputNodes", RentStepSpec = "RentStepSpec", ScenarioDiff = "ScenarioDiff", ScenarioResults = "ScenarioResults", ScenarioSet = "ScenarioSet", ScorecardConfig = "ScorecardConfig", ScorecardReport = "ScorecardReport", ScoringDimension = "ScoringDimension", SensitivityConfig = "SensitivityConfig", SensitivityResult = "SensitivityResult", Stage = "Stage", StageResult = "StageResult", StagingConfig = "StagingConfig", TerminalValueSpec = "TerminalValueSpec", ThreeStatementPolicy = "ThreeStatementPolicy", TornadoEntry = "TornadoEntry", ValuationDiscounts = "ValuationDiscounts", VarianceConfig = "VarianceConfig", VarianceReport = "VarianceReport", VarianceRow = "VarianceRow", WeightedEclResult = "WeightedEclResult", WaccInputs = "WaccInputs"}
 constructors = { ScoreSeries = "statements_analytics.scoreSeries", GoalSeekSpec = "statements_analytics.goalSeekSpec", DcfInputs = "statements_analytics.dcfInputs", DcfOptions = "statements_analytics.dcfOptions", DcfGoalSeekSpec = "statements_analytics.dcfGoalSeekSpec", DcfSensitivityGridSpec = "statements_analytics.dcfSensitivityGridSpec" }
 
 [parity.modules."finstack_quant.valuations"]
@@ -3938,7 +3949,7 @@ excluded = { from_name = "literal" }
 excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.statements_analytics.ScorecardReport"]
-excluded = { to_metric_scores_table = "arrow" }
+excluded = { to_factors_table = "arrow", to_groups_table = "arrow" }
 
 [parity.members."finstack_quant.statements_analytics.Stage"]
 excluded = { from_name = "literal" }

@@ -18,8 +18,11 @@ export type {
   CashflowRepresentation,
   CheyetteRoughVolParams,
   CirParams,
+  ClaimLien,
+  ClaimObligor,
   ClaimRecovery,
   ClosedUnitIntervalF64Wire,
+  CollateralPool,
   CopulaSpec,
   CorrelationStructure,
   CorrelationWire,
@@ -38,6 +41,7 @@ export type {
   DynamicRecoveryModel,
   DynamicRecoverySpec,
   EndogenousHazardSpec,
+  EntityClaim,
   EntityOutcome,
   EntityRecovery,
   EquityComparison,
@@ -53,6 +57,7 @@ export type {
   HullWhiteCalibrationParams,
   HurstExponent,
   Id,
+  IntercompanyClaim,
   IntercompanyRecovery,
   Interpolation,
   LevelPaymentResetPolicy,
@@ -78,9 +83,11 @@ export type {
   PricingEvent,
   ProcessSpec,
   ProjectedFixing,
+  RecoveryEntity,
   RecoverySource,
   RecoverySourceKind,
   RecoverySpec,
+  RecoveryStructure,
   RollRule,
   RoughHestonControls,
   RunMetadata,
@@ -308,6 +315,89 @@ export type LiquidityTier = "tier1" | "tier2" | "tier3" | "tier4" | "tier5";
  * Structure of a liability management exercise, retained in the issuer result.
  */
 export type LmeType = "open_market_repurchase" | "tender_offer" | "amend_and_extend" | "dropdown";
+/**
+ * One step of a liability management exercise: drop-down, uptier, new debt or double dip.
+ */
+export type LmeStep =
+  | {
+      /**
+       * Part of `from`'s own assets that moves.
+       */
+      assets?: _common.Money | null;
+      /**
+       * Entity that gives the assets up.
+       */
+      from: string;
+      kind: "drop_down";
+      /**
+       * Collateral pools of `from` that move. Every lien on them is released.
+       */
+      pools?: string[];
+      /**
+       * Entity that receives them. An unknown id adds an entity owned by `from`.
+       */
+      to: string;
+    }
+  | {
+      /**
+       * Exchanges that share the new rank.
+       *
+       * @minItems 1
+       */
+      exchanges: [UptierExchange, ...UptierExchange[]];
+      kind: "uptier";
+    }
+  | {
+      /**
+       * Entity that receives the loan.
+       */
+      borrower: string;
+      /**
+       * Part of the loan still among the borrower's assets in the default. What
+       * was spent is lost to creditors.
+       */
+      cash_kept: _common.Money;
+      /**
+       * The new claim with its liens, obligors and ranks.
+       */
+      claim: _common.EntityClaim;
+      kind: "new_debt";
+    }
+  | {
+      /**
+       * Amount borrowed and lent on.
+       */
+      amount: _common.Money;
+      /**
+       * Entity that receives the intercompany loan.
+       */
+      borrower: string;
+      /**
+       * Part of the loan still among the borrower's assets in the default.
+       */
+      cash_kept: _common.Money;
+      /**
+       * Id of the new claim, and of the intercompany loan.
+       */
+      claim: string;
+      /**
+       * Id of the new finance entity.
+       */
+      finance_entity: string;
+      /**
+       * Guarantors of the new claim, after the finance entity.
+       */
+      guarantors: _common.ClaimObligor[];
+      kind: "double_dip";
+      /**
+       * Rank of the intercompany loan at the borrower.
+       */
+      loan_rank: number;
+      /**
+       * Entity that owns the finance entity, if it is in the group.
+       */
+      owner?: string | null;
+    };
 /**
  * Terms of a liability management exercise, from the issuer's side.
  */
@@ -975,37 +1065,6 @@ export interface BsGreeks {
   vega: number;
 }
 /**
- * Security of a claim over one pool.
- */
-export interface ClaimLien {
-  /**
-   * Pool identifier.
-   */
-  pool: string;
-  /**
-   * Lien rank on the pool. The lowest is paid first and equal ranks share.
-   */
-  rank: number;
-}
-/**
- * Liability of one entity for a claim.
- */
-export interface ClaimObligor {
-  /**
-   * Most the entity owes on the claim, as under a capped guarantee. The claim
-   * also counts at no more than this against the entity's other creditors.
-   */
-  cap?: _common.Money | null;
-  /**
-   * Entity identifier.
-   */
-  entity: string;
-  /**
-   * Rank at the entity. The lowest is paid first and equal ranks share.
-   */
-  rank: number;
-}
-/**
  * A single piece of collateral in the recovery waterfall.
  */
 export interface CollateralPiece {
@@ -1021,27 +1080,6 @@ export interface CollateralPiece {
    * Liquidation haircut in \[0, 1\]. Applied as: liquidation_value = book_value * (1 - haircut).
    */
   haircut: number;
-}
-/**
- * Assets pledged to claims.
- */
-export interface CollateralPool {
-  /**
-   * Entity that owns the assets.
-   */
-  entity: string;
-  /**
-   * Fraction of the value lost on realization, from 0 to 1.
-   */
-  haircut?: _common.ClosedUnitIntervalF64Wire;
-  /**
-   * Identifier.
-   */
-  id: string;
-  /**
-   * Value before the haircut.
-   */
-  value: _common.Money;
 }
 /**
  * COS method configuration.
@@ -1380,27 +1418,6 @@ export interface EadCalculator {
   ccf: CreditConversionFactor;
   drawn: _common.NonNegativeF64Wire;
   undrawn: _common.NonNegativeF64Wire;
-}
-/**
- * Claim of a creditor outside the group. It needs a lien or an obligor.
- */
-export interface EntityClaim {
-  /**
-   * Allowed amount: principal, accrued interest and fees.
-   */
-  amount: _common.Money;
-  /**
-   * Identifier.
-   */
-  id: string;
-  /**
-   * Pools pledged to the claim, in the order they pay it.
-   */
-  liens?: ClaimLien[];
-  /**
-   * Borrowers and guarantors, in the order they pay it.
-   */
-  obligors?: ClaimObligor[];
 }
 /**
  * Explicit path, monitoring, work and replay controls for one PIK election.
@@ -1952,31 +1969,6 @@ export interface ImpactEstimate {
   total_cost: number;
 }
 /**
- * Loan from one entity of the group to another.
- */
-export interface IntercompanyClaim {
-  /**
-   * Amount owed.
-   */
-  amount: _common.Money;
-  /**
-   * Entity that owes it.
-   */
-  borrower: string;
-  /**
-   * Identifier.
-   */
-  id: string;
-  /**
-   * Entity that is owed the money.
-   */
-  lender: string;
-  /**
-   * Rank at the borrower, on the same scale as [`ClaimObligor::rank`].
-   */
-  rank: number;
-}
-/**
  * Search interval and paired premium replay tolerances. No defaults are inferred.
  */
 export interface IvControls {
@@ -2102,6 +2094,82 @@ export interface LmeAnalysis {
    * This is the exposure transferred, with no separate valuation of impairment.
    */
   remaining_holder_impact_fraction: number;
+}
+/**
+ * What the exercise does to the holders of one claim.
+ */
+export interface LmeClaimChange {
+  /**
+   * Their claim after the exercise.
+   */
+  amount_after: _common.Money;
+  /**
+   * Their share of the original claim, zero for new debt.
+   */
+  amount_before: _common.Money;
+  /**
+   * `recovered_after - recovered_before`.
+   */
+  change: _common.Money;
+  /**
+   * Claim identifier after the exercise.
+   */
+  id: string;
+  /**
+   * Original claim of these holders. Absent for new debt.
+   */
+  original?: string | null;
+  /**
+   * Their recovery after the exercise.
+   */
+  recovered_after: _common.Money;
+  /**
+   * Their recovery without the exercise, shared by original amount.
+   */
+  recovered_before: _common.Money;
+}
+/**
+ * Recoveries before and after a liability management exercise.
+ */
+export interface LmeRecovery {
+  /**
+   * Recoveries after every step.
+   */
+  after: _common.EntityRecovery;
+  /**
+   * Recoveries in the original structure.
+   */
+  before: _common.EntityRecovery;
+  /**
+   * One row per claim of the new structure, in its order.
+   */
+  claims: LmeClaimChange[];
+  /**
+   * Structure after every step.
+   */
+  structure: _common.RecoveryStructure;
+}
+/**
+ * Part of one claim exchanged in an [`LmeStep::Uptier`].
+ */
+export interface UptierExchange {
+  /**
+   * Claim that the participating lenders give up.
+   */
+  claim: string;
+  /**
+   * New claim for each unit given up, above 0: `0.9` is a 10% discount.
+   */
+  exchange_rate: number;
+  /**
+   * Id of the new claim. It keeps the old claim's liens and obligors, and its
+   * share of any guarantee cap.
+   */
+  new_claim: string;
+  /**
+   * Fraction of the claim that participates, above 0 and at most 1.
+   */
+  participation: number;
 }
 /**
  * Parameters for the LMM/BGM model.
@@ -2770,52 +2838,6 @@ export interface RatingPaths {
    * Simulated rating paths in simulation order.
    */
   paths: RatingPath[];
-}
-/**
- * One legal entity.
- */
-export interface RecoveryEntity {
-  /**
-   * Cost of the proceedings, paid before every claim on the entity.
-   */
-  administrative_cost?: _common.Money | null;
-  /**
-   * Realizable value of what the entity itself owns, with its cash. Leave out
-   * its collateral pools, its shares in other entities and its intercompany
-   * loans: the engine adds them.
-   */
-  assets: _common.Money;
-  /**
-   * Identifier.
-   */
-  id: string;
-  /**
-   * Entity that holds the shares. Without one the surplus leaves the group.
-   */
-  owner?: string | null;
-}
-/**
- * Group of legal entities with their assets, collateral, claims and intercompany loans.
- */
-export interface RecoveryStructure {
-  /**
-   * Claims of creditors outside the group.
-   */
-  claims?: EntityClaim[];
-  /**
-   * Legal entities of the group.
-   *
-   * @minItems 1
-   */
-  entities: [RecoveryEntity, ...RecoveryEntity[]];
-  /**
-   * Loans between entities of the group.
-   */
-  intercompany?: IntercompanyClaim[];
-  /**
-   * Collateral pledged to claims.
-   */
-  pools?: CollateralPool[];
 }
 /**
  * rBergomi model parameters.

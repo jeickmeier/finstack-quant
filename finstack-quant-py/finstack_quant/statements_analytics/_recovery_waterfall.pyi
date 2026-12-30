@@ -298,6 +298,8 @@ class RecoveryWaterfallReport(_FactoryOnly):
             Serialized ``RecoveryCaseResult`` records with ``enterprise_value``,
             ``admin_costs``, ``eligible_cash``, ``distributable_value``,
             ``fulcrum_tranche_ids``, ``residual_equity_value``, and ``tranches``.
+            With a ``group``, also the ``structure`` that was solved and
+            ``entity_recovery``, the payments by pool and entity.
 
         Raises
         ------
@@ -327,6 +329,10 @@ def recovery_waterfall(
         ``include_accrued_interest`` (bool), ``revolver_default_draw``
         (``"drawn_only"``, ``"full_draw_cash_retained"``, or
         ``"full_draw_cash_burned"``), and optional ``market_prices_pct`` map.
+        An optional ``group`` states who owes and owns what: ``entities``,
+        ``pools``, ``claims`` (``liens`` and ``obligors`` by tranche id),
+        ``intercompany`` loans and the ``cash_entity``. Every case then uses
+        ``{"kind": "group_values", "entities": {...}, "pools": {...}}``.
 
     Returns
     -------
@@ -338,8 +344,9 @@ def recovery_waterfall(
     ------
     ValueError
         If ``spec`` is invalid, ``cases`` is empty, ``admin_cost_fraction`` is outside
-        ``[0, 1]``, an EBITDA-multiple case lacks positive LTM EBITDA, or the
-        underlying capital structure cannot be consolidated.
+        ``[0, 1]``, an EBITDA-multiple case lacks positive LTM EBITDA, ``group``
+        and the case values do not fit each other, or the underlying capital
+        structure cannot be consolidated.
 
     Examples
     --------

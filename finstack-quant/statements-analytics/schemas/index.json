@@ -551,7 +551,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_waterfall_report.schema.json",
-      "bytes": 38034,
+      "bytes": 52661,
       "kind": "output",
       "path": "schemas/statements_analytics/1/recovery_waterfall_report.schema.json",
       "summary": "Absolute-priority tranche recovery waterfall across valuation cases with fulcrum detection and market-implied creation multiples.",
@@ -560,7 +560,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_waterfall_spec.schema.json",
-      "bytes": 33802,
+      "bytes": 40604,
       "kind": "input",
       "path": "schemas/statements_analytics/1/recovery_waterfall_spec.schema.json",
       "summary": "Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions.",
@@ -641,21 +641,30 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_config.schema.json",
-      "bytes": 3268,
+      "bytes": 42130,
       "kind": "input",
       "path": "schemas/statements_analytics/1/scorecard_config.schema.json",
-      "summary": "Configuration for credit scorecard analysis.",
+      "summary": "A scorecard template applied to one borrower and period.",
       "title": "ScorecardConfig",
       "type_name": "ScorecardConfig"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_report.schema.json",
-      "bytes": 2209,
+      "bytes": 32499,
       "kind": "output",
       "path": "schemas/statements_analytics/1/scorecard_report.schema.json",
-      "summary": "Report produced by `CreditScorecardExtension::execute`.",
+      "summary": "Internal credit score with its groups, factors and adjustments.",
       "title": "ScorecardReport",
       "type_name": "ScorecardReport"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_template.schema.json",
+      "bytes": 38161,
+      "kind": "input",
+      "path": "schemas/statements_analytics/1/scorecard_template.schema.json",
+      "summary": "Versioned method for an internal credit score.",
+      "title": "ScorecardTemplate",
+      "type_name": "ScorecardTemplate"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scoring_dimension.schema.json",

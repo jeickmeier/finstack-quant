@@ -104,6 +104,7 @@ fn recovery_spec() -> Result<RecoveryWaterfallSpec> {
         include_accrued_interest: false,
         revolver_default_draw: RevolverDefaultDrawPolicy::DrawnOnly,
         market_prices_pct: IndexMap::from([(SENIOR_BOND.into(), 85.0)]),
+        group: None,
     })
 }
 

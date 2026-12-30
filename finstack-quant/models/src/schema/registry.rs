@@ -45,6 +45,8 @@ use crate::{
     credit::liability_management::ExchangeOfferAnalysis,
     credit::liability_management::LmeAnalysis,
     credit::liability_management::LmeTerms,
+    credit::lme_recovery::LmeRecovery,
+    credit::lme_recovery::LmeStep,
     credit::migration::MigrationSimulator,
     credit::migration::RatingPath,
     credit::migration::RatingPaths,
@@ -250,6 +252,10 @@ pub const ARTIFACTS: &[SchemaArtifact] = artifacts! {
         "Liquidity tier classification based on days-to-liquidate.";
     Output LmeAnalysis = lending::lme_analysis,
         "Issuer-side economics of a liability management exercise.";
+    Output LmeRecovery = lending::lme_recovery,
+        "Recoveries before and after a liability management exercise.";
+    Input LmeStep = lending::lme_step,
+        "One step of a liability management exercise: drop-down, uptier, new debt or double dip.";
     Input LmeTerms = lending::lme_terms,
         "Terms of a liability management exercise, from the issuer's side.";
     Input LmmParams = process::lmm_params,

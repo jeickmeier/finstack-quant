@@ -2,350 +2,207 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import datetime
+from collections.abc import Mapping, Sequence
 from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.rating_scales import RatingScaleEntry, RatingScaleRegistry
+from finstack_quant._wire.statements_analytics import AnalystScore, NotchAdjustment, ScorecardTemplate
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import FinancialModelSpec, StatementResult
 
-class ScorecardMetric:
+def internal_scorecard_template() -> dict[str, Any]:
     """
-    Define one weighted metric in a credit-rating scorecard.
+    Return an illustrative scorecard template of our own for corporate borrowers.
 
-    Parameters
-    ----------
-    name : str
-        Stable metric label used in scorecard reports and validation errors.
-    formula : str
-        Statement-model formula or node expression used to calculate the metric.
-    weight : float
-        Non-negative contribution weight for the composite rating; defaults to
-        ``1.0`` before normalization across usable metrics.
-    thresholds : Mapping[str, tuple[float, float]] or None
-        Mapping that defines rating thresholds for the calculated metric;
-        ``None`` means no thresholds.
-    description : str or None
-        Optional reader-facing explanation of the metric and its credit meaning.
+    It is a matrix of business risk, entered by the analyst, by financial risk, read
+    from ``total_debt``, ``ebitda`` and ``interest_expense``. Its numbers are examples
+    and are not calibrated to defaults.
+
+    Returns
+    -------
+    dict[str, Any]
+        A new ``ScorecardTemplate`` dictionary, which you can edit.
+
+    Raises
+    ------
+    ValueError
+        If the template cannot be converted to a dictionary.
 
     Examples
     --------
-    >>> from finstack_quant.statements_analytics import ScorecardMetric
-    >>> metric = ScorecardMetric("leverage", "total_debt / ebitda", weight=0.5)
-    >>> (metric.name, metric.weight)
-    ('leverage', 0.5)
+    >>> from finstack_quant.statements_analytics import internal_scorecard_template
+    >>> template = internal_scorecard_template()
+    >>> [group["name"] for group in template["groups"]]
+    ['business_risk', 'financial_risk']
 
     """
-
-    def __init__(
-        self,
-        name: str,
-        formula: str,
-        weight: float = 1.0,
-        thresholds: Mapping[str, tuple[float, float]] | None = None,
-        description: str | None = None,
-    ) -> None:
-        """
-        Define one weighted formula and its rating thresholds.
-
-        Parameters
-        ----------
-        name : str
-            Stable metric label used in reports and validation diagnostics.
-        formula : str
-            Statement formula or node expression evaluated for the metric.
-        weight : float, default 1.0
-            Non-negative contribution weight before normalization across usable metrics.
-        thresholds : Mapping[str, tuple[float, float]] or None, default None
-            Mapping of rating label to its lower and upper threshold pair.
-            ``None`` means no thresholds.
-        description : str or None, default None
-            Optional reader-facing explanation of the metric's credit meaning.
-
-        Raises
-        ------
-        ValueError
-            If ``thresholds`` is malformed or does not map ratings to numeric ranges.
-
-        """
-        ...
-
-    @property
-    def name(self) -> str:
-        """
-        Metric name, used as the key in the report's metric scores.
-
-        Returns
-        -------
-        str
-            Metric name.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def formula(self) -> str:
-        """
-        DSL formula evaluated to produce the metric value.
-
-        Returns
-        -------
-        str
-            DSL formula for the metric.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def weight(self) -> float:
-        """
-        Weight of this metric in the overall score.
-
-        Weights are relative and need not sum to 1; the report divides the included
-        weight by the configured weight to report ``weight_coverage``.
-
-        Returns
-        -------
-        float
-            Relative weight of the metric in the overall score.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def description(self) -> str | None:
-        """
-        Optional human-readable description of the metric.
-
-        Returns
-        -------
-        str or None
-            Metric description, or ``None`` when unset.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def thresholds(self) -> dict[str, tuple[float, float]]:
-        """
-        Return a copy of the rating thresholds ordered by rating label.
-
-        This property does not raise. Mutating the returned dictionary does
-        not change the metric's stored thresholds.
-
-        Returns
-        -------
-        dict[str, tuple[float, float]]
-            Rating labels mapped to lower and upper bounds in the units of
-            the metric formula; an empty dictionary when no bands are configured.
-        """
-        ...
-    def to_json(self) -> str:
-        """
-        Serialize this object to canonical JSON.
-
-        Returns
-        -------
-        str
-            Canonical JSON representation of this `ScorecardMetric`, suitable for a matching `from_json` call.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized to JSON.
-        """
-        ...
-    @staticmethod
-    def from_json(json: str) -> ScorecardMetric:
-        """
-        Deserialize one scorecard metric from canonical JSON.
-
-        Parameters
-        ----------
-        json : str
-            JSON payload containing metric formula, weight, and thresholds.
-
-        Returns
-        -------
-        ScorecardMetric
-            Validated `ScorecardMetric` instance reconstructed from the canonical JSON payload.
-
-        Raises
-        ------
-        ValueError
-            If ``json`` is malformed or violates this type's serialized schema.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements_analytics import ScorecardMetric
-        >>> metric = ScorecardMetric("leverage", "total_debt / ebitda", weight=0.5)
-        >>> ScorecardMetric.from_json(metric.to_json()).formula
-        'total_debt / ebitda'
-
-        """
-        ...
-
-    def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
-
-        Returns
-        -------
-        tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
-        """
-        ...
+    ...
 
 class ScorecardConfig:
     """
-    Configuration for credit scorecard analysis.
+    A scorecard template applied to one borrower and period.
 
-    ``period`` optionally pins the rated period (e.g. ``"2025Q4"``); when
-    ``None`` the scorecard rates the last actual period in the model if any
-    exists, otherwise the last model period.
+    The template is a versioned method: groups of factors, each graded by bands on a
+    statement formula or by the analyst, joined by weights or by a two-way matrix, and
+    moved by capped notch adjustments. Its result is an internal score, never an agency
+    rating.
 
     Parameters
     ----------
-    rating_scale : str
-        Id of the scale, in the registry the extension is built with, used to
-        interpret metric thresholds. Required: there is no default scale.
-    metrics : list[ScorecardMetric]
-        Weighted metric definitions used to calculate the composite rating.
+    template : Mapping[str, Any]
+        The method, as a ``ScorecardTemplate`` dictionary.
+    period : str
+        Period to grade, such as ``"2025Q4"``.
+    analyst_scores : Mapping[str, Mapping[str, Any]] or None
+        Grade and rationale of each analyst factor, by factor name.
+    adjustments : Sequence[Mapping[str, Any]] or None
+        Dated notch adjustments with a rationale, at most one for each rule of the
+        template.
     min_rating : str or None
-        A complete rating below this floor fails the scorecard while retaining
-        the grade for diagnostics. ``None`` imposes no floor.
-    period : str or None
-        Optional model period to rate; ``None`` chooses the latest available
-        actual or model period.
+        Lowest acceptable grade. Only a complete result can meet it.
 
     Examples
     --------
-    >>> from finstack_quant.statements_analytics import ScorecardConfig
-    >>> config = ScorecardConfig("internal", period="2025Q1")
-    >>> (config.rating_scale, config.period, config.metrics)
-    ('internal', '2025Q1', [])
+    >>> from finstack_quant.statements_analytics import ScorecardConfig, internal_scorecard_template
+    >>> strong = {"rating": "Strong", "rationale": "Leading share"}
+    >>> config = ScorecardConfig(
+    ...     internal_scorecard_template(),
+    ...     "2025Q4",
+    ...     analyst_scores={"market_position": strong, "diversification": strong, "earnings_stability": strong},
+    ... )
+    >>> config.validate()
+    >>> config.period
+    '2025Q4'
 
     """
 
     def __init__(
         self,
-        rating_scale: str,
-        metrics: list[ScorecardMetric] = ...,
+        template: ScorecardTemplate | Mapping[str, Any],
+        period: str,
+        analyst_scores: Mapping[str, AnalystScore | Mapping[str, Any]] | None = None,
+        adjustments: Sequence[NotchAdjustment | Mapping[str, Any]] | None = None,
         min_rating: str | None = None,
-        period: str | None = None,
     ) -> None:
         """
-        Configure rating scale, weighted metrics, and rated period selection.
+        Set the template, the period and the analyst's inputs.
 
         Parameters
         ----------
-        rating_scale : str
-            Id of the scale in the supplied registry; matched after trim and
-            ASCII lowercasing.
-        metrics : list[ScorecardMetric]
-            Weighted metric definitions included in the composite rating.
+        template : Mapping[str, Any]
+            The method, as a ``ScorecardTemplate`` dictionary.
+        period : str
+            Period to grade. Formulas read it and the periods before it.
+        analyst_scores : Mapping[str, Mapping[str, Any]] or None, default None
+            ``{"rating", "rationale"}`` of each analyst factor, by factor name.
+            ``None`` means no analyst scores.
+        adjustments : Sequence[Mapping[str, Any]] or None, default None
+            ``{"name", "notches", "date", "rationale"}`` of each notch adjustment;
+            positive notches raise the grade. ``None`` means none.
         min_rating : str or None, default None
-            A complete rating below this floor fails the scorecard. ``None``
-            imposes no floor.
-        period : str or None, default None
-            Model period to rate; ``None`` selects the latest actual period,
-            falling back to the last model period.
+            Lowest acceptable grade on the template's scale. ``None`` sets no minimum.
 
-        Notes
-        -----
-        Construction does not raise; arguments are stored as supplied.
+        Raises
+        ------
+        ValueError
+            If an input does not have the required shape or ``period`` is not a period
+            id. :meth:`validate` checks the contents.
+
         """
         ...
 
     @property
-    def rating_scale(self) -> str:
+    def template(self) -> dict[str, Any]:
         """
-        Id of the scale in the supplied registry.
+        The scorecard method.
+
+        Returns
+        -------
+        dict[str, Any]
+            A copy of the template.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted through canonical JSON.
+        """
+        ...
+    @property
+    def period(self) -> str:
+        """
+        Statement period the scorecard grades.
 
         Returns
         -------
         str
-            Rating scale identifier.
+            Period identifier, such as ``"2025Q4"`` or ``"2025"``.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def analyst_scores(self) -> dict[str, Any]:
+        """
+        Grades the analyst entered, by factor name.
+
+        Returns
+        -------
+        dict[str, Any]
+            A copy of the scores.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted through canonical JSON.
+        """
+        ...
+    @property
+    def adjustments(self) -> list[dict[str, Any]]:
+        """
+        Notch adjustments as entered.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            A copy of the adjustments.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted through canonical JSON.
         """
         ...
     @property
     def min_rating(self) -> str | None:
         """
-        Minimum acceptable rating on ``rating_scale``, or ``None`` when the scorecard
-        imposes no floor.
+        Lowest acceptable grade.
 
         Returns
         -------
         str or None
-            Minimum acceptable rating, or ``None``.
+            Grade, or ``None`` without a minimum.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
         """
         ...
-    @property
-    def period(self) -> str | None:
+    def validate(self) -> None:
         """
-        Period to rate, as a period-id string (e.g. ``"2025Q4"``).
-
-        ``None`` means the last actual period in the model if any exists, otherwise the
-        last model period.
-
-        Returns
-        -------
-        str or None
-            Period-id string to rate, or ``None`` for the default period.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def metrics(self) -> list[ScorecardMetric]:
-        """
-        Metric definitions evaluated by the scorecard, in configured order.
-
-        Returns
-        -------
-        list[ScorecardMetric]
-            Metric definitions in configured order.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    def validate(self, registry: RatingScaleRegistry) -> None:
-        """
-        Validate this configuration against a registry without executing.
-
-        Parameters
-        ----------
-        registry : RatingScaleRegistry
-            Caller-supplied registry holding ``rating_scale``.
+        Check the template and the settings without evaluating a model.
 
         Raises
         ------
         ValueError
-            If the registry has no such scale, a threshold or minimum-rating
-            label is unknown to the selected scale or repeats after trim and
-            ASCII case folding, a weight is negative or non-finite, the total
-            weight is implausible, or the period is not a valid period id.
+            If a label is blank, a name, scale or grade is repeated or unknown, a weight
+            is negative or a total is zero, bands have a gap or an overlap, a formula
+            does not parse, a matrix leaves out a pair, ``min_evidence`` is outside
+            ``(0, 1]``, an analyst grade or adjustment has no rationale, or an
+            adjustment goes beyond its rule. The message names the item.
         """
         ...
     def to_json(self) -> str:
@@ -355,7 +212,7 @@ class ScorecardConfig:
         Returns
         -------
         str
-            Canonical JSON representation of this `ScorecardConfig`, suitable for a matching `from_json` call.
+            JSON that :meth:`from_json` reads back.
 
         Raises
         ------
@@ -366,28 +223,27 @@ class ScorecardConfig:
     @staticmethod
     def from_json(json: str) -> ScorecardConfig:
         """
-        Deserialize a credit-scorecard configuration from canonical JSON.
+        Read a scorecard configuration from canonical JSON.
 
         Parameters
         ----------
         json : str
-            JSON payload containing scale, metrics, period selection, and
-            optional minimum-rating policy.
+            JSON with the template, period, analyst scores and adjustments.
 
         Returns
         -------
         ScorecardConfig
-            Validated `ScorecardConfig` instance reconstructed from the canonical JSON payload.
+            The configuration.
 
         Raises
         ------
         ValueError
-            If ``json`` is malformed or violates this type's serialized schema.
+            If ``json`` is malformed or violates the schema.
 
         Examples
         --------
-        >>> from finstack_quant.statements_analytics import ScorecardConfig
-        >>> config = ScorecardConfig("agency_style", period="2025Q1")
+        >>> from finstack_quant.statements_analytics import ScorecardConfig, internal_scorecard_template
+        >>> config = ScorecardConfig(internal_scorecard_template(), "2025Q1")
         >>> ScorecardConfig.from_json(config.to_json()).period
         '2025Q1'
 
@@ -406,104 +262,348 @@ class ScorecardConfig:
 
 class ScorecardReport(_FactoryOnly):
     """
-    Report produced by ``CreditScorecardExtension.execute``.
+    An internal credit score. It is not an agency rating.
 
-    ``data`` includes the rated ``period``, the ``partial`` flag, and
-    ``weight_coverage`` alongside the per-metric scores and rating.
-
-    With incomplete positive-weight evidence or a metric execution failure,
-    status is ``"failed"`` and the
-    ``rating`` and ``total_score`` data entries are ``None``; ``partial`` is true.
+    Returned by :meth:`CreditScorecardExtension.execute`. ``rating`` is ``None`` when
+    too little of the weight has evidence.
 
     Examples
     --------
-    >>> from finstack_quant.statements_analytics import ScorecardReport
-    >>> report = ScorecardReport.from_json('{"status":"success","message":"Complete"}')
-    >>> (report.status, report.message, report.errors)
-    ('success', 'Complete', [])
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder
+    >>> from finstack_quant.statements_analytics import (
+    ...     CreditScorecardExtension,
+    ...     ScorecardConfig,
+    ...     internal_scorecard_template,
+    ... )
+    >>> model = (
+    ...     ModelBuilder("borrower")
+    ...     .source_snapshot("accounts-2025")
+    ...     .periods("2025..2025", "2025")
+    ...     .value("total_debt", [("2025", 400.0)])
+    ...     .value("ebitda", [("2025", 100.0)])
+    ...     .value("interest_expense", [("2025", 25.0)])
+    ...     .build()
+    ... )
+    >>> strong = {"rating": "Strong", "rationale": "Leading share"}
+    >>> config = ScorecardConfig(
+    ...     internal_scorecard_template(),
+    ...     "2025",
+    ...     analyst_scores={"market_position": strong, "diversification": strong, "earnings_stability": strong},
+    ... )
+    >>> report = CreditScorecardExtension(config).execute(model, Evaluator().evaluate(model))
+    >>> (report.status, report.rating, report.message)
+    ('complete', '2', 'Internal score: 2')
 
     """
 
     @property
     def status(self) -> str:
         """
-        Overall scorecard status after metric evaluation.
+        Whether there is a grade.
 
         Returns
         -------
         str
-            Overall scorecard status after metric evaluation.
+            ``"complete"``, ``"partial"`` (an advisory grade on part of the evidence) or
+            ``"incomplete"`` (no grade).
 
         Raises
         ------
         RuntimeError
-            If the stored enum cannot be rendered as its canonical Rust wire label.
+            If the stored enum cannot be rendered as its wire label.
         """
         ...
     @property
     def message(self) -> str:
         """
-        Human-readable summary of the run.
+        One-line summary.
 
         Returns
         -------
         str
-            Summary message for the run.
+            Summary with the grade, or the share of evidence when there is none.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
         """
         ...
     @property
-    def warnings(self) -> list[str]:
+    def template(self) -> str:
         """
-        Non-fatal warnings raised while scoring (e.g. an excluded metric).
+        Name of the template.
 
         Returns
         -------
-        list[str]
-            Non-fatal warnings raised while scoring.
+        str
+            Template name.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
         """
         ...
     @property
-    def errors(self) -> list[str]:
+    def source(self) -> str:
         """
-        Per-metric failures. A non-empty list means ``status`` is ``"failed"``.
+        Publisher or policy of the template.
 
         Returns
         -------
-        list[str]
-            Per-metric failure messages.
+        str
+            Source text.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
         """
         ...
     @property
-    def data(self) -> dict[str, Any]:
+    def edition(self) -> str:
         """
-        Return the structured report payload as a Python dictionary.
-
-        The dictionary is reconstructed from canonical JSON, so mutations to
-        it do not modify the report. An absent payload is an empty dictionary.
+        Edition of the template.
 
         Returns
         -------
-        dict[str, Any]
-            A copy of the scorecard payload with the rated ``period``, metric
-            scores, rating, ``partial`` flag and ``weight_coverage``. Missing
-            payload fields remain absent; JSON null values become ``None``.
+        str
+            Edition or version.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def edition_date(self) -> datetime.date:
+        """
+        Date of the template's edition.
+
+        Returns
+        -------
+        datetime.date
+            Edition date.
 
         Raises
         ------
         ValueError
-            If the payload cannot be converted through canonical JSON.
+            If the date cannot be represented in Python.
+        """
+        ...
+    @property
+    def period(self) -> str:
+        """
+        Statement period the report grades.
+
+        Returns
+        -------
+        str
+            Period identifier, such as ``"2025Q4"`` or ``"2025"``.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def forecast(self) -> bool:
+        """
+        Whether the graded period is a forecast.
+
+        Returns
+        -------
+        bool
+            ``True`` for a forecast period.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def rating_scale(self) -> str:
+        """
+        Id of the grade's scale.
+
+        Returns
+        -------
+        str
+            Identifier of the rating scale the final grade is on.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def rating_scale_source(self) -> str:
+        """
+        Source of the grade's scale.
+
+        Returns
+        -------
+        str
+            Source text.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def total_score(self) -> float | None:
+        """
+        Weighted average score, 0 to 100.
+
+        Returns
+        -------
+        float or None
+            Score, or ``None`` for a matrix or when there is no grade.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def anchor_rating(self) -> str | None:
+        """
+        Grade before notch adjustments.
+
+        Returns
+        -------
+        str or None
+            Grade, or ``None`` when there is none.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def notches(self) -> int | None:
+        """
+        Notches applied after the caps and the ends of the scale.
+
+        Returns
+        -------
+        int or None
+            Notches, positive when up, or ``None`` when there is no grade.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def rating(self) -> str | None:
+        """
+        Final grade after any adjustment notches.
+
+        Returns
+        -------
+        str or None
+            Grade, or ``None`` when evidence is too short.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def coverage(self) -> float:
+        """
+        Share of the weight with evidence.
+
+        Returns
+        -------
+        float
+            Decimal from 0 to 1. For a matrix, that of the group with least.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def min_rating(self) -> str | None:
+        """
+        Minimum grade that was set.
+
+        Returns
+        -------
+        str or None
+            Grade, or ``None``.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
+    def minimum_check(self) -> str | None:
+        """
+        Outcome of the minimum-grade check.
+
+        Returns
+        -------
+        str or None
+            ``"passed"``, ``"failed"``, ``"incomplete"`` when there is no complete grade, or
+            ``None`` without a minimum.
+
+        Raises
+        ------
+        RuntimeError
+            If the stored enum cannot be rendered as its wire label.
+        """
+        ...
+    @property
+    def groups(self) -> list[dict[str, Any]]:
+        """
+        Results by group.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            ``group``, ``rating_scale``, ``weight``, ``coverage``, ``score`` and ``rating`` of
+            each.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted through canonical JSON.
+        """
+        ...
+    @property
+    def factors(self) -> list[dict[str, Any]]:
+        """
+        Results by factor.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Value, units, grade, score and weights of each, with the ``reason`` when there is
+            no evidence.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted through canonical JSON.
+        """
+        ...
+    @property
+    def adjustments(self) -> list[dict[str, Any]]:
+        """
+        Notch adjustments as entered, before the total cap.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            ``name``, ``notches``, ``date`` and ``rationale`` of each.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted through canonical JSON.
         """
         ...
     def to_json(self) -> str:
@@ -513,7 +613,7 @@ class ScorecardReport(_FactoryOnly):
         Returns
         -------
         str
-            Canonical JSON representation of this `ScorecardReport`, suitable for a matching `from_json` call.
+            JSON that :meth:`from_json` reads back.
 
         Raises
         ------
@@ -524,46 +624,61 @@ class ScorecardReport(_FactoryOnly):
     @staticmethod
     def from_json(json: str) -> ScorecardReport:
         """
-        Deserialize a credit-scorecard report from canonical JSON.
+        Read a scorecard report from canonical JSON.
 
         Parameters
         ----------
         json : str
-            JSON payload returned by a scorecard extension execution.
+            JSON written by :meth:`to_json`.
 
         Returns
         -------
         ScorecardReport
-            Validated `ScorecardReport` instance reconstructed from the canonical JSON payload.
+            The report.
 
         Raises
         ------
         ValueError
-            If ``json`` is malformed or violates this type's serialized schema.
+            If ``json`` is malformed or violates the schema.
 
         Examples
         --------
-        >>> from finstack_quant.statements_analytics import ScorecardReport
-        >>> ScorecardReport.from_json('{"status":"success","message":"Complete"}').status
-        'success'
+        >>> from finstack_quant.statements import Evaluator, ModelBuilder
+        >>> from finstack_quant.statements_analytics import (
+        ...     CreditScorecardExtension,
+        ...     ScorecardConfig,
+        ...     internal_scorecard_template,
+        ... )
+        >>> model = (
+        ...     ModelBuilder("borrower")
+        ...     .source_snapshot("accounts-2025")
+        ...     .periods("2025..2025", "2025")
+        ...     .value("total_debt", [("2025", 400.0)])
+        ...     .value("ebitda", [("2025", 100.0)])
+        ...     .value("interest_expense", [("2025", 25.0)])
+        ...     .build()
+        ... )
+        >>> strong = {"rating": "Strong", "rationale": "Leading share"}
+        >>> config = ScorecardConfig(
+        ...     internal_scorecard_template(),
+        ...     "2025",
+        ...     analyst_scores={"market_position": strong, "diversification": strong, "earnings_stability": strong},
+        ... )
+        >>> report = CreditScorecardExtension(config).execute(model, Evaluator().evaluate(model))
+        >>> type(report).from_json(report.to_json()).rating
+        '2'
 
         """
         ...
 
     def to_arrow(self) -> ArrowTable:
         """
-        Export the report header as a single-row ``ArrowTable``.
+        Export the grade as a single-row ``ArrowTable``.
 
-        Columns: ``status``, ``message``, ``rating``, ``rating_scale``,
-        ``period``, ``total_score``, ``partial``, ``weight_coverage``,
-        ``warning_count``, ``error_count``.
-
-        ``period`` is the rated period-id string. ``weight_coverage`` is a
-        decimal fraction in ``[0, 1]``: the included metric weight over the
-        configured metric weight, so ``0.8`` means a fifth of the configured
-        weight was excluded. ``partial`` is ``True`` when any metric was
-        excluded or errored. Fields absent from the report payload are null.
-        Per-metric detail lives in :meth:`to_metric_scores_table`.
+        Columns: ``status``, ``message``, ``rating``, ``anchor_rating``, ``notches``,
+        ``total_score``, ``coverage``, ``min_rating``, ``minimum_check``, ``period``,
+        ``forecast``, ``rating_scale``, ``template``, ``edition``. Values that do not
+        apply are null.
 
         Returns
         -------
@@ -574,17 +689,15 @@ class ScorecardReport(_FactoryOnly):
         ------
         ValueError
             If the result cannot be represented as an Arrow table.
-        RuntimeError
-            If the report status cannot be rendered as its canonical Rust wire label.
         """
         ...
 
     def to_pandas(self) -> pd.DataFrame:
         """
-        Export the report header as a single-row pandas ``DataFrame``.
+        Export the grade as a single-row pandas ``DataFrame``.
 
-        Columns match :meth:`to_arrow`. Fields absent from the report payload
-        are ``None``. Per-metric detail lives in :meth:`to_metric_scores_table`.
+        Columns match :meth:`to_arrow`. Factor detail is in
+        :meth:`to_factors_table`.
 
         Returns
         -------
@@ -597,14 +710,12 @@ class ScorecardReport(_FactoryOnly):
             If ``pandas`` is not installed.
         ValueError
             If the result cannot be represented as a pandas DataFrame.
-        RuntimeError
-            If the report status cannot be rendered as its canonical Rust wire label.
         """
         ...
 
     def to_polars(self) -> pl.DataFrame:
         """
-        Export the report header as a single-row Polars ``DataFrame``.
+        Export the grade as a single-row Polars ``DataFrame``.
 
         Returns
         -------
@@ -617,14 +728,12 @@ class ScorecardReport(_FactoryOnly):
             If ``polars`` is not installed.
         ValueError
             If the result cannot be represented as a Polars DataFrame.
-        RuntimeError
-            If the report status cannot be rendered as its canonical Rust wire label.
         """
         ...
 
     def to_pyarrow(self) -> Any:
         """
-        Export the report header as a single-row ``pyarrow.Table``.
+        Export the grade as a single-row ``pyarrow.Table``.
 
         Returns
         -------
@@ -637,35 +746,49 @@ class ScorecardReport(_FactoryOnly):
             If ``pyarrow`` is not installed.
         ValueError
             If the result cannot be represented as a PyArrow table.
-        RuntimeError
-            If the report status cannot be rendered as its canonical Rust wire label.
         """
         ...
 
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
-    def to_metric_scores_table(self) -> ArrowTable:
+    def to_groups_table(self) -> ArrowTable:
         """
-        Export the per-metric scores as an ``ArrowTable``.
+        Export one row for each group.
 
-        Columns: ``metric``, ``value``, ``score``, ``weight``,
-        ``weighted_score``. One row per scored metric, in configured order; a
-        report with no scored metrics still carries the full column schema.
-
-        ``value`` is the metric's evaluated value in its own units, ``score``
-        its mapped rating score, ``weight`` the configured weight, and
-        ``weighted_score`` is ``score * weight``. Metrics that errored or were
-        excluded do not appear here - see ``errors`` and ``weight_coverage``.
+        Columns: ``group``, ``rating_scale``, ``weight``, ``coverage``, ``score``,
+        ``rating``. Weights and coverage are decimals from 0 to 1.
 
         Returns
         -------
         ArrowTable
-            One row per scored metric.
+            One row for each group, in template order.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If the result cannot be represented as an Arrow table.
+        """
+        ...
+    def to_factors_table(self) -> ArrowTable:
+        """
+        Export one row for each factor.
+
+        Columns: ``group``, ``factor``, ``value``, ``unit``, ``rating``, ``score``,
+        ``weight``, ``effective_weight``, ``rationale``, ``reason``. ``unit`` is
+        ``"scalar"`` or a currency code. ``weight`` is the share of the total weight (of
+        the group's in a matrix) and ``effective_weight`` the share after missing
+        evidence is left out.
+
+        Returns
+        -------
+        ArrowTable
+            One row for each factor, in template order.
+
+        Raises
+        ------
+        ValueError
+            If the result cannot be represented as an Arrow table.
         """
         ...
 
@@ -681,48 +804,60 @@ class ScorecardReport(_FactoryOnly):
 
 class CreditScorecardExtension:
     """
-    Credit scorecard extension for rating assignment and stress testing.
+    Give a borrower an internal credit grade from a scorecard template.
 
-    The selected registry entry is resolved once at construction and kept
-    as an immutable snapshot; threshold and minimum-rating labels are checked
-    against it before any evaluation.
+    Parameters
+    ----------
+    config : ScorecardConfig
+        Template, period to grade, analyst grades and adjustments.
 
     Examples
     --------
-    >>> from finstack_quant.core.rating_scales import (
-    ...     RatingLevel,
-    ...     RatingScaleEntry,
-    ...     RatingScaleRegistry,
-    ...     ScorecardScale,
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder
+    >>> from finstack_quant.statements_analytics import (
+    ...     CreditScorecardExtension,
+    ...     ScorecardConfig,
+    ...     internal_scorecard_template,
     ... )
-    >>> from finstack_quant.statements_analytics import ScorecardConfig, CreditScorecardExtension
-    >>> scale = ScorecardScale("Internal", [RatingLevel("A", 90.0, 80.0), RatingLevel("B", 70.0, 0.0)])
-    >>> registry = RatingScaleRegistry([RatingScaleEntry("internal", "credit policy 2026", scale)])
-    >>> CreditScorecardExtension(ScorecardConfig("internal"), registry).rating_scale.source
-    'credit policy 2026'
+    >>> model = (
+    ...     ModelBuilder("borrower")
+    ...     .source_snapshot("accounts-2025")
+    ...     .periods("2025..2025", "2025")
+    ...     .value("total_debt", [("2025", 400.0)])
+    ...     .value("ebitda", [("2025", 100.0)])
+    ...     .value("interest_expense", [("2025", 25.0)])
+    ...     .build()
+    ... )
+    >>> strong = {"rating": "Strong", "rationale": "Leading share"}
+    >>> config = ScorecardConfig(
+    ...     internal_scorecard_template(),
+    ...     "2025",
+    ...     analyst_scores={"market_position": strong, "diversification": strong, "earnings_stability": strong},
+    ... )
+    >>> report = CreditScorecardExtension(config).execute(model, Evaluator().evaluate(model))
+    >>> report.rating
+    '2'
 
     """
 
     def __repr__(self) -> str:
-        """Display the identifier of the resolved rating scale.
+        """Display the name of the template.
 
         Returns
         -------
         str
-            A summary naming the extension and its scale.
+            A summary naming the extension and its template.
         """
         ...
 
-    def __init__(self, config: ScorecardConfig, registry: RatingScaleRegistry) -> None:
+    def __init__(self, config: ScorecardConfig) -> None:
         """
-        Create an extension on a scale of the supplied registry.
+        Validate a scorecard and make it ready to run.
 
         Parameters
         ----------
         config : ScorecardConfig
-            Rating scale id, weighted metrics, and period-selection policy to use.
-        registry : RatingScaleRegistry
-            Caller-supplied registry holding ``config.rating_scale``.
+            Template, period to grade, analyst grades and adjustments.
 
         Returns
         -------
@@ -731,33 +866,18 @@ class CreditScorecardExtension:
         Raises
         ------
         ValueError
-            If ``ScorecardConfig.validate`` rejects *config* against *registry*.
-        """
-        ...
-    @property
-    def rating_scale(self) -> RatingScaleEntry:
-        """
-        Snapshot of the selected registry entry.
-
-        Returns
-        -------
-        RatingScaleEntry
-            The id, source and scale the extension was built on.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
+            If :meth:`ScorecardConfig.validate` rejects ``config``.
         """
         ...
     @property
     def config(self) -> ScorecardConfig:
         """
-        Return the configuration this extension runs with.
+        The configuration this extension runs.
 
         Returns
         -------
         ScorecardConfig
-            The configuration supplied at construction.
+            Configuration supplied at construction.
 
         Notes
         -----
@@ -766,27 +886,29 @@ class CreditScorecardExtension:
         ...
     def execute(self, model: FinancialModelSpec, results: StatementResult) -> ScorecardReport:
         """
-        Calculate a credit scorecard against evaluated statement results.
+        Grade the configured period.
+
+        A factor whose formula has no value, fails or falls outside its bands gives no
+        evidence and is reported with the reason.
 
         Parameters
         ----------
         model : FinancialModelSpec
-            Model specification used to resolve nodes.
+            The model that gave ``results``, with a source snapshot.
         results : StatementResult
-            Evaluated statement result to rate.
+            Its evaluation. Formulas read the configured period and the periods before
+            it, never later ones.
 
         Returns
         -------
         ScorecardReport
-            Scorecard status, diagnostics, rating, and per-metric results for
-            the supplied model evaluation.
+            The grade and how it was reached.
 
         Raises
         ------
         ValueError
-            If the scorecard configuration, model, or statement results are invalid.
+            If ``results`` did not come from ``model``, the model has no source snapshot
+            or lacks the period, or a formula has units other than its factor declares.
 
         """
         ...
-
-    ...

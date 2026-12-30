@@ -71,9 +71,9 @@ pub use credit::downside::{
     credit_downside,
 };
 pub use credit::recovery_waterfall::{
-    RecoveryCaseResult, RecoveryTrancheClaim, RecoveryValuationCase, RecoveryWaterfallReport,
-    RecoveryWaterfallSpec, RevolverDefaultDrawPolicy, TrancheRecovery, ValuationInput,
-    recovery_waterfall,
+    GroupClaim, GroupEntity, GroupPool, RecoveryCaseResult, RecoveryGroup, RecoveryTrancheClaim,
+    RecoveryValuationCase, RecoveryWaterfallReport, RecoveryWaterfallSpec,
+    RevolverDefaultDrawPolicy, TrancheRecovery, ValuationInput, recovery_waterfall,
 };
 pub use credit::scoring_bridge::{
     CreditScoringModel, ScoreSeries, score_statement, score_statement_series,

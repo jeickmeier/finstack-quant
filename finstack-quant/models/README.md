@@ -48,7 +48,7 @@ The crate enables `json-schema` by default (`default = ["json-schema", "finstack
 | `liquidity` | Roll and Amihud estimators, days-to-liquidate tiering, Bangia LVaR, Almgren-Chriss execution impact, and Kyle lambda |
 | `pde` | One- and two-dimensional grids, steppers, and solvers |
 | `trees` | Equity, short-rate, and multi-factor tree engines |
-| `credit` | Structural credit, rating-factor tables, migration, PD calibration, scoring, LGD/EAD, recovery waterfalls, liability-management analytics, structured-credit pool default/prepayment/correlation engines, dynamic recovery, endogenous hazard, and toggle exercise. Defaults are loaded from `data/credit/credit_assumptions.v1.json` under `models.credit_assumptions.v1`. |
+| `credit` | Structural credit, rating-factor tables, migration, PD calibration, scoring, LGD/EAD, recoveries by legal entity, liability-management analytics with recoveries before and after, structured-credit pool default/prepayment/correlation engines, dynamic recovery, endogenous hazard, and toggle exercise. Defaults are loaded from `data/credit/credit_assumptions.v1.json` under `models.credit_assumptions.v1`. |
 | `correlation` | Copulas, recovery models, latent-factor models, and portfolio-loss simulation |
 | `capture` | Pricing path and tree recorders, shared events, distribution summaries and tables |
 | `monte_carlo` | Random streams, stochastic processes, discretizations, payoffs, execution engines, pricers, Greeks, results, and embedded defaults |

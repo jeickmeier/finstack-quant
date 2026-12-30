@@ -3,10 +3,12 @@
 use super::entity_recovery::EntityRecovery;
 use super::lgd::{BetaRecovery, WorkoutLgd, WorkoutLgdResult};
 use super::liability_management::{ExchangeOfferAnalysis, LeverageImpact, LmeAnalysis};
+use super::lme_recovery::{LmeClaimChange, LmeRecovery};
 use super::migration::{GeneratorMatrix, RatingScale, TransitionMatrix};
 use super::pd::{MasterScale, MasterScaleResult};
 use super::scoring::ScoringResult;
 use super::{DynamicRecoverySpec, EndogenousHazardSpec, MertonModel, SimulatedPaths};
+use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::wire::serde_label;
 use finstack_quant_core::{Error, Result};
@@ -169,6 +171,40 @@ impl EntityRecovery {
                     "recovery_rate",
                     rows.iter().map(|row| row.recovery_rate),
                 ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
+impl LmeRecovery {
+    /// Export one row per claim after the exercise, with what its holders held and
+    /// recovered before and after. `original` is null for new debt.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.claims;
+        let amounts = |name: &str, pick: fn(&LmeClaimChange) -> Money| {
+            TableColumn::nullable_finite_f64(name, rows.iter().map(|row| pick(row).amount()))
+        };
+        TableEnvelope::new(
+            vec![
+                TableColumn::nullable_string_values("id", rows.iter().map(|row| row.id.clone())),
+                TableColumn::nullable_string(
+                    "original",
+                    rows.iter().map(|row| row.original.clone()),
+                ),
+                TableColumn::nullable_string_values(
+                    "currency",
+                    rows.iter().map(|row| row.change.currency().to_string()),
+                ),
+                amounts("amount_before", |row| row.amount_before),
+                amounts("amount_after", |row| row.amount_after),
+                amounts("recovered_before", |row| row.recovered_before),
+                amounts("recovered_after", |row| row.recovered_after),
+                amounts("change", |row| row.change),
             ],
             Default::default(),
         )

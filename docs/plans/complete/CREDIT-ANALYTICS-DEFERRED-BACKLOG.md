@@ -1,8 +1,22 @@
 # Specialist credit analytics: implementation plan
 
-**Status:** Ready to start once the owner answers D1 to D9. No slice has
-started. This replaces the deferred backlog of 3 December 2026; the file name is
-unchanged so that links keep working.
+**Status:** Implementation complete, 2026-12-29. The owner approved D1 to D9 as
+recommended. Slices 1 to 5 were merged in
+[pull request 278](https://github.com/jeickmeier/finstack-quant/pull/278), and slices 6
+and 7 are in [pull request 281](https://github.com/jeickmeier/finstack-quant/pull/281).
+The pull request's checks stand in for the final local `mise run all`. Doctests are
+left to the nightly run.
+
+**Not delivered.** Risk 3 asks for examples from public credit agreements. None could
+be downloaded, so the references are worked out by hand or computed outside the
+library, and no published agreement or exercise has been reproduced.
+
+**Changed on the way.** The exercise recoveries have their own
+[record 21](../../decisions/financial/models-and-valuations-credit/21-lme-recovery.md)
+instead of a change to record 20.
+
+The text below is the plan as it was carried out. Its descriptions of the code
+predate the work.
 
 **29 December 2026 · Baseline `master` at `e2e54924`**
 

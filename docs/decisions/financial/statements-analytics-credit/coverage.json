@@ -92,6 +92,11 @@
       "id": "STATEMENTS-ANALYTICS-CREDIT-18",
       "title": "WARM exposure-years loss-rate measurement",
       "path": "18-cecl-warm.md"
+    },
+    {
+      "id": "STATEMENTS-ANALYTICS-CREDIT-19",
+      "title": "Recovery waterfall by legal entity",
+      "path": "19-recovery-waterfall.md"
     }
   ],
   "files": [
@@ -390,6 +395,14 @@
       ],
       "reason": "Exposure/CCF/EAD schedule invariants, cumulative-PD interpolation and serde validation, marginal survival probabilities and qualitative flags.",
       "sha256": "adca3da358ff55612a66a5052ab00ef4f9e40f1c0d741d8847b2e689c45b9cf4"
+    },
+    {
+      "path": "finstack-quant/statements-analytics/src/analysis/credit/recovery_waterfall.rs",
+      "classification": "algorithm",
+      "records": [
+        "STATEMENTS-ANALYTICS-CREDIT-19"
+      ],
+      "reason": "Default claim sizing, attachment and creation multiples, and the group handed to entity_recovery."
     }
   ]
 }

@@ -12,6 +12,7 @@ mod hull_white_tree;
 mod invalid_discount;
 mod latent_factor;
 mod liability_management;
+mod lme_recovery;
 mod lookback_commodity_regressions;
 mod market_data_diff_tests;
 mod merton_default_probability;

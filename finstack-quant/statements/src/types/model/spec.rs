@@ -630,6 +630,42 @@ impl FinancialModelSpec {
         self.analyze_semantics().map(|_| ())
     }
 
+    /// Units of a formula on this model's nodes: `None` when it reads a node the
+    /// model does not have or whose units are not resolved.
+    ///
+    /// # Arguments
+    ///
+    /// * `formula` - Parsed formula, which need not belong to a node. Call
+    ///   [`Self::validate_semantics`] first so that inferred node units are filled in.
+    ///
+    /// # Errors
+    ///
+    /// Returns a build error if the formula breaks the unit rules, such as adding two
+    /// currencies, and an evaluation error if it names a capital-structure item the
+    /// model does not have.
+    pub fn formula_value_type(
+        &self,
+        formula: &crate::dsl::StmtExpr,
+    ) -> Result<Option<crate::types::NodeValueType>> {
+        let node_types = self
+            .nodes
+            .iter()
+            .filter_map(|(id, node)| Some((id.clone(), node.value_type?)))
+            .collect();
+        let units = crate::dsl::compiler::UnitContext {
+            node_types: &node_types,
+            capital_structure_currency: self.capital_structure_currency()?,
+            instrument_currencies: &self.capital_structure_instrument_currencies()?,
+            provisional: false,
+        };
+        crate::dsl::compiler::check_capital_references(
+            formula,
+            units,
+            self.capital_structure.is_some(),
+        )?;
+        crate::dsl::compiler::infer_value_type(formula, units)
+    }
+
     /// Validate the mutable model and retain expressions and the dependency graph.
     pub(crate) fn analyze_semantics(&mut self) -> Result<SemanticAnalysis> {
         self.analyze_semantics_at(&mut SemanticLocation::Field(""))

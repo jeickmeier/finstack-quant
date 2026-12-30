@@ -600,7 +600,6 @@ files = [
     "finstack-quant/portfolio/tests/data/simm_margin_without_bucketed_credit.json",
     "finstack-quant/scenarios/tests/data/canonical/scenario.json",
     "finstack-quant/scenarios/tests/data/templates_built.json",
-    "finstack-quant/statements-analytics/tests/data/agency_style_rating_scales.json",
     "finstack-quant/statements/tests/data/canonical/financial_model.json",
     "finstack-quant/statements/tests/data/source/label_variants.json",
     "finstack-quant/statements/tests/data/source/three_statements.mapping.json",

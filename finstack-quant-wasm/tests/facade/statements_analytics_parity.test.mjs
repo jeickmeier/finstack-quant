@@ -83,10 +83,10 @@ test('statements_analytics matches the cross-host golden', () => {
   const corkModel = corkBuilder.build();
   const corkResult = evaluate(corkModel);
   const corkscrew = new sa.CorkscrewExtension(INPUTS.corkscrew_config);
-  const scorecard = new sa.CreditScorecardExtension(
-    INPUTS.scorecard_config,
-    core.RatingScaleRegistry.fromJson(INPUTS.rating_scales)
-  );
+  const scorecard = new sa.CreditScorecardExtension(INPUTS.scorecard_config);
+  const sourcedBuilder = statements.ModelBuilder.fromSpec(MODEL);
+  sourcedBuilder.sourceSnapshot('accounts-2025');
+  const sourced = sourcedBuilder.build();
 
   const rollBuilder = statements.ModelBuilder.fromSpec(MODEL);
   sa.addRollForward(rollBuilder, 'debt', ['revenue'], ['cogs'], 10.0);
@@ -171,7 +171,7 @@ test('statements_analytics matches the cross-host golden', () => {
     },
     scorecard: {
       config: scorecard.config(),
-      report: scorecard.execute(MODEL, result),
+      report: scorecard.execute(sourced, evaluate(sourced)),
     },
     templates: {
       'roll_forward.node_ids': statements.modelNodeIds(rolled),
@@ -308,12 +308,15 @@ test('statements_analytics matches the cross-host golden', () => {
   tracer.free();
   corkscrew.free();
   scorecard.free();
-  // Q1 margin 60% falls inside the fixture's AAA band. Debt opens at
-  // 10 and receives net inflows of 60 in Q1 and 70 in Q2.
-  const score = actual.scorecard.report.data;
-  assert.equal(score.rating, 'AAA');
-  assert.equal(score.total_score, 100);
-  assert.equal(score.metric_scores[0].value, 0.6);
+  // Q1 margin 60% falls inside the fixture's AAA band, 100 points, and management
+  // scores AA, 90 points: 95 is an AA+, and one notch down makes it AA. Debt opens
+  // at 10 and receives net inflows of 60 in Q1 and 70 in Q2.
+  const score = actual.scorecard.report;
+  assert.equal(score.total_score, 95);
+  assert.equal(score.anchor_rating, 'AA+');
+  assert.equal(score.rating, 'AA');
+  assert.equal(score.minimum_check, 'passed');
+  assert.equal(score.factors[0].value, 0.6);
   assert.deepEqual(actual.templates['roll_forward.end'], [70, 140]);
   // Quarterly midpoint worksheet. USD 400 loss severity, 5% annual EIR,
   // 2%, 3%, 4% annual default increments and a 60/40 baseline/stress mix.
@@ -518,13 +521,13 @@ test('plSummaryReport returns the Rust table of the text report', () => {
 });
 
 test('validateScorecardConfig and the spec validators run the Rust checks', () => {
-  const registry = core.RatingScaleRegistry.fromJson(INPUTS.rating_scales);
-  assert.equal(sa.validateScorecardConfig(INPUTS.scorecard_config, registry), undefined);
+  assert.equal(sa.validateScorecardConfig(INPUTS.scorecard_config), undefined);
+  const template = { ...INPUTS.scorecard_config.template, rating_scale: 'Martian' };
   assert.throws(
-    () =>
-      sa.validateScorecardConfig({ ...INPUTS.scorecard_config, rating_scale: 'Martian' }, registry),
+    () => sa.validateScorecardConfig({ ...INPUTS.scorecard_config, template }),
     (e) => e.kind === 'validation'
   );
+  assert.equal(sa.internalScorecardTemplate().aggregation.kind, 'matrix');
   assert.equal(JSON.parse(sa.validateLeaseSpecJson(INPUTS.lease)).node_id, 'lease_a');
   assert.throws(
     () => sa.validateLeaseSpecJson({ ...INPUTS.lease, occupancy: 1.5 }),
@@ -626,11 +629,7 @@ test('DependencyTracer and the extensions reject malformed inputs', () => {
     (e) => e.kind === 'validation'
   );
   assert.throws(
-    () =>
-      new sa.CreditScorecardExtension(
-        { metrics: 'none' },
-        core.RatingScaleRegistry.fromJson(INPUTS.rating_scales)
-      ),
+    () => new sa.CreditScorecardExtension({ period: '2025Q1' }),
     (e) => e.kind === 'validation'
   );
 });

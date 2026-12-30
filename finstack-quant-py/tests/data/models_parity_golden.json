@@ -809,6 +809,683 @@
       ]
     }
   ],
+  "lme_recovery": {
+    "after": {
+      "claims": [
+        {
+          "amount": {
+            "amount": "40",
+            "currency": "USD"
+          },
+          "id": "term loan",
+          "recovered": {
+            "amount": "29.21",
+            "currency": "USD"
+          },
+          "recovery_rate": 0.7302500000000001,
+          "shortfall": {
+            "amount": "10.79",
+            "currency": "USD"
+          },
+          "sources": [
+            {
+              "amount": {
+                "amount": "20.5",
+                "currency": "USD"
+              },
+              "id": "OpCo",
+              "kind": "obligor"
+            },
+            {
+              "amount": {
+                "amount": "8.71",
+                "currency": "USD"
+              },
+              "id": "HoldCo",
+              "kind": "obligor"
+            }
+          ]
+        },
+        {
+          "amount": {
+            "amount": "50",
+            "currency": "USD"
+          },
+          "id": "notes",
+          "recovered": {
+            "amount": "21.79",
+            "currency": "USD"
+          },
+          "recovery_rate": 0.43579999999999997,
+          "shortfall": {
+            "amount": "28.21",
+            "currency": "USD"
+          },
+          "sources": [
+            {
+              "amount": {
+                "amount": "21.79",
+                "currency": "USD"
+              },
+              "id": "HoldCo",
+              "kind": "obligor"
+            }
+          ]
+        },
+        {
+          "amount": {
+            "amount": "54",
+            "currency": "USD"
+          },
+          "id": "first-out",
+          "recovered": {
+            "amount": "54",
+            "currency": "USD"
+          },
+          "recovery_rate": 1.0,
+          "shortfall": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "sources": [
+            {
+              "amount": {
+                "amount": "54",
+                "currency": "USD"
+              },
+              "id": "OpCo",
+              "kind": "obligor"
+            },
+            {
+              "amount": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "id": "HoldCo",
+              "kind": "obligor"
+            }
+          ]
+        },
+        {
+          "amount": {
+            "amount": "20",
+            "currency": "USD"
+          },
+          "id": "new notes",
+          "recovered": {
+            "amount": "20",
+            "currency": "USD"
+          },
+          "recovery_rate": 1.0,
+          "shortfall": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "sources": [
+            {
+              "amount": {
+                "amount": "20",
+                "currency": "USD"
+              },
+              "id": "Finance",
+              "kind": "obligor"
+            },
+            {
+              "amount": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "id": "OpCo",
+              "kind": "obligor"
+            }
+          ]
+        }
+      ],
+      "distributable_value": {
+        "amount": "130",
+        "currency": "USD"
+      },
+      "entities": [
+        {
+          "administrative_cost": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "assets": {
+            "amount": "10",
+            "currency": "USD"
+          },
+          "id": "HoldCo",
+          "paid_intercompany": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "paid_to_creditors": {
+            "amount": "30.5",
+            "currency": "USD"
+          },
+          "received": {
+            "amount": "20.5",
+            "currency": "USD"
+          },
+          "surplus": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "administrative_cost": {
+            "amount": "5",
+            "currency": "USD"
+          },
+          "assets": {
+            "amount": "70",
+            "currency": "USD"
+          },
+          "id": "OpCo",
+          "paid_intercompany": {
+            "amount": "40.5",
+            "currency": "USD"
+          },
+          "paid_to_creditors": {
+            "amount": "74.5",
+            "currency": "USD"
+          },
+          "received": {
+            "amount": "50",
+            "currency": "USD"
+          },
+          "surplus": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "administrative_cost": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "assets": {
+            "amount": "50",
+            "currency": "USD"
+          },
+          "id": "UnSub",
+          "paid_intercompany": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "paid_to_creditors": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "received": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "surplus": {
+            "amount": "50",
+            "currency": "USD"
+          }
+        },
+        {
+          "administrative_cost": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "assets": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "id": "Finance",
+          "paid_intercompany": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "paid_to_creditors": {
+            "amount": "20",
+            "currency": "USD"
+          },
+          "received": {
+            "amount": "20",
+            "currency": "USD"
+          },
+          "surplus": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        }
+      ],
+      "intercompany": [
+        {
+          "amount": {
+            "amount": "40",
+            "currency": "USD"
+          },
+          "id": "upstream",
+          "recovered": {
+            "amount": "20.5",
+            "currency": "USD"
+          }
+        },
+        {
+          "amount": {
+            "amount": "20",
+            "currency": "USD"
+          },
+          "id": "new notes",
+          "recovered": {
+            "amount": "20",
+            "currency": "USD"
+          }
+        }
+      ],
+      "outside_equity": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_recovered": {
+        "amount": "125",
+        "currency": "USD"
+      }
+    },
+    "before": {
+      "claims": [
+        {
+          "amount": {
+            "amount": "100",
+            "currency": "USD"
+          },
+          "id": "term loan",
+          "recovered": {
+            "amount": "89",
+            "currency": "USD"
+          },
+          "recovery_rate": 0.89,
+          "shortfall": {
+            "amount": "11",
+            "currency": "USD"
+          },
+          "sources": [
+            {
+              "amount": {
+                "amount": "40",
+                "currency": "USD"
+              },
+              "id": "plant",
+              "kind": "collateral"
+            },
+            {
+              "amount": {
+                "amount": "33",
+                "currency": "USD"
+              },
+              "id": "OpCo",
+              "kind": "obligor"
+            },
+            {
+              "amount": {
+                "amount": "16",
+                "currency": "USD"
+              },
+              "id": "HoldCo",
+              "kind": "obligor"
+            }
+          ]
+        },
+        {
+          "amount": {
+            "amount": "50",
+            "currency": "USD"
+          },
+          "id": "notes",
+          "recovered": {
+            "amount": "16",
+            "currency": "USD"
+          },
+          "recovery_rate": 0.32,
+          "shortfall": {
+            "amount": "34",
+            "currency": "USD"
+          },
+          "sources": [
+            {
+              "amount": {
+                "amount": "16",
+                "currency": "USD"
+              },
+              "id": "HoldCo",
+              "kind": "obligor"
+            }
+          ]
+        }
+      ],
+      "distributable_value": {
+        "amount": "110",
+        "currency": "USD"
+      },
+      "entities": [
+        {
+          "administrative_cost": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "assets": {
+            "amount": "10",
+            "currency": "USD"
+          },
+          "id": "HoldCo",
+          "paid_intercompany": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "paid_to_creditors": {
+            "amount": "32",
+            "currency": "USD"
+          },
+          "received": {
+            "amount": "22",
+            "currency": "USD"
+          },
+          "surplus": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "administrative_cost": {
+            "amount": "5",
+            "currency": "USD"
+          },
+          "assets": {
+            "amount": "60",
+            "currency": "USD"
+          },
+          "id": "OpCo",
+          "paid_intercompany": {
+            "amount": "22",
+            "currency": "USD"
+          },
+          "paid_to_creditors": {
+            "amount": "33",
+            "currency": "USD"
+          },
+          "received": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "surplus": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        }
+      ],
+      "intercompany": [
+        {
+          "amount": {
+            "amount": "40",
+            "currency": "USD"
+          },
+          "id": "upstream",
+          "recovered": {
+            "amount": "22",
+            "currency": "USD"
+          }
+        }
+      ],
+      "outside_equity": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_recovered": {
+        "amount": "105",
+        "currency": "USD"
+      }
+    },
+    "claims": [
+      {
+        "amount_after": {
+          "amount": "40",
+          "currency": "USD"
+        },
+        "amount_before": {
+          "amount": "40",
+          "currency": "USD"
+        },
+        "change": {
+          "amount": "-6.39",
+          "currency": "USD"
+        },
+        "id": "term loan",
+        "original": "term loan",
+        "recovered_after": {
+          "amount": "29.21",
+          "currency": "USD"
+        },
+        "recovered_before": {
+          "amount": "35.6",
+          "currency": "USD"
+        }
+      },
+      {
+        "amount_after": {
+          "amount": "50",
+          "currency": "USD"
+        },
+        "amount_before": {
+          "amount": "50",
+          "currency": "USD"
+        },
+        "change": {
+          "amount": "5.79",
+          "currency": "USD"
+        },
+        "id": "notes",
+        "original": "notes",
+        "recovered_after": {
+          "amount": "21.79",
+          "currency": "USD"
+        },
+        "recovered_before": {
+          "amount": "16",
+          "currency": "USD"
+        }
+      },
+      {
+        "amount_after": {
+          "amount": "54",
+          "currency": "USD"
+        },
+        "amount_before": {
+          "amount": "60",
+          "currency": "USD"
+        },
+        "change": {
+          "amount": "0.6",
+          "currency": "USD"
+        },
+        "id": "first-out",
+        "original": "term loan",
+        "recovered_after": {
+          "amount": "54",
+          "currency": "USD"
+        },
+        "recovered_before": {
+          "amount": "53.4",
+          "currency": "USD"
+        }
+      },
+      {
+        "amount_after": {
+          "amount": "20",
+          "currency": "USD"
+        },
+        "amount_before": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "change": {
+          "amount": "20",
+          "currency": "USD"
+        },
+        "id": "new notes",
+        "original": null,
+        "recovered_after": {
+          "amount": "20",
+          "currency": "USD"
+        },
+        "recovered_before": {
+          "amount": "0",
+          "currency": "USD"
+        }
+      }
+    ],
+    "structure": {
+      "claims": [
+        {
+          "amount": {
+            "amount": "40",
+            "currency": "USD"
+          },
+          "id": "term loan",
+          "obligors": [
+            {
+              "entity": "OpCo",
+              "rank": 2
+            },
+            {
+              "cap": {
+                "amount": "20",
+                "currency": "USD"
+              },
+              "entity": "HoldCo",
+              "rank": 2
+            }
+          ]
+        },
+        {
+          "amount": {
+            "amount": "50",
+            "currency": "USD"
+          },
+          "id": "notes",
+          "obligors": [
+            {
+              "entity": "HoldCo",
+              "rank": 2
+            }
+          ]
+        },
+        {
+          "amount": {
+            "amount": "54",
+            "currency": "USD"
+          },
+          "id": "first-out",
+          "obligors": [
+            {
+              "entity": "OpCo",
+              "rank": 1
+            },
+            {
+              "cap": {
+                "amount": "30",
+                "currency": "USD"
+              },
+              "entity": "HoldCo",
+              "rank": 1
+            }
+          ]
+        },
+        {
+          "amount": {
+            "amount": "20",
+            "currency": "USD"
+          },
+          "id": "new notes",
+          "obligors": [
+            {
+              "entity": "Finance",
+              "rank": 1
+            },
+            {
+              "entity": "OpCo",
+              "rank": 1
+            }
+          ]
+        }
+      ],
+      "entities": [
+        {
+          "assets": {
+            "amount": "10",
+            "currency": "USD"
+          },
+          "id": "HoldCo"
+        },
+        {
+          "administrative_cost": {
+            "amount": "5",
+            "currency": "USD"
+          },
+          "assets": {
+            "amount": "70",
+            "currency": "USD"
+          },
+          "id": "OpCo",
+          "owner": "HoldCo"
+        },
+        {
+          "assets": {
+            "amount": "10",
+            "currency": "USD"
+          },
+          "id": "UnSub",
+          "owner": "OpCo"
+        },
+        {
+          "assets": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "id": "Finance",
+          "owner": "HoldCo"
+        }
+      ],
+      "intercompany": [
+        {
+          "amount": {
+            "amount": "40",
+            "currency": "USD"
+          },
+          "borrower": "OpCo",
+          "id": "upstream",
+          "lender": "HoldCo",
+          "rank": 2
+        },
+        {
+          "amount": {
+            "amount": "20",
+            "currency": "USD"
+          },
+          "borrower": "OpCo",
+          "id": "new notes",
+          "lender": "Finance",
+          "rank": 1
+        }
+      ],
+      "pools": [
+        {
+          "entity": "UnSub",
+          "haircut": 0.2,
+          "id": "plant",
+          "value": {
+            "amount": "50",
+            "currency": "USD"
+          }
+        }
+      ]
+    }
+  },
   "merton.credit_grades": 0.1764545062591014,
   "merton.default_probabilities": [
     0.16662853244597003,

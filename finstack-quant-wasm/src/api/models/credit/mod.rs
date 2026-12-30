@@ -8,6 +8,7 @@
 pub mod entity_recovery;
 pub mod lgd;
 pub mod liability_management;
+pub mod lme_recovery;
 mod merton;
 pub mod migration;
 mod paths;

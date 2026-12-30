@@ -102,6 +102,11 @@
       "id": "MODELS-AND-VALUATIONS-CREDIT-20",
       "title": "Exchange and liability-management arithmetic",
       "path": "20-liability-management.md"
+    },
+    {
+      "id": "MODELS-AND-VALUATIONS-CREDIT-21",
+      "title": "Recoveries before and after a liability management exercise",
+      "path": "21-lme-recovery.md"
     }
   ],
   "files": [
@@ -1288,6 +1293,14 @@
         "MODELS-AND-VALUATIONS-CREDIT-19"
       ],
       "reason": "Equal-count average and per-name publication of index and tranche default measures."
+    },
+    {
+      "path": "finstack-quant/models/src/credit/lme_recovery.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-AND-VALUATIONS-CREDIT-21"
+      ],
+      "reason": "Drop-down, uptier, new-debt and double-dip steps and the recovery change of each claim."
     }
   ]
 }

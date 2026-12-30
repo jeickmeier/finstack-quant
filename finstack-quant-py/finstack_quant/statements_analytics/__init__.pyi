@@ -44,8 +44,8 @@ from finstack_quant.statements_analytics._covenants import (
 from finstack_quant.statements_analytics._scorecards import (
     CreditScorecardExtension as CreditScorecardExtension,
     ScorecardConfig as ScorecardConfig,
-    ScorecardMetric as ScorecardMetric,
     ScorecardReport as ScorecardReport,
+    internal_scorecard_template as internal_scorecard_template,
 )
 from finstack_quant.statements_analytics._corkscrew import (
     AccountType as AccountType,
@@ -318,7 +318,6 @@ __all__ = [
     "ScenarioResults",
     "ScenarioSet",
     "ScorecardConfig",
-    "ScorecardMetric",
     "ScorecardReport",
     "ScoringDimension",
     "SensitivityConfig",
@@ -409,6 +408,7 @@ __all__ = [
     "financial_review_flags_table",
     "generate_tornado_entries",
     "goal_seek",
+    "internal_scorecard_template",
     "peer_stats",
     "percentile_rank",
     "pl_summary_report",

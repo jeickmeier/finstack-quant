@@ -1,8 +1,8 @@
 # STATEMENTS-ANALYTICS-VALUATION-14: Configurable credit-scorecard thresholds and partial-evidence aggregation
 
 - **Decision status:** Accepted for the full credit-scorecard contract (2026-11-15).
-- **Implementation status:** Caller-supplied scale snapshots and strict rating-label validation are reconciled under Core 019. Incomplete positive-weight evidence or a metric execution failure withholds the score and grade. A complete grade below the minimum fails the scorecard while retaining the grade for diagnostics. See the [analytics closeout](../../../plans/complete/STATEMENTS-ANALYTICS-REMAINDER.md) for the supported scope; further qualification is not scheduled.
-- **Validation status:** Existing evidence mapped. Independent qualification pending.
+- **Implementation status:** Implemented on 2026-12-29 with versioned templates, factor groups, analyst scores, two-way matrices and notch adjustments (see [Implemented contract](#implemented-contract-2026-12-29)).
+- **Validation status:** Hand-worked examples of every rule are tested. No calibration to defaults, and no comparison with a published agency grid, has been made.
 - **Audit date/source revision:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - **Scope:** [Inventory](README.md); [source coverage](coverage.json).
 
@@ -14,6 +14,23 @@
 4. Withhold the grade when evidence is insufficient or the run fails. Classify eligible scores using the selected scale, and compare its grade to any minimum in that scale's order. Equality passes. A required minimum gate needs a valid complete grade. A partial grade is advisory.
 
 For example, a metric with 60% of configured weight contributes 80 points and the metric carrying the other 40% is missing. The default result is incomplete with 60% coverage. An explicitly elected 60% threshold permits an advisory score of 80 and its corresponding grade. A required minimum gate remains incomplete.
+
+## Implemented contract (2026-12-29)
+
+A `ScorecardTemplate` is JSON with a name, source, edition and date. `ScorecardConfig` applies it to one borrower: the period, the analyst's grades, notch adjustments and an optional minimum grade. The result is an internal score and says so; it is never an agency rating.
+
+1. **Run.** The results must come from the supplied model and name its source snapshot, by the same check as statement covenants. The report marks a forecast period.
+2. **Factors.** A factor is a formula with declared units, a direction and inclusive bands, or a grade the analyst enters with a rationale. Units are inferred from the model and must match. Bands must touch in the scale's order. A shared end gets the better grade. A formula without a value, a formula that fails, a value outside the bands and an absent analyst grade are all missing evidence, each with its reason.
+3. **Weighted aggregation.** A factor's weight is its share of its group times the group's share. The score is `sum(weight × score) / sum(weight with evidence)`, classified on the template's scale.
+4. **Matrix aggregation.** Exactly two groups give a row and a column, each graded as a scorecard of its own on its own scale. Every pair of grades needs a cell. There is no total score.
+5. **Coverage.** All weight needs evidence unless the template elects a smaller share. A matrix needs that share in each group. A partial grade is advisory and never passes or fails the minimum. Zero weight turns a factor off.
+6. **Notches.** One notch is one level of the final scale. An entry beyond its own rule is an error. The sum is capped at the template's total, then at the ends of the scale. The report shows the entries and the notches applied.
+
+`internal_scorecard_template` is an example of our own. It crosses business risk (three analyst factors) with financial risk (debt to EBITDA and interest coverage) on a seven-level scale. Its numbers are not calibrated. No agency's published grid is shipped: those are the agencies' property, and a caller who is licensed to use one can enter it as a template.
+
+Worked example, in the tests: grades Strong, Fair and Strong at weights 40%, 30% and 30% score `85 × 70% + 50 × 30% = 74.5`, Strong. Debt of 1,600 on EBITDA of 400 is 4.0x, and EBITDA over interest of 100 is 4.0x: both Fair. Strong by Fair is a 2, and one notch down for liquidity makes it a 3.
+
+A borrower with negative EBITDA falls outside the leverage bands of the bundled template and gets no grade. A policy that wants the worst grade there must say so with a wider band.
 
 ## Audited choice, domain and selection
 
