@@ -3,7 +3,7 @@
 use finstack_quant_goldens::data_path;
 use finstack_quant_models::correlation::CopulaSpec;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
-    PoolLossParams, expected_pool_loss,
+    PoolLossParams, expected_pool_loss, pool_loss_distribution,
 };
 use serde::Deserialize;
 
@@ -51,6 +51,67 @@ fn expected_pool_loss_matches_scipy() {
         assert!(
             (actual - case.expected_loss).abs() < LOSS_TOLERANCE,
             "{case:?}: {actual:.15}"
+        );
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct DistributionReference {
+    tolerance: DistributionTolerance,
+    cases: Vec<DistributionCase>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DistributionTolerance {
+    losses: f64,
+    probabilities: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct DistributionCase {
+    n: u16,
+    pd: f64,
+    correlation: f64,
+    recovery: f64,
+    losses: Vec<f64>,
+    probabilities: Vec<f64>,
+}
+
+fn assert_close(label: &str, actual: &[f64], expected: &[f64], tolerance: f64) {
+    assert_eq!(actual.len(), expected.len(), "{label}");
+    for (defaults, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+        assert!(
+            (actual - expected).abs() < tolerance,
+            "{label}, {defaults} defaults: {actual} vs {expected}"
+        );
+    }
+}
+
+#[test]
+fn pool_loss_distribution_matches_scipy() {
+    let reference: DistributionReference = load("valuations/pool_loss_distribution.json");
+    assert_eq!(reference.cases.len(), 8);
+    for case in &reference.cases {
+        let label = format!("n={} pd={} rho={}", case.n, case.pd, case.correlation);
+        let distribution = pool_loss_distribution(&PoolLossParams {
+            num_constituents: case.n,
+            default_probability: case.pd,
+            recovery_rate: case.recovery,
+            correlation: case.correlation,
+            copula: CopulaSpec::Gaussian,
+        })
+        .expect("distribution");
+        assert_close(
+            &label,
+            &distribution.losses,
+            &case.losses,
+            reference.tolerance.losses,
+        );
+        assert_close(
+            &label,
+            &distribution.probabilities,
+            &case.probabilities,
+            reference.tolerance.probabilities,
         );
     }
 }

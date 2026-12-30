@@ -12743,6 +12743,15 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly expectedPoolLoss: typeof wasm.expectedPoolLoss;
   /**
+   * Probability of every possible loss on a finite homogeneous credit pool (mirrors Rust `pool_loss_distribution`).
+   *
+   * Entry `k` is the loss after `k` defaults, `(1 - recovery_rate) * k / N`, and its probability. Probabilities are differences of the cumulative default distribution. Each cumulative probability has an absolute error budget of 1e-10, so an entry can be off by 2e-10 and a smaller one can be reported as zero. The cost is one factor integration per name. Random factor loading and two-factor copulas integrate two factors, which takes tens of seconds for an index-sized pool.
+   * @param params - `PoolLossParams` as for `expectedPoolLoss`, with every key required.
+   * @returns `losses` for 0 to N defaults, as increasing fractions of pool notional, and their `probabilities` as decimals in the same order.
+   * @throws Error - Throws with kind `validation` for a missing, unknown or out-of-range field, and an error when the factor integration cannot meet its absolute error budget. A Student-t copula with few degrees of freedom often cannot: 6 at a 5% default probability fails.
+   */
+  readonly poolLossDistribution: typeof wasm.poolLossDistribution;
+  /**
    * Wrap a bare instrument spec in the canonical envelope after validating it.
    *
    * Mirrors Rust `pricer::instrument_envelope_from_spec`. Build a registered

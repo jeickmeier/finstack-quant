@@ -40,7 +40,9 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
     use crate::instruments::composite::{CompositeHistoryRow, CompositeRebalanceResult};
     use crate::instruments::credit_derivatives::cds::CdsTradeParams;
     use crate::instruments::credit_derivatives::cds_index::CdsIndexParams;
-    use crate::instruments::credit_derivatives::cds_tranche::{CdsTrancheParams, PoolLossParams};
+    use crate::instruments::credit_derivatives::cds_tranche::{
+        CdsTrancheParams, PoolLossDistribution, PoolLossParams,
+    };
     use crate::instruments::equity::equity_option::EquityOptionParams;
     use crate::instruments::fixed_income::BondQuoteInput;
     use crate::instruments::fixed_income::asset_backed_facility::FacilityProjection;
@@ -468,6 +470,16 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::bond_breakeven_ladder),
+        finstack_quant_core::schema_artifact!(
+            PoolLossDistribution,
+            "results",
+            "pool_loss_distribution",
+            Component,
+            "Loss levels of a finite homogeneous credit pool and their probabilities."
+        )
+        .with_packager(package_valuations_schema)
+        .with_kind(SchemaKind::Output)
+        .with_examples(examples::pool_loss_distribution),
         finstack_quant_core::schema_artifact!(
             BondWorkoutLadder,
             "results",

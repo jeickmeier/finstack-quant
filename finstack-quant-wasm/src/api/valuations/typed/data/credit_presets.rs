@@ -124,3 +124,17 @@ pub fn expected_pool_loss(
     let params: PoolLossParams = from_js_json(&params, "params")?;
     cds_tranche::expected_pool_loss(&params, js_f64(&cap, "cap")?).map_err(to_js_err)
 }
+
+/// Probability of every possible loss on a finite homogeneous credit pool (mirrors Rust `pool_loss_distribution`).
+///
+/// Entry `k` is the loss after `k` defaults, `(1 - recovery_rate) * k / N`, and its probability. Probabilities are differences of the cumulative default distribution. Each cumulative probability has an absolute error budget of 1e-10, so an entry can be off by 2e-10 and a smaller one can be reported as zero. The cost is one factor integration per name. Random factor loading and two-factor copulas integrate two factors, which takes tens of seconds for an index-sized pool.
+/// @param params - `PoolLossParams` as for `expectedPoolLoss`, with every key required.
+/// @returns `losses` for 0 to N defaults, as increasing fractions of pool notional, and their `probabilities` as decimals in the same order.
+/// @throws Error - Throws with kind `validation` for a missing, unknown or out-of-range field, and an error when the factor integration cannot meet its absolute error budget. A Student-t copula with few degrees of freedom often cannot: 6 at a 5% default probability fails.
+#[wasm_bindgen(js_name = poolLossDistribution, unchecked_return_type = "generated.valuations.PoolLossDistribution")]
+pub fn pool_loss_distribution(
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.PoolLossParams")] params: JsValue,
+) -> Result<JsValue, JsValue> {
+    let params: PoolLossParams = from_js_json(&params, "params")?;
+    to_js_value(&cds_tranche::pool_loss_distribution(&params).map_err(to_js_err)?)
+}

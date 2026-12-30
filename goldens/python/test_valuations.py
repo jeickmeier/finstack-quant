@@ -10,7 +10,7 @@ import pytest
 
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.models.correlation import CopulaSpec
-from finstack_quant.valuations.instruments import expected_pool_loss, price_instrument
+from finstack_quant.valuations.instruments import expected_pool_loss, pool_loss_distribution, price_instrument
 
 from .fixtures import load
 
@@ -21,10 +21,12 @@ TRANCHE_INPUTS = (
     Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/production_credit_tranche.json"
 )
 POOL_LOSS_CASES = load("valuations/production_tranche_loss_reference.json")["cases"]
+DISTRIBUTION = load("valuations/pool_loss_distribution.json")
 
 
 def _case_id(case: dict[str, Any]) -> str:
-    return f"n{case['n']}-pd{case['pd']}-rho{case['correlation']}-cap{case['cap']}"
+    pool = f"n{case['n']}-pd{case['pd']}-rho{case['correlation']}"
+    return f"{pool}-cap{case['cap']}" if "cap" in case else pool
 
 
 def _pool(case: dict[str, Any]) -> PoolLossParams:
@@ -42,6 +44,15 @@ def test_expected_pool_loss_matches_scipy(case: dict[str, Any]) -> None:
     """Every pool reproduces the SciPy binomial and QUADPACK expected loss."""
     # Twice the pricer's absolute integration budget, as a fraction of pool notional.
     assert expected_pool_loss(_pool(case), case["cap"]) == pytest.approx(case["expected_loss"], rel=0, abs=2e-10)
+
+
+@pytest.mark.parametrize("case", DISTRIBUTION["cases"], ids=_case_id)
+def test_pool_loss_distribution_matches_scipy(case: dict[str, Any]) -> None:
+    """Every default count carries the SciPy loss level and probability."""
+    tolerance = DISTRIBUTION["tolerance"]
+    distribution = pool_loss_distribution(_pool(case))
+    assert distribution.losses == pytest.approx(case["losses"], rel=0, abs=tolerance["losses"])
+    assert distribution.probabilities == pytest.approx(case["probabilities"], rel=0, abs=tolerance["probabilities"])
 
 
 def test_priced_tranche_expected_loss_matches_scipy() -> None:

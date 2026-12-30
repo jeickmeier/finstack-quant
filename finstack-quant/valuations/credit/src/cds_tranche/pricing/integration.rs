@@ -298,7 +298,11 @@ fn integrate_interval_with_breakpoints(
     marginals: &[PreparedMarginal],
     correlation: f64,
 ) -> Result<f64> {
-    let eval_scalar = |x: f64| finite_integrand(f(x)?, x);
+    // The core rule rejects a panel lost to underflow. Subnormal samples add
+    // less than 20 * f64::MIN_POSITIVE over the whole axis, so drop them.
+    let eval_scalar = |x: f64| {
+        finite_integrand(f(x)?, x).map(|value| if value.is_subnormal() { 0.0 } else { value })
+    };
     let [result] = integrate_lobatto9_panels::<1, _, _>(
         lower,
         upper,

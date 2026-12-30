@@ -147,3 +147,80 @@ pub fn expected_pool_loss(params: &PoolLossParams, cap: f64) -> Result<f64> {
         PoolExposure::Loss,
     )
 }
+
+/// Loss levels of a finite homogeneous pool and their probabilities.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PoolLossDistribution {
+    /// Pool loss after 0, 1, … N defaults, in increasing order, as fractions of pool notional.
+    pub losses: Vec<f64>,
+    /// Probability of each loss, as decimals in the order of `losses`.
+    pub probabilities: Vec<f64>,
+}
+
+/// Probability of every possible loss on a finite homogeneous pool.
+///
+/// Entry `k` is the loss after `k` defaults, `(1 − recovery_rate) · k / N`, and
+/// its probability. Probabilities are differences of the cumulative default
+/// distribution, the conditional binomial averaged over the copula factors.
+/// Each cumulative probability has an absolute error budget of 1e-10, so an
+/// entry can be off by 2e-10 and a smaller one can be reported as zero.
+///
+/// The cost is one factor integration per name. Random factor loading and
+/// two-factor copulas integrate two factors, which takes tens of seconds for
+/// an index-sized pool.
+///
+/// # Arguments
+///
+/// * `params` - Pool size, default probability, recovery, effective correlation and copula.
+///
+/// # Errors
+///
+/// Returns [`Error::Validation`] when an input is outside its range, and a
+/// solver convergence error when the factor integration cannot meet its
+/// absolute error budget. A Student-t copula with few degrees of freedom
+/// often cannot: 6 at a 5% default probability fails.
+///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_models::correlation::CopulaSpec;
+/// use finstack_quant_valuations_credit::cds_tranche::{PoolLossParams, pool_loss_distribution};
+///
+/// let distribution = pool_loss_distribution(&PoolLossParams {
+///     num_constituents: 10,
+///     default_probability: 0.05,
+///     recovery_rate: 0.4,
+///     correlation: 0.3,
+///     copula: CopulaSpec::Gaussian,
+/// })?;
+/// assert_eq!(distribution.losses.len(), 11);
+/// assert!((distribution.probabilities.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+///
+/// # References
+///
+/// - Laurent and Gregory (2005): `docs/REFERENCES.md#laurent-gregory-2005-factor-copulas`
+pub fn pool_loss_distribution(params: &PoolLossParams) -> Result<PoolLossDistribution> {
+    let (pricer, pool) = params.prepare()?;
+    let loss_given_default = pool.amount(PoolExposure::Loss);
+    let mut losses = Vec::with_capacity(pool.count + 1);
+    let mut probabilities = Vec::with_capacity(pool.count + 1);
+    let mut below = 0.0;
+    for defaults in 0..=pool.count {
+        let cumulative = if defaults == pool.count {
+            1.0
+        } else {
+            pool.cumulative_probability(&pricer, defaults, params.correlation)?
+        };
+        losses.push(loss_given_default * defaults as f64 / pool.count as f64);
+        // Two estimates of a negligible mass can cross inside their budgets.
+        probabilities.push((cumulative - below).max(0.0));
+        below = cumulative;
+    }
+    Ok(PoolLossDistribution {
+        losses,
+        probabilities,
+    })
+}

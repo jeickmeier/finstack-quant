@@ -34,5 +34,7 @@ pub(crate) const EXPORTS: &[&str] = &[
     "CdsIndexConstituent",
     "CdsIndexParams",
     "CdsTrancheParams",
+    "PoolLossDistribution",
     "expected_pool_loss",
+    "pool_loss_distribution",
 ];

@@ -30,6 +30,7 @@ from finstack_quant.valuations.instruments import MertonMcResult as _host_Merton
 from finstack_quant.valuations.instruments import OasResult as _host_OasResult
 from finstack_quant.valuations.instruments import PathStatistics as _host_PathStatistics
 from finstack_quant.valuations.instruments import PoolConcentrationEntry as _host_PoolConcentrationEntry
+from finstack_quant.valuations.instruments import PoolLossDistribution as _host_PoolLossDistribution
 from finstack_quant.valuations.instruments import PoolReport as _host_PoolReport
 from finstack_quant.valuations.instruments import PoolStats as _host_PoolStats
 from finstack_quant.valuations.instruments import PriceExtras as _host_PriceExtras
@@ -2470,6 +2471,20 @@ class PoolConcentrationEntryDict(TypedDict):
     Obligor id, industry or rating wire form (`"BB+"`) this row groups, or
     `null` for the assets that carry no value on the dimension. A null key
     cannot collide with a real name.
+    """
+
+class PoolLossDistributionDict(TypedDict):
+    """
+    Loss levels of a finite homogeneous credit pool and their probabilities.
+    """
+
+    losses: list[float]
+    """
+    Pool loss after 0, 1, … N defaults, in increasing order, as fractions of pool notional.
+    """
+    probabilities: list[float]
+    """
+    Probability of each loss, as decimals in the order of `losses`.
     """
 
 class PoolLossParams(TypedDict):
@@ -5051,6 +5066,8 @@ PathStatistics: TypeAlias = _host_PathStatistics | PathStatisticsDict
 
 PoolConcentrationEntry: TypeAlias = _host_PoolConcentrationEntry | PoolConcentrationEntryDict
 
+PoolLossDistribution: TypeAlias = _host_PoolLossDistribution | PoolLossDistributionDict
+
 PoolReport: TypeAlias = _host_PoolReport | PoolReportDict
 
 PoolStats: TypeAlias = _host_PoolStats | PoolStatsDict
@@ -5493,6 +5510,7 @@ __all__ = [
     "PoolAsset",
     "PoolConcentrationEntry",
     "PoolGranularity",
+    "PoolLossDistribution",
     "PoolLossParams",
     "PoolReport",
     "PoolReportFieldUnits",

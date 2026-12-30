@@ -8214,6 +8214,13 @@
             "bytes": 1500
           },
           {
+            "path": "schemas/results/1/pool_loss_distribution.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/results/1/pool_loss_distribution.schema.json",
+            "type_name": "PoolLossDistribution",
+            "kind": "output",
+            "bytes": 1043
+          },
+          {
             "path": "schemas/results/1/pool_report.schema.json",
             "$id": "https://finstack_quant.dev/schemas/results/1/pool_report.schema.json",
             "type_name": "PoolReport",
@@ -17044,6 +17051,14 @@
             "type_name": "OasResult",
             "kind": "output",
             "bytes": 1500
+          },
+          {
+            "domain": "valuations",
+            "path": "schemas/results/1/pool_loss_distribution.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/results/1/pool_loss_distribution.schema.json",
+            "type_name": "PoolLossDistribution",
+            "kind": "output",
+            "bytes": 1043
           },
           {
             "domain": "valuations",

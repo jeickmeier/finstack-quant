@@ -6817,6 +6817,7 @@
       "pikScheduleStepped",
       "poolAssetFixedRateBond",
       "poolAssetFloatingRateLoan",
+      "poolLossDistribution",
       "poolReport",
       "poolReportFieldUnits",
       "poolReportTable",
@@ -11509,6 +11510,9 @@
     "kind": "function"
   },
   "valuations.instruments.expectedPoolLoss": {
+    "kind": "function"
+  },
+  "valuations.instruments.poolLossDistribution": {
     "kind": "function"
   },
   "valuations.instruments.instrumentEnvelopeFromSpec": {

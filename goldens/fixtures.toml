@@ -518,6 +518,7 @@ files = [
 [external_generator.tranche_loss]
 script = "goldens/generators/academic/tranche_loss_reference.py"
 files = [
+    "goldens/data/valuations/pool_loss_distribution.json",
     "goldens/data/valuations/production_tranche_loss_reference.json",
 ]
 

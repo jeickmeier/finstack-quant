@@ -7,7 +7,7 @@ import { load, wasmModule } from './goldens.mjs';
 
 await init({ module_or_path: wasmModule() });
 
-const { expectedPoolLoss, priceInstrument } = valuations.instruments;
+const { expectedPoolLoss, poolLossDistribution, priceInstrument } = valuations.instruments;
 
 const pool = ({ n, pd, recovery, correlation }) => ({
   num_constituents: n,
@@ -22,6 +22,22 @@ for (const c of load('valuations/production_tranche_loss_reference.json').cases)
     const actual = expectedPoolLoss(pool(c), c.cap);
     // Twice the pricer's absolute integration budget, as a fraction of pool notional.
     assert.ok(Math.abs(actual - c.expected_loss) < 2e-10, `${actual} vs ${c.expected_loss}`);
+  });
+}
+
+const distribution = load('valuations/pool_loss_distribution.json');
+for (const c of distribution.cases) {
+  test(`poolLossDistribution matches SciPy: n=${c.n} pd=${c.pd} rho=${c.correlation}`, () => {
+    const actual = poolLossDistribution(pool(c));
+    for (const field of ['losses', 'probabilities']) {
+      assert.equal(actual[field].length, c.n + 1);
+      actual[field].forEach((value, defaults) => {
+        assert.ok(
+          Math.abs(value - c[field][defaults]) < distribution.tolerance[field],
+          `${field} after ${defaults} defaults: ${value} vs ${c[field][defaults]}`
+        );
+      });
+    }
   });
 }
 

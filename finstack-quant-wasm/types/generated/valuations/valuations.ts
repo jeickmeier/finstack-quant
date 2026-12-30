@@ -4034,6 +4034,19 @@ export interface PoolConcentrationEntry {
   key?: string | null;
 }
 /**
+ * Loss levels of a finite homogeneous credit pool and their probabilities.
+ */
+export interface PoolLossDistribution {
+  /**
+   * Pool loss after 0, 1, … N defaults, in increasing order, as fractions of pool notional.
+   */
+  losses: number[];
+  /**
+   * Probability of each loss, as decimals in the order of `losses`.
+   */
+  probabilities: number[];
+}
+/**
  * Size, default probability, recovery, correlation and copula of a finite homogeneous credit pool.
  */
 export interface PoolLossParams {

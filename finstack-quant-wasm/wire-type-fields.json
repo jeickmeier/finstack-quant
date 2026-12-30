@@ -9433,6 +9433,7 @@
   ],
   "PoolConcentrationEntry": ["asset_count", "balance", "balance_pct", "key"],
   "PoolGranularity": [],
+  "PoolLossDistribution": ["losses", "probabilities"],
   "PoolLossParams": [
     "copula",
     "correlation",

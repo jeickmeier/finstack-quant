@@ -1,6 +1,7 @@
 //! Immutable pool inputs shared by ordinary and prepared tranche pricing.
 use super::heterogeneous::PreparedHeterogeneousPool;
 use super::pricer::{CdsTranchePricer, PoolExposure};
+use super::sensitivities::with_conditional_pmf;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::{Error, Result};
@@ -313,6 +314,29 @@ impl HomogeneousPool {
                     conditional_p(factors)?,
                     exposure,
                 )
+            },
+        )
+    }
+    /// Probability of at most `defaults` defaults, averaged over the copula factors.
+    ///
+    /// The conditional probability is monotone in the default probability, so
+    /// the adaptive rule sees its transition at the panel ends. The mass of a
+    /// single count is a spike that narrows with pool size and correlation,
+    /// and the rule can step over it.
+    pub(super) fn cumulative_probability(
+        &self,
+        pricer: &CdsTranchePricer,
+        defaults: usize,
+        correlation: f64,
+    ) -> Result<f64> {
+        let conditional_p = self.conditional_pd(pricer, correlation)?;
+        pricer.integrate_factors(
+            std::slice::from_ref(&self.marginal),
+            correlation,
+            &|factors| {
+                with_conditional_pmf(self.count, conditional_p(factors)?, |pmf| {
+                    pmf[..=defaults].iter().sum()
+                })
             },
         )
     }

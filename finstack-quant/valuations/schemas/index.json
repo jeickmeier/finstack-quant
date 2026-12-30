@@ -1306,6 +1306,15 @@
       "type_name": "OasResult"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/results/1/pool_loss_distribution.schema.json",
+      "bytes": 1043,
+      "kind": "output",
+      "path": "schemas/results/1/pool_loss_distribution.schema.json",
+      "summary": "Loss levels of a finite homogeneous credit pool and their probabilities.",
+      "title": "PoolLossDistribution",
+      "type_name": "PoolLossDistribution"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/results/1/pool_report.schema.json",
       "bytes": 7640,
       "kind": "output",

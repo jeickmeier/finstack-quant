@@ -1,0 +1,44 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/results/1/pool_loss_distribution.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Loss levels of a finite homogeneous credit pool and their probabilities.",
+  "examples": [
+    {
+      "losses": [
+        0.0,
+        0.3,
+        0.6
+      ],
+      "probabilities": [
+        0.81,
+        0.18,
+        0.01
+      ]
+    }
+  ],
+  "properties": {
+    "losses": {
+      "description": "Pool loss after 0, 1, … N defaults, in increasing order, as fractions of pool notional.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "probabilities": {
+      "description": "Probability of each loss, as decimals in the order of `losses`.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "losses",
+    "probabilities"
+  ],
+  "title": "PoolLossDistribution",
+  "type": "object"
+}

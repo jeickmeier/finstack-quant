@@ -832,6 +832,16 @@ pub(super) fn cds_tranche_params() -> Result<Vec<Value>> {
     )
 }
 
+/// Two independent names at a 10% default probability and 40% recovery.
+pub(super) fn pool_loss_distribution() -> Result<Vec<Value>> {
+    example(
+        &crate::instruments::credit_derivatives::cds_tranche::PoolLossDistribution {
+            losses: vec![0.0, 0.3, 0.6],
+            probabilities: vec![0.81, 0.18, 0.01],
+        },
+    )
+}
+
 /// A 125-name pool under a Gaussian copula.
 pub(super) fn pool_loss_params() -> Result<Vec<Value>> {
     example(

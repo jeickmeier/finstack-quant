@@ -2,6 +2,19 @@
 
 ## Itemized changes
 
+### Credit: loss of a finite pool without a tranche
+
+- **New:** `expected_pool_loss(params, cap)` and `pool_loss_distribution(params)`
+  (WASM `expectedPoolLoss` and `poolLossDistribution`) give the expected capped
+  loss of a homogeneous credit pool, and the probability of every loss level.
+  `PoolLossParams` takes the number of names, default probability, recovery,
+  correlation and copula. All are required.
+- **Differs from a tranche price:** the correlation is used as given. Tranche
+  pricing smooths a correlation near 1% and 99%.
+- **Limits:** a Student-t copula with few degrees of freedom often fails to
+  converge. The distribution of an index-sized pool takes tens of seconds with a
+  random factor loading or two-factor copula.
+
 ### CDS tranches with random factor loadings price again
 
 - **Fixed:** a CDS tranche with a `random_factor_loading` copula failed with a
