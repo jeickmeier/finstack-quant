@@ -1,6 +1,6 @@
 //! FX quote-unit tests against `data/fx_quote_units.json`.
 //!
-//! The fixture is written by `scripts/golden/academic/fx_quote_units_reference.py`
+//! The fixture is written by `goldens/generators/academic/fx_quote_units_reference.py`
 //! with exact decimal arithmetic on the record CORE-CONVENTIONS-011 #1-#4
 //! formulas: rate points are `pips * pip_size` in quote units per base unit
 //! and the inverse quote is `1 / rate`. The production `f64` results must lie

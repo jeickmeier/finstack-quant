@@ -34,7 +34,7 @@ Qualified against QuantLib 1.44.1, a 60-digit Decimal reference and exact binary
   - a positive subnormal result;
   - the zero-rate and zero-horizon identities;
   - the overflow and underflow errors.
-  [Fixture](../../../../finstack-quant/core/tests/golden/data/flat_discount_factor.json) · [Reference](../../../../scripts/golden/academic/flat_discount_reference.py)
+  [Fixture](../../../../finstack-quant/core/tests/golden/data/flat_discount_factor.json) · [Reference](../../../../goldens/generators/academic/flat_discount_reference.py)
 - **Boundary rows (#6, #7).** The rows use exactly representable inputs:
   - Factor 0.75 at valuation and 0.375 at payment give PV exactly 50 for Money and for scalars.
   - Same-date rows −100, 102 and 100 accumulate to 76.5 without netting.

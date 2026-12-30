@@ -125,7 +125,7 @@ run from 2026-04-30 to 2029-04-30 on a 1,096-step daily grid. USD 1,000,000
 face converts into 10,000 shares. ACT/365F continuous rates: risk-free 4%,
 dividend yield 3%, hazard 2%, recovery zero. Volatility is 30%.
 
-The [offline generator](../../../../scripts/golden/quantlib/convertible.py)
+The [offline generator](../../../../goldens/generators/quantlib/convertible.py)
 uses two independent references:
 
 - **American zero coupons:** a separate 35,072-step NumPy two-component

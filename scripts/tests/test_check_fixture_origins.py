@@ -32,14 +32,14 @@ def test_a_complete_ledger_with_subdirectories_has_no_findings(tmp_path: Path) -
     cited = _write(tmp_path, "crate/tests/data/cited.json")
     ext_backed = _write(tmp_path, "crate/tests/data/ext.json")
     _write(tmp_path, "crate/tests/data/support.rs")
-    _write(tmp_path, "scripts/golden/academic/formula.py", '"""Formula from Smith (1999)."""\nx = 1 + 2\n')
-    _write(tmp_path, "scripts/golden/quantlib/ext.py", "print('ok')\n")
+    _write(tmp_path, "goldens/generators/academic/formula.py", '"""Formula from Smith (1999)."""\nx = 1 + 2\n')
+    _write(tmp_path, "goldens/generators/quantlib/ext.py", "print('ok')\n")
     ledger = {
         "inputs": {"files": [inp]},
         "vendor": {"files": [vend]},
         "regression_pin": {"files": [pin]},
-        "cited_formula": {"formula": {"script": "scripts/golden/academic/formula.py", "files": [cited]}},
-        "external_generator": {"ext": {"script": "scripts/golden/quantlib/ext.py", "files": [ext_backed]}},
+        "cited_formula": {"formula": {"script": "goldens/generators/academic/formula.py", "files": [cited]}},
+        "external_generator": {"ext": {"script": "goldens/generators/quantlib/ext.py", "files": [ext_backed]}},
     }
 
     pairs, scripts = _MODULE.parse_ledger(ledger)
@@ -55,8 +55,7 @@ def test_recursive_scan_catches_unlisted_subdirectory_and_case_variants(tmp_path
     pairs, scripts = _MODULE.parse_ledger({"inputs": {"files": [listed]}})
 
     assert _MODULE.findings(tmp_path, pairs, external_scripts=scripts) == [
-        "crate/tests/data/sub/hidden.JSON: data file in a ledgered directory has no origin in "
-        "scripts/golden/fixtures.toml"
+        "crate/tests/data/sub/hidden.JSON: data file in a ledgered directory has no origin in goldens/fixtures.toml"
     ]
 
 
@@ -66,12 +65,12 @@ def test_each_ledger_defect_and_ast_violation_is_reported(tmp_path: Path) -> Non
     _write(tmp_path, "crate/tests/data/new.json")
     _write(
         tmp_path,
-        "scripts/golden/quantlib/impure_ext.py",
+        "goldens/generators/quantlib/impure_ext.py",
         "from finstack_quant.core import money\nprint(money)\n",
     )
     _write(
         tmp_path,
-        "scripts/golden/academic/bad_formula.py",
+        "goldens/generators/academic/bad_formula.py",
         '"""No citation year here."""\nimport finstack_quant\ndef philox_stream():\n    return 0\n',
     )
     impure_ext = _write(tmp_path, "other/fixtures/ext_impure.json")
@@ -89,21 +88,21 @@ def test_each_ledger_defect_and_ast_violation_is_reported(tmp_path: Path) -> Non
         tmp_path,
         pairs,
         external_scripts={
-            "external_generator.missing": "scripts/golden/nope.py",
-            "external_generator.impure": "scripts/golden/quantlib/impure_ext.py",
-            "cited_formula.bad": "scripts/golden/academic/bad_formula.py",
+            "external_generator.missing": "goldens/generators/nope.py",
+            "external_generator.impure": "goldens/generators/quantlib/impure_ext.py",
+            "cited_formula.bad": "goldens/generators/academic/bad_formula.py",
         },
     )
     assert found == [
         "crate/tests/data/gone.json: listed under `inputs` but the file does not exist",
         "crate/tests/data/listed.json: listed under both `inputs` and `earlier`",
-        "crate/tests/data/new.json: data file in a ledgered directory has no origin in scripts/golden/fixtures.toml",
-        "other/fixtures/ext.json: external generator script `scripts/golden/nope.py` for "
+        "crate/tests/data/new.json: data file in a ledgered directory has no origin in goldens/fixtures.toml",
+        "goldens/generators/academic/bad_formula.py: cited_formula docstring must include a bibliographic citation year",
+        "goldens/generators/academic/bad_formula.py: cited_formula must not mirror RNG stream `philox_stream`",
+        "goldens/generators/academic/bad_formula.py: generator must not import `finstack_quant`",
+        "goldens/generators/quantlib/impure_ext.py: generator must not import from `finstack_quant.core`",
+        "other/fixtures/ext.json: external generator script `goldens/generators/nope.py` for "
         "`external_generator.missing` does not exist",
-        "scripts/golden/academic/bad_formula.py: cited_formula docstring must include a bibliographic citation year",
-        "scripts/golden/academic/bad_formula.py: cited_formula must not mirror RNG stream `philox_stream`",
-        "scripts/golden/academic/bad_formula.py: generator must not import `finstack_quant`",
-        "scripts/golden/quantlib/impure_ext.py: generator must not import from `finstack_quant.core`",
     ]
 
 
@@ -126,11 +125,66 @@ def test_ledger_bans_unverified_retired_generator_unknown_keys_empty_tables_and_
 
     with pytest.raises(ValueError, match="Invalid external_generator name"):
         _MODULE.parse_ledger({
-            "external_generator": {"../bad": {"script": "scripts/golden/ext.py", "files": ["a.json"]}}
+            "external_generator": {"../bad": {"script": "goldens/generators/ext.py", "files": ["a.json"]}}
         })
 
     with pytest.raises(ValueError, match="not canonical"):
         _MODULE.parse_ledger({"inputs": {"files": ["./crate/tests/data/a.json"]}})
+
+
+def test_external_files_live_under_the_harness_and_other_files_do_not() -> None:
+    """Each origin category is on its own side of ``goldens/data/``."""
+    pairs = [
+        ("vendor", "goldens/data/core/table.csv"),
+        ("external_generator.ql", "goldens/data/core/ql.json"),
+        ("cited_formula.paper", "crate/tests/data/paper.json"),
+        ("regression_pin", "goldens/data/core/pin.json"),
+        ("inputs", "crate/tests/data/market.json"),
+    ]
+    assert _MODULE.location_findings(pairs, pending=frozenset(), exceptions=frozenset()) == [
+        "crate/tests/data/paper.json: external-source file must live under `goldens/data/`",
+        "goldens/data/core/pin.json: `regression_pin` file must live outside `goldens/data/`",
+    ]
+
+
+def test_location_allowances_end_when_their_file_moves() -> None:
+    """A pending move and an exception excuse one file, and are errors once unused."""
+    pairs = [("vendor", "crate/tests/data/old.csv"), ("vendor", "crate/tests/data/table.csv")]
+    pending = frozenset({"crate/tests/data/old.csv"})
+    exceptions = frozenset({"crate/tests/data/table.csv"})
+    assert _MODULE.location_findings(pairs, pending=pending, exceptions=exceptions) == []
+    assert _MODULE.location_findings([], pending=pending, exceptions=exceptions) == [
+        "crate/tests/data/old.csv: pending move no longer applies; remove it from PENDING_MOVES",
+        "crate/tests/data/table.csv: exception no longer applies; remove it from SOBOL_TABLES",
+    ]
+
+
+def test_unlisted_data_in_the_harness_is_reported(tmp_path: Path) -> None:
+    """A fixture under ``goldens/data`` needs a ledger entry even when its folder has none."""
+    _write(tmp_path, "goldens/data/new/unlisted.json")
+    assert _MODULE.findings(tmp_path, []) == [
+        "goldens/data/new/unlisted.json: data file in a ledgered directory has no origin in goldens/fixtures.toml"
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'include_str!("../../../goldens/data/core/a.json")',
+        'ROOT / "goldens" / "data"',
+        "path.join(root, 'goldens', 'data')",
+    ],
+)
+def test_only_the_harness_reads_golden_data(tmp_path: Path, source: str) -> None:
+    """Engine, binding and script code cannot name ``goldens/data``; the harness can."""
+    _write(tmp_path, "finstack-quant/core/tests/reader.rs", source)
+    _write(tmp_path, "finstack-quant-wasm/node_modules/dep/index.js", source)
+    _write(tmp_path, "finstack-quant/core/README.md", source)
+    _write(tmp_path, "goldens/rust/tests/core.rs", source)
+    _write(tmp_path, "scripts/tool.py", 'LEDGER = "goldens/fixtures.toml"')
+    assert _MODULE.reader_findings(tmp_path) == [
+        "finstack-quant/core/tests/reader.rs: only code under `goldens/` may read `goldens/data/`"
+    ]
 
 
 def test_the_repository_ledger_is_consistent() -> None:

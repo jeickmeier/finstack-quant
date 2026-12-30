@@ -7,7 +7,7 @@
 //!   `extract_daycount_isda_30_360.py` from ISDA's pinned 30/360 worked-example
 //!   workbook for the 2006 ISDA Definitions.
 //! - `data/daycount_formula.json`, written by
-//!   `scripts/golden/academic/daycount_formula_reference.py` from the cited
+//!   `goldens/generators/academic/daycount_formula_reference.py` from the cited
 //!   definitions (ACT/365L, 30U/360 EOM, ISDA 30/360 boundaries and the
 //!   engine's date limits).
 //!

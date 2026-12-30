@@ -288,7 +288,7 @@ and [iso_4217_six.rs](../../../../finstack-quant/core/tests/money/iso_4217_six.r
 
 - **Precision, rounding and conversion (cited formula).**
   [money_decimal.json](../../../../finstack-quant/core/tests/golden/data/money_decimal.json)
-  is written by [money_decimal_reference.py](../../../../scripts/golden/academic/money_decimal_reference.py).
+  is written by [money_decimal_reference.py](../../../../goldens/generators/academic/money_decimal_reference.py).
   It applies this record's rules with exact rational arithmetic (`fractions`)
   and 80-digit `decimal` quantization, independent of `rust_decimal`, with
   IEEE 754-2019 ties-to-even rounding. Its 587 cases include every boundary

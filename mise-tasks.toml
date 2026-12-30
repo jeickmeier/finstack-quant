@@ -237,7 +237,7 @@ fi
 run_tests --workspace --exclude finstack-quant-py --tests $ignored --no-fail-fast
 if [ "${usage_coverage:-false}" = "true" ]; then
   mkdir -p coverage/rust
-  exclude='(tests?/|test-support/|target/|\.cargo/|finstack-quant-py/)'
+  exclude='(tests?/|test-support/|goldens/|target/|\.cargo/|finstack-quant-py/)'
   cargo llvm-cov report --remap-path-prefix --ignore-filename-regex "$exclude" --lcov --output-path coverage/rust/lcov.info
   echo "Coverage: coverage/rust/lcov.info"
   # Each report re-reads every instrumented binary (~4.5 min in CI), and CI

@@ -415,7 +415,7 @@ forward. The PDE uses `log(S_t) − (r−q)t` so deterministic carry becomes a
 strike adjustment by `exp(−(r−q)T)` and a price multiplier of `exp(−qT)`.
 The variance axis starts at zero and extends past the initial
 variance. The lower edge retains the degenerate equation qualified in the
-[2026-11-25 refinement study](../../../../scripts/golden/quantlib/pde.py).
+[2026-11-25 refinement study](../../../../goldens/generators/quantlib/pde.py).
 The adapter checks discounted European lower and upper bounds before
 applying the signed quantity. Zero volatility of variance uses the exact
 deterministic integrated-variance expectation.

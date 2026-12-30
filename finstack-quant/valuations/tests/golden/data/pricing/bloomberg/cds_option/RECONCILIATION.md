@@ -1,6 +1,6 @@
 # CDX option reconciliation
 
-The [strict replay](../../../../../../../../scripts/golden/bloomberg/cdx_market.py)
+The [strict replay](../../../../../../../../goldens/generators/bloomberg/cdx_market.py)
 checks all 153 screen values against the fixture limits. The Rust and Python
 golden harnesses warn on the measured mismatches in the
 [discrepancy ledger](../../../../known_benchmark_discrepancies.json), fail on larger
@@ -115,5 +115,5 @@ GOLDEN_FIXTURE_FILTER=pricing/bloomberg/cds_option/ mise run rust-test-filter --
 uv run --no-sync pytest -n 0 -q scripts/tests/test_bloomberg_cdso_fixture.py scripts/tests/test_cdx_market.py
 mise run rust-test-filter -- finstack-quant-valuations cds_runner_returns_unmodified_instrument_results --integration valuations
 uv run --no-sync pytest -n 0 -q finstack-quant-py/tests/golden/test_pricing.py -k 'bloomberg/cds_option'
-uv run --no-sync python scripts/golden/bloomberg/cdx_market.py --csv target/cdx.csv
+uv run --no-sync python goldens/generators/bloomberg/cdx_market.py --csv target/cdx.csv
 ```

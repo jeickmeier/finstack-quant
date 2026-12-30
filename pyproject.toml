@@ -313,6 +313,7 @@ ignore = [
 "finstack-quant-py/tests/**/*.py" = ["S101", "S102", "C901", "PLR0915", "D100", "D101", "D102", "D103", "RUF001"]
 "finstack-quant-py/benchmarks/**/*.py" = ["D102", "ANN", "S101"]
 "scripts/**/*.py" = ["T201", "C901", "PLR0915", "PERF401", "ANN", "BLE001", "S112"]
+"goldens/generators/**/*.py" = ["T201", "C901", "PLR0915", "PERF401", "ANN", "BLE001", "S112"]
 # Documentation CLIs execute reviewed repository code using argument arrays, never a shell.
 "docs-site/gen/**/*.py" = ["T201", "S603"]
 "docs-site/tests/**/*.py" = ["D103"]

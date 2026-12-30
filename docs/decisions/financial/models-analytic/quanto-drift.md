@@ -249,7 +249,7 @@ contract multiplier afterward. It uses live FX for the FX-volatility lookup.
 [Dated pricer](../../../../finstack-quant/valuations/fx/src/quanto_option/pricer.rs)
 
 The existing [QuantLib golden fixture](../../../../finstack-quant/valuations/tests/golden/data/pricing/quantlib/quanto_option/nky_usd_quanto_call_1y_quantlib.json)
-and [generator](../../../../scripts/golden/quantlib/fx_exotics.py)
+and [generator](../../../../goldens/generators/quantlib/fx_exotics.py)
 use native QuantoEuropeanEngine with matched flat rates and constant
 volatilities. The flat FX surface provides no independent strike-orientation
 or smile evidence. Existing vanilla-limit, parity and correlation checks

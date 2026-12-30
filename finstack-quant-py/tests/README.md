@@ -176,7 +176,7 @@ cargo nextest run -p finstack-quant-valuations --test valuations golden --run-ig
 ```
 
 Regenerate the QuantLib-sourced fixtures with
-`uv run python -m scripts.golden.quantlib.generate --family pricing --product all` (`--check` verifies the
+`uv run python -m goldens.generators.quantlib.generate --family pricing --product all` (`--check` verifies the
 committed files against the generator).
 
 ## `data/` and `fixtures/`

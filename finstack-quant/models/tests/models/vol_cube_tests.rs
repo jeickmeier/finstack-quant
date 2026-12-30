@@ -1072,7 +1072,7 @@ fn cube_lookups_agree_on_explicit_quote_conventions() {
         rows: [Row; 12],
     }
     // Independent 80-digit exact CEV reference including invalid effective levels.
-    // Regenerate with scripts.golden.academic.sabr_smile_reference --write-cube-panel.
+    // Regenerate with goldens.generators.academic.sabr_smile_reference --write-cube-panel.
     // Vol interpolates parameters. TotalVariance interpolates the two
     // tenor-interpolated smile variances across expiries.
     let cases: [Scenario; 6] =

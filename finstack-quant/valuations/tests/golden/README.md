@@ -234,13 +234,13 @@ The calculation of a reference belongs outside the test suite.
 ## Native QuantLib fixtures
 
 Deterministic native QuantLib generators live in
-[`scripts/golden/quantlib/`](../../../../scripts/golden/quantlib/). The package
+[`goldens/generators/quantlib/`](../../../../goldens/generators/quantlib/). The package
 hosts two families with different schemas and consumers:
 
 | Family | Output | Regenerate / check |
 | --- | --- | --- |
-| **pricing** | [`data/pricing/quantlib/`](data/pricing/quantlib/) (`finstack_quant.golden/1`) | `uv run python -m scripts.golden.quantlib.generate --family pricing --product all` (`--check` for drift) |
-| **attribution** | [`../data/quantlib_parity/`](../data/quantlib_parity/) (T0/T1 + `expected_attribution`) | `uv run python -m scripts.golden.quantlib.generate --family attribution --product all` (`--check` for drift) |
+| **pricing** | [`data/pricing/quantlib/`](data/pricing/quantlib/) (`finstack_quant.golden/1`) | `uv run python -m goldens.generators.quantlib.generate --family pricing --product all` (`--check` for drift) |
+| **attribution** | [`../data/quantlib_parity/`](../data/quantlib_parity/) (T0/T1 + `expected_attribution`) | `uv run python -m goldens.generators.quantlib.generate --family attribution --product all` (`--check` for drift) |
 
 Attribution fixtures feed valuations external parity and attribution
 decomposition tests; they are not interchangeable with pricing goldens.
@@ -248,7 +248,7 @@ decomposition tests; they are not interchangeable with pricing goldens.
 ### Pricing family
 
 Regenerate the committed pricing set with
-`uv run python -m scripts.golden.quantlib.generate --family pricing --product all`; add `--check` to verify
+`uv run python -m goldens.generators.quantlib.generate --family pricing --product all`; add `--check` to verify
 committed fixtures have not drifted.
 
 | Product | Status | Native QuantLib API |
@@ -291,8 +291,8 @@ committed fixtures have not drifted.
 | Bond future | Executable | `BondForward` over `FixedRateBond` with matched 30/360 BondBasis curves, distinct repo financing curve, zero settlement days, an interim coupon before delivery, and a fixed conversion factor; NPV, futures price, and combined parallel DV01 |
 | Fixed-income index TRS | Executable | `IborLeg` (term SOFR 3M with published first fixing) against continuous-yield carry accrual `exp(y × dt) - 1` on flat Act/365F curves; NPV and combined parallel DV01 |
 | CMS spread option | Executable | `CmsSpreadCoupon` + `LognormalCmsSpreadPricer` (64 points) over `AnalyticHaganPricer` marginals against Finstack `static_replication`; NPV and DV01 of a 10Y-2Y spread call. The libraries share the lognormal-marginal Gaussian-copula model and differ only in the marginal means (QuantLib's analytic Hagan rate against Finstack's first-order adjustment); the band is twice the gap an independent conditional-Black integral predicts, and the observed gap matches it to four digits |
-| CMS caplet and CMS swap | Executable | `CmsCoupon` + `NumericHaganPricer` (`GFunctionFactory.Standard`, zero mean reversion) against Finstack `static_replication`; NPV and parallel DV01. Both libraries price the same reference swap (adjusted accrual); bands are twice the gap two conventions open, predicted by an independent integral in `scripts/golden/quantlib/cms.py`: Finstack normalizes the replication by `E[h(S)]` where QuantLib uses `h(F)`, and measures the payment-delay exponent as m x Act/365F years where QuantLib counts fixed-leg periods. Observed gaps match the prediction to about 1e-5 |
-| CDS tranche | Executable | QuantLib C++ `RecursiveLossModel<GaussianCopulaPolicy>` on a `Basket`, through [`scripts/golden/quantlib/cpp/tranche_reference.cpp`](../../../../scripts/golden/quantlib/cpp/tranche_reference.cpp) (the Python bindings expose no synthetic CDO); 3-7% tranche of a 100-name homogeneous Gaussian pool: expected tranche loss at maturity at 1e-5 relative (QuantLib's 25-point factor quadrature error), and `MidPointCDOEngine` DV01 at 1% relative for the leg-convention gap (QuantLib's own two engines differ by 5%). Regenerating it needs the C++ library and a compiler (`brew install quantlib`) |
+| CMS caplet and CMS swap | Executable | `CmsCoupon` + `NumericHaganPricer` (`GFunctionFactory.Standard`, zero mean reversion) against Finstack `static_replication`; NPV and parallel DV01. Both libraries price the same reference swap (adjusted accrual); bands are twice the gap two conventions open, predicted by an independent integral in `goldens/generators/quantlib/cms.py`: Finstack normalizes the replication by `E[h(S)]` where QuantLib uses `h(F)`, and measures the payment-delay exponent as m x Act/365F years where QuantLib counts fixed-leg periods. Observed gaps match the prediction to about 1e-5 |
+| CDS tranche | Executable | QuantLib C++ `RecursiveLossModel<GaussianCopulaPolicy>` on a `Basket`, through [`goldens/generators/quantlib/cpp/tranche_reference.cpp`](../../../../goldens/generators/quantlib/cpp/tranche_reference.cpp) (the Python bindings expose no synthetic CDO); 3-7% tranche of a 100-name homogeneous Gaussian pool: expected tranche loss at maturity at 1e-5 relative (QuantLib's 25-point factor quadrature error), and `MidPointCDOEngine` DV01 at 1% relative for the leg-convention gap (QuantLib's own two engines differ by 5%). Regenerating it needs the C++ library and a compiler (`brew install quantlib`) |
 | Floating callable bond OAS | Unsupported | QuantLib 1.42 exposes callable fixed and zero-coupon bonds, but no callable floating-rate bond |
 
 Hazard-bond references use zero recovery because QuantLib and Finstack place

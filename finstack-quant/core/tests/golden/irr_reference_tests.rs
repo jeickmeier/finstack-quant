@@ -2,7 +2,7 @@
 //! CORE-CONVENTIONS-017).
 //!
 //! `data/irr_reference.json` is written by
-//! `scripts/golden/academic/irr_reference.py`, which solves
+//! `goldens/generators/academic/irr_reference.py`, which solves
 //! `Σ C_i (1 + r)^(-t_i) = 0` by grid search and bisection in log growth, nets
 //! same-date XIRR cash exactly, drops zero nets before choosing the ACT/365F
 //! origin and selects the root closest to a zero rate. Cases outside the

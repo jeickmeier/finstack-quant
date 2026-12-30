@@ -359,7 +359,7 @@ impl EquityOptionHestonPdePricer {
         }
 
         // Retain the zero-variance equation qualified on 2026-11-25 in
-        // scripts/golden/quantlib/pde.py. Linear extrapolation there lost
+        // goldens/generators/quantlib/pde.py. Linear extrapolation there lost
         // second-order convergence for the Feller-violating reference case.
         let pde = HestonPde {
             r: 0.0,

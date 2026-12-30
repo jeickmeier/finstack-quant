@@ -1,6 +1,6 @@
 //! Money and Decimal precision tests against `data/money_decimal.json`.
 //!
-//! The fixture is written by `scripts/golden/academic/money_decimal_reference.py`
+//! The fixture is written by `goldens/generators/academic/money_decimal_reference.py`
 //! from the record CORE-CONVENTIONS-012 rules, evaluated with exact rational
 //! arithmetic and 80-digit decimal quantization independent of the
 //! `rust_decimal` dependency. Decimal results must match exactly as values;

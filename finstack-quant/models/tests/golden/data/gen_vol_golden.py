@@ -51,7 +51,7 @@ from pathlib import Path
 import mpmath as mp
 import QuantLib as ql
 
-from scripts.golden.academic.sabr_smile_reference import SABR_CEV_REFERENCE, sabr_float
+from goldens.generators.academic.sabr_smile_reference import SABR_CEV_REFERENCE, sabr_float
 
 mp.mp.dps = 50
 

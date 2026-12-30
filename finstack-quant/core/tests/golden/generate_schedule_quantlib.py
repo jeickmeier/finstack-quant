@@ -37,7 +37,7 @@ from Finstack.
 Grids map to ``endOfMonth`` (``end_of_month``) and the ``ThirdWednesday``
 rule (``quarterly_imm``). QuantLib's ``ThirdWednesday`` rule rolls forward
 only, so IMM cases use back stubs; front-stub IMM grids are derived in
-``scripts/golden/academic/schedule_formula_reference.py``. A long stub merges
+``goldens/generators/academic/schedule_formula_reference.py``. A long stub merges
 only a genuine residual: when QuantLib marks the short schedule's stub period
 regular, or the leg has a single period, the short schedule is kept.
 """

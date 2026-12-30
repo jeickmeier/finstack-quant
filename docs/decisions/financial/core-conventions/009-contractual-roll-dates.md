@@ -220,7 +220,7 @@ The [roll-date runner](../../../../finstack-quant/core/tests/golden/roll_date_re
   - 13 strict `next_imm` cases from `IMM.nextDate(date, True)`;
   - 14 `is_imm_date` cases from `IMM.isIMMdate(date, True)`;
   - 9 strict `next_third_friday` cases.
-- [`roll_date_formula.json`](../../../../finstack-quant/core/tests/golden/data/roll_date_formula.json), 56 cases, from the [cited-formula script](../../../../scripts/golden/academic/roll_date_formula_reference.py). It cites:
+- [`roll_date_formula.json`](../../../../finstack-quant/core/tests/golden/data/roll_date_formula.json), 56 cases, from the [cited-formula script](../../../../goldens/generators/academic/roll_date_formula_reference.py). It cites:
   - the ISDA 2009 standard CDS contract specifications (20 March, June, September and December);
   - ISDA's December 2015 semiannual roll (20 March and 20 September rolls, 20 June and 20 December maturities);
   - CME's IMM dates;

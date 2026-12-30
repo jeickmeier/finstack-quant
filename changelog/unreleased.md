@@ -274,7 +274,7 @@
   money, periods, cashflows, NPV, IRR, ratings and barrier consumers gained
   independent reference fixtures from QuantLib, ISDA, the Japanese Cabinet
   Office, the Hong Kong Government Gazette, SIFMA and other cited sources.
-  They are registered in `scripts/golden/fixtures.toml`.
+  They are registered in `goldens/fixtures.toml`.
 
 ### Toolchain and dependency upgrades
 

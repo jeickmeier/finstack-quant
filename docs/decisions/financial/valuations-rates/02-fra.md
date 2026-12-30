@@ -205,7 +205,7 @@ Fixed rate and observed rates are decimal; reset lag is business days; quote-ris
 
 These independently calculated cases cover selected dates, formula,
 cash cuts and direct risk. Existing FRA pricing and risk tests,
-the [QuantLib fixture generator](../../../../scripts/golden/quantlib/rates.py)
+the [QuantLib fixture generator](../../../../goldens/generators/quantlib/rates.py)
 and [Python golden route](../../../../finstack-quant-py/tests/golden/test_pricing.py)
 provide implementation qualification entry points.
 

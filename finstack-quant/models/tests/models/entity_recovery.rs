@@ -2,7 +2,7 @@
 //!
 //! Expected amounts in the named cases are worked by hand in the comments.
 //! `entity_recovery.json` comes from
-//! `scripts/golden/academic/entity_recovery_reference.py`.
+//! `goldens/generators/academic/entity_recovery_reference.py`.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;

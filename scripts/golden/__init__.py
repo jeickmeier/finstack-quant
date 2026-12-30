@@ -1,1 +1,0 @@
-"""Golden fixture generation tools."""

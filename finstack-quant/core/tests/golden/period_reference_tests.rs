@@ -1,6 +1,6 @@
 //! Reporting periods and LTM windows against `data/period_calendar_reference.json`.
 //!
-//! The fixture is written by `scripts/golden/academic/period_calendar_reference.py`,
+//! The fixture is written by `goldens/generators/academic/period_calendar_reference.py`,
 //! which derives every expectation without the engine: ISO 8601 week dates
 //! through Python's `datetime`, year zero and negative years through the
 //! proleptic Gregorian 400-year cycle, and the fiscal, grammar, range,

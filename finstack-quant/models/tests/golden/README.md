@@ -13,7 +13,7 @@ Volatility models against QuantLib 1.42.1 and independent high-precision
 formula evaluations. Regenerate from the repository root with
 `PYTHONPATH=. uv run --with QuantLib==1.42.1 --with mpmath python finstack-quant/models/tests/golden/data/gen_vol_golden.py`.
 For only the exact CEV SABR cases, run
-`uv run --no-sync python -m scripts.golden.academic.sabr_smile_reference --write-volatility-panel`.
+`uv run --no-sync python -m goldens.generators.academic.sabr_smile_reference --write-volatility-panel`.
 Cases deserialize as a serde-tagged enum keyed on `model`:
 
 | `model` | Cases | Tolerance | Notes |

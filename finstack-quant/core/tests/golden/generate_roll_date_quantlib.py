@@ -21,7 +21,7 @@ computed with QuantLib:
 
 QuantLib has no CDS twentieth-of-month lattice primitive; those cases and the
 engine's date limits outside 1901-2199 come from
-``scripts/golden/academic/roll_date_formula_reference.py``.
+``goldens/generators/academic/roll_date_formula_reference.py``.
 """
 
 from __future__ import annotations

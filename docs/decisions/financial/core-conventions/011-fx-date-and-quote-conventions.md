@@ -216,7 +216,7 @@ and [fx_quote_units_tests.rs](../../../../finstack-quant/core/tests/golden/fx_qu
   - a 1D tenor from `Date::MAX`.
 - **Quote units and reciprocals (cited formula).**
   [fx_quote_units.json](../../../../finstack-quant/core/tests/golden/data/fx_quote_units.json) is written by
-  [fx_quote_units_reference.py](../../../../scripts/golden/academic/fx_quote_units_reference.py). It uses exact decimal arithmetic on #1–#4, the CME quotation convention and Clark (2011, ch. 1).
+  [fx_quote_units_reference.py](../../../../goldens/generators/academic/fx_quote_units_reference.py). It uses exact decimal arithmetic on #1–#4, the CME quotation convention and Clark (2011, ch. 1).
   - Five rate-point cases include EUR/USD +50 pips at 0.0001 = 0.005 and a negative USD/JPY case. The supplied order is preserved. Each result is within four ulps of the exact value.
   - Five reciprocals include 1/150.
   - Same-currency and non-positive or non-finite pip sizes are rejected with validation errors, as are non-finite or overflowing rate points.

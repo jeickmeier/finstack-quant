@@ -2,7 +2,7 @@
 //! (record CORE-CONVENTIONS-019).
 //!
 //! `data/rating_reference.json` is written by
-//! `scripts/golden/academic/rating_reference.py` from the published S&P,
+//! `goldens/generators/academic/rating_reference.py` from the published S&P,
 //! Moody's and Fitch long-term symbol lists and the record's accepted rules:
 //! ladder positions, grade predicates, buckets, Moody's rendering, every
 //! ordered comparison and notch distance, the human alias and wire tables, and

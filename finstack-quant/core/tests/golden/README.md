@@ -111,7 +111,7 @@ take `end_is_termination_date` from the termination date printed under their
 table.
 
 **`daycount_formula.json` — 44 cases.** Written by
-`uv run --no-sync python scripts/golden/academic/daycount_formula_reference.py --write`
+`uv run --no-sync python goldens/generators/academic/daycount_formula_reference.py --write`
 with exact rational arithmetic from the definition cited in each case's
 `reference`: ACT/365L (ISDA's 2022 A009 response), 30U/360 EOM (Strata; SIA
 1993), signed, equal-date, synthetic-zero and nonadditive 30/360 boundaries
@@ -231,7 +231,7 @@ is Good Friday 2014 or 2025 carry `nyse_closed`, and the test checks the
 registered `nyse` calendar is closed on the returned date.
 
 `roll_date_formula.json` (56 cases) is written by
-`uv run --no-sync python scripts/golden/academic/roll_date_formula_reference.py --write`
+`uv run --no-sync python goldens/generators/academic/roll_date_formula_reference.py --write`
 from the cited lattice definitions: the ISDA CDS 20 March/June/September/December
 lattice with strict next and previous search, the inclusive March/September
 floor and June/December ceiling of the December 2015 semiannual roll,
@@ -265,7 +265,7 @@ short-stub schedule of the same leg and merges only a period QuantLib marks
 irregular.
 
 `schedule_formula.json` (68 cases) is regenerated with
-`uv run --no-sync python scripts/golden/academic/schedule_formula_reference.py --write`
+`uv run --no-sync python goldens/generators/academic/schedule_formula_reference.py --write`
 from the accepted CORE-CONVENTIONS-008 rules, with Python's `datetime` and the
 CME third-Wednesday IMM lattice. It covers backward quarterly IMM grids,
 grids finishing at 9999-12-31 without an unrepresentable successor, the
@@ -293,14 +293,14 @@ QuantLib's `advance` uses the calendar month end.
 ### `fx_quote_units.json`
 
 FX rate points (`pips * pip_size`) and reciprocals (`1 / rate`), written by
-`scripts/golden/academic/fx_quote_units_reference.py` with exact decimal
+`goldens/generators/academic/fx_quote_units_reference.py` with exact decimal
 arithmetic, and the inputs record 011 rejects. `fx_quote_units_tests.rs` calls
 `FxPairConvention` and `invert_fx_rate`; results must be within four ulps.
 
 ### `money_decimal.json` — 587 cases
 
 Money and Decimal boundaries from record CORE-CONVENTIONS-012, written by
-`scripts/golden/academic/money_decimal_reference.py` with exact rational
+`goldens/generators/academic/money_decimal_reference.py` with exact rational
 arithmetic and 80-digit `decimal` quantization: text and binary64 admission,
 the `amount()` view, sums under owner decision D7, Decimal scalar transforms,
 ratios, explicit rounding in every mode, resolved-rate conversion and value
@@ -323,7 +323,7 @@ row of every month. Every Settlement cell inside the class coverage declared in
 other published cell must be a not-found error.
 
 `sifma_settlement_search.json` (565 cases) is regenerated with
-`uv run --no-sync python scripts/golden/academic/sifma_settlement_reference.py --write`
+`uv run --no-sync python goldens/generators/academic/sifma_settlement_reference.py --write`
 from the transcription, the declared coverage and the strict-next rule of
 CORE-CONVENTIONS-010. It probes the first of each maintained month, the days
 around each settlement, equality and the month end, the month before each
@@ -347,7 +347,7 @@ This is the one suite here that uses the shared `Expectation` type, so
 `GoldenAssert::expected` reads the tolerance out of the fixture.
 The original fixture used engine-generated targets. On 17 December 2026
 the four targets were recomputed independently with decimal logarithms at
-60 significant digits (`uv run --no-sync python -m scripts.golden.academic.realized_variance_reference`)
+60 significant digits (`uv run --no-sync python -m goldens.generators.academic.realized_variance_reference`)
 and rounded once to binary64. The first three
 estimators average their two supplied OHLC bars. Apply
 the fixture's annualization factor in each case. For Yang–Zhang use
