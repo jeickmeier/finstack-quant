@@ -124,8 +124,19 @@ fn logistic_location_survives_extreme_tail_limits() {
 
 #[test]
 fn invalid_support_and_censored_rows_in_truncated_sample_fail() {
-    let mut spec = cases().censored.remove(0).spec;
-    spec.model = CensoredModel::TruncatedNormal;
+    let mut spec = CensoredSpec {
+        y: vec![
+            -2.0, -1.0, 0.0, 1.0, -1.0, 0.0, 1.0, -2.0, 0.0, 2.0, 2.0, 0.0, 1.0, 2.0, -1.0,
+        ],
+        x: [-1., 0., 1.]
+            .iter()
+            .flat_map(|&x| vec![vec![x]; 5])
+            .collect(),
+        names: vec!["x".into()],
+        lower: Some(-2.),
+        upper: Some(2.),
+        model: CensoredModel::TruncatedNormal,
+    };
     assert!(matches!(censored(&spec), Err(Error::Validation(_))));
     spec.model = CensoredModel::Normal;
     spec.lower = Some(0.);
@@ -228,8 +239,14 @@ fn joint_matches_published_sample_selection_tobit_two_with_exclusion() {
 
 #[test]
 fn degenerate_selection_is_rejected_before_estimation() {
-    let mut spec = cases().selection.spec;
-    spec.y.fill(Some(1.));
+    let mut spec = HeckmanSpec {
+        y: vec![Some(1.); 6],
+        x: vec![vec![0.], vec![1.], vec![0.], vec![2.], vec![1.], vec![3.]],
+        names: vec!["xo".into()],
+        selection: vec![vec![1.], vec![0.], vec![2.], vec![1.], vec![3.], vec![0.]],
+        selection_names: vec!["xs".into()],
+        method: HeckmanMethod::Joint,
+    };
     assert!(matches!(heckman(&spec), Err(Error::Validation(_))));
     spec.y.fill(None);
     assert!(matches!(heckman(&spec), Err(Error::Validation(_))));

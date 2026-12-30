@@ -228,12 +228,6 @@ files = [
     "finstack-quant/econ/tests/golden/julia/shared-cases.tsv",
 ]
 
-[external_generator.econ_ardl]
-script = "finstack-quant/econ/tests/golden/ardl.R"
-files = [
-    "finstack-quant/econ/tests/golden/ardl.json",
-]
-
 [external_generator.econ_arima]
 script = "finstack-quant/econ/tests/golden/arima.R"
 files = [
@@ -693,6 +687,7 @@ files = [
     "finstack-quant/econ/tests/data/roots.csv",
     "finstack-quant/econ/tests/data/stability_null.json",
     "finstack-quant/econ/tests/data/static_panel_grunfeld.json",
+    "finstack-quant/econ/tests/data/volatility_returns.json",
     "finstack-quant/analytics/tests/data/price_returns.csv",
     "finstack-quant/analytics/tests/data/w60_inputs.csv",
     "finstack-quant/models/benches/support/quadratic500.json",

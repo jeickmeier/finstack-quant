@@ -81,7 +81,6 @@ SOBOL_TABLES = frozenset({
 # External files that have not moved into the harness yet.
 PENDING_MOVES: frozenset[str] = frozenset({
     "finstack-quant/econ/tests/golden/2026-12-30-coverage.csv",
-    "finstack-quant/econ/tests/golden/ardl.json",
     "finstack-quant/econ/tests/golden/arima.json",
     "finstack-quant/econ/tests/golden/bubbles.json",
     "finstack-quant/econ/tests/golden/choice.json",

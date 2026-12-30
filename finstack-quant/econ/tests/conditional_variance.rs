@@ -235,6 +235,9 @@ struct Reference {
     log_likelihood: f64,
     variance: [f64; 4],
 }
+fn returns() -> Vec<f64> {
+    serde_json::from_str(include_str!("data/volatility_returns.json")).unwrap()
+}
 fn sample() -> Observations {
     load_suite_from_str::<Observations>(include_str!("golden/volatility.json"))
         .unwrap()
@@ -247,7 +250,7 @@ fn sample() -> Observations {
 #[test]
 fn arch_inference_matches_analytic_scores_hessian_and_auxiliary_regression() {
     let input = ConditionalVarianceSpec {
-        y: sample().y,
+        y: returns(),
         periods: None,
         initial_variance: 0.4169157219649986,
         estimation: Some(VarianceEstimation {
@@ -443,7 +446,7 @@ fn r_fit(
 fn r_generalized_error_shape_maximizes_joint_likelihood() {
     let fit = r_fit(
         &ConditionalVarianceSpec {
-            y: sample().y,
+            y: returns(),
             periods: None,
             mean: 0.13,
             initial_variance: 0.4169157219649986,
@@ -470,7 +473,7 @@ fn r_generalized_error_shape_maximizes_joint_likelihood() {
 #[test]
 fn r_asymmetric_and_fractional_parameter_fits() {
     let input = ConditionalVarianceSpec {
-        y: sample().y,
+        y: returns(),
         periods: None,
         mean: 0.13,
         initial_variance: 0.4169157219649986,
@@ -662,7 +665,7 @@ fn too_few_fractional_weights_do_not_identify_the_order() {
         },
     ] {
         let input = ConditionalVarianceSpec {
-            y: sample().y,
+            y: returns(),
             periods: None,
             estimation: Some(VarianceEstimation {
                 estimate_mean: false,

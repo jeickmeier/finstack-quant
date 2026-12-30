@@ -260,8 +260,9 @@ fn lo_mackinlay_chow_denning_wright_and_kim_match_finite_and_normal_laws() -> Re
 
 #[test]
 fn invalid_windows_periods_variance_and_resource_limits_fail() {
-    let c = controls();
-    let good = scan_spec(c.host_y);
+    let good = scan_spec(vec![
+        0.0, 2.0, -1.0, 3.0, 2.0, 5.0, 3.0, 7.0, 11.0, 19.0, 32.0, 53.0, 89.0,
+    ]);
     for spec in [
         BubbleSpec {
             min_window: 2,
@@ -309,7 +310,7 @@ fn invalid_windows_periods_variance_and_resource_limits_fail() {
         })
         .is_err()
     );
-    let vr = vr_spec(c.host_vr);
+    let vr = vr_spec(vec![1.0, 3.0, 2.0, 5.0, 4.0, 8.0, 2.0, 6.0, 7.0, 4.0, 9.0]);
     for spec in [
         VarianceTestsSpec {
             horizons: vec![2, 2],

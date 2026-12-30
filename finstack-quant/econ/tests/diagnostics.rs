@@ -4,7 +4,7 @@
 
 use finstack_quant_econ::{
     DiagnosticLaw, DiagnosticSpec, DiagnosticTest, GarchSpec, GoodnessDistribution, GoodnessSpec,
-    GoodnessTest, NormalitySpec, goodness_of_fit, normality, regression_diagnostic,
+    GoodnessTest, NormalitySpec, VolatilityMean, goodness_of_fit, normality, regression_diagnostic,
 };
 use serde_json::json;
 
@@ -151,14 +151,13 @@ fn independence_and_joint_sign_tests_use_the_aligned_windows() {
 
 #[test]
 fn garch_sign_test_uses_standardized_innovations() {
-    let fixture: serde_json::Value =
-        serde_json::from_str(include_str!("golden/volatility.json")).unwrap();
-    let case = &fixture["cases"][0];
-    let settings: GarchSpec = serde_json::from_value(case["fits"][0]["spec"].clone()).unwrap();
     let spec = DiagnosticSpec {
-        y: serde_json::from_value(case["y"].clone()).unwrap(),
+        y: serde_json::from_str(include_str!("data/volatility_returns.json")).unwrap(),
         x: None,
-        volatility: Some(settings),
+        volatility: Some(GarchSpec {
+            mean: VolatilityMean::Constant,
+            ..GarchSpec::default()
+        }),
         ..regression(DiagnosticTest::SignBias)
     };
     let result = regression_diagnostic(&spec).unwrap();

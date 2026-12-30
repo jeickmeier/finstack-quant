@@ -703,9 +703,7 @@ mod tests {
     use crate::{GarchModel, volatility_forecast};
 
     fn observations() -> Vec<f64> {
-        let case: serde_json::Value =
-            serde_json::from_str(include_str!("../tests/golden/volatility.json")).unwrap();
-        serde_json::from_value(case["cases"][0]["y"].clone()).unwrap()
+        serde_json::from_str(include_str!("../tests/data/volatility_returns.json")).unwrap()
     }
 
     fn close(actual: f64, reference: f64) {

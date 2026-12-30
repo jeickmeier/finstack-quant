@@ -1134,58 +1134,169 @@ mod tests {
     }
 
     #[test]
-    fn clarabel_matches_r_quantreg_golden_fixture() {
-        #[derive(Deserialize)]
-        struct Suite {
-            cases: Vec<Case>,
-        }
-        #[derive(Deserialize)]
-        struct Case {
-            spec: QuantileSpec,
-            x: Vec<f64>,
-            y: Vec<f64>,
-            coefficients: Vec<Vec<f64>>,
-            fitted: Vec<Vec<f64>>,
-            objectives: Vec<f64>,
-        }
-
-        let suite: Suite =
-            serde_json::from_str(include_str!("../../tests/golden/quantile.json")).unwrap();
-        assert_eq!(suite.cases.len(), 2);
-        for case in suite.cases {
-            let k = case.spec.names.len() + usize::from(case.spec.intercept);
-            let rows = regression::design(
-                &case.x,
-                case.y.len(),
-                case.spec.names.len(),
-                case.spec.intercept,
-            )
-            .unwrap();
-            let problem = Problem::new(&rows, &case.y, k, case.spec.intercept).unwrap();
-            for (j, &tau) in case.spec.quantiles.iter().enumerate() {
-                let solved = problem
-                    .solve_clarabel(tau, &rows, &case.y, case.spec.intercept)
-                    .unwrap();
-                for (&got, &expected) in solved.beta.iter().zip(&case.coefficients[j]) {
+    fn clarabel_matches_r_quantreg_with_and_without_an_intercept() {
+        // quantreg 6.1 rq in the quantile.R worksheet of the econ goldens.
+        // Coefficients, fitted values and objective at each quantile.
+        let x = [
+            -3.2, -0.1, -2.9, -1.2, -1.7, 1.7, -1.5, 0.9, -0.8, -2.3, 0.2, 1.8, 0.5, 1.5, 0.9, 1.4,
+            1.4, -0.7, 1.7, -1.9, 2.6, 0.3, 3.1, -0.6, 3.7, 0.9,
+        ];
+        let y = [
+            -4.8, -2.1, -0.9, -0.8, 2.4, 1.3, 1.7, 4.8, 3.7, 1.9, 5.6, 4.6, 7.9,
+        ];
+        for (intercept, expected) in [
+            (
+                true,
+                [
+                    (
+                        &[0.1421360643745427, 1.5296269202633503, 0.4732991953182152][..],
+                        [
+                            -4.800000000000001,
+                            -4.861741038771031,
+                            -1.6536210680321872,
+                            -1.726335040234089,
+                            -2.1701536210680326,
+                            1.3,
+                            1.6168983174835407,
+                            2.181419166057059,
+                            1.9523043160204823,
+                            1.8432333577176294,
+                            4.2611558156547185,
+                            4.6000000000000005,
+                            6.227724945135333,
+                        ],
+                        1.6529114850036584,
+                    ),
+                    (
+                        &[1.5487804878048783, 1.390243902439024, -0.29268292682926844][..],
+                        [
+                            -2.870731707317072,
+                            -2.131707317073169,
+                            -1.312195121951219,
+                            -0.7999999999999994,
+                            1.1097560975609764,
+                            1.3,
+                            1.8048780487804879,
+                            2.390243902439024,
+                            3.6999999999999997,
+                            4.468292682926829,
+                            5.075609756097561,
+                            6.034146341463414,
+                            6.429268292682926,
+                        ],
+                        6.087804878048781,
+                    ),
+                    (
+                        &[3.3781120331950207, 2.0010373443983402, -0.27074688796680485][..],
+                        [
+                            -2.998132780082988,
+                            -2.1,
+                            -0.4839211618257258,
+                            0.132883817427386,
+                            2.3999999999999995,
+                            3.29097510373444,
+                            3.972510373443983,
+                            4.800000000000001,
+                            6.36908713692946,
+                            7.294294605809128,
+                            8.499585062240666,
+                            9.743775933609959,
+                            10.538278008298755,
+                        ],
+                        2.615933609958506,
+                    ),
+                ],
+            ),
+            (
+                false,
+                [
+                    (
+                        &[1.5894736842105261, 0.5456140350877193][..],
+                        [
+                            -5.1408771929824555,
+                            -5.2642105263157895,
+                            -1.7745614035087718,
+                            -1.8931578947368417,
+                            -2.5264912280701752,
+                            1.3,
+                            1.6131578947368421,
+                            2.1943859649122808,
+                            1.8433333333333328,
+                            1.665438596491228,
+                            4.296315789473684,
+                            4.6,
+                            6.372105263157894,
+                        ],
+                        1.8014561403508775,
+                    ),
+                    (
+                        &[1.5894736842105261, 0.5456140350877192][..],
+                        [
+                            -5.1408771929824555,
+                            -5.264210526315789,
+                            -1.774561403508772,
+                            -1.8931578947368417,
+                            -2.5264912280701752,
+                            1.2999999999999998,
+                            1.613157894736842,
+                            2.1943859649122803,
+                            1.843333333333333,
+                            1.6654385964912282,
+                            4.296315789473684,
+                            4.6,
+                            6.372105263157894,
+                        ],
+                        9.007280701754386,
+                    ),
+                    (
+                        &[1.7371428571428569, 0.5542857142857143][..],
+                        [
+                            -5.614285714285714,
+                            -5.702857142857142,
+                            -2.0108571428571422,
+                            -2.1068571428571428,
+                            -2.6645714285714286,
+                            1.3451428571428572,
+                            1.6999999999999997,
+                            2.339428571428571,
+                            2.0439999999999996,
+                            1.8999999999999992,
+                            4.682857142857142,
+                            5.052571428571428,
+                            6.926285714285714,
+                        ],
+                        16.165942857142856,
+                    ),
+                ],
+            ),
+        ] {
+            let rows = regression::design(&x, y.len(), 2, intercept).unwrap();
+            let problem = Problem::new(&rows, &y, 2 + usize::from(intercept), intercept).unwrap();
+            for (tau, (coefficients, fitted, objective)) in
+                [0.1, 0.5, 0.9].into_iter().zip(expected)
+            {
+                let solved = problem.solve_clarabel(tau, &rows, &y, intercept).unwrap();
+                assert_eq!(solved.beta.len(), coefficients.len());
+                assert_eq!(solved.fitted.len(), fitted.len());
+                for (&got, &expected) in solved.beta.iter().zip(coefficients) {
                     assert!(
                         (got - expected).abs() <= 1e-10 + 1e-8 * expected.abs(),
                         "beta mismatch at tau={tau}: {got} vs {expected}"
                     );
                 }
-                for (&got, &expected) in solved.fitted.iter().zip(&case.fitted[j]) {
+                for (&got, &expected) in solved.fitted.iter().zip(&fitted) {
                     assert!(
                         (got - expected).abs() <= 1e-10 + 1e-8 * expected.abs(),
                         "fitted mismatch at tau={tau}: {got} vs {expected}"
                     );
                 }
-                let obj = case.objectives[j];
                 assert!(
-                    (solved.loss - obj).abs() <= 1e-10 + 1e-8 * obj.abs(),
-                    "objective mismatch at tau={tau}: {} vs {obj}",
+                    (solved.loss - objective).abs() <= 1e-10 + 1e-8 * objective.abs(),
+                    "objective mismatch at tau={tau}: {} vs {objective}",
                     solved.loss
                 );
                 assert!(solved.feasibility <= CHECK_TOLERANCE);
-                assert!(solved.duality_gap < CHECK_TOLERANCE * (1.0 + obj));
+                assert!(solved.duality_gap < CHECK_TOLERANCE * (1.0 + objective));
             }
         }
     }

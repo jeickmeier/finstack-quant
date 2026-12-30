@@ -237,14 +237,15 @@ fn reject_no_jump_insufficient_support_and_out_of_range_results() {
 
 #[test]
 fn reject_invalid_rows_even_outside_the_largest_window() {
-    let (
-        Sample {
-            score: x,
-            outcome: y,
-            treatment: d,
-        },
-        _,
-    ) = fixture();
+    let x = [
+        -4.5, -4.0, -3.5, -2.9, -2.0, -1.5, -1.0, -0.3, 0.0, 0.2, 0.8, 1.4, 1.9, 2.8, 3.5, 4.0, 4.5,
+    ];
+    let y = [
+        -3.0, -2.2, -1.9, -0.2, -1.2, 0.6, 0.2, 1.4, 4.0, 4.3, 3.9, 5.8, 5.0, 7.3, 7.0, 8.9, 9.0,
+    ];
+    let d = [
+        0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0,
+    ];
     let settings = spec(3.5, 4.5);
     assert!(rd(&x, &y[1..], None, &settings).is_err());
     assert!(rd(&x, &y, Some(&d[1..]), &settings).is_err());

@@ -145,9 +145,22 @@ fn two_supported_predictor_levels_have_known_event_odds_and_slope() -> Result<()
 
 #[test]
 fn hausman_reports_unidentified_or_indefinite_differences() -> Result<()> {
-    let suite = load_suite_from_str::<Case>(include_str!("golden/choice.json")).unwrap();
-    let mut spec = suite.cases.last().unwrap().spec.clone();
-    spec.omit = Some(1);
+    // Thirty rows, six at each score.
+    let spec = ChoiceSpec {
+        model: ChoiceModel::MultinomialLogit,
+        names: vec!["x".into()],
+        categories: vec!["low".into(), "medium".into(), "high".into()],
+        x: [-2., -1., 0., 1., 2.]
+            .iter()
+            .flat_map(|&x| vec![vec![x]; 6])
+            .collect(),
+        y: vec![
+            0, 0, 0, 0, 1, 2, 0, 0, 0, 1, 1, 2, 0, 0, 1, 1, 1, 2, 0, 1, 1, 1, 2, 2, 0, 1, 2, 2, 2,
+            2,
+        ],
+        omit: Some(1),
+        ..constant()
+    };
     let test = choice(&spec)?.diagnostic.unwrap();
     assert!(test.unavailable.is_some());
     assert!(test.statistic.is_none());

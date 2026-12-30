@@ -61,9 +61,31 @@ fn wild_cluster_matches_offset_refits_and_dense_cr1() -> Result<()> {
     Ok(())
 }
 
+/// Eight observations in four clusters with labels out of order.
+fn study() -> ([f64; 8], [f64; 8], WildClusterSpec) {
+    let spec = WildClusterSpec {
+        names: vec!["x".into()],
+        intercept: true,
+        term: "x".into(),
+        clusters: vec![4, -1, 4, 3, 0, -1, 3, 0],
+        weights: WildWeights::Exact,
+        restricted: true,
+        seed: None,
+        replications: None,
+        draws: vec![],
+        nulls: vec![0.0, 1.0, 1.5, 1.7, 2.0],
+        level: 0.75,
+    };
+    (
+        [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+        [1.0, 4.0, 3.0, 8.0, 9.0, 8.0, 10.0, 13.0],
+        spec,
+    )
+}
+
 #[test]
 fn wild_cluster_rejects_invalid_inputs_and_unbounded_enumeration() {
-    let Case { x, y, mut spec, .. } = cases().remove(0);
+    let (x, y, mut spec) = study();
     assert!(wild_cluster(&x, &x, &spec).is_err());
     assert!(
         wild_cluster(
@@ -100,7 +122,16 @@ fn wild_cluster_rejects_invalid_inputs_and_unbounded_enumeration() {
     );
     spec.clusters = (0..64).collect();
     assert!(wild_cluster(&x.repeat(8), &y.repeat(8), &spec).is_err());
-    let mut fixed = cases().remove(1).spec;
+    let mut fixed = study().2;
+    fixed.weights = WildWeights::Rademacher;
+    fixed.draws = vec![
+        vec![-1, -1, -1, -1],
+        vec![1, -1, -1, -1],
+        vec![1, 1, -1, -1],
+        vec![-1, -1, 1, -1],
+        vec![-1, -1, -1, 1],
+        vec![-1, 1, -1, 1],
+    ];
     fixed.draws[0][1] = 2;
     assert!(wild_cluster(&x, &y, &fixed).is_err());
     fixed.weights = WildWeights::Webb;
@@ -140,7 +171,7 @@ fn wild_cluster_single_term_and_degenerate_draw() -> Result<()> {
 #[test]
 fn wild_cluster_restricts_only_the_named_column() -> Result<()> {
     // R 4.6.1 lm with offset equal to the tested column times each grid value.
-    let Case { x, y, mut spec, .. } = cases().remove(0);
+    let (x, y, mut spec) = study();
     let zx = [
         2., 1., 0., 2., 4., 3., 1., 4., 0., 5., 1., 6., 3., 7., 1., 8.,
     ];
@@ -163,7 +194,7 @@ fn wild_cluster_restricts_only_the_named_column() -> Result<()> {
 
 #[test]
 fn seeded_schedules_match_numpy_pcg64_and_r_offset_refits() -> Result<()> {
-    let Case { x, y, mut spec, .. } = cases().remove(0);
+    let (x, y, mut spec) = study();
     spec.seed = Some(42);
     spec.replications = Some(31);
     for (restricted, weights, expected) in [
@@ -184,7 +215,7 @@ fn seeded_schedules_match_numpy_pcg64_and_r_offset_refits() -> Result<()> {
 
 #[test]
 fn simulated_draws_require_a_complete_exclusive_schedule() {
-    let Case { x, y, mut spec, .. } = cases().remove(0);
+    let (x, y, mut spec) = study();
     spec.seed = Some(42);
     spec.replications = Some(31);
     assert!(wild_cluster(&x, &y, &spec).is_err());

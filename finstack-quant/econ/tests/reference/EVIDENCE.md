@@ -210,7 +210,7 @@ supply no observed measure of analyst time saved or workflow coverage.
 
 | Independent check | Data and acceptance rule |
 | --- | --- |
-| [Distributed lags](../golden/ardl.R) | R stats 4.6.1, jsonlite 2.0.0, seed 418. Build lags before dropping gaps, compare four models on common dates, then predict four quarters recursively. Require the same order and dates, and error below `1e-10 × (1 + abs(reference))`. |
+| [Distributed lags](ardl.R) | R stats 4.6.1, jsonlite 2.0.0, seed 418. Build lags before dropping gaps, compare four models on common dates, then predict four quarters recursively. Require the same order and dates, and error below `1e-10 × (1 + abs(reference))`. |
 | [Conditional paths](../golden/conditional.R) | R stats 4.6.1, jsonlite 2.0.0, seed 20001214. Dense stacked equations and a simultaneous solve for hard and noisy views, with a known or estimated current quarter. Stack by quarter then driver, matrices row-major. Tolerance `1e-10 + 1e-8 × abs(reference)`. |
 | Issuer effects | Compare slopes and recovered intercepts 10, 20, 30 with explicit dummies after singleton removal. The two-way variance is 37/30 from issuer, quarter and cell score sums 8, 18 and 10. Same tolerance as conditional paths. |
 | [Releases and mixtures](../../src/forecast/attribution.rs) | The September FCF estimates of 10, 12 and 6 in USD millions give errors +6, +8 and +2 on first publication and +7, +9 and +3 after revision. Prescribed losses 1 and 4 give a separate 80/20 mix of 9.2. Learned weights must replay exactly from earlier decisions. |

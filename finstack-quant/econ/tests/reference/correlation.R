@@ -1,7 +1,7 @@
 # Run with Rscript --vanilla finstack-quant/econ/tests/reference/correlation.R.
 # Independent GJR and scalar DCC reference. Work in return units and
 # optimize by derivative-free simplex, matching the fixed backcast.
-y <- jsonlite::read_json("finstack-quant/econ/tests/golden/volatility.json")$cases[[1]]$y
+y <- jsonlite::read_json("finstack-quant/econ/tests/data/volatility_returns.json")
 y <- unlist(y)
 n <- length(y) / 2
 X <- cbind(y[1:n], 0.40 * y[n + 1:n] + 0.8 * y[1:n] * (-1)^(floor((0:(n-1))/16)))

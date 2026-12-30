@@ -77,7 +77,7 @@ implying that a gate passed or a business acceptance threshold was met.
 | Entry point or selection | Choice and scope | Decision | Evidence located |
 | --- | --- | --- | --- |
 | Vintage workflow | Dated release snapshots, named guidance and seasonal benchmark | [ECON-023](23-forecast-replay.md) | [Juniper kernel tests](../../../../finstack-quant/econ/tests/forecast/kernels.rs) and [synthetic fixture](../../../../finstack-quant/econ/examples/quarterly_borrower.json) |
-| `ardl`, `predict_ardl` | Distributed lags, common-sample BIC and recursive predictions | [ECON-024](24-dynamic-regression.md) | [ARDL regression](../../../../finstack-quant/econ/src/forecast/ardl.rs) and [R lagged regressions](../../../../finstack-quant/econ/tests/golden/ardl.R) |
+| `ardl`, `predict_ardl` | Distributed lags, common-sample BIC and recursive predictions | [ECON-024](24-dynamic-regression.md) | [ARDL regression](../../../../finstack-quant/econ/src/forecast/ardl.rs) and [R lagged regressions](../../../../finstack-quant/econ/tests/reference/ardl.R) |
 | `nowcast` | Quarterly bridges with monthly release masks and aligned errors | [ECON-025](25-bridge-nowcasts.md) | [Monthly aggregation, news and covariance](../../../../finstack-quant/econ/src/forecast/nowcast/bridge.rs) |
 | `conditional_var` | Joint quarterly path and hard or noisy driver restrictions | [ECON-026](26-conditional-paths.md) | [Scenario conditioning](../../../../finstack-quant/econ/src/forecast/scenarios.rs) and [dense R conditioning](../../../../finstack-quant/econ/tests/golden/conditional.R) |
 | Historical `pooled`, `within` | Sector interactions, retained issuer intercepts and peer comparisons | [ECON-027](27-panel-forecasts.md) | Historical explicit indicators, entry and exit |

@@ -31,6 +31,10 @@ fn reference() -> Case {
     suite.cases.into_iter().next().unwrap()
 }
 
+fn returns() -> Vec<f64> {
+    serde_json::from_str(include_str!("data/volatility_returns.json")).unwrap()
+}
+
 fn compare(a: f64, b: f64) {
     assert!(
         (a - b).abs() < 1e-4 * (1. + b.abs()),
@@ -172,12 +176,11 @@ fn fitted_models_match_arch_and_scipy_with_matched_initial_variance() {
 
 #[test]
 fn simulated_egarch_matches_the_exact_two_step_gaussian_moment() {
-    let case = reference();
     let spec = GarchSpec {
         model: GarchModel::Egarch,
         ..GarchSpec::default()
     };
-    let fit = garch(&case.y, &spec).unwrap();
+    let fit = garch(&returns(), &spec).unwrap();
     // R 4.6.1 optim (Nelder-Mead), zero-mean Gaussian EGARCH, with
     // mean square backcast. Direct Gaussian integration of the one-shock
     // conditional variance gives this second-step moment and a five-SE
@@ -194,12 +197,11 @@ fn simulated_egarch_matches_the_exact_two_step_gaussian_moment() {
 
 #[test]
 fn simulated_egarch_preserves_horizon_prefixes() {
-    let case = reference();
     let spec = GarchSpec {
         model: GarchModel::Egarch,
         ..GarchSpec::default()
     };
-    let fit = garch(&case.y, &spec).unwrap();
+    let fit = garch(&returns(), &spec).unwrap();
     let short = volatility_forecast(&fit, &forecast(2)).unwrap();
     let long = volatility_forecast(&fit, &forecast(4)).unwrap();
     assert_eq!(short.paths, 1000);
@@ -230,10 +232,10 @@ fn simulated_egarch_preserves_horizon_prefixes() {
 
 #[test]
 fn forecast_uses_the_last_shock_once() {
-    // Independent R simplex fit on the volatility.json returns, zero mean
+    // Independent R simplex fit on the volatility_returns.json series, zero mean
     // and sample mean square backcast. Compare both levels in native units
     // allowing 1e-5 for optimizing the conditional likelihood independently.
-    let fit = garch(&reference().y, &GarchSpec::default()).unwrap();
+    let fit = garch(&returns(), &GarchSpec::default()).unwrap();
     let result = volatility_forecast(&fit, &forecast(3)).unwrap();
     assert_eq!(result.variance.len(), 3);
     assert_eq!(result.volatility.len(), 3);
@@ -254,7 +256,7 @@ fn hand_forecast_uses_the_last_shock_once() {
     // A saved state small enough to follow by hand: omega 0.2, alpha 0.1,
     // beta 0.7, last variance 2 and last residual 3, so the last
     // standardized residual is 3 / sqrt(2).
-    let mut fit = garch(&reference().y, &GarchSpec::default()).unwrap();
+    let mut fit = garch(&returns(), &GarchSpec::default()).unwrap();
     fit.omega = 0.2;
     fit.alpha = 0.1;
     fit.beta = 0.7;
@@ -282,7 +284,7 @@ fn hand_forecast_uses_the_last_shock_once() {
 
 #[test]
 fn forecast_rejects_inconsistent_saved_state() {
-    let mut fit = garch(&reference().y, &GarchSpec::default()).unwrap();
+    let mut fit = garch(&returns(), &GarchSpec::default()).unwrap();
     fit.next_variance = 1.;
     assert!(volatility_forecast(&fit, &forecast(2)).is_err());
 }

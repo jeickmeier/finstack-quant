@@ -49,7 +49,7 @@ print(c(sum(dnorm(y,sd=sqrt(h),log=TRUE)),
         sum(log(1.5/(2*a*gamma(1/1.5)*sqrt(h)))-(abs(z)/a)^1.5)))
 
 # Analytic Gaussian ARCH(1) scores and observed information.
-y <- unlist(jsonlite::fromJSON("tests/golden/volatility.json",simplifyVector=FALSE)$cases[[1]]$y)
+y <- unlist(jsonlite::fromJSON("tests/data/volatility_returns.json",simplifyVector=FALSE))
 n <- length(y)
 X <- rbind(c(0,0),cbind(1,y[-n]^2))
 variances <- function(p) as.vector(X%*%p)+c(.4169157219649986,rep(0,n-1))
