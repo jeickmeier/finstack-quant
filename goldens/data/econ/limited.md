@@ -58,8 +58,8 @@ auxiliary regression with no residual variance has no test statistic.
 
 | File | SHA-256 |
 | --- | --- |
-| limited.R | `b30d76d270929cba6badb48458cbd4500401b0ce47bf6b3e52b8f5052eb75bea` |
-| limited.json | `fe087e44c2b98f0cd2f2da94faa3ac7f52d6753af10fa3fe3bdda29185505765` |
+| limited.R | `bbceb7de97c8da690bb4e9ea0a94e77ece1cdda5b787a699fc91e7038a18cff6` |
+| limited.json | `8b5849eb056883bd17feffcc5fed531976120e79b4a4ec9d3b81b3d0520f7c3e` |
 
 The [pinned Julia study](julia/empirical.md) tested constant-rate Poisson
 with exposure. The remaining comparisons concern limits, intercept

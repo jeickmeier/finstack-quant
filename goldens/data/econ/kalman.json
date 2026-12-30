@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-14",
       "by": "kalman.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/kalman.R",
+      "command": "Rscript --vanilla goldens/data/econ/kalman.R",
       "environment": {
         "R": "R version 4.6.1 (2026-06-24)",
         "platform": "aarch64-apple-darwin23",
@@ -19,7 +19,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "1130c07d0d7be7bde39b8451daf5625a",
+      "source_md5": "5df17cae65aef1b0e5b4b4d7432e8021",
       "prior": "Explicit moments before the first observation",
       "method": "Stacked affine system, base::solve, Gaussian log density over observed cells",
       "tolerance": "Absolute plus relative 1e-12"

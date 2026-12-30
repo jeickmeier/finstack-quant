@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-14",
       "by": "pca.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/pca.R",
+      "command": "Rscript --vanilla goldens/data/econ/pca.R",
       "environment": {
         "R": "R version 4.6.1 (2026-06-24)",
         "platform": "aarch64-apple-darwin23",
@@ -19,7 +19,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "b8511e9c8ed610e8ce5c3f3faf54f249",
+      "source_md5": "362d67dfd84238b21a8f91325773c8ce",
       "method": "prcomp, center=TRUE, sample scaling if requested, largest loading positive",
       "matrix_order": "row-major, observations or series first, retained components second",
       "abs_tolerance": 1e-10,

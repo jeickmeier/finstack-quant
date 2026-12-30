@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-14",
       "by": "volatility.py",
-      "command": "uv run --no-project --script finstack-quant/econ/tests/golden/volatility.py"
+      "command": "uv run --no-project --script goldens/data/econ/volatility.py"
     },
     "status": "provisional",
     "schema_version": 1,
@@ -17,7 +17,7 @@
       "source": "https://arch.readthedocs.io/en/stable/univariate/univariate_volatility_modeling.html",
       "numpy": "2.5.5",
       "scipy": "1.18.1",
-      "generator_sha256": "a00db5bc1968bf767b7faa96034e88fd1b64206ae7f6cdebc9f69dae2c03659a",
+      "generator_sha256": "d2484e721f9fa6548ff4b5e7a4c508510082181d40322044f95db7a3373d59cb",
       "sorted_cases_sha256": "fff986384f4871bc3379e387f51f188e873ceec2fb30db6fae9eda9207c0b057",
       "tolerance": "1e-6 absolute likelihood, 1e-4 relative plus absolute for coefficients and variance"
     }

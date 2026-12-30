@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-29",
       "by": "factor_var.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/factor_var.R",
+      "command": "Rscript --vanilla goldens/data/econ/factor_var.R",
       "environment": {
         "R": "R version 4.6.1 (2026-06-24)",
         "platform": "aarch64-apple-darwin23",
@@ -19,7 +19,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "42e0f96fa81eb1fdae7d1f5c6fc7d2d2",
+      "source_md5": "ea1d67c0091121e5d824589c32f341ef",
       "abs_tolerance": 1.9999999999999999e-06
     }
   },

@@ -9,12 +9,12 @@
     "generated": {
       "at": "2026-12-29",
       "by": "bubbles.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/bubbles.R"
+      "command": "Rscript --vanilla goldens/data/econ/bubbles.R"
     },
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "e4905546622ab548d062a8bf805c6b7f",
+      "source_md5": "da38d7d7a03e0753f88e3c3f4d7891cc",
       "abs_tolerance": 2.0000000000000001e-10,
       "rel_tolerance": 0
     }

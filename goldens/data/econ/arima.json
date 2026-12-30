@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-14",
       "by": "arima.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/arima.R",
+      "command": "Rscript --vanilla goldens/data/econ/arima.R",
       "environment": {
         "R": "R version 4.6.1 (2026-06-24)",
         "platform": "aarch64-apple-darwin23",
@@ -19,7 +19,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "54a3d6693bf89e3eaa0399f3de6367ef",
+      "source_md5": "121c38785214c9898bbaec416a456e7a",
       "css": {
         "method": "CSS",
         "n_cond": "p before differencing adjustment",

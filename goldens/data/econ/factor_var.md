@@ -115,8 +115,8 @@ increment, and advance once. Reduce each of the first four raw words modulo
 
 | Source | SHA-256 |
 | --- | --- |
-| factor_var.R | `9cbdcab23666921ac291a014a16f843929132ae585313fdcd6665311e6e5d4e8` |
-| factor_var.json | `3d74e24054421f49d48a5d62838c63c26094ad381a70386ee9b483af1c8fc2db` |
+| factor_var.R | `7eb0261c0f829d7f90e5e3031156f2c52d06db4b32b63b62a6e2576fe06abc74` |
+| factor_var.json | `7c1f88acd7281d5f7c44c77d2207ce40a736753117a218cfa8a4db624298c1dc` |
 
 ## Interpretation
 

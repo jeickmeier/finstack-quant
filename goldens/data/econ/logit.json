@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-14",
       "by": "logit.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/logit.R",
+      "command": "Rscript --vanilla goldens/data/econ/logit.R",
       "environment": {
         "R": "R version 4.6.1 (2026-06-24)",
         "platform": "aarch64-apple-darwin23",
@@ -19,7 +19,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "d64d63a43dd96ab5ad3a419459ac81cc",
+      "source_md5": "24e5c709e3248e61e2c15203484d9672",
       "mle": "glm, binomial logit, dispersion one, epsilon 1e-14",
       "ridge": "nlm, summed loss, penalty on raw slopes only, gradtol 1e-12",
       "matrix_order": "row-major, x then z, no explicit constant",

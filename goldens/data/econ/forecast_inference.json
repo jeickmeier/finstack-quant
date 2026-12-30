@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-14",
       "by": "forecast_inference.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/forecast_inference.R",
+      "command": "Rscript --vanilla goldens/data/econ/forecast_inference.R",
       "environment": {
         "R": "R version 4.6.1 (2026-06-24)",
         "platform": "aarch64-apple-darwin23",
@@ -19,7 +19,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "84ac62e8b177b56617e8a4f04d96f8e3",
+      "source_md5": "8abd61056d75914a310d15cc0ca76819",
       "calibration": "lm and NeweyWest, lag h-1, no prewhitening or adjustment, Wald chi-square(2)",
       "comparison": "dm.test, absolute or squared loss, Bartlett, HLN, two-sided",
       "gaps": "Dense Bartlett kernel on calendar distances, uncorrected normal DM",

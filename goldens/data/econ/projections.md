@@ -80,8 +80,8 @@ SHA-256 digests from the original reference generation follow.
 
 | File | Digest |
 | --- | --- |
-| `projections.R` | `e90696440c3508c9608f89c0a1035b4af415962a45d4357686c8914ff3afb3bc` |
-| `projections.json` | `c298bf39e9d6562b21fa2160448dd3ad22b6ba0317ef36a45601f776ad8dc8ab` |
+| `projections.R` | `f1ce767555f9d091370819c8e51409edfcaeffa87e95f2cf97a19ae5991c6f0d` |
+| `projections.json` | `feb21939eed5844057b968c5807fb1dcdffa01cf1b4e6b3e14dad50177d41fdd` |
 
 ## Host checks
 

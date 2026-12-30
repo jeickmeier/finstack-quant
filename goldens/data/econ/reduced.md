@@ -85,8 +85,8 @@ estimates are separate. Work and tensor sizes are checked before allocation.
 
 | Offline reference | SHA-256 |
 | --- | --- |
-| reduced.R | `d966dcedc27f8cefa6568d39b9f58407e93b2416ff4a1641fff7c86765a4a5cb` |
-| reduced.json | `9024a4cc173927e50b29885098a00657eb7921b0d75e554cb27c3d932518260c` |
+| reduced.R | `1b9635a70c40cb7851f77b5fba4868dfc5cc5548c81511a85e5fd73f7ad0234f` |
+| reduced.json | `d11d4470ac8eb3fd134f0b5389c6845d9da5625c44e2d0781ccab3e88c75a940` |
 
 The [saved inputs and outputs](reduced.json) were generated in R 4.6.1
 with jsonlite 2.0.0. The [pinned Julia cases](julia/series.md) check

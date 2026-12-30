@@ -9,16 +9,16 @@
     "generated": {
       "at": "2026-12-14",
       "by": "finance.py",
-      "command": "uv run --no-project --script finstack-quant/econ/tests/golden/finance.py"
+      "command": "uv run --no-project --script goldens/data/econ/finance.py"
     },
     "status": "provisional",
     "schema_version": 1,
     "extra": {
       "source": "https://www.statsmodels.org/stable/api.html",
-      "python": "3.14.8",
+      "python": "3.14.9",
       "numpy": "2.5.5",
       "scipy": "1.18.1",
-      "generator_sha256": "01ef0d747cfd1b818ec5c46fa269b2696aac38c218b1011d52bd5c2823ec8ddc",
+      "generator_sha256": "dd34ecbfc9e0957155528c31930688c9a534ac9444b74084e0275823be2801a7",
       "sorted_cases_sha256": "e66aea0cd1b140f2bebb9277ae6e1c82e46b17966f43fec89752a0aff2eaa150",
       "abs_tolerance": 1e-10,
       "rel_tolerance": 1e-08

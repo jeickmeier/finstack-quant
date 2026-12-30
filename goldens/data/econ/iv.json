@@ -9,17 +9,17 @@
     "generated": {
       "at": "2026-12-13",
       "by": "iv_gmm.py",
-      "command": "uv run --no-project --script finstack-quant/econ/tests/golden/iv_gmm.py"
+      "command": "uv run --no-project --script goldens/data/econ/iv_gmm.py"
     },
     "status": "provisional",
     "schema_version": 1,
     "extra": {
       "source": "https://bashtage.github.io/linearmodels/iv/mathematical-formula.html",
-      "python": "3.14.8",
+      "python": "3.14.9",
       "numpy": "2.5.5",
       "pandas": "3.1.2",
       "scipy": "1.18.1",
-      "generator_sha256": "a5fd534466f8ca0e3a2bb35972eadfac7dba7e54c5bc2a3ced11bbbcb99b156b",
+      "generator_sha256": "16738fab4d14fc903438213632dfd194c69a4f7fd006f2e26c68a5898392f9ef",
       "sorted_cases_sha256": "a31cb085a7bc130be7ab64955dc9ff8d4906ce5a73728edb424c13eae9827441",
       "abs_tolerance": 1e-10,
       "rel_tolerance": 1e-10

@@ -10,7 +10,7 @@
     "generated": {
       "at": "2026-12-13",
       "by": "panel.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/panel.R",
+      "command": "Rscript --vanilla goldens/data/econ/panel.R",
       "environment": {
         "jsonlite": "2.0.0"
       }
@@ -18,7 +18,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "1fd614a6af4813804498ef27a4b0da2b",
+      "source_md5": "8b2d24aa6b07ed413fc776cee18712c1",
       "sample": "Synthetic inputs in original shuffled order, row-major x and zero-based row indices",
       "covariance": "Entity CR0 and CR1 = CR0 * G/(G-1) * (N-1)/(N-rank), full dummy rank, t(G-1)",
       "citation": "https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf",

@@ -103,7 +103,7 @@
     "platform": "aarch64-apple-darwin23",
     "stats": "4.6.1",
     "jsonlite": "2.0.0",
-    "command": "Rscript --vanilla finstack-quant/econ/tests/golden/vintages.R",
-    "source_md5": "a3a5b6154e8c2fa5bf911864f06da2b6"
+    "command": "Rscript --vanilla goldens/data/econ/vintages.R",
+    "source_md5": "14ece2ea90bebdba20d335e379a931ec"
   }
 }

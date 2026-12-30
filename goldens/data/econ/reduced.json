@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-29",
       "by": "reduced.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/reduced.R",
+      "command": "Rscript --vanilla goldens/data/econ/reduced.R",
       "environment": {
         "R": "R version 4.6.1 (2026-06-24)",
         "platform": "aarch64-apple-darwin23",
@@ -19,7 +19,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "25d186f454dae584768abed923008ff7",
+      "source_md5": "42d03e230f415af1544a52cf8beecfbb",
       "seed": 30417,
       "replications": 100000
     }

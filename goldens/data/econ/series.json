@@ -9,12 +9,12 @@
     "generated": {
       "at": "2026-12-13",
       "by": "series.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/series.R"
+      "command": "Rscript --vanilla goldens/data/econ/series.R"
     },
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "3da5a9c747e36c9766b726b256439da8",
+      "source_md5": "291262700ef8754904b13da871f78861",
       "abs_tolerance": 2e-12,
       "rel_tolerance": 2e-12
     }

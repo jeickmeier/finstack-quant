@@ -9,12 +9,12 @@
     "generated": {
       "at": "2026-12-13",
       "by": "structural.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/structural.R"
+      "command": "Rscript --vanilla goldens/data/econ/structural.R"
     },
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "7a550bbaecd940652ed802a3c530669a",
+      "source_md5": "ea5ec8f646fb78fbb856dc4e50a74e86",
       "jsonlite_version": "2.0.0",
       "abs_tolerance": 2e-12,
       "rel_tolerance": 2e-12

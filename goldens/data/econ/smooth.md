@@ -118,9 +118,9 @@ SHA-256 digests for the independent inputs and references follow.
 
 | File | Digest |
 | --- | --- |
-| `rd.json` | `6d4e7a6307d956f1cb2ae5b815479133ee865c620b22c255fa9d5572e487c9da` |
-| `smooth.R` | `e659be53f5c8de409b02a18fe9240f7bcfc6e6e1a60f5d25a8d073cb66652b4f` |
-| `smooth.json` | `6a22e2615a8a9759447ae454777486f2357626721f709e951cdee6a3f775c1b2` |
+| `rd.json` | `f8a6d8f210820926836eddd19ff76f3eda981cae60b17324f97794886ea78ec4` |
+| `smooth.R` | `fac661caa09f645be6d2d3569ae42b83b52bb63371e16bf5f80f53a074b2bcbb` |
+| `smooth.json` | `a4f0a91d2e40f976d2a3811ea661aa9de7ede240fe018d6399a88f2effeb1d73` |
 
 ## Host and scope notes
 

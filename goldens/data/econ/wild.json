@@ -9,12 +9,12 @@
     "generated": {
       "at": "2026-12-29",
       "by": "wild.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/wild.R"
+      "command": "Rscript --vanilla goldens/data/econ/wild.R"
     },
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "38773025f551aa740fe1a33915cb7319",
+      "source_md5": "5a1f523bef16f0463cd80b65767db5ea",
       "abs_tolerance": 2e-12,
       "rel_tolerance": 0
     }

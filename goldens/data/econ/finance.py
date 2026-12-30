@@ -1,5 +1,5 @@
 # /// script
-# requires-python = "==3.14.8"
+# requires-python = "==3.14.9"
 # dependencies = [
 #   "numpy==2.5.5", "scipy==1.18.1", "statsmodels==0.15.0", "pandas==3.1.2",
 # ]

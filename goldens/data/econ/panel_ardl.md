@@ -97,8 +97,8 @@ and 1e−9 on 228. Row masks, labels and validation outcomes are exact.
 
 | SHA-256 | File |
 | --- | --- |
-| `226d43c43abd466b6f3330e6aff6a35ecf4866b73fcc99abe232fe937facc94c` | panel_ardl.R |
-| `38cb1c0caf1b131bc5c16f13fd2730a9aac00fac7e3e4b3dfd0c90fd46c458c7` | panel_ardl.json |
+| `26b884c24d6f4152610cf1b42a1d2da9cbf1a8c9eb4a10c7a7d39c1d2235f73a` | panel_ardl.R |
+| `6dece3394a0783dd10fd7bfeb0263871cd26ad00d110db83eac11f40acb31fa9` | panel_ardl.json |
 
 ## Verification and remaining comparisons
 

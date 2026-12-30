@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-14",
       "by": "conditional.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/conditional.R",
+      "command": "Rscript --vanilla goldens/data/econ/conditional.R",
       "environment": {
         "R": "R version 4.6.1 (2026-06-24)",
         "platform": "aarch64-apple-darwin23",
@@ -19,7 +19,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "21cab77576827c0f999ee1c49b3448da",
+      "source_md5": "58a5cf19fe5cb2be1c39d27897ba7bbb",
       "seed": 20001214,
       "method": "lm.fit, common-window BIC, ML residual covariance, dense block solve",
       "axes": "quarter then driver, activity and rate in decimals, row-major covariance",

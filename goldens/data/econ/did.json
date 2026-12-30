@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-13",
       "by": "did.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/did.R",
+      "command": "Rscript --vanilla goldens/data/econ/did.R",
       "environment": {
         "jsonlite": "2.0.0"
       }
@@ -17,7 +17,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "81ce43b005fa311021d5169712a0699e",
+      "source_md5": "fc7e001dde3d728a5e3dbbefc1d54138",
       "case_weight_step": 0.0001,
       "abs_tolerance": 5.0000000000000001e-09,
       "inference": "Pointwise normal intervals from entity case-weight derivatives"

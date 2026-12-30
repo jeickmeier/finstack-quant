@@ -12,14 +12,14 @@
     "generated": {
       "at": "2026-12-13",
       "by": "rd.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/rd.R",
+      "command": "Rscript --vanilla goldens/data/econ/rd.R",
       "environment": {
         "jsonlite": "2.0.0"
       }
     },
     "extra": {
-      "source_md5": "62b0066aed1040189c3f2e4cec521ef9",
-      "cross_check": "uv run --no-project --script finstack-quant/econ/tests/golden/rd_check.py",
+      "source_md5": "a573715379eed8f76347ef0cb3d5dcf3",
+      "cross_check": "uv run --no-project --script goldens/data/econ/rd_check.py",
       "sample": {
         "score": [-4.5, -4, -3.5, -2.8999999999999999, -2, -1.5, -1, -0.29999999999999999, 0, 0.20000000000000001, 0.80000000000000004, 1.3999999999999999, 1.8999999999999999, 2.7999999999999998, 3.5, 4, 4.5],
         "outcome": [-3, -2.2000000000000002, -1.8999999999999999, -0.20000000000000001, -1.2, 0.59999999999999998, 0.20000000000000001, 1.3999999999999999, 4, 4.2999999999999998, 3.8999999999999999, 5.7999999999999998, 5, 7.2999999999999998, 7, 8.9000000000000004, 9],

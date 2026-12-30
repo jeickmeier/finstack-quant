@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-29",
       "by": "panel_ardl.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/panel_ardl.R",
+      "command": "Rscript --vanilla goldens/data/econ/panel_ardl.R",
       "environment": {
         "R": "R version 4.6.1 (2026-06-24)",
         "platform": "aarch64-apple-darwin23",
@@ -19,7 +19,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "5c1eed37ccd262708eb205ad796cd12d",
+      "source_md5": "fc618c957d72863e5bbffc629790784f",
       "seed": 817,
       "axes": "x, z in long-run order. dy1, dx, dz, dx1, dz1 in short-run order.",
       "tolerance": "2e-7 absolute for slopes and covariance, 1e-9 for log likelihood"

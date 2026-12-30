@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-14",
       "by": "two_way.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/two_way.R",
+      "command": "Rscript --vanilla goldens/data/econ/two_way.R",
       "environment": {
         "R": "R version 4.6.1 (2026-06-24)",
         "platform": "aarch64-apple-darwin23",
@@ -19,7 +19,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "8d9b97eadd9a7ffcaba4dabeae7cfc2a",
+      "source_md5": "0f678400a09ce2d7b31a2cfa6939f3ba",
       "options": "HC0 without cadjust, HC1 with cadjust, multi0=FALSE, fix=FALSE",
       "panel": "Explicit dummy columns and the slope covariance block",
       "abs_tolerance": 1e-10,

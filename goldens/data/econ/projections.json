@@ -9,7 +9,7 @@
     "generated": {
       "at": "2026-12-29",
       "by": "projections.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/projections.R",
+      "command": "Rscript --vanilla goldens/data/econ/projections.R",
       "environment": {
         "R": "R version 4.6.1 (2026-06-24)",
         "platform": "aarch64-apple-darwin23",
@@ -19,7 +19,7 @@
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "d19b9a544ddb6ec8ebd947b74c48114c",
+      "source_md5": "9886176a6f3d8c6756a81546c6ca6e18",
       "abs_tolerance": 2.0000000000000001e-09
     }
   },

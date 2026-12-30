@@ -33,9 +33,9 @@ domain results in test code. Binary classification uses a 0.6 threshold.
 Multiclass ties take the first maximum.
 
 - [R generator](choice.R) SHA-256
-  `a62721a9931f2b43c4b72198b4006feb9a2e43a4aced17f6d4c87cfe97ebcb4b`.
+  `ed6724de80704c0a6298231fb4b87652bfa658751fcd43f3e2c86820db17e023`.
 - [Fixed cases](choice.json) SHA-256
-  `65df15ca43f89be7632f321c31cf57342dc4d5abdeedcf920406d24857350df0`.
+  `ffb04d8e18c1b51c46c4a136c841c98e3c90338a1107af2419b74f3d4c839911`.
 
 Generate offline from the workspace root with
 `Rscript --vanilla goldens/data/econ/choice.R`.

@@ -9,12 +9,12 @@
     "generated": {
       "at": "2026-12-29",
       "by": "comparisons.R",
-      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/comparisons.R"
+      "command": "Rscript --vanilla goldens/data/econ/comparisons.R"
     },
     "status": "provisional",
     "schema_version": 1,
     "extra": {
-      "source_md5": "750d3a57f9645d52139297d20de8070a",
+      "source_md5": "5096ddc6eee05042f52c99e463036b21",
       "abs_tolerance": 2e-12,
       "rel_tolerance": 0
     }

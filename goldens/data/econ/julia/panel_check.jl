@@ -12,8 +12,8 @@ pin = only(manifest["deps"]["MacroEconometricModels"])
 @assert pkgversion(M) == v"2.1.0"
 using DataFrames: DataFrame as DF
 gold = "goldens/data/econ"
-@assert bytes2hex(sha256(read(joinpath(gold, "panel.json")))) == "68ea411af1fd9763571c5ec31c49238a5b4f386c541872d669c8cd2986501021"
-@assert bytes2hex(sha256(read(joinpath(gold, "iv.json")))) == "289dcbd27d249b8a56bcb1913921dc7925d834451ad0f9440efd053b55396a23"
+@assert bytes2hex(sha256(read(joinpath(gold, "panel.json")))) == "8cff88e94510932ccb99d94e25f536450c96cf2236a0b7c03696bd9bf641765f"
+@assert bytes2hex(sha256(read(joinpath(gold, "iv.json")))) == "1d084c0d286062d55db8ca021808aa7633b6e9aa169ee90d654a434ff6fabd77"
 
 function check(name, actual, expected)
     @assert size(actual) == size(expected) name
