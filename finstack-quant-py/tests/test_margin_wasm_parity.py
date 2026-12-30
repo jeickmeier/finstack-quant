@@ -56,7 +56,7 @@ from finstack_quant.margin import (
     im_profile_from_simm,
 )
 
-GOLDEN = Path(__file__).parent / "data" / "margin_wasm_parity.json"
+PARITY = Path(__file__).parent / "data" / "margin_wasm_parity.json"
 
 ASSET_CLASSES = [
     "cash",
@@ -575,7 +575,7 @@ def _close(actual: Any, expected: Any, path: str) -> None:
 
 
 def test_python_margin_matches_the_shared_fixture() -> None:
-    _close(json.loads(json.dumps(compute())), json.loads(GOLDEN.read_text()), "margin")
+    _close(json.loads(json.dumps(compute())), json.loads(PARITY.read_text()), "margin")
 
 
 def test_validate_twins_reject_what_wasm_rejects() -> None:

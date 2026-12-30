@@ -15,7 +15,7 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const golden = JSON.parse(
+const parity = JSON.parse(
   readFileSync(new URL('./valuations_parity.json', import.meta.url), 'utf8')
 );
 const { instruments } = valuations;
@@ -180,7 +180,7 @@ test('riskLadder preserves exceptions and rejects invalid callbacks and host inp
 });
 
 test('bondFutureBasisTable has one row per deliverable', () => {
-  const { basis } = golden.bond_future_basis.cases[0];
+  const { basis } = parity.bond_future_basis.cases[0];
   const cells = columns(instruments.bondFutureBasisTable(basis));
   assert.deepEqual(Object.keys(cells), [
     'bond_id',
@@ -205,7 +205,7 @@ test('bondFutureBasisTable has one row per deliverable', () => {
 });
 
 test('bondWorkoutLadderTable has one row per exit', () => {
-  const { ladder } = golden.bond_workout_ladder.cases[0];
+  const { ladder } = parity.bond_workout_ladder.cases[0];
   const table = instruments.bondWorkoutLadderTable(ladder);
   const cells = columns(table);
   assert.deepEqual(Object.keys(cells), [
@@ -240,7 +240,7 @@ test('bondWorkoutLadderTable has one row per exit', () => {
 });
 
 test('bondQuoteSetTable is one row, a quote that does not apply null', () => {
-  const { quotes } = golden.compute_quotes.cases[0];
+  const { quotes } = parity.compute_quotes.cases[0];
   const table = instruments.bondQuoteSetTable(quotes);
   assert.equal(table.row_count, 1);
   assert.deepEqual(
@@ -250,7 +250,7 @@ test('bondQuoteSetTable is one row, a quote that does not apply null', () => {
 });
 
 test('convertibleSpotLadderTable has one row per share price', () => {
-  const ladder = golden.convertible_spot_ladder.supplied;
+  const ladder = parity.convertible_spot_ladder.supplied;
   const cells = columns(instruments.convertibleSpotLadderTable(ladder));
   assert.deepEqual(Object.keys(cells), Object.keys(ladder.rows[0]));
   for (const name of Object.keys(cells)) {
@@ -263,7 +263,7 @@ test('convertibleSpotLadderTable has one row per share price', () => {
 });
 
 test('poolReportTable stacks obligor, industry and rating rows', () => {
-  const { report } = golden.structured.pool_report;
+  const { report } = parity.structured.pool_report;
   const cells = columns(instruments.poolReportTable(report));
   const rows = [
     ...report.by_obligor.map((row) => ['obligor', row]),

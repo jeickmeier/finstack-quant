@@ -35,7 +35,7 @@ const BOND_SCHEDULE = {
   business_day_convention: 'following',
   calendar_id: 'usny',
 };
-const GOLDEN = new URL('./parity/cashflows_parity.json', import.meta.url);
+const PARITY = new URL('./parity/cashflows_parity.json', import.meta.url);
 const MARKET_JSON = readFileSync(new URL('./parity/parity_market.json', import.meta.url), 'utf8');
 
 const usd = (amount) => ({ amount, currency: 'USD' });
@@ -570,13 +570,13 @@ const cases = {
     ),
 };
 
-const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
+const parity = JSON.parse(readFileSync(PARITY, 'utf8'));
 
 for (const [name, compute] of Object.entries(cases)) {
   test(`cashflows parity: ${name}`, () => {
     // Round-trip through JSON so `undefined` and key order compare as on the wire.
     const actual = JSON.parse(JSON.stringify(compute()));
-    assert.deepEqual(actual, golden[name]);
+    assert.deepEqual(actual, parity[name]);
   });
 }
 
@@ -665,7 +665,7 @@ test('projected coupons match independent USD-SOFR-3M amounts through both build
 });
 
 test('cashflows parity: file is complete', () => {
-  assert.deepEqual(Object.keys(golden).sort(), Object.keys(cases).sort());
+  assert.deepEqual(Object.keys(parity).sort(), Object.keys(cases).sort());
 });
 
 const kind = (expected, pattern) => (error) => {

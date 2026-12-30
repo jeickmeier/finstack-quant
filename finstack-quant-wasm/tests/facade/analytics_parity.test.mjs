@@ -19,15 +19,15 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const GOLDEN = JSON.parse(
+const PARITY = JSON.parse(
   readFileSync(
     new URL('../../../finstack-quant-py/tests/data/analytics_wasm_parity.json', import.meta.url),
     'utf8'
   )
 );
 const { Performance } = analytics;
-const NAMES = GOLDEN.ticker_names;
-const PRICES = GOLDEN.prices;
+const NAMES = PARITY.ticker_names;
+const PRICES = PARITY.prices;
 const close = (actual, expected, rel, label) =>
   assert.ok(
     Math.abs(actual - expected) <= rel * Math.abs(expected),
@@ -66,7 +66,7 @@ test('Performance constructor matches the shared Python price fixture', () => {
 });
 
 test('a return panel matches the shared Python return fixture', () => {
-  const returns = GOLDEN.returns;
+  const returns = PARITY.returns;
   const panel = new Performance({
     dates: returns.dates,
     series: returns.values,

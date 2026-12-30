@@ -16,7 +16,7 @@ import pytest
 
 from finstack_quant.curve_fit import CurveQuery, Diagnostics, FittedModel, ModelSpec, PublishedCurve, fit
 
-GOLDEN_PATH = Path(__file__).parent / "data" / "curve_fit_wasm_parity.json"
+PARITY_PATH = Path(__file__).parent / "data" / "curve_fit_wasm_parity.json"
 SECTORS = ["FIN", "TECH", "UTIL"]
 EXCEPTIONS: dict[str, type[Exception]] = {"KeyError": KeyError, "ValueError": ValueError}
 
@@ -48,23 +48,23 @@ def assert_matches(actual: Any, expected: Any, relative: float, path: str = "$")
 
 
 @pytest.fixture(scope="module")
-def golden() -> dict[str, Any]:
-    return json.loads(GOLDEN_PATH.read_text())
+def parity() -> dict[str, Any]:
+    return json.loads(PARITY_PATH.read_text())
 
 
 @pytest.fixture(scope="module")
-def model(golden: dict[str, Any]) -> FittedModel:
-    return fit(ModelSpec(golden["spec"]), frame(golden["data"]))
+def model(parity: dict[str, Any]) -> FittedModel:
+    return fit(ModelSpec(parity["spec"]), frame(parity["data"]))
 
 
 @pytest.fixture(scope="module")
-def published(golden: dict[str, Any], model: FittedModel) -> PublishedCurve:
-    return model.publish(golden["as_of"])
+def published(parity: dict[str, Any], model: FittedModel) -> PublishedCurve:
+    return model.publish(parity["as_of"])
 
 
 @pytest.mark.parametrize("spec", ["spec", "support_spec", "joint_spec", "constrained_spec"])
-def test_cohort_weights(golden: dict[str, Any], spec: str) -> None:
-    cohorts = fit(ModelSpec(golden[spec]), frame(golden["data"])).get_diagnostics().cohorts
+def test_cohort_weights(parity: dict[str, Any], spec: str) -> None:
+    cohorts = fit(ModelSpec(parity[spec]), frame(parity["data"])).get_diagnostics().cohorts
     assert [c["weight_sum"] for c in cohorts] == [78.0, 54.0, 3.0, 0.0]
     assert [c["effective_sample_size"] for c in cohorts] == pytest.approx(
         [37.90654205607476, 33.51724137931034, 3.0, 0.0], abs=1e-12, rel=0
@@ -83,47 +83,47 @@ def test_all_cohort_outcomes(model: FittedModel, published: PublishedCurve) -> N
     assert curves == [True, True, False, False]
 
 
-def test_diagnostics_match_the_shared_fixture(golden: dict[str, Any], model: FittedModel) -> None:
-    relative = golden["tolerance"]["relative"]
+def test_diagnostics_match_the_shared_fixture(parity: dict[str, Any], model: FittedModel) -> None:
+    relative = parity["tolerance"]["relative"]
     diagnostics = model.get_diagnostics()
     assert isinstance(diagnostics, Diagnostics)
-    assert_matches(json.loads(diagnostics.to_json()), golden["expected"]["diagnostics"], relative)
-    assert_matches(diagnostics.cohorts, golden["expected"]["diagnostics"]["cohorts"], relative)
+    assert_matches(json.loads(diagnostics.to_json()), parity["expected"]["diagnostics"], relative)
+    assert_matches(diagnostics.cohorts, parity["expected"]["diagnostics"]["cohorts"], relative)
 
 
-def test_the_published_curve_matches_the_shared_fixture(golden: dict[str, Any], published: PublishedCurve) -> None:
-    relative = golden["tolerance"]["relative"]
-    assert_matches(json.loads(published.to_json()), golden["expected"]["published"], relative)
-    assert_matches(published.cohorts, golden["expected"]["published"]["cohorts"], relative)
-    assert published.as_of.isoformat() == golden["as_of"]
-    assert published.spec == ModelSpec(golden["spec"])
+def test_the_published_curve_matches_the_shared_fixture(parity: dict[str, Any], published: PublishedCurve) -> None:
+    relative = parity["tolerance"]["relative"]
+    assert_matches(json.loads(published.to_json()), parity["expected"]["published"], relative)
+    assert_matches(published.cohorts, parity["expected"]["published"]["cohorts"], relative)
+    assert published.as_of.isoformat() == parity["as_of"]
+    assert published.spec == ModelSpec(parity["spec"])
 
 
-def test_predictions_match_the_shared_fixture(golden: dict[str, Any], model: FittedModel) -> None:
-    predicted = model.predict(frame(golden["probe"]))
-    assert_matches(predicted, golden["expected"]["predicted"], golden["tolerance"]["relative"])
+def test_predictions_match_the_shared_fixture(parity: dict[str, Any], model: FittedModel) -> None:
+    predicted = model.predict(frame(parity["probe"]))
+    assert_matches(predicted, parity["expected"]["predicted"], parity["tolerance"]["relative"])
 
 
-def test_queries_match_the_shared_fixture(golden: dict[str, Any], published: PublishedCurve) -> None:
-    cases = golden["expected"]["queries"]
+def test_queries_match_the_shared_fixture(parity: dict[str, Any], published: PublishedCurve) -> None:
+    cases = parity["expected"]["queries"]
     assert len(cases) == 110
     for case in cases:
         query = case["query"]
-        assert_matches(published.value(query), case["value"], golden["tolerance"]["relative"], str(query))
+        assert_matches(published.value(query), case["value"], parity["tolerance"]["relative"], str(query))
         typed = CurveQuery(query["cohort"], query["x"], query["levels"])
         assert published.value(typed) == published.value(query)
 
 
-def test_the_stored_curve_loads_and_serves_its_queries(golden: dict[str, Any]) -> None:
-    stored = PublishedCurve.from_json(json.dumps(golden["expected"]["published"]))
-    for case in golden["expected"]["queries"]:
-        assert_matches(stored.value(case["query"]), case["value"], golden["tolerance"]["relative"], str(case["query"]))
+def test_the_stored_curve_loads_and_serves_its_queries(parity: dict[str, Any]) -> None:
+    stored = PublishedCurve.from_json(json.dumps(parity["expected"]["published"]))
+    for case in parity["expected"]["queries"]:
+        assert_matches(stored.value(case["query"]), case["value"], parity["tolerance"]["relative"], str(case["query"]))
 
 
 @pytest.mark.parametrize(("which", "spec_key"), [("published", "spec"), ("strict", "strict_spec")])
-def test_errors_match_the_shared_fixture(golden: dict[str, Any], which: str, spec_key: str) -> None:
-    curve = fit(ModelSpec(golden[spec_key]), frame(golden["data"])).publish(golden["as_of"])
-    cases = golden["expected"]["errors"][which]
+def test_errors_match_the_shared_fixture(parity: dict[str, Any], which: str, spec_key: str) -> None:
+    curve = fit(ModelSpec(parity[spec_key]), frame(parity["data"])).publish(parity["as_of"])
+    cases = parity["expected"]["errors"][which]
     assert cases
     for case in cases:
         with pytest.raises(EXCEPTIONS[case["exception"]]) as raised:
@@ -132,18 +132,18 @@ def test_errors_match_the_shared_fixture(golden: dict[str, Any], which: str, spe
         assert raised.value.args[0] == case["message"]
 
 
-def test_the_joint_fit_matches_the_shared_fixture(golden: dict[str, Any], model: FittedModel) -> None:
-    relative = golden["tolerance"]["relative"]
-    expected = golden["expected"]["joint"]
-    joint = fit(ModelSpec(golden["joint_spec"]), frame(golden["data"]))
+def test_the_joint_fit_matches_the_shared_fixture(parity: dict[str, Any], model: FittedModel) -> None:
+    relative = parity["tolerance"]["relative"]
+    expected = parity["expected"]["joint"]
+    joint = fit(ModelSpec(parity["joint_spec"]), frame(parity["data"]))
     diagnostics = joint.get_diagnostics()
     assert_matches(json.loads(diagnostics.to_json()), expected["diagnostics"], relative)
     assert_matches(
         diagnostics.shared_degrees_of_freedom, expected["diagnostics"]["shared_degrees_of_freedom"], relative
     )
-    published = joint.publish(golden["as_of"])
+    published = joint.publish(parity["as_of"])
     assert_matches(json.loads(published.to_json()), expected["published"], relative)
-    assert_matches(joint.predict(frame(golden["probe"])), expected["predicted"], relative)
+    assert_matches(joint.predict(frame(parity["probe"])), expected["predicted"], relative)
 
     # The fixture's joint fit shares its sector effect: both fitted cohorts
     # publish one set of effects, a sector only the first cohort holds among
@@ -158,14 +158,14 @@ def test_the_joint_fit_matches_the_shared_fixture(golden: dict[str, Any], model:
     ]
 
 
-def test_the_support_knot_fit_matches_the_shared_fixture(golden: dict[str, Any]) -> None:
-    relative = golden["tolerance"]["relative"]
-    expected = golden["expected"]["support"]
-    support = fit(ModelSpec(golden["support_spec"]), frame(golden["data"]))
+def test_the_support_knot_fit_matches_the_shared_fixture(parity: dict[str, Any]) -> None:
+    relative = parity["tolerance"]["relative"]
+    expected = parity["expected"]["support"]
+    support = fit(ModelSpec(parity["support_spec"]), frame(parity["data"]))
     assert_matches(json.loads(support.get_diagnostics().to_json()), expected["diagnostics"], relative)
-    published = support.publish(golden["as_of"])
+    published = support.publish(parity["as_of"])
     assert_matches(json.loads(published.to_json()), expected["published"], relative)
-    assert_matches(support.predict(frame(golden["probe"])), expected["predicted"], relative)
+    assert_matches(support.predict(frame(parity["probe"])), expected["predicted"], relative)
 
     # Each cohort's nodes are the candidates it kept and the ends of its
     # rows: the two cohorts are fitted on different knots.
@@ -174,7 +174,7 @@ def test_the_support_knot_fit_matches_the_shared_fixture(golden: dict[str, Any])
     assert second == [1.5, 2.0, 3.0, 5.0, 7.0, 8.5]
 
     # At a stricter count neither cohort keeps three knots.
-    sparse = fit(ModelSpec(golden["sparse_spec"]), frame(golden["data"]))
+    sparse = fit(ModelSpec(parity["sparse_spec"]), frame(parity["data"]))
     assert_matches(json.loads(sparse.get_diagnostics().to_json()), expected["sparse_diagnostics"], relative)
     assert [cohort["outcome"] for cohort in sparse.get_diagnostics().cohorts] == [
         {"status": "unidentified", "check": "knots"},
@@ -184,16 +184,16 @@ def test_the_support_knot_fit_matches_the_shared_fixture(golden: dict[str, Any])
     ]
 
 
-def test_the_constrained_fit_matches_the_shared_fixture(golden: dict[str, Any]) -> None:
-    relative = golden["tolerance"]["relative"]
-    expected = golden["expected"]["constrained"]
-    held = fit(ModelSpec(golden["constrained_spec"]), frame(golden["data"]))
+def test_the_constrained_fit_matches_the_shared_fixture(parity: dict[str, Any]) -> None:
+    relative = parity["tolerance"]["relative"]
+    expected = parity["expected"]["constrained"]
+    held = fit(ModelSpec(parity["constrained_spec"]), frame(parity["data"]))
     diagnostics = held.get_diagnostics()
     assert_matches(json.loads(diagnostics.to_json()), expected["diagnostics"], relative)
     assert_matches(diagnostics.constraints, expected["diagnostics"]["constraints"], relative)
-    published = json.loads(held.publish(golden["as_of"]).to_json())
+    published = json.loads(held.publish(parity["as_of"]).to_json())
     assert_matches(published, expected["published"], relative)
-    predictions = held.predict(frame(golden["probe"]))
+    predictions = held.predict(frame(parity["probe"]))
     assert_matches(predictions, expected["predicted"], relative)
 
     # What the fixture's constrained fit holds: the ladder's two steps, the
@@ -219,15 +219,15 @@ def test_the_constrained_fit_matches_the_shared_fixture(golden: dict[str, Any]) 
     assert [row["binding"] for row in premium["rows"]] == [True]
     cohorts = diagnostics.cohorts
     assert [cohort["binding_rows"] for cohort in cohorts] == [6, 6, None, None]
-    assert predictions != pytest.approx(golden["expected"]["joint"]["predicted"], abs=1e-5, rel=0)
-    assert published["spec"]["constraints"] == golden["constrained_spec"]["constraints"]
+    assert predictions != pytest.approx(parity["expected"]["joint"]["predicted"], abs=1e-5, rel=0)
+    assert published["spec"]["constraints"] == parity["constrained_spec"]["constraints"]
 
 
-def test_infeasible_constraints_match_the_shared_fixture(golden: dict[str, Any]) -> None:
-    case = golden["expected"]["constrained"]["infeasible"]
+def test_infeasible_constraints_match_the_shared_fixture(parity: dict[str, Any]) -> None:
+    case = parity["expected"]["constrained"]["infeasible"]
     assert case["exception"] == "ValueError"
     with pytest.raises(ValueError, match="cannot all hold") as raised:
-        fit(ModelSpec(golden["infeasible_spec"]), frame(golden["data"]))
+        fit(ModelSpec(parity["infeasible_spec"]), frame(parity["data"]))
     assert type(raised.value) is ValueError
     assert raised.value.args[0] == case["message"]
     assert "'capped'" in case["message"] or "'floored'" in case["message"]

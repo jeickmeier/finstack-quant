@@ -19,13 +19,13 @@ import pytest
 
 from finstack_quant.analytics import Performance
 
-GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "analytics_wasm_parity.json").read_text())
-NAMES: list[str] = GOLDEN["ticker_names"]
+PARITY: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "analytics_wasm_parity.json").read_text())
+NAMES: list[str] = PARITY["ticker_names"]
 
 
 def price_panel() -> Performance:
     """Price panel of the shared fixture."""
-    prices = GOLDEN["prices"]
+    prices = PARITY["prices"]
     frame = pd.DataFrame(dict(zip(NAMES, prices["values"], strict=True)), index=prices["dates"])
     return Performance(
         frame,
@@ -36,8 +36,8 @@ def price_panel() -> Performance:
 
 def test_price_panel_matches_the_shared_fixture() -> None:
     perf = price_panel()
-    assert perf.sharpe(risk_free_rate=0.0).to_list() == pytest.approx(GOLDEN["prices"]["sharpe"], rel=1e-12)
-    prices = GOLDEN["prices"]
+    assert perf.sharpe(risk_free_rate=0.0).to_list() == pytest.approx(PARITY["prices"]["sharpe"], rel=1e-12)
+    prices = PARITY["prices"]
     pl_frame = pl.DataFrame({"date": prices["dates"], **dict(zip(NAMES, prices["values"], strict=True))})
     assert (
         Performance(
@@ -50,14 +50,14 @@ def test_price_panel_matches_the_shared_fixture() -> None:
     )
     with pytest.raises(KeyError, match="missing"):
         Performance(
-            pd.DataFrame(dict(zip(NAMES, GOLDEN["prices"]["values"], strict=True)), index=GOLDEN["prices"]["dates"]),
+            pd.DataFrame(dict(zip(NAMES, PARITY["prices"]["values"], strict=True)), index=PARITY["prices"]["dates"]),
             benchmark_ticker="missing",
             frequency="daily",
         )
 
 
 def test_return_panel_matches_the_shared_fixture() -> None:
-    returns = GOLDEN["returns"]
+    returns = PARITY["returns"]
     frame = pd.DataFrame(dict(zip(NAMES, returns["values"], strict=True)), index=returns["dates"][1:])
     panel = Performance.from_returns(
         frame,
@@ -81,9 +81,9 @@ def test_return_panel_matches_the_shared_fixture() -> None:
 
 def test_json_round_trip_matches_the_shared_fixture() -> None:
     panel = price_panel()
-    assert json.loads(panel.to_json()) == GOLDEN["prices"]["json"]
+    assert json.loads(panel.to_json()) == PARITY["prices"]["json"]
     rebuilt = Performance.from_json(panel.to_json())
     assert rebuilt.to_json() == panel.to_json()
-    assert rebuilt.sharpe(risk_free_rate=0.0).to_list() == pytest.approx(GOLDEN["prices"]["sharpe"], rel=1e-12)
+    assert rebuilt.sharpe(risk_free_rate=0.0).to_list() == pytest.approx(PARITY["prices"]["sharpe"], rel=1e-12)
     with pytest.raises(ValueError, match="invalid Performance JSON"):
         Performance.from_json("{ not json")

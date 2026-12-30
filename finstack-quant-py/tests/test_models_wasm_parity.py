@@ -55,7 +55,7 @@ from finstack_quant.models.factor import credit as factor_credit, risk as factor
 from finstack_quant.models.rates import dtsm, hull_white
 
 ROOT = Path(__file__).parents[2]
-GOLDEN = Path(__file__).parent / "data" / "models_wasm_parity.json"
+PARITY = Path(__file__).parent / "data" / "models_wasm_parity.json"
 CANONICAL_MODEL = ROOT / "finstack-quant/factor/tests/data/canonical/credit_factor_model.json"
 
 # Monte Carlo and iterative results go through libm on each target; everything
@@ -1204,13 +1204,13 @@ def _assert_close(actual: Any, expected: Any, where: str) -> None:
 def test_fixture_file_lists_exactly_these_cases() -> None:
     if os.environ.get("UPDATE_MODELS_PARITY") == "1":
         results = {name: _plain(compute()) for name, compute in sorted(CASES.items())}
-        GOLDEN.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")
-    assert sorted(json.loads(GOLDEN.read_text())) == sorted(CASES)
+        PARITY.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")
+    assert sorted(json.loads(PARITY.read_text())) == sorted(CASES)
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_python_matches_the_cross_host_fixture(name: str) -> None:
-    expected = json.loads(GOLDEN.read_text())[name]
+    expected = json.loads(PARITY.read_text())[name]
     _assert_close(_plain(CASES[name]()), expected, name)
 
 

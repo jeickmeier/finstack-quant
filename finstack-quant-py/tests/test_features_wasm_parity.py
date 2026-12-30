@@ -30,7 +30,7 @@ from finstack_quant.features import (
     transform_panel,
 )
 
-GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "features_wasm_parity.json").read_text())
+PARITY: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "features_wasm_parity.json").read_text())
 OPS = {"TimeSeriesOp": TimeSeriesOp, "CrossSectionalOp": CrossSectionalOp, "PairwiseOp": PairwiseOp}
 
 
@@ -40,36 +40,36 @@ def exact(message: str) -> str:
 
 
 def test_transform_panel_matches_the_shared_fixture() -> None:
-    spec = GOLDEN["spec"]
+    spec = PARITY["spec"]
     result = transform_panel(spec)
     assert result.get_column("ret") == pytest.approx(
         [None, 0.01, None, 0.0297029702970297, None, 0.10, 0.10, -0.10], abs=2e-16
     )
     assert result.get_column("rank") == [None, 0.0, None, 1.0, None, 1.0, 0.0, 0.0]
     assert result.get_column("ma") == [100.0, 100.5, 101.0, 104.0, 50.0, 52.5, 57.75, 57.475]
-    assert json.loads(result.to_json()) == GOLDEN["expected"]
+    assert json.loads(result.to_json()) == PARITY["expected"]
     typed = PanelTransformSpec.from_json(json.dumps(spec))
-    assert json.loads(transform_panel(typed).to_json()) == GOLDEN["expected"]
-    assert result.columns == list(GOLDEN["columns"])
-    for name, values in GOLDEN["columns"].items():
+    assert json.loads(transform_panel(typed).to_json()) == PARITY["expected"]
+    assert result.columns == list(PARITY["columns"])
+    for name, values in PARITY["columns"].items():
         assert result.get_column(name) == values
 
 
 def test_transform_panel_errors_match_the_shared_fixture() -> None:
-    spec = GOLDEN["spec"]
+    spec = PARITY["spec"]
     with pytest.raises(KeyError) as missing:
         transform_panel(spec).get_column("nope")
-    assert missing.value.args[0] == GOLDEN["missing_column_error"]["message"]
+    assert missing.value.args[0] == PARITY["missing_column_error"]["message"]
     reserved = {**spec, "operations": [{"family": "timeseries", "name": "values", "op": "diff"}]}
-    with pytest.raises(ValueError, match=exact(GOLDEN["reserved_name_error"]["message"])):
+    with pytest.raises(ValueError, match=exact(PARITY["reserved_name_error"]["message"])):
         transform_panel(reserved)
 
 
 @pytest.mark.parametrize("type_name", sorted(OPS))
 def test_operation_selectors_match_the_shared_fixture(type_name: str) -> None:
     op_type = OPS[type_name]
-    golden = GOLDEN["ops"][type_name]
-    assert op_type.values() == golden["values"]
-    assert {name: op_type.from_name(name).param_keys for name in op_type.values()} == golden["param_keys"]
-    with pytest.raises(ValueError, match=exact(golden["unknown_error"]["message"])):
+    parity = PARITY["ops"][type_name]
+    assert op_type.values() == parity["values"]
+    assert {name: op_type.from_name(name).param_keys for name in op_type.values()} == parity["param_keys"]
+    with pytest.raises(ValueError, match=exact(parity["unknown_error"]["message"])):
         op_type.from_name("nope")

@@ -20,7 +20,7 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const GOLDEN = JSON.parse(
+const PARITY = JSON.parse(
   readFileSync(
     new URL('../../../finstack-quant-py/tests/data/scenarios_wasm_parity.json', import.meta.url),
     'utf8'
@@ -43,7 +43,7 @@ const COMPUTING_CONSTRUCTORS = {
   time_roll_forward: 'operationSpecTimeRollForward',
 };
 
-for (const [index, { py, args, expected }] of GOLDEN.constructors.entries()) {
+for (const [index, { py, args, expected }] of PARITY.constructors.entries()) {
   const name = COMPUTING_CONSTRUCTORS[py];
   if (name !== undefined) {
     test(`${name} matches Python ${py} (case ${index})`, () => {
@@ -72,7 +72,7 @@ test('only the computing OperationSpec members have WASM functions', () => {
     'operationSpecTimeRollForward',
     'operationSpecValidate',
   ]);
-  const covered = new Set(GOLDEN.constructors.map(({ py }) => py));
+  const covered = new Set(PARITY.constructors.map(({ py }) => py));
   assert.equal(covered.size, 28);
 });
 
@@ -124,7 +124,7 @@ test('operationSpecValidate rejects malformed literals', () => {
 });
 
 test('operationSpecRequiresInstruments / MutatesInstruments match Python', () => {
-  for (const { expected, requires_instruments, mutates_instruments } of GOLDEN.constructors) {
+  for (const { expected, requires_instruments, mutates_instruments } of PARITY.constructors) {
     if (Array.isArray(expected)) continue;
     assert.equal(scenarios.operationSpecRequiresInstruments(expected), requires_instruments);
     assert.equal(scenarios.operationSpecMutatesInstruments(expected), mutates_instruments);
@@ -140,7 +140,7 @@ test('operationSpecRequiresInstruments / MutatesInstruments match Python', () =>
 });
 
 test('operationSpecValidate rejects what Python OperationSpec.validate rejects', () => {
-  for (const { operation, error } of GOLDEN.invalid_operations) {
+  for (const { operation, error } of PARITY.invalid_operations) {
     assert.equal(error.exception, 'ValueError');
     assert.throws(() => scenarios.operationSpecValidate(operation), validation(error.message));
   }
@@ -150,7 +150,7 @@ test('scenario enum literals are the Python wire values', () => {
   // Python `CurveKind.par_cds()` and friends have no WASM function: the
   // TypeScript literal of the generated type is the twin, and it is the value
   // operation literals and rate bindings carry.
-  const enums = GOLDEN.enums;
+  const enums = PARITY.enums;
   for (const [type, variants] of Object.entries(enums)) {
     const prefix = type[0].toLowerCase() + type.slice(1);
     for (const variant of Object.keys(variants)) {
@@ -211,10 +211,10 @@ test('scenario enum literals are the Python wire values', () => {
 });
 
 test('rateBindingSpecValidate matches Python RateBindingSpec.validate', () => {
-  const [{ args }] = GOLDEN.constructors.filter(({ py }) => py === 'rate_binding');
+  const [{ args }] = PARITY.constructors.filter(({ py }) => py === 'rate_binding');
   assert.equal(scenarios.rateBindingSpecValidate(args[0]), undefined);
   assert.equal(scenarios.rateBindingSpecValidate(JSON.stringify(args[0])), undefined);
-  for (const { binding, error } of GOLDEN.invalid_bindings) {
+  for (const { binding, error } of PARITY.invalid_bindings) {
     assert.equal(error.exception, 'ValueError');
     assert.throws(() => scenarios.rateBindingSpecValidate(binding), validation(error.message));
   }
@@ -225,7 +225,7 @@ test('rateBindingSpecValidate matches Python RateBindingSpec.validate', () => {
 });
 
 test('scenarioSpec predicates match Python', () => {
-  const { cases } = GOLDEN.scenario_spec;
+  const { cases } = PARITY.scenario_spec;
   for (const { spec, requires_instruments, mutates_instruments } of cases) {
     assert.equal(scenarios.scenarioSpecRequiresInstruments(spec), requires_instruments, spec.id);
     assert.equal(scenarios.scenarioSpecMutatesInstruments(spec), mutates_instruments, spec.id);
@@ -242,7 +242,7 @@ test('scenarioSpec predicates match Python', () => {
 
 test('horizonResultExplainText and horizonResultFactorContribution match Python', () => {
   const { as_of, market, instrument, scenario, explain, factor_contribution, bad_factor_error } =
-    GOLDEN.horizon;
+    PARITY.horizon;
   const report = scenarios.computeHorizonReturn(instrument, market, as_of, scenario);
   assert.equal(report.explain, explain);
   assert.equal(scenarios.horizonResultExplainText(report), explain);
@@ -283,7 +283,7 @@ test('horizonResultExplainText and horizonResultFactorContribution match Python'
 });
 
 test('horizon return accessors evaluate raw results and preserve undefined cases', () => {
-  const { as_of, market, instrument, scenario } = GOLDEN.horizon;
+  const { as_of, market, instrument, scenario } = PARITY.horizon;
   const { summary, ...result } = scenarios.computeHorizonReturn(
     instrument,
     market,
@@ -318,7 +318,7 @@ test('horizon return accessors evaluate raw results and preserve undefined cases
 });
 
 test('applicationReportWarningCount counts every warning', () => {
-  const { as_of, market, instrument, scenario } = GOLDEN.horizon;
+  const { as_of, market, instrument, scenario } = PARITY.horizon;
   const { scenario_report: report } = scenarios.computeHorizonReturn(
     instrument,
     market,

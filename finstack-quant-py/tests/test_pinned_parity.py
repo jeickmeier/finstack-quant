@@ -29,7 +29,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 # fixture -> (value computed from the pinned fixture, fixture key holding the
 # expected value; ``None`` when the whole fixture is the expected value)
-GOLDENS: dict[str, tuple[Callable[[Any], Any], str | None]] = {
+PINNED: dict[str, tuple[Callable[[Any], Any], str | None]] = {
     "tranche_metric_field_units.json": (lambda _: tranche_metric_field_units("EUR"), None),
     "tranche_solve_field_units.json": (lambda _: tranche_solve_field_units(), None),
     "bond_quote_set_field_units.json": (lambda _: bond_quote_set_field_units("EUR"), None),
@@ -45,9 +45,9 @@ GOLDENS: dict[str, tuple[Callable[[Any], Any], str | None]] = {
 }
 
 
-@pytest.mark.parametrize("fixture", GOLDENS)
+@pytest.mark.parametrize("fixture", PINNED)
 def test_matches_the_value_pinned_for_both_hosts(fixture: str) -> None:
-    compute, key = GOLDENS[fixture]
+    compute, key = PINNED[fixture]
     path = FIXTURES / fixture
     pinned = json.loads(path.read_text())
     actual = compute(pinned)

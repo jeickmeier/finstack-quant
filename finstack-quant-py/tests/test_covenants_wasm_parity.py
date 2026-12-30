@@ -37,7 +37,7 @@ from finstack_quant.covenants import (
     ThresholdSchedule,
 )
 
-GOLDEN: dict[str, Any] = json.loads(
+PARITY: dict[str, Any] = json.loads(
     (Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/parity/covenants_parity.json").read_text()
 )
 
@@ -368,12 +368,12 @@ CASES: dict[str, Callable[[], Any]] = {
 
 
 def test_python_cases_cover_the_fixture_file() -> None:
-    assert sorted(CASES) == sorted(GOLDEN)
+    assert sorted(CASES) == sorted(PARITY)
 
 
 @pytest.mark.parametrize("name", sorted(set(CASES) - {"engine_evaluate_series"}))
 def test_python_matches_the_wasm_fixture(name: str) -> None:
-    assert_same(CASES[name](), GOLDEN[name])
+    assert_same(CASES[name](), PARITY[name])
 
 
 def test_evaluate_series_frame_holds_the_rust_reports() -> None:
@@ -398,7 +398,7 @@ def test_evaluate_series_frame_holds_the_rust_reports() -> None:
                 for key, report in row["reports"].items()
             },
         }
-        for row in GOLDEN["engine_evaluate_series"]
+        for row in PARITY["engine_evaluate_series"]
     ]
     assert_same(_engine_evaluate_series(), expected)
 

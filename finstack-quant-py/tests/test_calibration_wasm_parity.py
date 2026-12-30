@@ -63,8 +63,8 @@ from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.models.rates.hull_white import HullWhiteParams
 from finstack_quant.valuations.instruments import CapFloor, CdsTranche, Deposit, price_instrument
 
-GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "calibration_wasm_parity.json").read_text())
-HW: dict[str, Any] = GOLDEN["hull_white"]
+PARITY: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "calibration_wasm_parity.json").read_text())
+HW: dict[str, Any] = PARITY["hull_white"]
 BASE = "2026-05-08"
 
 QUOTES = {
@@ -230,12 +230,12 @@ def cap_floor_quotes() -> list[CapFloorQuote]:
 
 @pytest.mark.parametrize("name", sorted(QUOTES))
 def test_quote_constructors_match_the_shared_fixture(name: str) -> None:
-    assert json.loads(QUOTES[name]().to_json()) == GOLDEN["quotes"][name]
+    assert json.loads(QUOTES[name]().to_json()) == PARITY["quotes"][name]
 
 
 def test_upfront_quotes_reject_retired_percentage_key() -> None:
     for name, quote_type in (("upfront", CdsQuote), ("cds_tranche", CdsTrancheQuote)):
-        payload = dict(GOLDEN["quotes"][name])
+        payload = dict(PARITY["quotes"][name])
         payload["upfront_pct"] = payload.pop("upfront_fraction")
         with pytest.raises(ValueError, match="upfront_pct"):
             quote_type.from_json(json.dumps(payload))
@@ -250,7 +250,7 @@ def test_quote_constructors_reject_invalid_inputs() -> None:
 
 @pytest.mark.parametrize("name", sorted(STEPS))
 def test_step_constructors_match_the_shared_fixture(name: str) -> None:
-    assert json.loads(STEPS[name]().to_json()) == GOLDEN["steps"][name]
+    assert json.loads(STEPS[name]().to_json()) == PARITY["steps"][name]
 
 
 def test_step_constructors_reject_unknown_fields() -> None:
@@ -260,11 +260,11 @@ def test_step_constructors_reject_unknown_fields() -> None:
 
 def test_validation_config_matches_the_shared_fixture() -> None:
     """The WASM surface-validator tests pass this default config object."""
-    assert json.loads(ValidationConfig().to_json()) == GOLDEN["validation_config"]
+    assert json.loads(ValidationConfig().to_json()) == PARITY["validation_config"]
 
 
 def test_rate_bounds_match_the_shared_fixture() -> None:
-    bounds = GOLDEN["rate_bounds"]
+    bounds = PARITY["rate_bounds"]
     assert json.loads(RateBounds.for_currency("USD").to_json()) == bounds["USD"]
     assert json.loads(RateBounds.for_currency("JPY").to_json()) == bounds["JPY"]
     assert json.loads(RateBounds.emerging_markets().to_json()) == bounds["emerging_markets"]
@@ -273,7 +273,7 @@ def test_rate_bounds_match_the_shared_fixture() -> None:
 
 
 def test_validate_calibration_and_dry_run_accept_the_shared_envelope() -> None:
-    envelope = GOLDEN["envelope"]
+    envelope = PARITY["envelope"]
     validated = validate_calibration(envelope)
     assert validated.plan.id == envelope["plan"]["id"]
     assert validated.plan.step_ids == ["USD-OIS"]
@@ -287,8 +287,8 @@ def test_validate_calibration_and_dry_run_accept_the_shared_envelope() -> None:
 
 
 def test_result_step_report_and_residuals_match_the_shared_fixture() -> None:
-    result = calibrate(GOLDEN["envelope"])
-    expected = GOLDEN["step_report"]
+    result = calibrate(PARITY["envelope"])
+    expected = PARITY["step_report"]
     report = result.step_report("USD-OIS")
     assert report.success is expected["success"]
     assert report.iterations == expected["iterations"]
@@ -423,7 +423,7 @@ def test_checked_quote_constructors_reject_invalid_values() -> None:
 
 @pytest.mark.parametrize(("enabled", "limit"), [(False, 1), (True, 0), (True, 1), (True, None)])
 def test_explanation_options_reach_step_report(enabled: bool, limit: int | None) -> None:
-    envelope = json.loads(json.dumps(GOLDEN["envelope"]))
+    envelope = json.loads(json.dumps(PARITY["envelope"]))
     envelope["plan"]["settings"] = json.loads(
         CalibrationConfig(explain={"enabled": enabled, "max_entries": limit}).to_json()
     )
@@ -431,7 +431,7 @@ def test_explanation_options_reach_step_report(enabled: bool, limit: int | None)
     report = json.loads(result.step_report("USD-OIS").to_json())
     if enabled:
         trace = report["explanation"]
-        count = len(GOLDEN["step_report"]["residual_ids"])
+        count = len(PARITY["step_report"]["residual_ids"])
         assert len(trace["entries"]) == (count if limit is None else min(count, limit))
         assert trace.get("truncated", False) == (limit is not None and count > limit)
     else:
@@ -439,7 +439,7 @@ def test_explanation_options_reach_step_report(enabled: bool, limit: int | None)
 
 
 def test_restored_parametric_market_prices_the_quoted_deposit() -> None:
-    case = GOLDEN["restored_parametric"]
+    case = PARITY["restored_parametric"]
     result = calibrate(case["envelope"])
     assert result.success
     market = MarketContext.from_json(result.market.to_json())
@@ -452,7 +452,7 @@ def test_restored_parametric_market_prices_the_quoted_deposit() -> None:
 
 
 def test_scalar_cap_refit_replaces_piecewise_model_in_restored_market() -> None:
-    case = GOLDEN["restored_cap_fit"]
+    case = PARITY["restored_cap_fit"]
     cap = CapFloor.from_json(json.dumps(case["cap"]))
 
     def restored_price(warm_start: bool) -> float:
@@ -501,7 +501,7 @@ def test_restored_tranche_selects_the_quoted_index_version_and_maturity() -> Non
     result = calibrate(envelope)
     assert result.success
     market = MarketContext.from_json(result.market.to_json())
-    wire = copy.deepcopy(GOLDEN["restored_tranche"])
+    wire = copy.deepcopy(PARITY["restored_tranche"])
     spec = wire["instrument"]["spec"]
     bindings = market.get_credit_index(spec["credit_index_id"]).correlation_bindings
     assert len(bindings) == 1
@@ -534,7 +534,7 @@ def test_student_t_fit_reprices_the_settled_quote_after_market_restoration() -> 
     assert fit["degrees_of_freedom"] == pytest.approx(32.0, abs=1e-6, rel=0)
     assert fit["correlation"] == step["correlation"]
 
-    wire = copy.deepcopy(GOLDEN["restored_student_t"])
+    wire = copy.deepcopy(PARITY["restored_student_t"])
     spec = wire["instrument"]["spec"]
     settlement, cash = spec["upfront"]
     assert settlement == quote["settlement_date"]

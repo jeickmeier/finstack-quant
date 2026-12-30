@@ -40,7 +40,7 @@ const data = (name) =>
   JSON.parse(
     readFileSync(new URL(`../../../finstack-quant-py/tests/data/${name}`, import.meta.url))
   );
-const GOLDEN = data('models_wasm_parity.json');
+const PARITY = data('models_wasm_parity.json');
 const PINS = data('models_pins.json');
 
 // Monte Carlo and iterative results go through libm on each target; everything
@@ -99,12 +99,12 @@ for (const [name, { source, abs_tol, expected }] of Object.entries(PINS)) {
 }
 
 test('every facade case has a cross-host parity row', () => {
-  assert.deepEqual(Object.keys(CASES).sort(), Object.keys(GOLDEN).sort());
+  assert.deepEqual(Object.keys(CASES).sort(), Object.keys(PARITY).sort());
 });
 
 for (const [name, compute] of Object.entries(CASES)) {
   test(`WASM matches the cross-host fixture: ${name}`, () => {
-    assertClose(plain(compute()), GOLDEN[name], name);
+    assertClose(plain(compute()), PARITY[name], name);
   });
 }
 

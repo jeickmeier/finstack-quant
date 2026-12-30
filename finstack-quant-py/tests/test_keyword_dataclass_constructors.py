@@ -61,7 +61,7 @@ from finstack_quant.valuations.instruments import (
     TrancheStructure,
 )
 
-GOLDEN: dict[str, str] = json.loads((Path(__file__).parent / "data" / "keyword_dataclass_wire.json").read_text())
+PARITY: dict[str, str] = json.loads((Path(__file__).parent / "data" / "keyword_dataclass_wire.json").read_text())
 USD = Currency("USD")
 START, END = dt.date(2024, 1, 15), dt.date(2029, 1, 15)
 MAT = dt.date(2029, 1, 15)
@@ -541,11 +541,11 @@ CASES: dict[str, Any] = {
 
 @pytest.mark.parametrize("key", sorted(CASES))
 def test_keyword_constructor_matches_the_saved_wire_text(key: str) -> None:
-    assert CASES[key]().to_json() == GOLDEN[key]
+    assert CASES[key]().to_json() == PARITY[key]
 
 
 def test_every_saved_entry_is_pinned() -> None:
-    assert set(GOLDEN) - {"_pool", "_tranches"} == set(CASES)
+    assert set(PARITY) - {"_pool", "_tranches"} == set(CASES)
 
 
 @pytest.mark.parametrize("policy", [CreditPolicy, ThreeStatementPolicy])

@@ -54,9 +54,9 @@ from finstack_quant.core.dates import DayCount, DayCountContext, Tenor, build_pe
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 
-GOLDEN_DIR = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/parity"
-GOLDEN: dict[str, Any] = json.loads((GOLDEN_DIR / "cashflows_parity.json").read_text())
-MARKET_JSON = (GOLDEN_DIR / "parity_market.json").read_text()
+PARITY_DIR = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/parity"
+PARITY: dict[str, Any] = json.loads((PARITY_DIR / "cashflows_parity.json").read_text())
+MARKET_JSON = (PARITY_DIR / "parity_market.json").read_text()
 
 ISSUE = dt.date(2025, 1, 15)
 CURVE_DATE = dt.date(2025, 1, 1)
@@ -559,12 +559,12 @@ CASES: dict[str, Callable[[], Any]] = {
 
 
 def test_python_cases_cover_the_fixture_file() -> None:
-    assert sorted(CASES) == sorted(GOLDEN)
+    assert sorted(CASES) == sorted(PARITY)
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_python_matches_the_wasm_fixture(name: str) -> None:
-    assert_same(CASES[name](), GOLDEN[name])
+    assert_same(CASES[name](), PARITY[name])
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { format, resolveConfig } from 'prettier';
-import { GOLDEN, SNAPSHOT, readCases, runtimeSurface } from './facade-snapshots.mjs';
+import { PARITY, SNAPSHOT, readCases, runtimeSurface } from './facade-snapshots.mjs';
 
 async function writeSnapshot(path, value) {
   const filepath = fileURLToPath(path);
@@ -16,6 +16,6 @@ async function writeSnapshot(path, value) {
 }
 
 await Promise.all([
-  writeSnapshot(GOLDEN, readCases().actual),
+  writeSnapshot(PARITY, readCases().actual),
   writeSnapshot(SNAPSHOT, runtimeSurface()),
 ]);

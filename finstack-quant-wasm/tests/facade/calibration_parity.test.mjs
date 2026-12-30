@@ -20,7 +20,7 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const GOLDEN = JSON.parse(
+const PARITY = JSON.parse(
   readFileSync(
     new URL('../../../finstack-quant-py/tests/data/calibration_wasm_parity.json', import.meta.url),
     'utf8'
@@ -32,7 +32,7 @@ const REPLAY_PIN = JSON.parse(
     'utf8'
   )
 );
-const HW = GOLDEN.hull_white;
+const HW = PARITY.hull_white;
 // Independent flat 3% worksheet. Discount semiannual caplets after the first
 // reset, then bisect HW sigma at kappa 0.03 against Bachelier premiums per
 // unit of 0.00101401294787925, 0.00434660470992977 and 0.0201685076723774.
@@ -75,7 +75,7 @@ const discountCurve = () =>
 test('rateQuoteDeposit builds the Python RateQuote.deposit object', () => {
   assert.deepEqual(
     plain(calibration.rateQuoteDeposit('D3M', 'USD-SOFR-OIS', '3M', 0.052)),
-    GOLDEN.quotes.deposit
+    PARITY.quotes.deposit
   );
   assert.deepEqual(
     plain(
@@ -86,7 +86,7 @@ test('rateQuoteDeposit builds the Python RateQuote.deposit object', () => {
         0.052
       )
     ),
-    GOLDEN.quotes.deposit
+    PARITY.quotes.deposit
   );
   assert.throws(() => calibration.rateQuoteDeposit('D', 'USD-SOFR-OIS', 'soon', 0.05), validation);
   assert.throws(
@@ -98,14 +98,14 @@ test('rateQuoteDeposit builds the Python RateQuote.deposit object', () => {
 test('rateQuoteFra builds the Python RateQuote.fra object', () => {
   assert.deepEqual(
     plain(calibration.rateQuoteFra('F', 'USD-SOFR-OIS', '3M', '6M', 0.05)),
-    GOLDEN.quotes.fra
+    PARITY.quotes.fra
   );
 });
 
 test('rateQuoteFutures defaults the convexity adjustment in Rust', () => {
   assert.deepEqual(
     plain(calibration.rateQuoteFutures('FUT', 'CME:SR3', '2026-09-15', 96.5)),
-    GOLDEN.quotes.futures
+    PARITY.quotes.futures
   );
   assert.equal(
     calibration.rateQuoteFutures('FUT', 'CME:SR3', '2026-09-15', 96.5, 0.0002).convexity_adjustment,
@@ -120,18 +120,18 @@ test('rateQuoteFutures defaults the convexity adjustment in Rust', () => {
 test('rateQuoteSwap builds the Python RateQuote.swap object', () => {
   assert.deepEqual(
     plain(calibration.rateQuoteSwap('S5', 'USD-SOFR-OIS', '5Y', 0.045)),
-    GOLDEN.quotes.swap
+    PARITY.quotes.swap
   );
   assert.deepEqual(
     plain(calibration.rateQuoteSwap('S5d', 'USD-SOFR-OIS', '2031-05-08', 0.045, 0.001)),
-    GOLDEN.quotes.swap_dated
+    PARITY.quotes.swap_dated
   );
 });
 
 test('cdsQuoteParSpread builds the Python CdsQuote.par_spread object', () => {
   assert.deepEqual(
     plain(calibration.cdsQuoteParSpread('ACME-5Y', 'ACME', 'USD', 'isda_na', '5Y', 80.0, 0.4)),
-    GOLDEN.quotes.par_spread
+    PARITY.quotes.par_spread
   );
   assert.throws(
     () => calibration.cdsQuoteParSpread('C', 'ACME', 'USD', 'not_a_clause', '5Y', 80.0, 0.4),
@@ -150,7 +150,7 @@ test('cdsQuoteUpfront validates typed parameters and preserves the quoted paymen
     upfront_basis: 'clean',
     recovery_rate: 0.4,
   };
-  assert.deepEqual(plain(calibration.cdsQuoteUpfront(params)), GOLDEN.quotes.upfront);
+  assert.deepEqual(plain(calibration.cdsQuoteUpfront(params)), PARITY.quotes.upfront);
   assert.throws(() => calibration.cdsQuoteUpfront({ ...params, upfront_pct: 0.01 }), validation);
   assert.throws(
     () => calibration.cdsQuoteUpfront(JSON.stringify(params)),
@@ -170,7 +170,7 @@ test('cdsQuoteUpfront validates typed parameters and preserves the quoted paymen
 test('volQuoteOptionVol matches the shared fixture', () => {
   assert.deepEqual(
     plain(calibration.volQuoteOptionVol('O', 'AAPL', '2027-05-08', 155.0, 0.28)),
-    GOLDEN.quotes.option_vol
+    PARITY.quotes.option_vol
   );
 });
 
@@ -179,7 +179,7 @@ test('volQuoteSwaptionVol defaults the convention in Rust and requires the quote
     plain(
       calibration.volQuoteSwaptionVol('SV', '2027-05-08', '2032-05-08', 0.04, 0.0072, 'normal')
     ),
-    GOLDEN.quotes.swaption_vol
+    PARITY.quotes.swaption_vol
   );
   // The quote type decides the unit of `vol`, so omitting it is an error.
   assert.throws(() =>
@@ -192,7 +192,7 @@ test('volQuoteCapFloorVol builds the Python VolQuote.cap_floor_vol object', () =
     plain(
       calibration.volQuoteCapFloorVol('CF', '2027-05-08', 0.04, 0.0072, 'normal', false, false)
     ),
-    GOLDEN.quotes.cap_floor_vol
+    PARITY.quotes.cap_floor_vol
   );
   assert.equal(
     calibration.volQuoteCapFloorVol('CF', '2027-05-08', 0.04, 0.0072, 'normal', false).cap_floor_vol
@@ -208,11 +208,11 @@ test('volQuoteCapFloorVol builds the Python VolQuote.cap_floor_vol object', () =
 });
 
 test('rateBoundsForCurrency and rateBoundsEmergingMarkets return the Rust bounds', () => {
-  assert.deepEqual(plain(calibration.rateBoundsForCurrency('USD')), GOLDEN.rate_bounds.USD);
-  assert.deepEqual(plain(calibration.rateBoundsForCurrency('JPY')), GOLDEN.rate_bounds.JPY);
+  assert.deepEqual(plain(calibration.rateBoundsForCurrency('USD')), PARITY.rate_bounds.USD);
+  assert.deepEqual(plain(calibration.rateBoundsForCurrency('JPY')), PARITY.rate_bounds.JPY);
   assert.deepEqual(
     plain(calibration.rateBoundsEmergingMarkets()),
-    GOLDEN.rate_bounds.emerging_markets
+    PARITY.rate_bounds.emerging_markets
   );
   assert.throws(() => calibration.rateBoundsForCurrency('not-a-currency'), validation);
 });
@@ -346,7 +346,7 @@ const STEPS = {
 
 for (const [name, build] of Object.entries(STEPS)) {
   test(`calibrationStep matches Python (${name})`, () => {
-    assert.deepEqual(plain(build()), GOLDEN.steps[name]);
+    assert.deepEqual(plain(build()), PARITY.steps[name]);
   });
 }
 
@@ -398,12 +398,12 @@ test('a plan built from the step and quote twins calibrates', () => {
     },
     market_data: quotes.map((quote) => ({ kind: 'rate_quote', ...quote })),
   };
-  assert.deepEqual(plain(envelope.market_data), GOLDEN.envelope.market_data);
+  assert.deepEqual(plain(envelope.market_data), PARITY.envelope.market_data);
   assert.equal(calibration.calibrate(envelope).result.report.success, true);
 });
 
 test('explicit calibration plans share named quote sets and support quote shocks', () => {
-  const { plan, market_data: quotes, schema } = GOLDEN.envelope;
+  const { plan, market_data: quotes, schema } = PARITY.envelope;
   const discount = (id) => ({
     kind: 'discount',
     ...RATES,
@@ -433,15 +433,15 @@ test('explicit calibration plans share named quote sets and support quote shocks
 });
 
 test('validateCalibration returns the validated envelope object', () => {
-  const validated = calibration.validateCalibration(GOLDEN.envelope);
+  const validated = calibration.validateCalibration(PARITY.envelope);
   assert.equal(validated.plan.id, 'parity');
   assert.deepEqual(
     validated.plan.steps.map((step) => step.id),
     ['USD-OIS']
   );
-  assert.equal(calibration.validateCalibration(JSON.stringify(GOLDEN.envelope)).plan.id, 'parity');
-  assert.deepEqual(calibration.dryRun(GOLDEN.envelope).errors, []);
-  const broken = structuredClone(GOLDEN.envelope);
+  assert.equal(calibration.validateCalibration(JSON.stringify(PARITY.envelope)).plan.id, 'parity');
+  assert.deepEqual(calibration.dryRun(PARITY.envelope).errors, []);
+  const broken = structuredClone(PARITY.envelope);
   broken.plan.steps[0].quote_set = 'missing';
   assert.throws(
     () => calibration.validateCalibration(broken),
@@ -450,11 +450,11 @@ test('validateCalibration returns the validated envelope object', () => {
 });
 
 test('discount curve restoration preserves executed quote bindings and fit policy', () => {
-  const state = calibration.calibrate(GOLDEN.envelope).result.final_market;
+  const state = calibration.calibrate(PARITY.envelope).result.final_market;
   const recipe = state.curves.find((curve) => curve.id === 'USD-OIS').rate_calibration;
   assert.deepEqual(
     recipe.execution.bindings.map((input) => input.quote_id).sort(),
-    [...GOLDEN.envelope.plan.quote_sets['USD-OIS']].sort()
+    [...PARITY.envelope.plan.quote_sets['USD-OIS']].sort()
   );
   assert.ok(recipe.execution.bindings.every((input) => input.pillar_time > 0));
   assert.ok(recipe.execution.calibration_config.solver);
@@ -476,7 +476,7 @@ test('CDS DV01 rejects a restored discount curve that fails its unshocked replay
     import.meta.url
   );
   const deal = JSON.parse(readFileSync(fixture, 'utf8'));
-  const envelope = structuredClone(GOLDEN.envelope);
+  const envelope = structuredClone(PARITY.envelope);
   const asOf = deal.valuation_date;
   Object.assign(envelope.plan.steps[0], {
     base_date: asOf,
@@ -506,14 +506,14 @@ test('CDS DV01 rejects a restored discount curve that fails its unshocked replay
 
 test('calibration strict loading rejects invalid FX spot data', () => {
   const plan = {
-    ...GOLDEN.envelope.plan,
-    settings: { ...GOLDEN.envelope.plan.settings, fx: { pivot_currency: null } },
+    ...PARITY.envelope.plan,
+    settings: { ...PARITY.envelope.plan.settings, fx: { pivot_currency: null } },
   };
   const spot = { kind: 'fx_spot', id: 'EURUSD', from: 'EUR', to: 'USD', rate: 1.1 };
   const withSpot = (quote) => ({
-    ...GOLDEN.envelope,
+    ...PARITY.envelope,
     plan,
-    market_data: [...GOLDEN.envelope.market_data, quote],
+    market_data: [...PARITY.envelope.market_data, quote],
   });
   assert.equal(calibration.calibrate(withSpot(spot)).result.report.success, true);
 
@@ -538,8 +538,8 @@ test('calibration strict loading rejects invalid FX spot data', () => {
 });
 
 test('calibrationResultStepReport reads one step and quote rows project that report', () => {
-  const result = calibration.calibrate(GOLDEN.envelope);
-  const expected = GOLDEN.step_report;
+  const result = calibration.calibrate(PARITY.envelope);
+  const expected = PARITY.step_report;
   const report = calibration.calibrationResultStepReport(result, 'USD-OIS');
   assert.equal(report.success, expected.success);
   assert.equal(report.residual_units, 'pv_per_unit_notional');
@@ -702,7 +702,7 @@ test('calibrateHullWhiteToSwaptions matches the Python swaption fit', () => {
 test('inflationQuote constructors build the Python InflationQuote objects', () => {
   assert.deepEqual(
     plain(calibration.inflationQuoteInflationSwap('ZC5Y', '2031-05-08', 0.025, 'USA-CPI-U', 'USD')),
-    GOLDEN.quotes.inflation_swap
+    PARITY.quotes.inflation_swap
   );
   assert.deepEqual(
     plain(
@@ -715,7 +715,7 @@ test('inflationQuote constructors build the Python InflationQuote objects', () =
         'USD'
       )
     ),
-    GOLDEN.quotes.yoy_inflation_swap
+    PARITY.quotes.yoy_inflation_swap
   );
   assert.throws(
     () => calibration.inflationQuoteInflationSwap('ZC', '2031-05-08', NaN, 'USA-CPI-U', 'USD'),
@@ -753,8 +753,8 @@ test('model surface checks expose a verdict, distinct from input errors', () => 
 });
 
 test('checked quote constructors match Python and reject invalid fields', () => {
-  const xccy = GOLDEN.quotes.xccy;
-  const tranche = GOLDEN.quotes.cds_tranche;
+  const xccy = PARITY.quotes.xccy;
+  const tranche = PARITY.quotes.cds_tranche;
   assert.deepEqual(plain(calibration.xccyQuote(xccy)), xccy);
   assert.deepEqual(plain(calibration.cdsTrancheQuote(tranche)), tranche);
   const halfPercent = { ...tranche, attachment: 0, detachment: 0.005 };
@@ -846,14 +846,14 @@ for (const [enabled, limit] of [
   [true, null],
 ]) {
   test(`explanation options reach step report: enabled=${enabled}, limit=${limit}`, () => {
-    const envelope = structuredClone(GOLDEN.envelope);
+    const envelope = structuredClone(PARITY.envelope);
     envelope.plan.settings = { explain: { enabled, max_entries: limit } };
     const report = calibration.calibrationResultStepReport(
       calibration.calibrate(envelope),
       'USD-OIS'
     );
     if (enabled) {
-      const count = GOLDEN.step_report.residual_ids.length;
+      const count = PARITY.step_report.residual_ids.length;
       assert.equal(
         report.explanation.entries.length,
         limit === null ? count : Math.min(count, limit)
@@ -881,7 +881,7 @@ test('native step constructor keeps the output, step and quote-set identities di
 });
 
 test('a restored parametric market prices the quoted deposit', () => {
-  const { envelope, deposit, expected_spot_df, expected_maturity_df } = GOLDEN.restored_parametric;
+  const { envelope, deposit, expected_spot_df, expected_maturity_df } = PARITY.restored_parametric;
   const result = calibration.calibrate(envelope).result;
   assert.equal(result.report.success, true);
   const market = core.MarketContext.fromJson(JSON.stringify(result.final_market));
@@ -910,9 +910,9 @@ test('a restored parametric market prices the quoted deposit', () => {
 });
 
 test('scalar cap refit replaces the prior schedule before restored pricing', () => {
-  const { cap } = GOLDEN.restored_cap_fit;
+  const { cap } = PARITY.restored_cap_fit;
   const price = (warmStart) => {
-    const envelope = structuredClone(GOLDEN.restored_cap_fit.envelope);
+    const envelope = structuredClone(PARITY.restored_cap_fit.envelope);
     if (warmStart) {
       envelope.plan.steps.unshift({
         ...envelope.plan.steps[0],
@@ -949,7 +949,7 @@ test('scalar cap refit replaces the prior schedule before restored pricing', () 
     }
   };
   const cold = price(false);
-  close(cold, GOLDEN.restored_cap_fit.expected_pv, 1e-10, 'restored cap PV');
+  close(cold, PARITY.restored_cap_fit.expected_pv, 1e-10, 'restored cap PV');
   // The 10m trade starts April 2, distinct from the quote's April 6 start.
   // Apply the fitted volatility to those 19 periods. Allow root-solver precision.
   const warm = price(true);
@@ -961,7 +961,7 @@ test('scalar cap refit replaces the prior schedule before restored pricing', () 
 test('LMM calibration preserves total Black variance across restored surface clocks', () => {
   const asOf = '2025-01-02';
   const trade = valuations.instruments.BermudanSwaption.fromJson(
-    JSON.stringify(GOLDEN.restored_lmm)
+    JSON.stringify(PARITY.restored_lmm)
   );
   const evaluate = (clockDayCount, annualVol, lastExpiry) => {
     const date = core.createDate(2025, 1, 2);
@@ -1026,7 +1026,7 @@ test('restored tranche pricing selects the quoted index version and maturity', (
   const result = calibration.calibrate(envelope).result;
   assert.equal(result.report.success, true);
   const market = core.MarketContext.fromJson(JSON.stringify(result.final_market));
-  const wire = structuredClone(GOLDEN.restored_tranche);
+  const wire = structuredClone(PARITY.restored_tranche);
   const spec = wire.instrument.spec;
   const index = market.getCreditIndex(spec.credit_index_id);
   try {
@@ -1077,7 +1077,7 @@ test('restored Student-t fit reprices the actual cash settlement', () => {
     assert.equal(fit.quote_id, quote.id);
     assert.ok(Math.abs(fit.degrees_of_freedom - 32) < 1e-6);
     assert.equal(fit.correlation, step.correlation);
-    const wire = structuredClone(GOLDEN.restored_student_t);
+    const wire = structuredClone(PARITY.restored_student_t);
     const spec = wire.instrument.spec;
     const [settlement, cash] = spec.upfront;
     assert.equal(settlement, quote.settlement_date);

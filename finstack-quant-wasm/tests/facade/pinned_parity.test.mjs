@@ -14,7 +14,7 @@ const instruments = facade.valuations.instruments;
 
 // fixture -> [value computed from the pinned fixture, fixture key holding the
 // expected value; null when the whole fixture is the expected value]
-const GOLDENS = {
+const PINNED = {
   'tranche_metric_field_units.json': [() => instruments.trancheMetricFieldUnits('EUR'), null],
   'tranche_solve_field_units.json': [() => instruments.trancheSolveFieldUnits(), null],
   'bond_quote_set_field_units.json': [() => instruments.bondQuoteSetFieldUnits('EUR'), null],
@@ -29,7 +29,7 @@ const GOLDENS = {
   ],
 };
 
-for (const [fixture, [compute, key]] of Object.entries(GOLDENS)) {
+for (const [fixture, [compute, key]] of Object.entries(PINNED)) {
   test(`${fixture} matches the value pinned for both hosts`, () => {
     const pinned = JSON.parse(
       readFileSync(new URL(`../../../finstack-quant-py/tests/fixtures/${fixture}`, import.meta.url))

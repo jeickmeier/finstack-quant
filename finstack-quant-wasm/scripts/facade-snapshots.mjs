@@ -7,7 +7,7 @@ await init({
   module_or_path: readFileSync(new URL('../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 export { facade };
-export const GOLDEN = new URL('../tests/facade/schema_parity.json', import.meta.url);
+export const PARITY = new URL('../tests/facade/schema_parity.json', import.meta.url);
 export const SNAPSHOT = new URL('../facade-surface.json', import.meta.url);
 
 /** Facade namespace path (`""` is the workspace registry) -> artifact exercised. */

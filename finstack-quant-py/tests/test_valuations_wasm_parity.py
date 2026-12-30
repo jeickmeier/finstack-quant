@@ -43,7 +43,7 @@ from tests import (
 )
 from tests.tests_typed_helpers import build_irs, structured_credit_pool
 
-GOLDEN = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/valuations_parity.json"
+PARITY = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/valuations_parity.json"
 PATH_PINS = Path(__file__).parents[2] / "finstack-quant/valuations/tests/fixtures/random_path_pins.json"
 USD = Currency("USD")
 AS_OF = "2024-06-20"
@@ -748,9 +748,9 @@ def _assert_close(actual: Any, expected: Any, path: str) -> None:
     elif isinstance(expected, float) and isinstance(actual, (int, float)) and not isinstance(actual, bool):
         # Recovery01 subtracts two repriced PVs. Allow a few ULPs of those
         # multimillion-dollar PVs, not just of their much smaller difference.
-        recovery01 = path.startswith("golden.default_risk.cases.") and path.endswith(".recovery01")
+        recovery01 = path.startswith("parity.default_risk.cases.") and path.endswith(".recovery01")
         abs_tol = 1e-8 if recovery01 else 1e-12
-        if path == "golden.convertible.greeks.theta":
+        if path == "parity.convertible.greeks.theta":
             # Daily theta subtracts two USD 847k PVs. Bound roundoff at
             # their binary64 scale rather than at the scale of the difference.
             abs_tol = 8 * math.ulp(1_000_000.0)
@@ -763,29 +763,29 @@ def test_cross_host_comparison_accepts_roundoff_inside_json() -> None:
     # Actual Linux CI and macOS fixture discount factors from the credit market.
     expected = '{"id":"USD-OIS","knot_points":[[5.016438356164383,0.8002608829570502]]}'
     actual = '{"id":"USD-OIS","knot_points":[[5.016438356164383,0.8002608829570532]]}'
-    _assert_close(actual, expected, "golden.credit.market")
+    _assert_close(actual, expected, "parity.credit.market")
 
 
 def test_cross_host_recovery01_accepts_pv_roundoff_only() -> None:
     # Linux CI and the macOS fixture differ by one ULP of the $1m bond notional.
     actual, expected = 116.27898572722904, 116.27898572711263
-    path = "golden.default_risk.cases.Bond.recovery01"
+    path = "parity.default_risk.cases.Bond.recovery01"
     _assert_close(actual, expected, path)
     with pytest.raises(AssertionError, match="recovery01"):
         _assert_close(116.27898672711263, expected, path)
     with pytest.raises(AssertionError, match="jump_to_default"):
-        _assert_close(actual, expected, "golden.default_risk.cases.Bond.jump_to_default")
+        _assert_close(actual, expected, "parity.default_risk.cases.Bond.jump_to_default")
 
 
 def test_cross_host_convertible_theta_accepts_pv_roundoff_only() -> None:
     # Linux CI and the macOS fixture differ by three ULPs of the original PV.
     actual, expected = 139.28618947102223, 139.28618947137147
-    path = "golden.convertible.greeks.theta"
+    path = "parity.convertible.greeks.theta"
     _assert_close(actual, expected, path)
     with pytest.raises(AssertionError, match="theta"):
         _assert_close(139.286189469, expected, path)
     with pytest.raises(AssertionError, match="rho"):
-        _assert_close(actual, expected, "golden.convertible.greeks.rho")
+        _assert_close(actual, expected, "parity.convertible.greeks.rho")
 
 
 @pytest.mark.parametrize(
@@ -800,8 +800,8 @@ def test_cross_host_convertible_theta_accepts_pv_roundoff_only() -> None:
 )
 def test_cross_host_comparison_rejects_json_mismatches(actual: str) -> None:
     expected = '{"id":"USD-OIS","knot_points":[[5.0,0.8]]}'
-    with pytest.raises(AssertionError, match=r"golden\.credit\.market"):
-        _assert_close(actual, expected, "golden.credit.market")
+    with pytest.raises(AssertionError, match=r"parity\.credit\.market"):
+        _assert_close(actual, expected, "parity.credit.market")
 
 
 def test_quarterly_pool_cashflows_match_decimal_survival() -> None:
@@ -851,11 +851,11 @@ def test_python_matches_the_cross_host_fixture() -> None:
     for metric in ("expected_loss", "expected_shortfall_95", "path_pv_dispersion_fraction"):
         assert merton[metric] == pytest.approx(expected[metric], abs=1e-14)
 
-    _assert_close(cases, json.loads(GOLDEN.read_text()), "golden")
+    _assert_close(cases, json.loads(PARITY.read_text()), "parity")
 
 
 def test_valuation_result_methods_match_the_typed_wrapper() -> None:
-    rates = json.loads(GOLDEN.read_text())["rates"]
+    rates = json.loads(PARITY.read_text())["rates"]
     result = ValuationResult.from_json(rates["result_json"])
     wire = json.loads(rates["result_json"])
     assert str(result.value.amount_decimal) == wire["value"]["amount"]

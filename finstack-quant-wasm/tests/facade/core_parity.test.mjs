@@ -18,7 +18,7 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const GOLDEN = JSON.parse(
+const PARITY = JSON.parse(
   readFileSync(
     new URL('../../../finstack-quant-py/tests/data/core_wasm_parity.json', import.meta.url),
     'utf8'
@@ -615,11 +615,11 @@ test('market context and rating registry preserve the independently quoted input
 });
 
 test('the fixture lists exactly these cases', () => {
-  assert.deepEqual(Object.keys(GOLDEN).sort(), Object.keys(CASES).sort());
+  assert.deepEqual(Object.keys(PARITY).sort(), Object.keys(CASES).sort());
 });
 
 for (const [name, run] of Object.entries(CASES)) {
-  test(`core parity: ${name}`, () => close(run(), GOLDEN[name], name));
+  test(`core parity: ${name}`, () => close(run(), PARITY[name], name));
 }
 
 const kind = (expected, pattern) => (error) => {

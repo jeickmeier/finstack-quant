@@ -20,7 +20,7 @@ from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, HazardC
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import CreditDefaultSwap, price_instrument
 
-GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "calibration_wasm_parity.json").read_text())
+PARITY: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "calibration_wasm_parity.json").read_text())
 
 SOLVER_METHODS = {
     "sequential_bootstrap",
@@ -33,7 +33,7 @@ SOLVER_METHODS = {
 
 
 def test_step_report_states_solver_method_and_residual_units() -> None:
-    result = calibrate(GOLDEN["envelope"])
+    result = calibrate(PARITY["envelope"])
     report = result.step_report("USD-OIS")
 
     assert report.solver_method in SOLVER_METHODS
@@ -48,14 +48,14 @@ def test_step_report_states_solver_method_and_residual_units() -> None:
 
 
 def test_plan_report_is_marked_as_an_aggregate_in_ratio_units() -> None:
-    plan = calibrate(GOLDEN["envelope"]).report
+    plan = calibrate(PARITY["envelope"]).report
     assert plan.solver_method == "plan_execution"
     assert plan.residual_units == "absolute_residual_over_step_tolerance"
     assert "residual_units" not in plan.metadata
 
 
 def test_manually_authored_report_without_units_has_unknown_units() -> None:
-    wire = json.loads(calibrate(GOLDEN["envelope"]).step_report("USD-OIS").to_json())
+    wire = json.loads(calibrate(PARITY["envelope"]).step_report("USD-OIS").to_json())
     del wire["solver_method"]
     del wire["residual_units"]
     wire["metadata"]["residual_units"] = "quoted_volatility"
@@ -66,7 +66,7 @@ def test_manually_authored_report_without_units_has_unknown_units() -> None:
 
 
 def test_diagnostics_jacobian_follows_the_solver_method() -> None:
-    envelope = copy.deepcopy(GOLDEN["envelope"])
+    envelope = copy.deepcopy(PARITY["envelope"])
     envelope["plan"]["settings"] = {"compute_diagnostics": True}
     report = calibrate(envelope).step_report("USD-OIS")
     diagnostics = report.diagnostics
@@ -114,24 +114,24 @@ def test_diagnostics_jacobian_round_trips_and_reproduces_the_sensitivities() -> 
 
 
 def test_calibrated_discount_curve_exposes_its_rate_calibration_recipe() -> None:
-    curve = calibrate(GOLDEN["envelope"]).market.get_discount("USD-OIS")
+    curve = calibrate(PARITY["envelope"]).market.get_discount("USD-OIS")
     recipe = curve.rate_calibration
     assert recipe is not None
     assert recipe == json.loads(curve.to_json())["rate_calibration"]
     assert recipe["currency"] == "USD"
-    quote_ids = GOLDEN["envelope"]["plan"]["quote_sets"]["USD-OIS"]
+    quote_ids = PARITY["envelope"]["plan"]["quote_sets"]["USD-OIS"]
     assert {binding["quote_id"] for binding in recipe["execution"]["bindings"]} == set(quote_ids)
     assert all(binding["pillar_time"] > 0.0 for binding in recipe["execution"]["bindings"])
     assert "solver" in recipe["execution"]["calibration_config"]
     restored = MarketContext.from_json(MarketContext().insert(curve).to_json())
     assert restored.get_discount("USD-OIS").rate_calibration == recipe
-    assert len(recipe["quotes"]) == len(GOLDEN["envelope"]["plan"]["quote_sets"]["USD-OIS"])
+    assert len(recipe["quotes"]) == len(PARITY["envelope"]["plan"]["quote_sets"]["USD-OIS"])
 
 
 def test_cds_dv01_replays_the_restored_discount_curve() -> None:
     fixture = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/cds_inputs.json"
     case = json.loads(fixture.read_text())
-    envelope = copy.deepcopy(GOLDEN["envelope"])
+    envelope = copy.deepcopy(PARITY["envelope"])
     as_of = case["valuation_date"]
     step = envelope["plan"]["steps"][0]
     step.update(base_date=as_of, curve_id="USD-FLAT-2PCT", extrapolation="extend")
