@@ -1922,6 +1922,39 @@
       ],
       "type": "object"
     },
+    "FeSpec": {
+      "additionalProperties": false,
+      "description": "Regression specification for entity or entity-plus-date effects.",
+      "properties": {
+        "covariance": {
+          "$ref": "#/$defs/Covariance",
+          "description": "Classical, entity-clustered or entity-period-clustered CR0 or CR1 inference."
+        },
+        "level": {
+          "description": "Coverage probability of each coefficient interval, strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "names": {
+          "description": "Unique slope labels in predictor order. The effects absorb the constant.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "panel": {
+          "$ref": "#/$defs/PanelIndex",
+          "description": "Entity and date keys for the rows of the response and predictors."
+        }
+      },
+      "required": [
+        "names",
+        "panel",
+        "covariance",
+        "level"
+      ],
+      "type": "object"
+    },
     "GarchFit": {
       "additionalProperties": false,
       "description": "Fitted conditional return distribution, in original observation units.",
@@ -2813,6 +2846,63 @@
         }
       ]
     },
+    "IvSpec": {
+      "additionalProperties": false,
+      "description": "Common design for a single endogenous treatment and one or more instruments.",
+      "properties": {
+        "controls": {
+          "description": "Exogenous columns included in both stages, in input order. May be empty.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "$ref": "#/$defs/Covariance",
+          "description": "Classical or HC1 for cross sections, entity-clustered CR0 or CR1 for panels."
+        },
+        "instruments": {
+          "description": "Excluded instrument names in input order, disjoint from controls and treatment.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Include a constant in both stages. Fixed effects require `false`.",
+          "type": "boolean"
+        },
+        "level": {
+          "description": "Two-sided coefficient interval coverage as a fraction strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "panel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PanelIndex"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Unit and period identifiers for fixed effects. Omit for cross sections."
+        },
+        "treatment": {
+          "description": "Name of the single endogenous regressor, reported last in the structural fit.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "controls",
+        "instruments",
+        "treatment",
+        "intercept",
+        "covariance",
+        "level"
+      ],
+      "type": "object"
+    },
     "KalmanFit": {
       "additionalProperties": false,
       "description": "Conditional moments in chronological order. Means use the original units\nand covariance entries the product of their coordinates' units. Every\ncovariance block is row-major and describes a single date.",
@@ -3359,6 +3449,70 @@
         "intercept",
         "covariance",
         "level"
+      ],
+      "type": "object"
+    },
+    "LinearStateSpec": {
+      "additionalProperties": false,
+      "description": "Linear state system with separate availability and correlated noises.",
+      "properties": {
+        "cross": {
+          "description": "Row-major k × m covariance of w and v on the same date. Omit for zero.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "initialization": {
+          "$ref": "#/$defs/StateInitialization",
+          "description": "Initial moments or flat initial effects before the first measurement update."
+        },
+        "observation_path": {
+          "description": "Optional date-major m × k row-major loadings replacing the fixed observation\nmatrix on all in-sample and forecast dates. Offsets remain fixed.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "observed": {
+          "description": "True to observe a cell, false to ignore it. Same order and length as y.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "regularization": {
+          "description": "Nonnegative variance added to each measurement diagonal after validating inputs.",
+          "format": "double",
+          "type": "number"
+        },
+        "system": {
+          "$ref": "#/$defs/KalmanSpec",
+          "description": "Row-major equations with k state and m measurement coordinates. At date t,\nprocess shock w enters the transition to t+1 and measurement v enters y at t."
+        },
+        "y": {
+          "description": "Finite measurements in complete date-major blocks of m, including finite placeholders.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "system",
+        "y",
+        "observed",
+        "initialization",
+        "regularization"
       ],
       "type": "object"
     },
@@ -3953,6 +4107,38 @@
       "required": [
         "name",
         "initial"
+      ],
+      "type": "object"
+    },
+    "PanelIndex": {
+      "additionalProperties": false,
+      "description": "Aligned unit and date codes for an unweighted panel.",
+      "properties": {
+        "entities": {
+          "description": "Entity codes, one per input row. Codes may be nonconsecutive.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Ordered integer periods in the original row order. Gaps are allowed,\nand each entity-period pair must be unique.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "time_effects": {
+          "description": "Absorb date effects as well as entity effects when true.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "entities",
+        "periods",
+        "time_effects"
       ],
       "type": "object"
     },
@@ -5180,6 +5366,155 @@
       ],
       "type": "object"
     },
+    "RegimeFit": {
+      "additionalProperties": false,
+      "description": "State-specific regressions ordered by the mean at training-average predictors.",
+      "properties": {
+        "coefficients": {
+          "description": "One coefficient vector per state in original units and term order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "durations": {
+          "description": "Expected uninterrupted spell lengths in modeled periods, equal to the\nreciprocals of the state exit probabilities.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "filtered": {
+          "description": "State probabilities after each outcome. Only dates from the training endpoint\nonwards avoid using later data to estimate parameters.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "first": {
+          "description": "Zero-based first modeled date, equal to the lag order.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "iterations": {
+          "description": "BFGS iterations polishing the chosen deterministic initialization.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood": {
+          "description": "Conditional log likelihood of training outcomes after the initial lag dates.",
+          "format": "double",
+          "type": "number"
+        },
+        "means": {
+          "description": "State means holding all predictors at their training averages, in outcome units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "predicted": {
+          "description": "State probabilities before observing each modeled outcome, starting at first.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "smoothed": {
+          "description": "Retrospective probabilities using all supplied dates, including holdout rows.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "terms": {
+          "description": "Intercept, supplied variables, then observed outcome lags from newest to oldest.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "train_rows": {
+          "description": "Number of initial dates used for fitting, including lag history.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transition": {
+          "description": "Transition probabilities from row state to column state.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "variances": {
+          "description": "Conditional innovation variances in squared outcome units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "first",
+        "train_rows",
+        "terms",
+        "coefficients",
+        "means",
+        "variances",
+        "transition",
+        "durations",
+        "predicted",
+        "filtered",
+        "smoothed",
+        "log_likelihood",
+        "iterations"
+      ],
+      "type": "object"
+    },
     "ReportBand": {
       "description": "Statistical interpretation of a bound pair.",
       "oneOf": [
@@ -5262,7 +5597,7 @@
           ]
         },
         "design": {
-          "description": "Flat retained regression design including any constant.",
+          "description": "Flat retained regression design including any explicit constant,\nomitting absorbed effects and using observed treatment for IV.",
           "items": {
             "format": "double",
             "type": "number"
@@ -5280,7 +5615,7 @@
           "type": "array"
         },
         "fitted": {
-          "description": "Flat model predictions on the retained data.",
+          "description": "Flat model predictions on the retained data, including any absorbed effects.",
           "items": {
             "format": "double",
             "type": "number"
@@ -5358,7 +5693,7 @@
           "type": "array"
         },
         "r_squared": {
-          "description": "Ordinary or analytically weighted coefficient of determination for a linear fit.",
+          "description": "Ordinary or analytically weighted R², including absorbed effects for panel regressions.",
           "format": "double",
           "type": [
             "number",
@@ -5556,6 +5891,108 @@
           "required": [
             "kind",
             "fit",
+            "x",
+            "y",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two-stage least squares with one treatment and optional absorbed effects.",
+          "properties": {
+            "controls": {
+              "description": "Original row-major exogenous controls, omitting the constant. Empty for none.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "instruments": {
+              "description": "Original excluded instruments, flattened by observation then instrument.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "iv",
+              "type": "string"
+            },
+            "response": {
+              "description": "Label for the structural response equation.",
+              "type": "string"
+            },
+            "spec": {
+              "$ref": "#/$defs/IvSpec",
+              "description": "Control, treatment and excluded instrument labels, inference and optional panel index."
+            },
+            "treatment": {
+              "description": "Observed endogenous regressor in outcome row order.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "y": {
+              "description": "Original outcomes before any singleton pruning.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "spec",
+            "controls",
+            "y",
+            "treatment",
+            "instruments",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Within regression with entity and optionally period effects.",
+          "properties": {
+            "kind": {
+              "const": "fixed_effects",
+              "type": "string"
+            },
+            "response": {
+              "description": "Label for the response equation.",
+              "type": "string"
+            },
+            "spec": {
+              "$ref": "#/$defs/FeSpec",
+              "description": "Predictor labels, panel index, absorption and inference settings."
+            },
+            "x": {
+              "description": "Original row-major predictors before demeaning, excluding absorbed effects.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "y": {
+              "description": "Original outcomes before any singleton pruning.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "spec",
             "x",
             "y",
             "response"
@@ -5764,6 +6201,220 @@
         },
         {
           "additionalProperties": false,
+          "description": "Autoregressive distributed lag regression with optional recursive forecasts.",
+          "properties": {
+            "kind": {
+              "const": "ardl",
+              "type": "string"
+            },
+            "periods": {
+              "description": "Distinct fiscal quarter ordinals aligned with the outcomes.",
+              "items": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "predict": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ArdlPredictionSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional future periods and predictors for recursive prediction."
+            },
+            "response": {
+              "description": "Label for the response equation.",
+              "type": "string"
+            },
+            "spec": {
+              "$ref": "#/$defs/ArdlSpec",
+              "description": "Candidate lag orders, predictor labels, seasonality and sample start."
+            },
+            "x": {
+              "description": "Original row-major predictors, excluding the implicit constant.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "y": {
+              "description": "Outcomes aligned with the training dates, with missing values explicit.",
+              "items": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "spec",
+            "x",
+            "y",
+            "periods",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Seasonal ARIMA using the original sample and model specification.",
+          "properties": {
+            "kind": {
+              "const": "sarima",
+              "type": "string"
+            },
+            "response": {
+              "description": "Label for the response equation.",
+              "type": "string"
+            },
+            "spec": {
+              "$ref": "#/$defs/SarimaSpec",
+              "description": "Training series, seasonal orders, parameter settings and forecast controls."
+            }
+          },
+          "required": [
+            "kind",
+            "spec",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "State-space filtering with a fixed measurement matrix.",
+          "properties": {
+            "kind": {
+              "const": "kalman",
+              "type": "string"
+            },
+            "names": {
+              "description": "Response labels in observation order.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "spec": {
+              "$ref": "#/$defs/KalmanSpec",
+              "description": "System matrices, initial distribution and forecast controls."
+            },
+            "states": {
+              "description": "State labels in measurement-column order.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "y": {
+              "description": "Observations flattened by time then series, with missing entries explicit.",
+              "items": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "spec",
+            "y",
+            "names",
+            "states"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "General linear state-space model with fixed observation loadings.",
+          "properties": {
+            "kind": {
+              "const": "linear_state",
+              "type": "string"
+            },
+            "names": {
+              "description": "Response labels in observation order.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "spec": {
+              "$ref": "#/$defs/LinearStateSpec",
+              "description": "Training sample, system matrices, initial distribution and forecast controls."
+            },
+            "states": {
+              "description": "State labels in measurement-column order.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "spec",
+            "names",
+            "states"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Regime-switching estimates with one equation for each state.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/RegimeFit",
+              "description": "Estimated state-specific parameters and probability paths."
+            },
+            "kind": {
+              "const": "regime",
+              "type": "string"
+            },
+            "response": {
+              "description": "Label for the observed series.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "fit",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Principal component loadings by series and component.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/PcaFit",
+              "description": "Stored decomposition with original series labels."
+            },
+            "kind": {
+              "const": "pca",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "fit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Conditional-sum-of-squares ARIMA with level forecasts.",
           "properties": {
             "fit": {
@@ -5889,7 +6540,7 @@
           ]
         },
         "level": {
-          "description": "Two-sided probability in (0,1). Defaults to stored regression coverage,\n0.90 for other micro models, 0.68 for classical time series and 0.80 for Bayesian VAR.",
+          "description": "Two-sided probability in (0,1). Defaults to the supplied level for linear,\nIV, fixed effects, bootstrap and SARIMA fits, 0.90 for other micro models,\n0.80 for Bayesian VAR and 0.68 otherwise.",
           "format": "double",
           "type": [
             "number",
@@ -6616,6 +7267,347 @@
       ],
       "type": "object"
     },
+    "SarimaCriterion": {
+      "description": "Gaussian criteria minimized on common response rows.",
+      "oneOf": [
+        {
+          "const": "aic",
+          "description": "Akaike information criterion.",
+          "type": "string"
+        },
+        {
+          "const": "aicc",
+          "description": "Finite-sample corrected Akaike criterion, requiring n greater than k + 1.",
+          "type": "string"
+        },
+        {
+          "const": "bic",
+          "description": "Bayesian information criterion.",
+          "type": "string"
+        },
+        {
+          "const": "hq",
+          "description": "Hannan–Quinn information criterion.",
+          "type": "string"
+        }
+      ]
+    },
+    "SarimaDifferencing": {
+      "additionalProperties": false,
+      "description": "Sequential differencing before candidate ARMA fits. Tests use a 5% size.",
+      "properties": {
+        "bandwidth": {
+          "description": "Largest Bartlett lag for each ordinary KPSS test. Zero uses sample variance.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG stream-zero seed for HEGY. Unused without seasonal testing.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "simulations": {
+          "description": "HEGY Gaussian null draws, at least 19. Unused without seasonal testing.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bandwidth",
+        "simulations",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "SarimaFixed": {
+      "additionalProperties": false,
+      "description": "Fully specified parameter point for filtering without optimization.",
+      "properties": {
+        "ar": {
+          "description": "Ordinary AR coefficients in increasing lag order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "constant": {
+          "description": "Deterministic coefficient under the requested term convention, zero for none.",
+          "format": "double",
+          "type": "number"
+        },
+        "ma": {
+          "description": "Ordinary MA coefficients in increasing lag order, positive shock convention.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "regression": {
+          "description": "Level regressor slopes in supplied column order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_ar": {
+          "description": "Seasonal AR coefficients starting at one period.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_ma": {
+          "description": "Seasonal MA coefficients starting at one period, positive shock convention.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "variance": {
+          "description": "Positive one-step shock variance in squared series units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ar",
+        "ma",
+        "seasonal_ar",
+        "seasonal_ma",
+        "regression",
+        "constant",
+        "variance"
+      ],
+      "type": "object"
+    },
+    "SarimaMethod": {
+      "description": "Treatment of initial innovations and likelihood.",
+      "oneOf": [
+        {
+          "const": "css",
+          "description": "Condition on the common maximum expanded AR lag with zero earlier shocks.",
+          "type": "string"
+        },
+        {
+          "const": "exact",
+          "description": "Exact stationary Gaussian likelihood of the differenced observations.",
+          "type": "string"
+        },
+        {
+          "const": "css_exact",
+          "description": "Start exact maximum likelihood at the conditional estimate.",
+          "type": "string"
+        }
+      ]
+    },
+    "SarimaOrder": {
+      "additionalProperties": false,
+      "description": "Multiplicative (p,d,q) × (P,D,Q) orders.",
+      "properties": {
+        "d": {
+          "description": "Ordinary differences, zero through two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p": {
+          "description": "Ordinary AR factor degree.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Ordinary MA factor degree.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seasonal_d": {
+          "description": "Seasonal differences, zero or one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seasonal_p": {
+          "description": "AR factor degree in seasonal lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seasonal_q": {
+          "description": "MA factor degree in seasonal lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p",
+        "d",
+        "q",
+        "seasonal_p",
+        "seasonal_d",
+        "seasonal_q"
+      ],
+      "type": "object"
+    },
+    "SarimaSearch": {
+      "description": "Search strategy on the explicit candidate list.",
+      "oneOf": [
+        {
+          "const": "grid",
+          "description": "Fit every listed model.",
+          "type": "string"
+        },
+        {
+          "const": "stepwise",
+          "description": "Start at the first successful order, descend along unit changes to one factor degree.",
+          "type": "string"
+        }
+      ]
+    },
+    "SarimaSpec": {
+      "additionalProperties": false,
+      "description": "Data and controls for a regression with seasonal ARIMA errors.",
+      "properties": {
+        "criterion": {
+          "$ref": "#/$defs/SarimaCriterion",
+          "description": "Selection criterion on a common sample."
+        },
+        "differencing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SarimaDifferencing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "If present, interpret shared d and seasonal_d as maxima. Choose D by\nthe joint HEGY seasonal test, then d by level KPSS. A zero maximum\nskips its test. Omit to estimate the supplied differences exactly."
+        },
+        "fixed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SarimaFixed"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional fixed point for one order, otherwise estimate parameters."
+        },
+        "future_x": {
+          "default": [],
+          "description": "Level regressor rows for each horizon, empty if there are no regressors.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "horizon": {
+          "description": "Positive number of future periods in levels.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "Pointwise prediction coverage strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "method": {
+          "$ref": "#/$defs/SarimaMethod",
+          "description": "Initial state and likelihood convention."
+        },
+        "orders": {
+          "description": "Nonempty list sharing both differencing orders. Ties retain request order.",
+          "items": {
+            "$ref": "#/$defs/SarimaOrder"
+          },
+          "type": "array"
+        },
+        "period": {
+          "description": "Integer observations per season, at least two for seasonal factors or differences.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "search": {
+          "$ref": "#/$defs/SarimaSearch",
+          "description": "Candidate traversal strategy."
+        },
+        "term": {
+          "$ref": "#/$defs/SarimaTerm",
+          "description": "Meaning of the reported constant."
+        },
+        "x": {
+          "default": [],
+          "description": "Optional rectangular level regressors with one row per y.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Consecutive finite levels, oldest first.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "y",
+        "orders",
+        "period",
+        "method",
+        "term",
+        "search",
+        "criterion",
+        "horizon",
+        "level"
+      ],
+      "type": "object"
+    },
+    "SarimaTerm": {
+      "description": "Constant convention after differencing and regressor removal.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic constant.",
+          "type": "string"
+        },
+        {
+          "const": "intercept",
+          "description": "Additive constant in the stationary AR equation.",
+          "type": "string"
+        },
+        {
+          "const": "drift",
+          "description": "Mean change per difference interval, requiring exactly one difference.",
+          "type": "string"
+        }
+      ]
+    },
     "ShiftLoss": {
       "additionalProperties": false,
       "description": "Per-column loss accounting for one shift on the selected calendar.",
@@ -6652,6 +7644,73 @@
         "retained"
       ],
       "type": "object"
+    },
+    "StateInitialization": {
+      "description": "Prior at the first date, before conditioning on any measurements.",
+      "oneOf": [
+        {
+          "const": "explicit",
+          "description": "Use the supplied finite initial mean and covariance.",
+          "type": "string"
+        },
+        {
+          "const": "stationary",
+          "description": "Solve for the unconditional mean and covariance under stable dynamics.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Retain the supplied mean and replace initial covariance by a scaled identity.",
+          "properties": {
+            "large_variance": {
+              "additionalProperties": false,
+              "properties": {
+                "variance": {
+                  "description": "Positive finite variance in squared state units on every coordinate.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "variance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "large_variance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Integrate unknown initial coordinates with respect to flat Lebesgue measure.",
+          "properties": {
+            "diffuse": {
+              "additionalProperties": false,
+              "properties": {
+                "states": {
+                  "description": "Unique zero-based indices of initial coordinates with improper priors.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "states"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "diffuse"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "SteadySolver": {
       "description": "Nonlinear root strategy.",

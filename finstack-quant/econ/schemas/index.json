@@ -1415,7 +1415,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/exhibit_spec.schema.json",
-      "bytes": 253210,
+      "bytes": 374502,
       "kind": "input",
       "path": "schemas/econ/1/exhibit_spec.schema.json",
       "summary": "Labelled result coordinates, display order, scales and publication metadata.",
@@ -3332,7 +3332,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/report_fit.schema.json",
-      "bytes": 17162,
+      "bytes": 17816,
       "kind": "output",
       "path": "schemas/econ/1/report_fit.schema.json",
       "summary": "Named post-estimation diagnostics, coefficient and prediction tables, CSV, text, HTML and LaTeX.",
@@ -3341,7 +3341,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/report_spec.schema.json",
-      "bytes": 76612,
+      "bytes": 119908,
       "kind": "input",
       "path": "schemas/econ/1/report_spec.schema.json",
       "summary": "Model-specific fit or estimation inputs, optional prediction rows or forecast origin and local reporting settings.",
@@ -3980,7 +3980,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_fit.schema.json",
-      "bytes": 339205,
+      "bytes": 371859,
       "kind": "output",
       "path": "schemas/econ/1/study_archive_fit.schema.json",
       "summary": "Portable bytes, typed study records, manifests, replication recipes and differences.",
@@ -3989,7 +3989,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_spec.schema.json",
-      "bytes": 246319,
+      "bytes": 283085,
       "kind": "input",
       "path": "schemas/econ/1/study_archive_spec.schema.json",
       "summary": "Named study inputs, a host-owned archive or a pair of archives for verification.",

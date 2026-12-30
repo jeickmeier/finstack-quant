@@ -914,13 +914,34 @@ pub fn pearson_correlation_matrix(columns: &[&[f64]]) -> crate::Result<Vec<f64>>
 /// numerically indefinite covariance, and a computation error when a nonzero
 /// covariance cannot be represented on the unit-diagonal basis.
 pub fn validate_covariance_matrix(matrix: &[f64], n: usize) -> crate::Result<()> {
+    normalized_covariance(matrix, n).map(drop)
+}
+
+/// Validate a covariance matrix and return the dimensionless matrix used for the PSD check.
+///
+/// Positive-variance axes have unit diagonal. A deterministic axis has a
+/// zero row and column, including its diagonal, so it contributes nothing to
+/// quadratic forms or simulated shocks. For nullable correlations without a
+/// positive-semidefiniteness check use [`covariance_to_correlation`].
+///
+/// # Arguments
+///
+/// * `matrix` - Symmetric row-major covariance matrix for a common observation
+///   period, with each entry in the product of the two axes' units.
+/// * `n` - Number of variables. Zero requires an empty matrix.
+///
+/// # Errors
+///
+/// Returns the same errors as [`validate_covariance_matrix`] for invalid dimensions,
+/// non-finite values, asymmetric or indefinite inputs, or unrepresentable correlations.
+pub fn normalized_covariance(matrix: &[f64], n: usize) -> crate::Result<Vec<f64>> {
     let normalized = covariance_to_correlation(matrix, n)?;
     let correlation: Vec<f64> = normalized
         .into_iter()
         .map(|entry| entry.unwrap_or(0.0))
         .collect();
     cholesky_correlation(&correlation, n, 0.0)
-        .map(|_| ())
+        .map(|_| correlation)
         .map_err(|error| {
             crate::Error::Validation(format!(
                 "Covariance matrix is not positive semi-definite: {error}"

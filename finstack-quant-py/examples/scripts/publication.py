@@ -38,10 +38,14 @@ def _python_views() -> _Views:
     study = json.loads(_STUDY.read_text(encoding="utf-8"))
     names = study["model"]["spec"]["names"]
     fit = econ.shocks(study["model"])
-    data = {"shocks": {"fit": fit, "units": study["units"], "view": "response"}}
     choices = [None, *([name] for name in names)]
     responses = [
-        econ.exhibit({**study["response"], "data": data, "variables": variables, "shocks": shocks})
+        econ.exhibit({
+            **study["response"],
+            "data": {"shocks": {"fit": fit, "units": study["units"], "view": "response"}},
+            "variables": variables,
+            "shocks": shocks,
+        })
         for variables in choices
         for shocks in choices
     ]
@@ -53,7 +57,7 @@ def _python_views() -> _Views:
         "data": {"quantile": {"fit": estimates, "units": ["USD", "USD"]}},
     })
     summary = econ.report({"model": {"kind": "quantile", "fit": estimates, "response": "Amount"}})
-    return _Views(names, responses, econ.exhibit(study["intervals"]), differences, summary["text"])
+    return _Views(names, responses, econ.exhibit(study["intervals"]), differences, summary.text)
 
 
 def _read_views(document: str) -> _Views:

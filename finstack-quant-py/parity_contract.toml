@@ -1900,6 +1900,7 @@ public = [
     "wald_test",
     "wild_cluster",
     "ExhibitFit",
+    "ReportFit",
     "bounded_regression",
     "citations",
     "dataset",
@@ -1911,8 +1912,6 @@ public = [
     "prepare_sample",
     "prepared_table",
     "report",
-    "report_prediction_table",
-    "report_table",
     "restore_sample",
     "study_archive",
     "aggregate_law",
@@ -2347,6 +2346,12 @@ public = [
     "EstimateProfilePlots",
     "ExecutionCostPlots",
     "ExhibitFitPlots",
+    "EvaluateSignalsFitPlots",
+    "FeFitPlots",
+    "ForecastEvaluationPlots",
+    "IvFitPlots",
+    "ReportFitPlots",
+    "SignalHorizonPlots",
     "ExposureProfilePlots",
     "FacilityProjectionPlots",
     "FactorPnlProfilePlots",
@@ -2632,8 +2637,6 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 "finstack_quant.econ.quantile_table" = "Python econ results are plain dicts; the free function converts the dict to Rust QuantileFit and calls QuantileFit::to_table."
 "finstack_quant.econ.equilibrium_table" = "Python econ results are plain dicts; the free function converts the dict to Rust EquilibriumFit and calls EquilibriumFit::to_table."
 "finstack_quant.econ.balance_table" = "Python econ results are plain dicts; the free function converts the dict to Rust BalanceFit and calls BalanceFit::to_table."
-"finstack_quant.econ.report_table" = "Converts a report dictionary to Rust ReportFit and calls ReportFit::to_table."
-"finstack_quant.econ.report_prediction_table" = "Converts a report dictionary to Rust ReportFit and calls ReportFit::to_prediction_table."
 "finstack_quant.econ.dcc_scores_table" = "Python econ results are plain dicts; the free function converts the dict to Rust DccFit and calls DccFit::to_scores_table."
 "finstack_quant.econ.joint_metric_table" = "Python econ results are plain dicts; the free function converts the dict to Rust JointMetricTest and calls JointMetricTest::to_table."
 "finstack_quant.statements_analytics.financial_review_table" = "Python reviews are plain dicts; the free function converts the dict to Rust FinancialReview and calls FinancialReview::to_table."
@@ -2869,7 +2872,7 @@ renames = { get_cohort_rows = { js = "curve_fit.diagnosticsCohortRows", reason =
 
 [parity.modules."finstack_quant.econ"]
 js = "econ"
-types = { LinearFit = "LinearFit", IvFit = "IvFit", FeFit = "FeFit", RollingFit = "RollingFit", CorrelogramFit = "CorrelogramFit", DidFit = "DidFit", GarchFit = "GarchFit", RegimeFit = "RegimeFit", PcaFit = "PcaFit", KalmanFit = "KalmanFit", ArimaFit = "ArimaFit", VarFit = "VarFit", ForecastEvaluation = "ForecastEvaluation", ForecastExplanation = "ForecastExplanation", ExhibitFit = "ExhibitFit", DecompositionFit = "DecompositionFit", SignalStudy = "SignalStudy", SpreadStudy = "SpreadStudy", RiskReplay = "RiskReplay", ForecastSummary = "ForecastSummary", SignalHorizon = "SignalHorizon", EvaluateSignalsFit = "EvaluateSignalsFit", ArdlSimulation = "ArdlSimulation", ArdlSimulationStep = "ArdlSimulationStep", PredictiveDistribution = "PredictiveDistribution", ResidualDependence = "ResidualDependence" }
+types = { LinearFit = "LinearFit", IvFit = "IvFit", FeFit = "FeFit", RollingFit = "RollingFit", CorrelogramFit = "CorrelogramFit", DidFit = "DidFit", GarchFit = "GarchFit", RegimeFit = "RegimeFit", PcaFit = "PcaFit", KalmanFit = "KalmanFit", ArimaFit = "ArimaFit", VarFit = "VarFit", ForecastEvaluation = "ForecastEvaluation", ForecastExplanation = "ForecastExplanation", ExhibitFit = "ExhibitFit", ReportFit = "ReportFit", DecompositionFit = "DecompositionFit", SignalStudy = "SignalStudy", SpreadStudy = "SpreadStudy", RiskReplay = "RiskReplay", ForecastSummary = "ForecastSummary", SignalHorizon = "SignalHorizon", EvaluateSignalsFit = "EvaluateSignalsFit", ArdlSimulation = "ArdlSimulation", ArdlSimulationStep = "ArdlSimulationStep", PredictiveDistribution = "PredictiveDistribution", ResidualDependence = "ResidualDependence" }
 
 [parity.js."econ".wasm_only]
 rollingLinearTable = "Native table exported by RollingFit.to_arrow in Python"
@@ -2884,6 +2887,7 @@ decomposeTable = "Native table exported by DecompositionFit.to_arrow in Python"
 spreadStudyTable = "Native table exported by SpreadStudy.to_arrow in Python"
 riskReplayTable = "Native table exported by RiskReplay.to_arrow in Python"
 signalsTable = "Native table exported by EvaluateSignalsFit.to_arrow in Python"
+reportTable = "Native table exported by ReportFit.to_arrow in Python"
 coefficientTable = "Native table exported by LinearFit.to_arrow in Python"
 pcaTable = "Native table exported by PcaFit.to_arrow in Python"
 varFevdTable = "Native table exported by VarFit.to_arrow in Python"
@@ -2891,6 +2895,9 @@ forecastScoresTable = "Native table exported by ForecastEvaluation.to_arrow in P
 explainForecastTable = "Native table exported by ForecastExplanation.to_arrow in Python"
 signalStudyTable = "Native table exported by SignalStudy.to_arrow in Python"
 ardlSimulationTable = "Same Rust ArdlSimulation::to_table export as ArdlSimulation.to_arrow in Python"
+
+[parity.members."finstack_quant.econ.ReportFit"]
+renames = { to_prediction_table = { js = "econ.reportPredictionTable", reason = "WASM projects predictions from the plain report object" } }
 
 [parity.members."finstack_quant.econ.ForecastEvaluation"]
 renames = { to_errors_table = { js = "econ.forecastErrorsTable", reason = "WASM projects errors from the plain forecast evaluation object" } }
@@ -3089,6 +3096,12 @@ EquityOptionPlots = "pure-python"
 EstimateProfilePlots = "pure-python"
 ExecutionCostPlots = "pure-python"
 ExhibitFitPlots = "pure-python"
+EvaluateSignalsFitPlots = "pure-python"
+FeFitPlots = "pure-python"
+ForecastEvaluationPlots = "pure-python"
+IvFitPlots = "pure-python"
+ReportFitPlots = "pure-python"
+SignalHorizonPlots = "pure-python"
 ExposureProfilePlots = "pure-python"
 FacilityProjectionPlots = "pure-python"
 FactorPnlProfilePlots = "pure-python"

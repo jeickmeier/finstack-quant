@@ -143,6 +143,25 @@ function checkFloor(econ) {
     1e-10
   );
   verify(bound.lower_multipliers[0], [0.00180625], 'impact multiplier', 1e-10);
+  const path = econ.exhibit({
+    title: 'Binding floor',
+    source: 'Negative demand shock',
+    x_label: 'Date',
+    x_unit: 'period',
+    variables: ['rate'],
+    data: { transition: { fit: bound, units: ['decimal', 'decimal', 'decimal', 'decimal rate'] } },
+  });
+  verify(
+    path.panels[0].series[0],
+    {
+      variable: 'rate',
+      unit: 'decimal rate',
+      x: [0, 1, 2, 3, 4, 5],
+      y: [-0.005, -0.003125, -0.0015625, -0.00078125, -0.000390625, -0.0001953125],
+    },
+    'constrained rate',
+    1e-10
+  );
   const slack = econ.transitionPath({
     ...floor,
     horizon: 3,
@@ -282,6 +301,24 @@ export function checkMonetary(econ) {
       loss: 0.00003330078125,
     },
     'policy intervention',
+    1e-10
+  );
+  const shifts = econ.exhibit({
+    title: 'Impact gap intervention',
+    source: 'One-off policy innovation',
+    x_label: 'Decision',
+    x_unit: 'period',
+    data: { policy_shifts: projection },
+  });
+  verify(
+    shifts.panels[0].series[0],
+    {
+      variable: 'surprise',
+      unit: 'policy shock units',
+      x: [0],
+      y: [-5.78],
+    },
+    'policy shock',
     1e-10
   );
   rejects('validation', () =>

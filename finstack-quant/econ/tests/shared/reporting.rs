@@ -1,4 +1,11 @@
 //! Independent R, matrix and hand controls in tests/golden/reporting.md.
+#[path = "report_presentation.rs"]
+mod report_presentation;
+#[path = "reporting_series.rs"]
+mod series;
+#[path = "reporting_states.rs"]
+mod states;
+
 use finstack_quant_core::table::TableColumnData;
 use finstack_quant_econ::{
     BvarSpec, Covariance, LinearSpec, LogitSpec, ReportBand, ReportModel, ReportOptions,
@@ -690,4 +697,177 @@ fn gjr_boundary_reports_variance_without_inventing_errors() {
         fit.names.swap(0, 1);
     }
     assert!(report(&spec).is_err());
+}
+
+#[test]
+fn fixed_effects_retain_original_units_and_count_absorbed_parameters() {
+    use finstack_quant_econ::{FeSpec, PanelIndex};
+    let mut spec = request(ReportModel::FixedEffects {
+        spec: Box::new(FeSpec {
+            names: vec!["x".into()],
+            panel: PanelIndex {
+                entities: vec![1, 1, 1, 2, 2, 2, 3],
+                periods: vec![1, 2, 3, 1, 2, 3, 1],
+                time_effects: false,
+            },
+            covariance: Covariance::Classical,
+            level: 0.95,
+        }),
+        x: vec![-1., 0., 1., -1., 0., 1., 8.],
+        y: vec![1., 4., 7., 2., 2., 4., 100.],
+        response: "output".into(),
+    });
+    let out = report(&spec).unwrap();
+    assert_eq!(out.rows, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(
+        (out.n_obs, out.rank, out.reference_df),
+        (6, Some(3), Some(3))
+    );
+    assert_eq!(out.terms, ["x"]);
+    assert_eq!(out.design.unwrap(), [-1., 0., 1., -1., 0., 1.]);
+    assert_eq!(out.response.unwrap(), [1., 4., 7., 2., 2., 4.]);
+    close(out.fitted.unwrap()[0], 2.);
+    close(out.residuals.unwrap()[3], 1.3333333333333333);
+    close(out.coefficients[0].estimate, 2.);
+    close(out.coefficients[0].p_value.unwrap(), 0.049063489172975094);
+    close(out.coefficients[0].lower.unwrap(), 0.015396045637296796);
+    close(out.log_likelihood.unwrap(), -7.759687914385316);
+    close(out.null_log_likelihood.unwrap(), -12.588001651687618);
+    close(out.aic.unwrap(), 23.519375828770634);
+    close(out.bic.unwrap(), 22.686413705682853);
+    close(out.r_squared.unwrap(), 0.8);
+    assert_eq!(out.prediction_band, ReportBand::Unavailable);
+    if let ReportModel::FixedEffects { spec, .. } = &mut spec.model {
+        spec.panel.periods[0] = 2;
+    }
+    assert!(report(&spec).is_err());
+}
+
+#[test]
+fn iv_reports_structural_residuals_and_simultaneous_t_bounds() {
+    use finstack_quant_econ::IvSpec;
+    let mut spec = request(ReportModel::Iv {
+        spec: Box::new(IvSpec {
+            controls: vec!["baseline".into()],
+            instruments: vec!["assignment".into(), "encouragement".into()],
+            treatment: "participation".into(),
+            intercept: true,
+            covariance: Covariance::Classical,
+            level: 0.95,
+            panel: None,
+        }),
+        controls: vec![1., 1., 1., 1., -1., -1., -1., -1.],
+        y: vec![25., 19., 9., 3., 5., -1., 9., 3.],
+        treatment: vec![6., 4., 2., 0., 0., -2., 0., -2.],
+        instruments: vec![
+            1., 2., 1., 0., -1., 0., -1., -2., 1., 2., 1., 0., -1., 0., -1., -2.,
+        ],
+        response: "output".into(),
+    });
+    spec.scope = Some(ReportOptions {
+        simultaneous: Some(true),
+        replication: Some(true),
+        terms: Some(vec![
+            "participation".into(),
+            "intercept".into(),
+            "baseline".into(),
+        ]),
+        ..Default::default()
+    });
+    let out = report(&spec).unwrap();
+    assert_eq!(out.terms, ["participation", "intercept", "baseline"]);
+    assert_eq!(&out.design.unwrap()[..6], &[6., 1., 1., 4., 1., 1.]);
+    close(out.fitted.unwrap()[0], 23.);
+    close(out.residuals.unwrap()[0], 2.);
+    close(out.coefficients[0].estimate, 3.);
+    close(out.coefficients[0].std_error.unwrap(), 0.6324555320336759);
+    close(out.coefficients[0].lower.unwrap(), 0.7648321343988549);
+    close(out.coefficients[0].upper.unwrap(), 5.235167865601145);
+    assert_eq!(out.reference_df, Some(5));
+    assert!(out.replication.unwrap().contains("F(2, 4)"));
+    assert!(out.log_likelihood.is_none() && out.aic.is_none() && out.bic.is_none());
+    if let ReportModel::Iv { instruments, .. } = &mut spec.model {
+        instruments.pop();
+    }
+    assert!(report(&spec).is_err());
+}
+
+#[test]
+fn absorbed_iv_preserves_cluster_reference_and_missing_first_stage_test() {
+    use finstack_quant_econ::{IvSpec, PanelIndex};
+    let spec = request(ReportModel::Iv {
+        spec: Box::new(IvSpec {
+            controls: vec![],
+            instruments: vec!["assignment".into()],
+            treatment: "x".into(),
+            intercept: false,
+            covariance: Covariance::Cr0,
+            level: 0.95,
+            panel: Some(PanelIndex {
+                entities: vec![3, 1, 1, 1, 2, 2, 2],
+                periods: vec![1, 1, 2, 3, 1, 2, 3],
+                time_effects: false,
+            }),
+        }),
+        controls: vec![],
+        y: vec![100., 1., 4., 7., 2., 2., 4.],
+        treatment: vec![8., -1., 0., 1., -1., 0., 1.],
+        instruments: vec![8., -1., 0., 1., -1., 0., 1.],
+        response: "output".into(),
+    });
+    let out = report(&spec).unwrap();
+    assert_eq!(out.rows, [1, 2, 3, 4, 5, 6]);
+    assert_eq!(
+        (out.rank, out.residual_df, out.reference_df),
+        (Some(3), Some(3), Some(1))
+    );
+    assert_eq!(out.design.unwrap(), [-1., 0., 1., -1., 0., 1.]);
+    close(out.fitted.unwrap()[0], 2.);
+    close(
+        out.coefficients[0].std_error.unwrap(),
+        std::f64::consts::FRAC_1_SQRT_2,
+    );
+    assert!(
+        out.warnings
+            .iter()
+            .any(|s| s.contains("First-stage test unavailable"))
+    );
+}
+
+#[test]
+fn linear_report_preserves_weak_signal_and_scale_invariant_weights() {
+    let x = vec![-1., 0., 1.];
+    let build = |y: Vec<f64>, weights: Option<Vec<f64>>| {
+        let fit = linear(
+            &x,
+            &y,
+            &LinearSpec {
+                names: vec!["x".into()],
+                intercept: true,
+                covariance: Covariance::Classical,
+                level: 0.95,
+                weights: weights.clone(),
+                periods: None,
+                clusters: None,
+                other_clusters: None,
+            },
+        )
+        .unwrap();
+        report(&request(ReportModel::Linear {
+            fit: Box::new(fit),
+            x: x.clone(),
+            y,
+            response: "output".into(),
+            weights,
+            predict: None,
+        }))
+        .unwrap()
+    };
+    let tiny = build(vec![1., -2., 1.000000001], None);
+    assert!((tiny.r_squared.unwrap() - 8.33333471e-20).abs() < 1e-25);
+    let weighted = build(vec![1., -2., 1.], Some(vec![1e308, 1e308, 1e308]));
+    assert_eq!(weighted.weights.unwrap(), [1e308, 1e308, 1e308]);
+    close(weighted.r_squared.unwrap(), 0.);
+    close(weighted.log_likelihood.unwrap(), -5.296536370453936);
+    close(weighted.null_log_likelihood.unwrap(), -5.296536370453936);
 }

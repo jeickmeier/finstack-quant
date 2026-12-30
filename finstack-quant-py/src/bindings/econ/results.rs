@@ -94,6 +94,7 @@ serde_getters!(
 py_getters!(PyIvFit("IvFit", module = "finstack_quant.econ._results") |s| {
     fit -> PyLinearFit = PyLinearFit {inner: s.inner.fit.clone()};
 });
+plot_accessor!(PyIvFit, "IvFit", module = "finstack_quant.econ._results");
 impl PyIvFit {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
         PyArrowTable::from_envelope(&econ::coefficient_table(&self.inner.fit).map_err(core_to_py)?)
@@ -126,6 +127,7 @@ serde_getters!(
 py_getters!(PyFeFit("FeFit", module = "finstack_quant.econ._results") |s| {
     fit -> PyLinearFit = PyLinearFit {inner: s.inner.fit.clone()};
 });
+plot_accessor!(PyFeFit, "FeFit", module = "finstack_quant.econ._results");
 impl PyFeFit {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
         PyArrowTable::from_envelope(&econ::coefficient_table(&self.inner.fit).map_err(core_to_py)?)
@@ -549,6 +551,11 @@ serde_getters!(
 py_getters!(PyForecastEvaluation("ForecastEvaluation", module = "finstack_quant.econ._results") |s| {
     summaries -> Vec<PyForecastSummary> = s.inner.summaries.iter().cloned().map(|inner|PyForecastSummary{inner}).collect();
 });
+plot_accessor!(
+    PyForecastEvaluation,
+    "ForecastEvaluation",
+    module = "finstack_quant.econ._results"
+);
 tabular_methods!(
     PyForecastEvaluation,
     "ForecastEvaluation",
@@ -828,6 +835,11 @@ serde_getters!(
 py_getters!(PySignalHorizon("SignalHorizon", module = "finstack_quant.econ._results") |s| {
     study -> PySignalStudy = PySignalStudy {inner:s.inner.study.clone()};
 });
+plot_accessor!(
+    PySignalHorizon,
+    "SignalHorizon",
+    module = "finstack_quant.econ._results"
+);
 #[doc = pydoc!("finstack_quant.econ._results", "EvaluateSignalsFit")]
 #[pyclass(
     name = "EvaluateSignalsFit",
@@ -862,6 +874,11 @@ serde_getters!(
 py_getters!(PyEvaluateSignalsFit("EvaluateSignalsFit", module = "finstack_quant.econ._results") |s| {
     horizons -> Vec<PySignalHorizon> = s.inner.horizons.iter().cloned().map(|inner|PySignalHorizon{inner}).collect();
 });
+plot_accessor!(
+    PyEvaluateSignalsFit,
+    "EvaluateSignalsFit",
+    module = "finstack_quant.econ._results"
+);
 tabular_methods!(
     PyEvaluateSignalsFit,
     "EvaluateSignalsFit",

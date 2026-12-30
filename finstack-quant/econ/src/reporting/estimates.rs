@@ -1,4 +1,6 @@
-use super::{distribution, forecasts, regressions, render, resampled, systems, types::*};
+use super::{
+    distribution, forecasts, regressions, render, resampled, series, states, systems, types::*,
+};
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -43,11 +45,15 @@ impl ReportSpec {
 ///
 /// * `spec` - Fitted model and matching original rows, optional prediction
 ///   inputs and settings. Coverage is a decimal probability. A call-local
-///   scope overrides individual fields. Defaults are stored regression
-///   coverage, 90% for other micro models, 68% for classical time series
-///   and 80% for Bayesian VAR. Count, censored and categorical models
-///   are estimated from the supplied specifications. Stored bootstrap
-///   intervals support only their original pointwise probability.
+///   scope overrides individual fields. Defaults are the original coverage
+///   for linear, IV, fixed effects, bootstrap and SARIMA fits, 90% for
+///   other micro models, 80% for Bayesian VAR and 68% otherwise. IV,
+///   fixed effects, count, censored, categorical, ARDL, SARIMA and
+///   state-space models are evaluated from the supplied specifications.
+///   Stored bootstrap intervals support only their original pointwise
+///   probability. IV and fixed-effects reports include structural fitted
+///   values on retained rows. IV first-stage diagnostics are available
+///   with replication enabled.
 ///
 /// # Errors
 ///
@@ -62,6 +68,8 @@ pub fn report(spec: &ReportSpec) -> Result<ReportFit> {
     }
     let (name, level) = match &spec.model {
         ReportModel::Linear { fit, .. } => ("linear", fit.level),
+        ReportModel::Iv { spec, .. } => ("iv", spec.level),
+        ReportModel::FixedEffects { spec, .. } => ("fixed_effects", spec.level),
         ReportModel::Logit { .. } => ("logit", 0.90),
         ReportModel::Count { .. } => ("count", 0.90),
         ReportModel::Censored { .. } => ("censored", 0.90),
@@ -73,6 +81,12 @@ pub fn report(spec: &ReportSpec) -> Result<ReportFit> {
             "quantile",
             fit.uncertainty.as_ref().map_or(0.90, |b| b.level),
         ),
+        ReportModel::Ardl { .. } => ("ardl", 0.68),
+        ReportModel::Sarima { spec, .. } => ("sarima", spec.level),
+        ReportModel::Kalman { .. } => ("kalman", 0.68),
+        ReportModel::LinearState { .. } => ("linear_state", 0.68),
+        ReportModel::Regime { .. } => ("regime", 0.68),
+        ReportModel::Pca { .. } => ("pca", 0.68),
         ReportModel::Arima { .. } => ("arima", 0.68),
         ReportModel::Garch { .. } => ("garch", 0.68),
         ReportModel::Var { .. } => ("var", 0.68),
@@ -102,6 +116,28 @@ pub fn report(spec: &ReportSpec) -> Result<ReportFit> {
             weights.as_deref(),
             predict.as_deref(),
         ),
+        ReportModel::Iv {
+            spec,
+            controls,
+            y,
+            treatment,
+            instruments,
+            response,
+        } => regressions::iv(
+            &mut out,
+            spec,
+            controls,
+            y,
+            treatment,
+            instruments,
+            response,
+        ),
+        ReportModel::FixedEffects {
+            spec,
+            x,
+            y,
+            response,
+        } => regressions::fixed_effects(&mut out, spec, x, y, response),
         ReportModel::Logit {
             fit,
             x,
@@ -128,6 +164,28 @@ pub fn report(spec: &ReportSpec) -> Result<ReportFit> {
             response,
             predict,
         } => resampled::quantile(&mut out, fit, response, predict.as_deref()),
+        ReportModel::Ardl {
+            spec,
+            x,
+            y,
+            periods,
+            response,
+            predict,
+        } => series::ardl(&mut out, spec, x, y, periods, response, predict.as_deref()),
+        ReportModel::Sarima { spec, response } => series::sarima(&mut out, spec, response),
+        ReportModel::Kalman {
+            spec,
+            y,
+            names,
+            states,
+        } => states::kalman(&mut out, spec, y, names, states),
+        ReportModel::LinearState {
+            spec,
+            names,
+            states,
+        } => states::linear_state(&mut out, spec, names, states),
+        ReportModel::Regime { fit, response } => states::regime(&mut out, fit, response),
+        ReportModel::Pca { fit } => states::pca(&mut out, fit),
         ReportModel::Arima { fit, response } => forecasts::arima(&mut out, fit, response),
         ReportModel::Garch {
             fit,
@@ -141,7 +199,10 @@ pub fn report(spec: &ReportSpec) -> Result<ReportFit> {
         Error::Validation(message) => {
             Error::Validation(format!("{name} post-estimation: {message}"))
         }
-        error => Error::Computation(format!("{name} post-estimation: {error}")),
+        Error::Computation(message) => {
+            Error::Computation(format!("{name} post-estimation: {message}"))
+        }
+        other => other,
     })?;
     if let Some(terms) = options.terms {
         reorder(&mut out, terms)?;

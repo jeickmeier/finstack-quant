@@ -25,6 +25,7 @@ from finstack_quant.econ import LinearFit as _host_LinearFit
 from finstack_quant.econ import PcaFit as _host_PcaFit
 from finstack_quant.econ import PredictiveDistribution as _host_PredictiveDistribution
 from finstack_quant.econ import RegimeFit as _host_RegimeFit
+from finstack_quant.econ import ReportFit as _host_ReportFit
 from finstack_quant.econ import ResidualDependence as _host_ResidualDependence
 from finstack_quant.econ import RiskReplay as _host_RiskReplay
 from finstack_quant.econ import RollingFit as _host_RollingFit
@@ -4820,6 +4821,51 @@ class ExhibitAnnotation(TypedDict):
     Position on the x axis, within the displayed range of each receiving panel.
     """
 
+class DrawDiagnostics(TypedDict):
+    fit: DrawSummary
+    """
+    Stored chain summaries, with gaps for unavailable estimates.
+    """
+    names: list[str]
+    """
+    Unique labels in summary order.
+    """
+
+class ExhibitDataDrawDiagnostics(TypedDict):
+    """
+    Effective sample sizes and scale reductions by named draw coordinate.
+    """
+
+    draw_diagnostics: DrawDiagnostics
+
+class ExhibitDataDynamicFactor(TypedDict):
+    """
+    Filtered and smoothed factor scores by monthly ordinal.
+    """
+
+    dynamic_factor: DynamicFactorFit
+
+class ArdlPrediction1(TypedDict):
+    fit: ArdlPrediction
+    """
+    Frozen-equation mean forecasts.
+    """
+    unit: str
+    """
+    Target measurement unit.
+    """
+    variable: str
+    """
+    Target series name.
+    """
+
+class ExhibitDataArdlPrediction(TypedDict):
+    """
+    Conditional mean by fiscal quarter.
+    """
+
+    ardl_prediction: ArdlPrediction1
+
 ExhibitDynamicView: TypeAlias = Literal["response", "fevd", "forecast"]
 """
 Output coordinate blocks shared by VARs and solved structural dynamics.
@@ -4840,9 +4886,20 @@ ExhibitLinearView: TypeAlias = Literal["coefficients", "residuals", "leverage", 
 Linear estimates and observation diagnostics.
 """
 
-ExhibitNetworkView: TypeAlias = Literal["prices", "sales", "profits", "cost_shares"]
+ExhibitNetworkView: TypeAlias = Literal[
+    "prices",
+    "sales",
+    "profits",
+    "cost_shares",
+    "quantities",
+    "markups",
+    "household_shares",
+    "wages",
+    "factor_payments",
+    "endowments",
+]
 """
-Network quantities with sector labels.
+Network quantities with sector or factor labels.
 """
 
 ExhibitShockView: TypeAlias = Literal[
@@ -14107,6 +14164,86 @@ class ReportModelQuantile(TypedDict):
     Original response label.
     """
 
+class ReportModelArdl(TypedDict):
+    """
+    Autoregressive distributed lag regression with optional recursive forecasts.
+    """
+
+    kind: Literal["ardl"]
+    periods: list[int]
+    """
+    Distinct fiscal quarter ordinals aligned with the outcomes.
+    """
+    predict: NotRequired[ArdlPredictionSpec | None]
+    """
+    Optional future periods and predictors for recursive prediction.
+    """
+    response: str
+    """
+    Label for the response equation.
+    """
+    spec: ArdlSpec
+    """
+    Candidate lag orders, predictor labels, seasonality and sample start.
+    """
+    x: list[float]
+    """
+    Original row-major predictors, excluding the implicit constant.
+    """
+    y: list[float | None]
+    """
+    Outcomes aligned with the training dates, with missing values explicit.
+    """
+
+class ReportModelKalman(TypedDict):
+    """
+    State-space filtering with a fixed measurement matrix.
+    """
+
+    kind: Literal["kalman"]
+    names: list[str]
+    """
+    Response labels in observation order.
+    """
+    spec: KalmanSpec
+    """
+    System matrices, initial distribution and forecast controls.
+    """
+    states: list[str]
+    """
+    State labels in measurement-column order.
+    """
+    y: list[float | None]
+    """
+    Observations flattened by time then series, with missing entries explicit.
+    """
+
+class ReportModelRegime(TypedDict):
+    """
+    Regime-switching estimates with one equation for each state.
+    """
+
+    fit: RegimeFit
+    """
+    Estimated state-specific parameters and probability paths.
+    """
+    kind: Literal["regime"]
+    response: str
+    """
+    Label for the observed series.
+    """
+
+class ReportModelPca(TypedDict):
+    """
+    Principal component loadings by series and component.
+    """
+
+    fit: PcaFit
+    """
+    Stored decomposition with original series labels.
+    """
+    kind: Literal["pca"]
+
 class ReportOptions(TypedDict):
     """
     Presentation, logging and inference controls. Omitted settings inherit the outer choice.
@@ -14118,8 +14255,9 @@ class ReportOptions(TypedDict):
     """
     level: NotRequired[float | None]
     """
-    Two-sided probability in (0,1). Defaults to stored regression coverage,
-    0.90 for other micro models, 0.68 for classical time series and 0.80 for Bayesian VAR.
+    Two-sided probability in (0,1). Defaults to the supplied level for linear,
+    IV, fixed effects, bootstrap and SARIMA fits, 0.90 for other micro models,
+    0.80 for Bayesian VAR and 0.68 otherwise.
     """
     log: NotRequired[bool | None]
     """
@@ -14831,9 +14969,9 @@ class RiskAttempt(TypedDict):
     Signed forecast quantile when available.
     """
 
-TransitionItem1: TypeAlias = int
+Transition1Item: TypeAlias = int
 
-Transition: TypeAlias = list[TransitionItem1]
+Transition1: TypeAlias = list[Transition1Item]
 
 class RiskForecast(TypedDict):
     """
@@ -14985,7 +15123,7 @@ class RobustSpec(TypedDict):
 
 class RollingFitDict(TypedDict):
     """
-    Time-indexed coefficient estimates and pointwise intervals by regression window.
+    Chronological rolling estimates, one row per right endpoint.
     """
 
     coefficients: list[list[float]]
@@ -17668,7 +17806,7 @@ class StudyInputArima(TypedDict):
 
     arima: Arima1
 
-class Ardl(TypedDict):
+class Ardl1(TypedDict):
     periods: list[int]
     """
     Fiscal quarter ordinal for each training row.
@@ -17695,7 +17833,7 @@ class StudyInputArdl(TypedDict):
     Distributed lags and a conditional forecast with dated drivers.
     """
 
-    ardl: Ardl
+    ardl: Ardl1
 
 class Kalman1(TypedDict):
     spec: KalmanSpec
@@ -19734,7 +19872,7 @@ class VarianceDriverMacro(TypedDict):
 
     macro: Macro
 
-class Rolling(TypedDict):
+class Rolling1(TypedDict):
     closes: NotRequired[list[float] | None]
     """
     Optional proxy close prices including an initial price. Use squared
@@ -19750,7 +19888,7 @@ class VarianceDriverRolling(TypedDict):
     Overlapping realized sums, updated after every return.
     """
 
-    rolling: Rolling
+    rolling: Rolling1
 
 class Fixed4(TypedDict):
     blocks: list[int]
@@ -25219,6 +25357,109 @@ class ExhibitBand(TypedDict):
     Upper limits, no smaller than the corresponding lower limits.
     """
 
+class Transfer(TypedDict):
+    density_unit: str
+    """
+    Squared output units per cycle per observation.
+    """
+    fit: TransferFit
+    """
+    Transfer result, including the response field of an AR or Burg spectrum.
+    """
+    gain_unit: str
+    """
+    Output units per unit input for gain and both complex components.
+    """
+
+class ExhibitDataTransfer(TypedDict):
+    """
+    Analytical complex response and two-sided density on a nonnegative frequency grid.
+    """
+
+    transfer: Transfer
+
+class ExhibitDataChoice(TypedDict):
+    """
+    Fitted probabilities in category order by zero-based observation.
+    """
+
+    choice: ChoiceFit
+
+class Censored(TypedDict):
+    fit: CensoredFit
+    """
+    Stored values in training row order.
+    """
+    unit: str
+    """
+    Observed outcome unit.
+    """
+
+class ExhibitDataCensored(TypedDict):
+    """
+    Expected observed outcomes after censoring or truncation.
+    """
+
+    censored: Censored
+
+class Rolling(TypedDict):
+    fit: RollingFit
+    """
+    Stored coefficients and confidence limits.
+    """
+    units: list[str]
+    """
+    Coefficient units in term order, including any intercept.
+    """
+
+class ExhibitDataRolling(TypedDict):
+    """
+    Rolling coefficients with available pointwise HAC limits by window end.
+    """
+
+    rolling: Rolling
+
+class Ardl(TypedDict):
+    fit: ArdlFit
+    """
+    Stored quarterly estimation residuals.
+    """
+    unit: str
+    """
+    Outcome measurement unit.
+    """
+
+class ExhibitDataArdl(TypedDict):
+    """
+    Dated residuals from the selected distributed lag equation.
+    """
+
+    ardl: Ardl
+
+class ExhibitDataPolicyShifts(TypedDict):
+    """
+    Policy instrument shifts by decision date including subsequent reoptimizations.
+    """
+
+    policy_shifts: CounterfactualFit
+
+class Decomposition(TypedDict):
+    fit: DecompositionFit
+    """
+    Matched additive or multiplicative decomposition.
+    """
+    unit: str
+    """
+    Output table unit for additive changes. Ratios use dimensionless units.
+    """
+
+class ExhibitDataDecomposition(TypedDict):
+    """
+    Output changes and their sources in base-period sector order.
+    """
+
+    decomposition: Decomposition
+
 class Dynamics(TypedDict):
     fit: DynamicsFit
     """
@@ -25787,7 +26028,7 @@ class FeSpec(TypedDict):
 
 class FilterResponseFit(TypedDict):
     """
-    Signed real and imaginary weights, absolute gain and phase in radians for each frequency. Phase is unavailable at transfer zeros. Symmetric negative responses carry phase pi.
+    Full complex filter response on the requested grid.
     """
 
     filter: ResponseFilter
@@ -30208,7 +30449,7 @@ class PanelVarSpec(TypedDict):
 
 class ParticleFit(TypedDict):
     """
-    Sequential likelihood, effective sample sizes and calibration weights.
+    Particle evidence, calibration probabilities and chronological or tempering diagnostics.
     """
 
     log_evidence: float
@@ -31033,7 +31274,7 @@ class RegionalSpec(TypedDict):
     Supplier rows, intermediate purchasers and destination-by-category final demand.
     """
 
-class ReportFit(TypedDict):
+class ReportFitDict(TypedDict):
     """
     Named post-estimation diagnostics, coefficient and prediction tables, CSV, text, HTML and LaTeX.
     """
@@ -31068,7 +31309,8 @@ class ReportFit(TypedDict):
     """
     design: NotRequired[list[float] | None]
     """
-    Flat retained regression design including any constant.
+    Flat retained regression design including any explicit constant,
+    omitting absorbed effects and using observed treatment for IV.
     """
     equations: list[str]
     """
@@ -31076,7 +31318,7 @@ class ReportFit(TypedDict):
     """
     fitted: NotRequired[list[float] | None]
     """
-    Flat model predictions on the retained data.
+    Flat model predictions on the retained data, including any absorbed effects.
     """
     horizon: int
     """
@@ -31128,7 +31370,7 @@ class ReportFit(TypedDict):
     """
     r_squared: NotRequired[float | None]
     """
-    Ordinary or analytically weighted coefficient of determination for a linear fit.
+    Ordinary or analytically weighted R², including absorbed effects for panel regressions.
     """
     rank: NotRequired[int | None]
     """
@@ -31214,6 +31456,60 @@ class ReportModelLinear(TypedDict):
     Original outcomes in retained row order.
     """
 
+class ReportModelIv(TypedDict):
+    """
+    Two-stage least squares with one treatment and optional absorbed effects.
+    """
+
+    controls: list[float]
+    """
+    Original row-major exogenous controls, omitting the constant. Empty for none.
+    """
+    instruments: list[float]
+    """
+    Original excluded instruments, flattened by observation then instrument.
+    """
+    kind: Literal["iv"]
+    response: str
+    """
+    Label for the structural response equation.
+    """
+    spec: IvSpec
+    """
+    Control, treatment and excluded instrument labels, inference and optional panel index.
+    """
+    treatment: list[float]
+    """
+    Observed endogenous regressor in outcome row order.
+    """
+    y: list[float]
+    """
+    Original outcomes before any singleton pruning.
+    """
+
+class ReportModelFixedEffects(TypedDict):
+    """
+    Within regression with entity and optionally period effects.
+    """
+
+    kind: Literal["fixed_effects"]
+    response: str
+    """
+    Label for the response equation.
+    """
+    spec: FeSpec
+    """
+    Predictor labels, panel index, absorption and inference settings.
+    """
+    x: list[float]
+    """
+    Original row-major predictors before demeaning, excluding absorbed effects.
+    """
+    y: list[float]
+    """
+    Original outcomes before any singleton pruning.
+    """
+
 class ReportModelRobust(TypedDict):
     """
     Huber regression with optional pairs-bootstrap inference.
@@ -31231,6 +31527,25 @@ class ReportModelRobust(TypedDict):
     response: str
     """
     Original response label.
+    """
+
+class ReportModelLinearState(TypedDict):
+    """
+    General linear state-space model with fixed observation loadings.
+    """
+
+    kind: Literal["linear_state"]
+    names: list[str]
+    """
+    Response labels in observation order.
+    """
+    spec: LinearStateSpec
+    """
+    Training sample, system matrices, initial distribution and forecast controls.
+    """
+    states: list[str]
+    """
+    State labels in measurement-column order.
     """
 
 class ReportModelArima(TypedDict):
@@ -31371,7 +31686,7 @@ class ReversionReport(TypedDict):
 
 class RiskBacktest(TypedDict):
     """
-    Coverage, breach independence and joint expected-shortfall calibration diagnostics.
+    VaR breach frequency, clustering, severity and joint ES calibration.
     """
 
     breaches: int
@@ -31418,7 +31733,7 @@ class RiskBacktest(TypedDict):
     """
     Count of exact ties, excluded from breaches.
     """
-    transitions: list[Transition]
+    transitions: list[Transition1]
     """
     Adjacent transition counts indexed by prior then current status.
     Index 0 denotes a nonbreach, index 1 a breach.
@@ -31438,7 +31753,7 @@ Estimator or frozen forecasts for a replay.
 
 class RiskReplayDict(TypedDict):
     """
-    Dated risk forecasts, evaluation sample and coverage diagnostics.
+    Complete risk forecast schedule and inference on the successfully matched sample.
     """
 
     backtest: NotRequired[RiskBacktest | None]
@@ -31584,7 +31899,7 @@ class SarimaCandidate(TypedDict):
 
 class SarimaSpec(TypedDict):
     """
-    Fit or evaluate a multiplicative seasonal ARIMA with optional level regressors and forecast restored levels.
+    Data and controls for a regression with seasonal ARIMA errors.
     """
 
     criterion: SarimaCriterion
@@ -32915,7 +33230,7 @@ class StudyResultArima(TypedDict):
 
     arima: ArimaFit
 
-class Ardl1(TypedDict):
+class Ardl2(TypedDict):
     fit: ArdlFit
     """
     Coefficients and candidate diagnostics in the estimation sample.
@@ -32930,7 +33245,7 @@ class StudyResultArdl(TypedDict):
     Selected distributed lag equation and optional conditional forecasts.
     """
 
-    ardl: Ardl1
+    ardl: Ardl2
 
 class StudyResultPosterior(TypedDict):
     """
@@ -33403,7 +33718,7 @@ Innovation columns are independent standard normals in the documented order.
 
 class TransitionFit(TypedDict):
     """
-    Transition path, binding dates, equation errors and constraint multipliers.
+    Realized path and decision-time expectations under successive information sets.
     """
 
     active_dates: list[list[int]]
@@ -33493,7 +33808,7 @@ class TransitionFit(TypedDict):
 
 class TvpVarFit(TypedDict):
     """
-    Training parameters, smoothed posterior means by date, stability frequencies, recursive responses and FEVD at requested dates, conditional forecasts with terminal parameters frozen, predictive summaries with future shocks and state variation, retention counts and optional paths. Response axes are horizon from zero, response and shock. An empty stability selection fails.
+    Posterior summaries conditional on the training fit and path selection policy.
     """
 
     burn_in: int
@@ -35660,6 +35975,136 @@ class ExhibitDataSeries(TypedDict):
 
     series: list[ExhibitSeries]
 
+class ExhibitDataFilterResponse(TypedDict):
+    """
+    Dimensionless analytical filter response with phase in radians.
+    """
+
+    filter_response: FilterResponseFit
+
+class BayesianVar(TypedDict):
+    fit: BayesianVarFit
+    """
+    Draw summaries by lead and variable, including future shocks.
+    """
+    units: list[str]
+    """
+    Measurement units in model order.
+    """
+
+class ExhibitDataBayesianVar(TypedDict):
+    """
+    Predictive median and central 80% interval from the selected Bayesian VAR draws.
+    """
+
+    bayesian_var: BayesianVar
+
+class TvpVar(TypedDict):
+    fit: TvpVarFit
+    """
+    Posterior predictive summaries in lead-major order.
+    """
+    units: list[str]
+    """
+    Measurement units in model order.
+    """
+
+class ExhibitDataTvpVar(TypedDict):
+    """
+    Predictive median and central 80% interval from a time-varying VAR.
+    """
+
+    tvp_var: TvpVar
+
+class Particle(TypedDict):
+    fit: ParticleFit
+    """
+    Chronological or tempered filter output.
+    """
+    unit: str
+    """
+    Observed scalar level unit.
+    """
+
+class ExhibitDataParticle(TypedDict):
+    """
+    Predicted and filtered means and effective sample sizes by one-based sampling stage.
+    """
+
+    particle: Particle
+
+class Transition(TypedDict):
+    fit: TransitionFit
+    """
+    Structural path in solution order.
+    """
+    units: list[str]
+    """
+    Level units in variable order.
+    """
+
+class ExhibitDataTransition(TypedDict):
+    """
+    Realized levels by solution date in a constrained transition.
+    """
+
+    transition: Transition
+
+class ArdlBounds(TypedDict):
+    fit: ArdlBoundsFit
+    """
+    Distributed lag results including asymmetric driver branches.
+    """
+    units: list[str]
+    """
+    Response units per driver step in expanded driver order.
+    """
+
+class ExhibitDataArdlBounds(TypedDict):
+    """
+    Signed permanent-step multipliers from impact onward.
+    """
+
+    ardl_bounds: ArdlBounds
+
+class ArdlSimulation1(TypedDict):
+    fit: ArdlSimulation
+    """
+    Stored summaries, with gaps for failed replications.
+    """
+    unit: str
+    """
+    Target measurement unit.
+    """
+    variable: str
+    """
+    Target series name.
+    """
+
+class ExhibitDataArdlSimulation(TypedDict):
+    """
+    Simulated median and central 80% prediction limits by fiscal quarter.
+    """
+
+    ardl_simulation: ArdlSimulation1
+
+class RiskReplayModel(TypedDict):
+    fit: RiskReplay
+    """
+    Signed tail forecasts including missing or failed submissions.
+    """
+    unit: str
+    """
+    Decimal return or profit and loss unit shared by all paths.
+    """
+
+class ExhibitDataRiskReplay(TypedDict):
+    """
+    Actual outcomes, VaR and available ES at scheduled target dates.
+    """
+
+    risk_replay: RiskReplayModel
+
 class Shocks(TypedDict):
     fit: ShockFit
     """
@@ -36842,6 +37287,21 @@ class RegionalFit(TypedDict):
     Combined bilateral exports, excluding domestic sales.
     """
 
+class ReportModelSarima(TypedDict):
+    """
+    Seasonal ARIMA using the original sample and model specification.
+    """
+
+    kind: Literal["sarima"]
+    response: str
+    """
+    Label for the response equation.
+    """
+    spec: SarimaSpec
+    """
+    Training series, seasonal orders, parameter settings and forecast controls.
+    """
+
 class ReportModelGarch(TypedDict):
     """
     Conditional variance forecasts from a GARCH family model.
@@ -36882,12 +37342,20 @@ class ReportModelVar(TypedDict):
 
 ReportModel: TypeAlias = (
     ReportModelLinear
+    | ReportModelIv
+    | ReportModelFixedEffects
     | ReportModelLogit
     | ReportModelCount
     | ReportModelCensored
     | ReportModelChoice
     | ReportModelRobust
     | ReportModelQuantile
+    | ReportModelArdl
+    | ReportModelSarima
+    | ReportModelKalman
+    | ReportModelLinearState
+    | ReportModelRegime
+    | ReportModelPca
     | ReportModelArima
     | ReportModelGarch
     | ReportModelVar
@@ -38466,6 +38934,24 @@ class ExhibitDataSarima(TypedDict):
 
 ExhibitData: TypeAlias = (
     ExhibitDataSeries
+    | ExhibitDataTransfer
+    | ExhibitDataFilterResponse
+    | ExhibitDataBayesianVar
+    | ExhibitDataTvpVar
+    | ExhibitDataDrawDiagnostics
+    | ExhibitDataParticle
+    | ExhibitDataChoice
+    | ExhibitDataCensored
+    | ExhibitDataRolling
+    | ExhibitDataDynamicFactor
+    | ExhibitDataTransition
+    | ExhibitDataArdl
+    | ExhibitDataArdlBounds
+    | ExhibitDataArdlPrediction
+    | ExhibitDataArdlSimulation
+    | ExhibitDataRiskReplay
+    | ExhibitDataPolicyShifts
+    | ExhibitDataDecomposition
     | ExhibitDataShocks
     | ExhibitDataDynamics
     | ExhibitDataVar
@@ -39267,6 +39753,8 @@ PcaFit: TypeAlias = _host_PcaFit | PcaFitDict
 PredictiveDistribution: TypeAlias = _host_PredictiveDistribution | PredictiveDistributionDict
 
 RegimeFit: TypeAlias = _host_RegimeFit | RegimeFitDict
+
+ReportFit: TypeAlias = _host_ReportFit | ReportFitDict
 
 ResidualDependence: TypeAlias = _host_ResidualDependence | ResidualDependenceDict
 

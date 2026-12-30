@@ -198,31 +198,13 @@ fn steps(from: i32, to: i32) -> Result<usize> {
         .ok_or_else(|| Error::Validation("projection must end after the last observation".into()))
 }
 
-/// Estimate on visible quarters only. No lag may precede the window start.
-/// Every order uses the same complete rows, even when a shorter lag would
-/// recover an extra observation. Any unidentified candidate fails the grid.
-///
-/// # Arguments
-///
-/// * `spec` - Driver labels, candidate orders and quarterly indicators.
-/// * `y` - Released outcomes by fiscal quarter, in target units.
-/// * `x` - Driver vectors by quarter in the order of `spec.names`. Only
-///   quarters through the latest outcome are used.
-/// * `start` - Inclusive earliest quarter for both the outcome and its inputs.
-pub(crate) fn fit(
-    spec: &ArdlSpec,
-    y: &BTreeMap<i32, f64>,
-    x: &BTreeMap<i32, Vec<f64>>,
-    start: i32,
-) -> Result<ArdlFit> {
-    select(spec, y, x, start).map(Selection::into_fit)
-}
-
-// Symmetry tests of a nonlinear ARDL need the selected equation's full
-// coefficient covariance, computed on exactly the common lag-grid sample.
+// Retain the winning regression on the common lag-grid sample for symmetry
+// tests and reporting. Only the frozen equation escapes into a public fit.
 pub(crate) struct Selection {
     pub(crate) equation: LinearFit,
     pub(crate) order: ArdlOrder,
+    pub(crate) design: Vec<f64>,
+    pub(crate) target: Vec<f64>,
     spec: ArdlSpec,
     periods: Vec<i32>,
     excluded: Vec<i32>,
@@ -250,6 +232,17 @@ impl Selection {
     }
 }
 
+/// Estimate on visible quarters only. No lag may precede the window start.
+/// Every order uses the same complete rows, even when a shorter lag would
+/// recover an extra observation. Any unidentified candidate fails the grid.
+///
+/// # Arguments
+///
+/// * `spec` - Driver labels, candidate orders and quarterly indicators.
+/// * `y` - Released outcomes by fiscal quarter, in target units.
+/// * `x` - Driver vectors by quarter in the order of `spec.names`. Only
+///   quarters through the latest outcome are used.
+/// * `start` - Inclusive earliest quarter for both the outcome and its inputs.
 pub(crate) fn select(
     spec: &ArdlSpec,
     y: &BTreeMap<i32, f64>,
@@ -271,7 +264,8 @@ pub(crate) fn select(
     let rows = usize::try_from(i64::from(last) - i64::from(first) + 1)
         .map_err(|_| Error::Validation("ARDL calendar too large".into()))?;
     check_workspace(
-        rows.saturating_mul(max_width.saturating_mul(13).saturating_add(32))
+        // Include the retained design while fitting the next candidate.
+        rows.saturating_mul(max_width.saturating_mul(14).saturating_add(32))
             .saturating_add(spec.orders.len().saturating_mul(8)),
     )?;
     crate::checks::check_work(
@@ -350,16 +344,18 @@ pub(crate) fn select(
         });
         if stable && bic < best_bic {
             best_bic = bic;
-            best = Some((order, equation, spectral_radius));
+            best = Some((order, equation, spectral_radius, design));
         }
     }
-    let (order, equation, spectral_radius) = best.ok_or_else(|| {
+    let (order, equation, spectral_radius, design) = best.ok_or_else(|| {
         Error::Validation("all ARDL candidates have unstable outcome dynamics".into())
     })?;
     Ok(Selection {
         spec: spec.clone(),
         order,
         equation,
+        design,
+        target,
         periods,
         excluded,
         scores,
@@ -409,6 +405,15 @@ pub(crate) fn project(
 /// Rejects invalid grids, mismatched dimensions, duplicate periods, nonfinite inputs,
 /// rank-deficient designs or lag grids where every candidate has unstable dynamics.
 pub fn ardl(x: &[f64], y: &[Option<f64>], periods: &[i32], spec: &ArdlSpec) -> Result<ArdlFit> {
+    select_rows(x, y, periods, spec).map(Selection::into_fit)
+}
+
+pub(crate) fn select_rows(
+    x: &[f64],
+    y: &[Option<f64>],
+    periods: &[i32],
+    spec: &ArdlSpec,
+) -> Result<Selection> {
     spec.validate()?;
     let n = periods.len();
     let k = spec.names.len();
@@ -441,7 +446,7 @@ pub fn ardl(x: &[f64], y: &[Option<f64>], periods: &[i32], spec: &ArdlSpec) -> R
             y_map.insert(period, value);
         }
     }
-    fit(spec, &y_map, &x_map, spec.start.unwrap_or(i32::MIN))
+    select(spec, &y_map, &x_map, spec.start.unwrap_or(i32::MIN))
 }
 
 /// Project conditional means recursively from a frozen ARDL equation over calendar quarters.
@@ -630,7 +635,7 @@ mod tests {
                 .collect(),
             start: None,
         };
-        let fit = fit(&spec, &y, &x, 0).unwrap();
+        let fit = select(&spec, &y, &x, 0).unwrap().into_fit();
         assert_eq!(fit.order, spec.orders[2]);
         assert_eq!(fit.rank, 9);
         assert_eq!(fit.excluded, [0, 1, 9, 10, 22, 23, 24]);
@@ -734,15 +739,15 @@ mod tests {
         let spec = equation().spec;
         let mut y: BTreeMap<_, _> = (0..30).map(|t| (t, f64::from((13 * t + 1) % 5))).collect();
         let mut x: BTreeMap<_, _> = (0..40).map(|t| (t, vec![f64::from((3 * t) % 7)])).collect();
-        let original = fit(&spec, &y, &x, 8).unwrap();
+        let original = select(&spec, &y, &x, 8).unwrap().into_fit();
         assert_eq!(original.excluded, [8]);
         assert_eq!(original.residuals[0].0, 9);
         y.insert(7, 500.0);
         x.insert(7, vec![12.0]);
         x.insert(30, vec![85.0]);
-        assert_eq!(fit(&spec, &y, &x, 8).unwrap(), original);
+        assert_eq!(select(&spec, &y, &x, 8).unwrap().into_fit(), original);
         let constant = (0..30).map(|t| (t, vec![1.0])).collect();
-        assert!(fit(&spec, &y, &constant, 0).is_err());
+        assert!(select(&spec, &y, &constant, 0).is_err());
     }
 
     #[test]
@@ -757,9 +762,9 @@ mod tests {
             seasonal: false,
             start: None,
         };
-        assert!(fit(&spec, &y, &x, 0).is_err());
+        assert!(select(&spec, &y, &x, 0).is_err());
         spec.orders.push(ArdlOrder { p: 0, q: 0 });
-        let selected = fit(&spec, &y, &x, 0).unwrap();
+        let selected = select(&spec, &y, &x, 0).unwrap().into_fit();
         assert!(!selected.scores[0].stable);
         assert!(selected.scores[0].bic < selected.scores[1].bic);
         assert_eq!(selected.order, spec.orders[1]);

@@ -1,5 +1,6 @@
 //! Model-specific selections. Adapters only index and label stored results.
 use super::{
+    diagnostics, forecasts,
     layout::{budget, bytes, check_series, invalid},
     models::{self, block},
     paths,
@@ -193,15 +194,26 @@ fn network(f: &NetworkFit, unit: &str, view: ExhibitNetworkView) -> Result<Coord
         }
         return Ok(("network", "cost_shares", rows));
     }
-    budget(1, n, bytes(&f.sectors).saturating_add(unit.len()))?;
+    let labels = match view {
+        Wages | FactorPayments | Endowments => &f.factors,
+        _ => &f.sectors,
+    };
+    let n = labels.len();
+    budget(1, n, bytes(labels).saturating_add(unit.len()))?;
     let (label, values, unit) = match view {
         Prices => ("prices", &f.prices, "ratio"),
         Sales => ("sales", &f.sales, unit),
         Profits => ("profits", &f.profits, unit),
+        Quantities => ("quantities", &f.quantities, unit),
+        Markups => ("markups", &f.markups, "ratio"),
+        HouseholdShares => ("household_shares", &f.household_shares, "fraction"),
+        Wages => ("wages", &f.wages, "ratio"),
+        FactorPayments => ("factor_payments", &f.factor_payments, unit),
+        Endowments => ("endowments", &f.endowments, unit),
         CostShares => return Err(invalid("inconsistent network view")),
     };
     let mut s = plain(label, unit, axis(0., n), values)?;
-    s.x_labels = Some(f.sectors.clone());
+    s.x_labels = Some(labels.clone());
     Ok(("network", label, vec![s]))
 }
 
@@ -216,25 +228,65 @@ pub(super) fn coordinates(data: &ExhibitData) -> Result<Coordinates> {
         Dynamics { fit, units, view } => paths::dynamics(fit, units, *view),
         Var { fit, units, view } => paths::var(fit, units, *view),
         Bvar { fit, units } => {
-            let table = paths::Table {
-                names: &fit.model.names,
-                units,
-                shocks: &[],
-                dates: None,
-                steps: fit.model.horizon,
-            };
-            let limits = paths::Limits {
-                kind: ExhibitInterval::Prediction,
-                level: Some(0.8),
-                lower: &fit.p10,
-                upper: &fit.p90,
-            };
-            Ok((
-                "bvar",
-                "predictive_median",
-                table.paths(1., false, &fit.p50, Some(limits))?,
-            ))
+            forecasts::predictive("bvar", &fit.model, units, &fit.p10, &fit.p50, &fit.p90)
         }
+        TvpVar { fit, units } => {
+            forecasts::predictive("tvp_var", &fit.model, units, &fit.p10, &fit.p50, &fit.p90)
+        }
+        BayesianVar { fit, units } => {
+            let p = &fit.predictive;
+            forecasts::predictive("bayesian_var", &fit.model, units, &p.p10, &p.p50, &p.p90)
+        }
+        DrawDiagnostics { fit, names } => diagnostics::draws(fit, names),
+        Particle { fit, unit } => diagnostics::particle(fit, unit),
+        Choice(fit) => diagnostics::choice(fit),
+        Censored { fit, unit } => block(
+            "censored",
+            "fitted",
+            0.,
+            fit.fitted.len(),
+            &[("expected_outcome", unit, &fit.fitted)],
+        ),
+        Rolling { fit, units } => diagnostics::rolling(fit, units),
+        DynamicFactor(fit) => diagnostics::dynamic_factor(fit),
+        Transition { fit, units } => forecasts::transition(fit, units),
+        Ardl { fit, unit } => {
+            budget(1, fit.residuals.len(), unit.len())?;
+            let s = row(
+                "residuals",
+                unit,
+                fit.residuals.iter().map(|r| f64::from(r.0)).collect(),
+                fit.residuals.iter().map(|r| Some(r.1)).collect(),
+            );
+            Ok(("ardl", "residuals", vec![s]))
+        }
+        ArdlBounds { fit, units } => forecasts::multipliers(fit, units),
+        ArdlPrediction {
+            fit,
+            variable,
+            unit,
+        } => {
+            budget(
+                1,
+                fit.periods.len(),
+                variable.len().saturating_add(unit.len()),
+            )?;
+            let s = plain(
+                variable,
+                unit,
+                fit.periods.iter().map(|&i| f64::from(i)).collect(),
+                &fit.mean,
+            )?;
+            Ok(("ardl_prediction", "forecast", vec![s]))
+        }
+        ArdlSimulation {
+            fit,
+            variable,
+            unit,
+        } => forecasts::simulation(fit, variable, unit),
+        RiskReplay { fit, unit } => forecasts::replay(fit, unit),
+        PolicyShifts(fit) => forecasts::shifts(fit),
+        Decomposition { fit, unit } => diagnostics::decomposition(fit, unit),
         ConditionalVar { fit, units } => models::scenarios(fit, units),
         Quantile { fit, units } => models::quantiles(fit, units),
         Iv { fit, view, unit } => linear("iv", &fit.fit, *view, unit),
@@ -435,6 +487,26 @@ pub(super) fn coordinates(data: &ExhibitData) -> Result<Coordinates> {
             }
             Ok(("correlogram", "correlations", rows))
         }
+        Transfer {
+            fit,
+            gain_unit,
+            density_unit,
+        } => diagnostics::response(
+            "transfer",
+            &fit.frequency,
+            gain_unit,
+            [&fit.real, &fit.imaginary, &fit.gain],
+            &fit.phase,
+            Some((density_unit, &fit.density)),
+        ),
+        FilterResponse(fit) => diagnostics::response(
+            "filter_response",
+            &fit.frequency,
+            "ratio",
+            [&fit.real, &fit.imaginary, &fit.gain],
+            &fit.phase,
+            None,
+        ),
         Spectrum {
             fit: f,
             power_unit,

@@ -399,11 +399,16 @@ def test_frozen_signal_study_consumes_third_party_and_dated_panels() -> None:
 
 
 def test_risk_diagnostics_and_saved_volatility_forecast() -> None:
-    y = [-1, 0, 1, 0, -1, 1, 10, -11, 8, -9, 10, -6, 1, -1, 0, 1, -1, 0, 8, -11, 11, -9, 8, -9]
+    y: list[float] = [-1, 0, 1, 0, -1, 1, 10, -11, 8, -9, 10, -6, 1, -1, 0, 1, -1, 0, 8, -11, 11, -9, 8, -9]
     _check_wire("arch_lm_test", econ.arch_lm(y, {"lags": 2}))
     _check_wire("distribution_fit", econ.distribution_fit(y, {"family": "normal", "seed": 42, "replications": 19}))
     regime = econ.regime({"y": y, "names": [], "x": [], "lags": 0, "train_rows": len(y)})
     _check_wire("regime_fit", regime)
+    report = econ.report({"model": {"kind": "regime", "fit": regime, "response": "y"}})
+    assert report.equations == ["y [state 1]", "y [state 2]"]
+    assert report.terms == ["intercept"]
+    assert report.coefficient_band == "unavailable"
+    assert report.to_arrow().to_dict()["std_error"] == [None, None]
     assert regime.durations[0] * regime.transition[0][1] == pytest.approx(1.0)
     assert regime.durations[1] * regime.transition[1][0] == pytest.approx(1.0)
     shocks = [0.2, -0.1, 0.1, -0.3, 0.2, -0.2, 2.0, -1.5, 1.7, -1.9, 1.2, -1.0]

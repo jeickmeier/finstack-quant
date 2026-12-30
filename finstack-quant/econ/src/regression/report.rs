@@ -4,7 +4,7 @@ use crate::{LinearDesign, LinearFit, check_level, check_names, check_workspace};
 use finstack_quant_core::{
     Error, Result,
     math::{
-        linalg::validate_covariance_matrix, special_functions::student_t_inv_cdf,
+        linalg::normalized_covariance, special_functions::student_t_inv_cdf,
         summation::neumaier_sum,
     },
     table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope},
@@ -123,11 +123,9 @@ pub(super) fn correlations(fit: &LinearFit) -> Result<Vec<f64>> {
         ));
     }
     check_workspace(k.saturating_mul(k).saturating_mul(6))?;
-    let mut matrix = cov.concat();
-    validate_covariance_matrix(&matrix, k)?;
-    let diags: Vec<f64> = (0..k).map(|idx| cov[idx][idx].sqrt()).collect();
-    for (i, row) in matrix.chunks_exact_mut(k).enumerate() {
-        let se = diags[i];
+    let correlation = normalized_covariance(&cov.concat(), k)?;
+    for (i, row) in cov.iter().enumerate() {
+        let se = row[i].sqrt();
         // Core publishes schema examples to 12 significant digits. Rounding
         // the SE and variance independently can contribute relative errors
         // up to 5e-12 and 2.5e-12 respectively after the square root.
@@ -137,27 +135,8 @@ pub(super) fn correlations(fit: &LinearFit) -> Result<Vec<f64>> {
                 "covariance diagonal must match the fitted standard errors".into(),
             ));
         }
-        for (j, v) in row.iter_mut().enumerate() {
-            if i == j {
-                *v = if se == 0.0 { 0.0 } else { 1.0 };
-            } else if se == 0.0 || diags[j] == 0.0 {
-                if *v != 0.0 {
-                    return Err(Error::Validation(
-                        "zero covariance diagonal cannot have nonzero off-diagonal covariance"
-                            .into(),
-                    ));
-                }
-            } else {
-                *v /= se * diags[j];
-                if !v.is_finite() {
-                    return Err(Error::Computation(
-                        "correlation matrix exceeded finite range".into(),
-                    ));
-                }
-            }
-        }
     }
-    Ok(matrix)
+    Ok(correlation)
 }
 
 // Evaluate (x D) R (x D)' with D the marginal standard errors. Scaling

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+from io import StringIO
 import json
 from typing import TYPE_CHECKING, Any, cast
 
@@ -40,7 +42,7 @@ def test_shared_wire_contracts_and_type_errors(operation: str, schema: str) -> N
     spec = _example(schema)
     assert json.loads(econ.schema.validate(f"{schema}_spec.schema.json", json.dumps(spec, allow_nan=False))) == []
     fit = run(spec)
-    document = fit.to_json() if isinstance(fit, econ.ExhibitFit) else json.dumps(fit, allow_nan=False)
+    document = fit.to_json() if isinstance(fit, econ.ExhibitFit | econ.ReportFit) else json.dumps(fit, allow_nan=False)
     assert json.loads(econ.schema.validate(f"{schema}_fit.schema.json", document)) == []
     with pytest.raises(ValueError, match="unknown_setting"):
         run({"unknown_setting": True})
@@ -307,14 +309,14 @@ def test_report_preserves_unrounded_estimates_and_local_term_order() -> None:
     """Symmetric design with OLS intercept two and slope 1.3, evaluated at three."""
     request = _example("report")
     fit = econ.report(request)
-    assert fit["terms"] == ["x", "intercept"]
-    assert fit["coefficients"][0]["estimate"] == pytest.approx(1.3, abs=1e-12)
-    assert fit["predictions"][0]["estimate"] == pytest.approx(5.9, abs=1e-10)
-    assert fit["level"] == 0.9
+    assert fit.terms == ["x", "intercept"]
+    assert fit.coefficients[0]["estimate"] == pytest.approx(1.3, abs=1e-12)
+    assert fit.predictions[0]["estimate"] == pytest.approx(5.9, abs=1e-10)
+    assert fit.level == 0.9
     override = econ.report({**request, "scope": {"level": 0.95, "terms": ["intercept", "x"]}})
-    assert override["level"] == 0.95
-    assert override["terms"] == ["intercept", "x"]
-    assert override["coefficients"][0]["estimate"] == pytest.approx(2.0, abs=1e-12)
+    assert override.level == 0.95
+    assert override.terms == ["intercept", "x"]
+    assert override.coefficients[0]["estimate"] == pytest.approx(2.0, abs=1e-12)
     with pytest.raises(ValueError, match="term order"):
         econ.report({**request, "scope": {"terms": ["x"]}})
 
@@ -329,10 +331,10 @@ def test_poisson_report_and_exhibit_keep_the_exposure_scale() -> None:
         "exposure": [2, 2, 2, 2],
     }
     report = econ.report({"model": {"kind": "count", "spec": spec, "response": "claims", "robust": False}})
-    assert report["level"] == 0.9
-    assert report["coefficients"][0]["estimate"] == pytest.approx(0, abs=1e-10)
+    assert report.level == 0.9
+    assert report.coefficients[0]["estimate"] == pytest.approx(0, abs=1e-10)
     # Model-based inverse information is 1/8.
-    assert report["coefficients"][0]["std_error"] == pytest.approx(0.3535533905932738, abs=1e-10)
+    assert report.coefficients[0]["std_error"] == pytest.approx(0.3535533905932738, abs=1e-10)
     chart = econ.exhibit({
         "title": "Expected claims",
         "source": "Poisson exposure control",
@@ -357,13 +359,13 @@ def test_quantile_report_and_exhibit_keep_the_cluster_bootstrap_intervals() -> N
     )
     spec: wire.ReportSpec = {"model": {"kind": "quantile", "fit": fit, "response": "y", "predict": [0, 1]}}
     report = econ.report(spec)
-    assert report["equations"] == ["y [q=0.25]", "y [q=0.75]"]
-    terms = econ.report_table(report).to_pandas()
+    assert report.equations == ["y [q=0.25]", "y [q=0.75]"]
+    terms = report.to_pandas()
     assert terms["term"].tolist() == ["intercept", "x", "intercept", "x"]
     assert terms["estimate"].tolist() == pytest.approx([1, 3, 3, 12], abs=1e-10)
     assert terms["lower"].tolist() == pytest.approx([0, 2, 1.15, 3.45], abs=1e-10)
     assert terms["upper"].tolist() == pytest.approx([3, 12, 4, 15], abs=1e-10)
-    predictions = econ.report_prediction_table(report).to_pandas()
+    predictions = report.to_prediction_table().to_pandas()
     assert predictions["step"].tolist() == [1, 1, 2, 2]
     assert predictions["estimate"].tolist() == pytest.approx([1, 3, 4, 15], abs=1e-10)
     with pytest.raises(ValueError, match="stored bootstrap percentiles"):
@@ -386,8 +388,16 @@ def test_quantile_report_and_exhibit_keep_the_cluster_bootstrap_intervals() -> N
 
 
 def test_report_tables_preserve_equation_and_step_axes() -> None:
-    fit = econ.report(_example("report"))
-    terms = econ.report_table(fit).to_pandas()
+    live = econ.report(_example("report"))
+    assert isinstance(live, econ.ReportFit)
+    fit = econ.ReportFit.from_json(live.to_json())
+    assert fit == live
+    assert fit.model == "linear"
+    assert fit.terms == ["x", "intercept"]
+    assert fit.equations == ["output"]
+    assert fit.response == [0, 0, 2, 3, 5]
+    assert fit.level == 0.9
+    terms = fit.to_arrow().to_pandas()
     assert terms.columns.tolist() == [
         "equation",
         "term",
@@ -404,7 +414,8 @@ def test_report_tables_preserve_equation_and_step_axes() -> None:
     assert terms["equation"].tolist() == ["output", "output"]
     assert terms["term"].tolist() == ["x", "intercept"]
     assert terms["estimate"].tolist() == pytest.approx([1.3, 2.0], abs=1e-12)
-    forecasts = econ.report_prediction_table(fit).to_pandas()
+    assert fit.to_polars()["term"].to_list() == ["x", "intercept"]
+    forecasts = fit.to_prediction_table().to_pandas()
     assert forecasts.columns.tolist() == [
         "step",
         "equation",
@@ -419,10 +430,170 @@ def test_report_tables_preserve_equation_and_step_axes() -> None:
     assert forecasts["step"].tolist() == [1]
     assert forecasts["equation"].tolist() == ["output"]
     assert forecasts["estimate"].tolist() == pytest.approx([5.9], abs=1e-10)
+    saved = json.loads(fit.to_json())
+    with pytest.raises(ValueError, match="response does not match retained sample axes"):
+        econ.ReportFit.from_json(json.dumps({**saved, "response": [0]}))
+    with pytest.raises(ValueError, match="duplicate retained row"):
+        econ.ReportFit.from_json(json.dumps({**saved, "rows": [0, 0, 2, 3, 4]}))
     with pytest.raises(ValueError, match="coefficient per term"):
-        econ.report_table({**fit, "coefficients": []})
+        econ.ReportFit.from_json(json.dumps({**saved, "coefficients": []}))
+    with pytest.raises(ValueError, match="coefficient axes"):
+        econ.ReportFit.from_json(json.dumps({**saved, "equations": ["different"]}))
+    saved["predictions"][0]["equation"] = "different"
     with pytest.raises(ValueError, match="forecast step or equation order"):
-        econ.report_prediction_table({**fit, "equations": ["different"]})
+        econ.ReportFit.from_json(json.dumps(saved))
+
+
+def test_report_pyarrow_keeps_missing_coefficient_intervals() -> None:
+    pa = pytest.importorskip("pyarrow")
+    fit = econ.pca([[-1, -2], [0, 0], [1, 2]], {"names": ["a", "b"], "standardize": False, "components": 1})
+    table = econ.report({"model": {"kind": "pca", "fit": fit}}).to_pyarrow()
+    assert isinstance(table, pa.Table)
+    assert table.column("equation").to_pylist() == ["a", "b"]
+    assert table.column("term").to_pylist() == ["PC1", "PC1"]
+    assert table.column("lower").to_pylist() == [None, None]
+    assert table.column("upper").to_pylist() == [None, None]
+
+
+def test_report_exports_escape_labels_and_keep_unrounded_csv_values() -> None:
+    spec = _example("report")
+    label = 'Output, "Q1"\n<sales> & fees_1'
+    spec["model"]["response"] = label
+    fit = econ.report({**spec, "scope": {"digits": 0}})
+    assert str(fit) == fit.text
+    assert "Predictions" in fit.text
+    assert "&lt;sales&gt; &amp; fees_1" in fit.html
+    assert r"\& fees\_1" in fit.latex
+    coefficients = list(csv.DictReader(StringIO(fit.csv)))
+    assert [row["equation"] for row in coefficients] == [label, label]
+    assert [float(row["estimate"]) for row in coefficients] == pytest.approx([1.3, 2.0], abs=1e-12)
+    (prediction,) = csv.DictReader(StringIO(fit.prediction_csv))
+    assert prediction["equation"] == label
+    assert float(prediction["estimate"]) == pytest.approx(5.9, abs=1e-10)
+
+
+def test_restored_report_composes_with_matplotlib_axes() -> None:
+    """A nested plot accessor must respect a caller's existing layout after reload."""
+    from matplotlib.figure import Figure
+
+    live = econ.report(_example("report"))
+    restored = econ.ReportFit.from_json(live.to_json())
+    figure = Figure()
+    left, right = figure.subplots(1, 2)
+    assert restored.plot.coefficients(ax=left) is left
+    assert restored.plot.predictions(ax=right) is right
+    assert figure.axes == [left, right]
+    assert left.has_data()
+    assert right.has_data()
+    assert restored == live
+
+
+def test_fixed_effects_report_retains_original_rows_after_singleton_removal() -> None:
+    """The first two entities have within slopes three and one on the same centered design."""
+    fit = econ.report({
+        "model": {
+            "kind": "fixed_effects",
+            "spec": {
+                "names": ["x"],
+                "panel": {
+                    "entities": [1, 1, 1, 2, 2, 2, 3],
+                    "periods": [1, 2, 3, 1, 2, 3, 1],
+                    "time_effects": False,
+                },
+                "covariance": "classical",
+                "level": 0.95,
+            },
+            "x": [-1, 0, 1, -1, 0, 1, 8],
+            "y": [1, 4, 7, 2, 2, 4, 100],
+            "response": "y",
+        }
+    })
+    assert fit.rows == [0, 1, 2, 3, 4, 5]
+    assert fit.n_obs == 6
+    assert fit.rank == fit.residual_df == 3
+    assert fit.terms == ["x"]
+    assert fit.coefficients[0]["estimate"] == pytest.approx(2, abs=1e-12)
+    assert fit.fitted is not None
+    assert fit.fitted[0] == pytest.approx(2, abs=1e-12)
+
+
+def test_iv_report_preserves_structural_equation() -> None:
+    """The binary instrument shifts the outcome mean by six and treatment mean by two."""
+    fit = econ.report({
+        "model": {
+            "kind": "iv",
+            "spec": {
+                "controls": [],
+                "instruments": ["z"],
+                "treatment": "d",
+                "intercept": True,
+                "covariance": "classical",
+                "level": 0.95,
+            },
+            "controls": [],
+            "y": [-1, 7, 1, 5, 5, 13, 7, 11],
+            "treatment": [0, 2, 0, 2, 2, 4, 2, 4],
+            "instruments": [0, 0, 0, 0, 1, 1, 1, 1],
+            "response": "outcome",
+        }
+    })
+    assert fit.equations == ["outcome"]
+    assert fit.terms == ["intercept", "d"]
+    assert [row["estimate"] for row in fit.coefficients] == pytest.approx([0, 3], abs=1e-12)
+
+
+def test_ardl_report_projects_driver_rows_in_period_order() -> None:
+    """Errors [1, -1, 0, 0, -1, 1] about y = 1 + 2x are orthogonal to both columns."""
+    fit = econ.report({
+        "model": {
+            "kind": "ardl",
+            "spec": {"names": ["x"], "orders": [{"p": 0, "q": 0}]},
+            "x": [0, 1, 2, 3, 4, 5],
+            "y": [2, 2, 5, 7, 8, 12],
+            "periods": [0, 1, 2, 3, 4, 5],
+            "response": "y",
+            "predict": {"history": [[5, 12]], "drivers": [[6, [6]], [7, [7]]], "end": 7},
+        }
+    })
+    assert fit.terms == ["intercept", "x[t-0]"]
+    assert [row["estimate"] for row in fit.coefficients] == pytest.approx([1, 2], abs=1e-12)
+    assert [row["estimate"] for row in fit.predictions] == pytest.approx([13, 15], abs=1e-12)
+    assert fit.prediction_band == "unavailable"
+
+
+def test_sarima_report_keeps_seasonal_forecast_uncertainty() -> None:
+    """A seasonal random walk repeats the last four levels, with two unit shocks at step five."""
+    fit = econ.report({
+        "model": {
+            "kind": "sarima",
+            "response": "y",
+            "spec": {
+                "y": [1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6],
+                "orders": [{"p": 0, "d": 0, "q": 0, "seasonal_p": 0, "seasonal_d": 1, "seasonal_q": 0}],
+                "period": 4,
+                "method": "exact",
+                "term": "none",
+                "search": "grid",
+                "criterion": "bic",
+                "horizon": 5,
+                "level": 0.95,
+                "fixed": {
+                    "ar": [],
+                    "ma": [],
+                    "seasonal_ar": [],
+                    "seasonal_ma": [],
+                    "regression": [],
+                    "constant": 0,
+                    "variance": 1,
+                },
+            },
+        }
+    })
+    assert fit.level == 0.95
+    assert fit.prediction_band == "prediction"
+    forecasts = fit.to_prediction_table().to_dict()
+    assert forecasts["estimate"] == pytest.approx([3, 4, 5, 6, 3], abs=1e-12)
+    assert forecasts["std_error"] == pytest.approx([1, 1, 1, 1, 1.4142135623730951], abs=1e-12)
 
 
 def test_resolved_reference_and_unknown_publication() -> None:
@@ -485,10 +656,10 @@ def test_selective_archive_replay_feeds_time_series_report_and_binary_exhibit() 
     assert "arima" in forecast["result"]
     arima = cast("wire.StudyResultArima", forecast["result"])["arima"]
     report = econ.report({"model": {"kind": "arima", "fit": arima, "response": "output"}})
-    assert report["level"] == 0.68
-    assert report["coefficients"][0]["estimate"] == pytest.approx(0.5, abs=1e-12)
-    assert report["predictions"][0]["estimate"] == pytest.approx(0.5, abs=1e-12)
-    assert report["predictions"][1]["estimate"] == pytest.approx(0.25, abs=1e-12)
+    assert report.level == 0.68
+    assert report.coefficients[0]["estimate"] == pytest.approx(0.5, abs=1e-12)
+    assert report.predictions[0]["estimate"] == pytest.approx(0.5, abs=1e-12)
+    assert report.predictions[1]["estimate"] == pytest.approx(0.25, abs=1e-12)
     assert "logit" in choice["result"]
     logit = cast("wire.StudyResultLogit", choice["result"])["logit"]
     assert logit["prediction"] == pytest.approx([0.25, 0.75], abs=1e-9)
@@ -502,6 +673,29 @@ def test_selective_archive_replay_feeds_time_series_report_and_binary_exhibit() 
     series = chart.panels[0]["series"][0]
     assert series["x"] == [0, 1, 2, 3, 4, 5, 6, 7]
     assert series["y"] == pytest.approx([0.25, 0.25, 0.25, 0.25, 0.75, 0.75, 0.75, 0.75], abs=1e-9)
+
+
+def test_difference_filter_exhibits_keep_undefined_phase_at_zero_frequency() -> None:
+    """First differences remove a constant and double a signal alternating every period."""
+    transfer = econ.transfer({"numerator": [1, -1], "ar": [], "variance": 2, "frequency": [0, 0.5]})
+    response = econ.filter_response({"filter": {"hamilton_difference": {"horizon": 1}}, "frequency": [0, 0.5]})
+    spec: wire.ExhibitSpec = {
+        "title": "First difference",
+        "source": "Analytical two-point response",
+        "x_label": "Frequency",
+        "x_unit": "cycles per observation",
+        "variables": ["gain", "phase"],
+        "data": {"filter_response": response},
+    }
+    source: wire.ExhibitData = {"transfer": {"fit": transfer, "gain_unit": "ratio", "density_unit": "power"}}
+    for chart in (econ.exhibit(spec), econ.exhibit({**spec, "data": source})):
+        gain, phase = chart.panels
+        assert gain["series"][0]["x"] == [0, 0.5]
+        assert gain["series"][0]["y"] == pytest.approx([0, 2], abs=2e-12)
+        assert phase["series"][0]["y"][0] is None
+        assert phase["series"][0]["y"][1] == pytest.approx(0, abs=2e-12)
+    density = econ.exhibit({**spec, "data": source, "variables": ["density"]})
+    assert density.panels[0]["series"][0]["y"] == pytest.approx([0, 8], abs=2e-12)
 
 
 def test_typed_exhibit_preserves_gaps_and_revalidates_plot_ranges() -> None:

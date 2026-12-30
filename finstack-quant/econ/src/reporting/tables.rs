@@ -1,56 +1,120 @@
 use super::{estimates::invalid, types::*};
 use finstack_quant_core::{
     Result,
-    table::{TableColumn as Column, TableColumnData as Data, TableEnvelope},
+    table::{
+        TableColumn as Column, TableColumnData as Data, TableColumnRole as Role, TableEnvelope,
+    },
 };
 
-fn finish(
-    mut columns: Vec<Column>,
-    level: f64,
-    simultaneous: bool,
-    band: ReportBand,
-    n: usize,
-) -> Result<TableEnvelope> {
-    crate::check_level(level)?;
-    for column in &columns {
-        if let Data::NullableFloat64(values) = &column.data {
-            crate::check_finite(values.iter().flatten())?;
+impl ReportBand {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Confidence => "confidence",
+            Self::Percentile => "percentile",
+            Self::Credible => "credible",
+            Self::Prediction => "prediction",
+            Self::Unavailable => "unavailable",
         }
     }
-    let kind = match band {
-        ReportBand::Confidence => "confidence",
-        ReportBand::Percentile => "percentile",
-        ReportBand::Credible => "credible",
-        ReportBand::Prediction => "prediction",
-        ReportBand::Unavailable => "unavailable",
-    };
-    columns.extend([
-        Column::new("level", Data::Float64(vec![level; n])),
-        Column::new("band", Data::String(vec![kind.into(); n])),
-        Column::new("simultaneous", Data::Boolean(vec![simultaneous; n])),
-    ]);
-    TableEnvelope::new(columns, Default::default())
 }
 
 impl ReportFit {
-    /// Export coefficient estimates, tests and intervals in equation and term order.
+    /// Validate a stored report's numeric data and axes without refitting.
+    ///
+    /// The rendered strings are supplied by the original producer. Validation
+    /// does not authenticate them or make untrusted markup safe to display.
     ///
     /// # Errors
     ///
-    /// Rejects invalid coverage, nonfinite statistics and inconsistent row counts.
-    pub fn to_table(&self) -> Result<TableEnvelope> {
+    /// Rejects malformed samples, diagnostics, coefficient or prediction rows,
+    /// invalid coverage, and reports exceeding the model reporting limits.
+    pub fn validate(&self) -> Result<()> {
+        self.check_size(self.predictions.len())?;
+        crate::check_level(self.level)?;
+        self.validate_sample()?;
+        self.validate_coefficients()?;
+        self.validate_predictions()
+    }
+
+    fn validate_sample(&self) -> Result<()> {
+        let n = self.n_obs;
+        if self.model.trim().is_empty()
+            || (!self.rows.is_empty() && self.rows.len() != n)
+            || self.rank.is_some_and(|r| r == 0 || r > n)
+            || self.residual_df.is_some_and(|df| df > n)
+            || self
+                .rank
+                .zip(self.residual_df)
+                .is_some_and(|(r, df)| r.checked_add(df) != Some(n))
+            || self.reference_df == Some(0)
+            || self.cutoff.is_some_and(|x| x < 0.)
+            || self.spectral_radius.is_some_and(|x| x < 0.)
+            || self.critical.is_some_and(|x| x < 0.)
+        {
+            return Err(invalid("inconsistent sample or model diagnostics"));
+        }
+        // Chronological ordering need not match the original input ordering.
+        if !self.rows.is_sorted_by(|a, b| a < b) {
+            let mut rows = self.rows.clone();
+            rows.sort_unstable();
+            if rows.windows(2).any(|pair| pair[0] == pair[1]) {
+                return Err(invalid("duplicate retained row"));
+            }
+        }
+        crate::check_finite(
+            [
+                self.cutoff,
+                self.critical,
+                self.spectral_radius,
+                self.log_likelihood,
+                self.null_log_likelihood,
+                self.aic,
+                self.bic,
+                self.r_squared,
+            ]
+            .iter()
+            .flatten(),
+        )?;
+        for (name, data, width) in [
+            ("design", &self.design, self.terms.len()),
+            ("response", &self.response, self.equations.len()),
+            ("fitted", &self.fitted, self.equations.len()),
+            ("residuals", &self.residuals, self.equations.len()),
+            ("weights", &self.weights, 1),
+        ] {
+            if let Some(values) = data {
+                if n.checked_mul(width) != Some(values.len()) {
+                    return Err(invalid(&format!(
+                        "{name} does not match retained sample axes"
+                    )));
+                }
+                crate::check_finite(values)?;
+            }
+        }
+        if self
+            .weights
+            .as_ref()
+            .is_some_and(|w| w.iter().any(|&x| x <= 0.))
+        {
+            return Err(invalid("analytic weights must be positive"));
+        }
+        Ok(())
+    }
+
+    fn validate_coefficients(&self) -> Result<()> {
         let rows = &self.coefficients;
-        crate::check_names(&self.terms, false)?;
-        crate::check_names(&self.equations, false)?;
-        if self.terms.is_empty()
-            || self.equations.is_empty()
-            || (self.coefficient_band == ReportBand::Percentile
-                && (self.simultaneous || !matches!(self.model.as_str(), "quantile" | "robust")))
+        if (self.coefficient_band == ReportBand::Percentile
+            && (self.simultaneous || !matches!(self.model.as_str(), "quantile" | "robust")))
             || self.terms.len().checked_mul(self.equations.len()) != Some(rows.len())
         {
             return Err(invalid("one coefficient per term and equation is required"));
         }
         for (i, r) in rows.iter().enumerate() {
+            crate::check_finite(
+                [r.std_error, r.statistic, r.p_value, r.lower, r.upper]
+                    .iter()
+                    .flatten(),
+            )?;
             if r.term != self.terms[i % self.terms.len()]
                 || r.equation != self.equations[i / self.terms.len()]
                 || !r.estimate.is_finite()
@@ -69,46 +133,76 @@ impl ReportFit {
                 return Err(invalid("inconsistent coefficient axes or estimate"));
             }
         }
+        Ok(())
+    }
+
+    fn finish(
+        &self,
+        mut columns: Vec<Column>,
+        source: &str,
+        band: ReportBand,
+        n: usize,
+    ) -> Result<TableEnvelope> {
+        columns.extend([
+            Column::float64("level", std::iter::repeat_n(self.level, n)).with_role(Role::Attribute),
+            Column::new("band", Data::String(vec![band.label().into(); n]))
+                .with_role(Role::Attribute),
+            Column::new("simultaneous", Data::Boolean(vec![self.simultaneous; n]))
+                .with_role(Role::Attribute),
+        ]);
+        TableEnvelope::new(columns, TableEnvelope::metadata_with_layout("long", source))
+    }
+
+    pub(super) fn tables(&self) -> Result<(TableEnvelope, TableEnvelope)> {
+        self.validate()?;
+        Ok((self.coefficient_table()?, self.prediction_table()?))
+    }
+
+    /// Export coefficient estimates, tests and intervals in equation and term order.
+    ///
+    /// # Errors
+    ///
+    /// Rejects any inconsistency in the stored report detected by [Self::validate].
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
+        self.coefficient_table()
+    }
+
+    fn coefficient_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.coefficients;
         let value = |name: &str, f: fn(&ReportedCoefficient) -> Option<f64>| {
-            Column::new(name, Data::NullableFloat64(rows.iter().map(f).collect()))
+            Column::nullable_finite_f64(name, rows.iter().map(f)).with_role(Role::Measure)
         };
-        finish(
+        self.finish(
             vec![
                 Column::new(
                     "equation",
                     Data::String(rows.iter().map(|r| r.equation.clone()).collect()),
-                ),
+                )
+                .with_role(Role::Dimension),
                 Column::new(
                     "term",
                     Data::String(rows.iter().map(|r| r.term.clone()).collect()),
-                ),
-                Column::new(
-                    "estimate",
-                    Data::Float64(rows.iter().map(|r| r.estimate).collect()),
-                ),
+                )
+                .with_role(Role::Dimension),
+                Column::float64("estimate", rows.iter().map(|r| r.estimate))
+                    .with_role(Role::Measure),
                 value("std_error", |r| r.std_error),
                 value("statistic", |r| r.statistic),
                 value("p_value", |r| r.p_value),
                 value("lower", |r| r.lower),
                 value("upper", |r| r.upper),
             ],
-            self.level,
-            self.simultaneous,
+            "econ.report.coefficients",
             self.coefficient_band,
             rows.len(),
         )
     }
-    /// Export forecast or new-row predictions in step and equation order.
-    ///
-    /// # Errors
-    ///
-    /// Rejects malformed step and equation axes or invalid coverage.
-    pub fn to_prediction_table(&self) -> Result<TableEnvelope> {
+
+    fn validate_predictions(&self) -> Result<()> {
         let rows = &self.predictions;
         let k = self.equations.len();
-        crate::check_names(&self.equations, false)?;
-        if k == 0
-            || !rows.len().is_multiple_of(k)
+        if !rows.len().is_multiple_of(k)
             || (self.horizon != 0 && self.horizon.checked_mul(k) != Some(rows.len()))
             || rows.iter().enumerate().any(|(i, r)| {
                 r.step != i / k + 1
@@ -121,26 +215,41 @@ impl ReportFit {
         {
             return Err(invalid("inconsistent forecast step or equation order"));
         }
+        for r in rows {
+            crate::check_finite([r.estimate, r.std_error, r.lower, r.upper].iter().flatten())?;
+        }
+        Ok(())
+    }
+
+    /// Export forecast or new-row predictions in step and equation order.
+    ///
+    /// # Errors
+    ///
+    /// Rejects any inconsistency in the stored report detected by [Self::validate].
+    pub fn to_prediction_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
+        self.prediction_table()
+    }
+
+    fn prediction_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.predictions;
         let value = |name: &str, f: fn(&ReportedPrediction) -> Option<f64>| {
-            Column::new(name, Data::NullableFloat64(rows.iter().map(f).collect()))
+            Column::nullable_finite_f64(name, rows.iter().map(f)).with_role(Role::Measure)
         };
-        finish(
+        self.finish(
             vec![
-                Column::new(
-                    "step",
-                    Data::Int64(rows.iter().map(|r| r.step as i64).collect()),
-                ),
+                Column::try_int64("step", rows.iter().map(|r| r.step))?.with_role(Role::Index),
                 Column::new(
                     "equation",
                     Data::String(rows.iter().map(|r| r.equation.clone()).collect()),
-                ),
+                )
+                .with_role(Role::Dimension),
                 value("estimate", |r| r.estimate),
                 value("std_error", |r| r.std_error),
                 value("lower", |r| r.lower),
                 value("upper", |r| r.upper),
             ],
-            self.level,
-            self.simultaneous,
+            "econ.report.predictions",
             self.prediction_band,
             rows.len(),
         )

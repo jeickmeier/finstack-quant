@@ -395,6 +395,42 @@ export const econCases = {
     const pred = econ.predictArdl(fit, predSpec);
     vector(pred.periods, [12]);
     vector(pred.mean, [3.7221801294559453]);
+    const report = econ.report({
+      model: {
+        kind: 'ardl',
+        spec: ardlSpec,
+        x: x.flat(),
+        y,
+        periods,
+        response: 'output',
+        predict: predSpec,
+      },
+    });
+    vector(
+      econ.reportTable(report).columns[2].data.values,
+      [1.87370084786858, -0.008579642217, 0.4728443731681]
+    );
+    vector(econ.reportPredictionTable(report).columns[2].data.values, [3.7221801294559453]);
+    equal(report.prediction_band, 'unavailable');
+    const quarterly = {
+      title: 'Quarterly output',
+      source: 'Distributed lags',
+      x_label: 'Fiscal quarter',
+      x_unit: 'ordinal',
+    };
+    const target = { variable: 'output', unit: 'USD' };
+    const residuals = econ.exhibit({ ...quarterly, data: { ardl: { fit, unit: 'USD' } } });
+    // R lm(y[-1] ~ y[-12] + orders[-1]) drops quarter zero to form the lag.
+    vector(residuals.panels[0].series[0].x, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    close(residuals.panels[0].series[0].y[0], -0.352208877215457);
+    close(residuals.panels[0].series[0].y[10], -0.289317981334644);
+    const forecast = econ.exhibit({
+      ...quarterly,
+      data: { ardl_prediction: { fit: pred, ...target } },
+    });
+    vector(forecast.panels[0].series[0].x, [12]);
+    vector(forecast.panels[0].series[0].y, [3.7221801294559453]);
+    equal(forecast.panels[0].series[0].band, null);
     equal(econ.schema.validate('ardl_prediction_spec.schema.json', predSpec).length, 0);
     equal(econ.schema.validate('ardl_prediction.schema.json', pred).length, 0);
 
@@ -528,6 +564,12 @@ export const econCases = {
     const sim = econ.simulateArdl(simSpec);
     equal(sim.steps.length, 1);
     equal(sim.steps[0].distribution.successful, 8);
+    const draws = { ardl_simulation: { fit: sim, ...target } };
+    const interval = econ.exhibit({ ...quarterly, data: draws, level: 0.8 }).panels[0].series[0];
+    vector(interval.x, [12]);
+    equal(interval.band.kind, 'prediction');
+    equal(interval.band.level, 0.8);
+    rejects('validation', () => econ.exhibit({ ...quarterly, data: draws, level: 0.95 }));
     equal(econ.schema.validate('ardl_simulation_spec.schema.json', simSpec).length, 0);
     equal(econ.schema.validate('ardl_simulation.schema.json', sim).length, 0);
   },
@@ -988,6 +1030,14 @@ export const econCases = {
     vector(fit.singular_values, [3.1622776601683795]);
     vector(fit.eigenvalues, [5]);
     vector(fit.explained_variance, [1]);
+    // The positive loading vector is the normalized direction (1, 2).
+    const report = econ.report({ model: { kind: 'pca', fit } });
+    equal(report.terms[0], 'PC1');
+    equal(report.coefficient_band, 'unavailable');
+    vector(
+      econ.reportTable(report).columns[2].data.values,
+      [0.4472135954999579, 0.8944271909999159]
+    );
     const chart = econ.exhibit({
       title: 'Collinear pair',
       source: 'Rank-one training sample',
@@ -1275,6 +1325,13 @@ export const econCases = {
     vector(econ.coefficientTable(within.fit).columns[1].data.values, [4]);
     rejects('validation', () => econ.predict(within.fit, [[1]], ['treatment']));
     equal(within.panel.absorbed_rank, 6);
+    const absorbed = econ.report({
+      model: { kind: 'fixed_effects', x: d, y: levels, response: 'outcome', spec: fe },
+    });
+    // Four entity intercepts, two independent time effects and one treatment slope.
+    equal(absorbed.rank, 7);
+    equal(absorbed.residual_df, 5);
+    vector(econ.reportTable(absorbed).columns[2].data.values, [4]);
     const spec = {
       controls: [],
       instruments: ['assignment'],
@@ -1292,6 +1349,19 @@ export const econCases = {
     );
     vector(iv.fit.coefficients, [0, 3]);
     vector(econ.coefficientTable(iv.fit).columns[1].data.values, [0, 3]);
+    const model = {
+      kind: 'iv',
+      spec,
+      controls: [],
+      y: response,
+      treatment: d,
+      instruments: z,
+      response: 'outcome',
+    };
+    const ordered = econ.report({ model, options: { terms: ['treatment', 'intercept'] } });
+    equal(ordered.coefficients[0].term, 'treatment');
+    vector(econ.reportTable(ordered).columns[2].data.values, [3, 0]);
+    rejects('validation', () => econ.report({ model: { ...model, instruments: [] } }));
     rejects('validation', () => econ.predict(iv.fit, [[1]], ['treatment']));
     close(iv.partial_r_squared, 0.5);
     const ar = econ.andersonRubin([], response, d, z, spec, 3);
@@ -1439,6 +1509,30 @@ export const econCases = {
     vector(fit.filtered_mean, [1, 1]);
     vector(fit.filtered_covariance, [0.75, 1]);
     vector(fit.forecast_covariance, [4.25]);
+    const labels = { names: ['output'], states: ['level'] };
+    const system = {
+      system: spec,
+      y: [4, 0],
+      observed: [true, false],
+      initialization: 'explicit',
+      regularization: 0,
+    };
+    // Both missing-value encodings have one measurement. The one-step forecast
+    // includes observation noise, so its standard error is sqrt(4.25).
+    for (const model of [
+      { kind: 'kalman', spec, y: [4, null], ...labels },
+      { kind: 'linear_state', spec: system, ...labels },
+    ]) {
+      const report = econ.report({ model });
+      equal(report.n_obs, 2);
+      close(report.log_likelihood, -3.612085713764618);
+      equal(report.prediction_band, 'prediction');
+      vector(econ.reportTable(report).columns[2].data.values, [0, 1]);
+      const predictions = econ.reportPredictionTable(report);
+      vector(predictions.columns[2].data.values, [1]);
+      vector(predictions.columns[3].data.values, [2.0615528128088303]);
+      rejects('validation', () => econ.report({ model: { ...model, states: [] } }));
+    }
     const chart = econ.exhibit({
       title: 'Filtered state',
       source: 'One missing observation',
@@ -1654,6 +1748,17 @@ export const econCases = {
     vector(decomposition.change, [100, 50]);
     vector(decomposition.technology, [0, 0]);
     vector(decomposition.final_demand, [100, 50]);
+    const contributions = econ.exhibit({
+      title: 'Output growth',
+      source: 'Unchanged technology',
+      x_label: 'Sector',
+      x_unit: 'index',
+      groups: ['final_demand', 'technology'],
+      data: { decomposition: { fit: decomposition, unit: 'USD' } },
+    }).panels[0].series;
+    equal(contributions[0].x_labels.join(','), 'A,B');
+    vector(contributions[0].y, [100, 50]);
+    vector(contributions[1].y, [0, 0]);
     rejects('validation', () =>
       econ.decompose({ base, current: { ...current, sectors: ['A', 'C'] } })
     );

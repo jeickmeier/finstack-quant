@@ -1,5 +1,8 @@
 # Model report controls
 
+The [family index](reporting_contract.md) links all 19 model tags and
+the checks for shared numerical, table and host behavior.
+
 The fixtures in `tests/shared/reporting.rs` use the normal fitting and
 post-estimation entry points. The constants below were prepared separately
 with R 4.6.1 (base and stats), NumPy and scalar conjugate identities.
@@ -90,8 +93,8 @@ HTML, plain text and LaTeX have separate escaping checks. Unsupported
 absorbed and instrumented designs require their own sample information.
 These controls cover binary64 at the fitted models' own solver tolerances.
 
-The report performs no additional optimization. It compares estimator
-inputs against stored values to 1e-9 relative to the operands' scale
+Reports built from stored linear fits check the supplied sample with the
+original least-squares solver. They compare estimates against stored values to 1e-9 relative to the operands' scale
 to accommodate published twelve-significant-digit examples. Linear and
 VAR fits use the estimator's design decomposition. The linear report
 retains the recorded numerical rank cutoff. Fisher scoring for logit
@@ -103,8 +106,7 @@ a contextual validation error before allocating forecast storage.
 
 ## Additional model reports
 
-The seven additional `ReportModel` variants bring the report interface
-to eleven model families. They share the coefficient and prediction
+The seven model families below share the coefficient and prediction
 tables, presentation controls and call-local diagnostics above. A
 `response` string labels each request. For `count`, `choice` and
 `censored`, supply the complete estimation `spec`. These reports call
@@ -169,3 +171,35 @@ null likelihood uses the empirical shares of every category.
   gives a boundary likelihood of 89.5011802648649 and next variance
   5.069066681934672e−5. The same 1e−10 absolute variance bound used by
   the forecast control applies. Coefficient inference is absent.
+
+## Fixed effects and structural IV
+
+The singleton is excluded from both panel controls. For the other two
+entities, R `lm(y ~ factor(entity) + x)` on x = (−1, 0, 1, −1, 0, 1) and
+y = (1, 4, 7, 2, 2, 4) gives a common slope of 2 and intercepts 4 and
+8/3. Its 95% slope interval starts at 0.015396045637296796. The full
+and intercept-only log likelihoods from `logLik` are −7.759687914385316
+and −12.588001651687618. The overall R² is 0.8. With three regression
+parameters and the variance, `AIC` and `BIC` give 23.519375828770634 and
+22.686413705682853. Using x itself as the excluded instrument gives an
+exact first stage. The two within-cluster score sums are 2 and −2, with
+within sum of squares 4, so CR0 variance is 1/2 and cluster reference
+degrees of freedom are one.
+
+The cross-sectional IV control uses the orthogonal contrasts from
+`tests/causal/iv.rs`. The structural coefficients are (6, −1, 3) and the
+first residual is 2 at observed treatment 6. The classical treatment
+variance is 0.4 on five residual degrees of freedom. The simultaneous
+95% interval from R `3 + c(-1, 1) * qt(1 - .05/6, 5) * sqrt(.4)` is
+[0.7648321343988549, 5.235167865601145].
+
+## Weak signal and extreme analytic weights
+
+For x = (−1, 0, 1) and y = (1, −2, 1.000000001), the independent
+centered contrast gives R² 8.33333471 × 10⁻²⁰. The 10⁻²⁵ absolute
+tolerance is the core least-squares weak-signal control, small enough
+to detect the loss of all explained variation by subtraction. With
+y = (1, −2, 1) the slope is zero. Equal precision weights cancel from
+the Gaussian log likelihood, even when each weight is 10³⁰⁸. R
+`logLik(lm(y ~ x))` and `logLik(lm(y ~ 1))` both give −5.296536370453936
+at unit weights.

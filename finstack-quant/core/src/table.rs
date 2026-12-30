@@ -278,6 +278,28 @@ impl TableColumn {
         Self::new(name, TableColumnData::NullableFloat64(values))
     }
 
+    /// Create a non-nullable signed 64-bit column from checked integer values.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Exact column label for table lookup and conversion errors.
+    /// * `values` - Ordered integer cells, each in the signed 64-bit range.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] when an integer does not fit in `i64`.
+    pub fn try_int64<T: Copy + Display + TryInto<i64>>(
+        name: impl Into<String>,
+        values: impl IntoIterator<Item = T>,
+    ) -> Result<Self> {
+        let name = name.into();
+        let values = values
+            .into_iter()
+            .map(|value| checked_integer(&name, value, "int64"))
+            .collect::<Result<_>>()?;
+        Ok(Self::new(name, TableColumnData::Int64(values)))
+    }
+
     /// Create a nullable signed 64-bit column from checked integer values.
     ///
     /// # Arguments
@@ -296,13 +318,7 @@ impl TableColumn {
         let name = name.into();
         let values = values
             .into_iter()
-            .map(|value| {
-                value.try_into().map(Some).map_err(|_| {
-                    Error::Validation(format!(
-                        "column '{name}' expected int64 or null, got {value}"
-                    ))
-                })
-            })
+            .map(|value| checked_integer(&name, value, "int64 or null").map(Some))
             .collect::<Result<_>>()?;
         Ok(Self::new(name, TableColumnData::NullableInt64(values)))
     }
@@ -597,6 +613,16 @@ impl TableEnvelope {
     }
 }
 
+fn checked_integer<T: Copy + Display + TryInto<i64>>(
+    name: &str,
+    value: T,
+    expected: &str,
+) -> Result<i64> {
+    value
+        .try_into()
+        .map_err(|_| Error::Validation(format!("column '{name}' expected {expected}, got {value}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -750,6 +776,21 @@ mod tests {
             required.data,
             TableColumnData::NullableFloat64(vec![Some(2.5), None])
         );
+    }
+
+    #[test]
+    fn required_integer_column_preserves_boundaries_and_rejects_overflow() {
+        let column = TableColumn::try_int64("period", [i64::MIN, 0, i64::MAX])
+            .expect("representable periods");
+        assert_eq!(
+            column.data,
+            TableColumnData::Int64(vec![i64::MIN, 0, i64::MAX])
+        );
+        assert!(matches!(
+            TableColumn::try_int64("count", [0_u64, 9_223_372_036_854_775_808]),
+            Err(Error::Validation(message))
+                if message == "column 'count' expected int64, got 9223372036854775808"
+        ));
     }
 
     #[test]

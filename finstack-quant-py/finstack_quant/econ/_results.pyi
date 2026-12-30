@@ -10,6 +10,11 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant._wire import econ as _wire
 from finstack_quant.reporting.accessors import (
     LinearFitPlots,
+    EvaluateSignalsFitPlots,
+    SignalHorizonPlots,
+    ForecastEvaluationPlots,
+    FeFitPlots,
+    IvFitPlots,
     RollingFitPlots,
     CorrelogramFitPlots,
     DidFitPlots,
@@ -703,6 +708,21 @@ class IvFit(_FactoryOnly):
         """
         ...
 
+    @property
+    def plot(self) -> IvFitPlots:
+        """Draw instrumental-variable estimates with pointwise intervals.
+
+        Returns
+        -------
+        IvFitPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """Export coefficient estimates and inference by term.
 
@@ -904,6 +924,21 @@ class FeFit(_FactoryOnly):
         -------
         list[float]
             The stored residual tolerances from the native result.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def plot(self) -> FeFitPlots:
+        """Draw fixed-effects estimates or inspect residuals by entity.
+
+        Returns
+        -------
+        FeFitPlots
+            Chart helper bound to this result.
 
         Notes
         -----
@@ -4326,6 +4361,21 @@ class ForecastEvaluation(_FactoryOnly):
         """
         ...
 
+    @property
+    def plot(self) -> ForecastEvaluationPlots:
+        """Draw scored forecast errors by scheduled period and model.
+
+        Returns
+        -------
+        ForecastEvaluationPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """Export accuracy metrics per comparison summary and model.
 
@@ -6172,6 +6222,21 @@ class SignalHorizon(_FactoryOnly):
         """
         ...
 
+    @property
+    def plot(self) -> SignalHorizonPlots:
+        """Draw cross-sectional coefficients by decision period.
+
+        Returns
+        -------
+        SignalHorizonPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
 class EvaluateSignalsFit(_FactoryOnly):
     """Correlations, bucket returns and slopes by horizon. Terminal proceeds earn cash after exit. Arithmetic excess returns can fall below -1.
 
@@ -6303,6 +6368,21 @@ class EvaluateSignalsFit(_FactoryOnly):
         -------
         list[SignalHorizon]
             The stored horizons from the native result.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def plot(self) -> EvaluateSignalsFitPlots:
+        """Draw mean cross-sectional coefficients by holding horizon.
+
+        Returns
+        -------
+        EvaluateSignalsFitPlots
+            Chart helper bound to this result.
 
         Notes
         -----

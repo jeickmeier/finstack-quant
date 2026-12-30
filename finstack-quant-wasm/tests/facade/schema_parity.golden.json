@@ -2890,7 +2890,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/exhibit_spec.schema.json",
             "type_name": "ExhibitSpec",
             "kind": "input",
-            "bytes": 253210
+            "bytes": 374502
           },
           {
             "path": "schemas/econ/1/expectation_fit.schema.json",
@@ -4381,14 +4381,14 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/report_fit.schema.json",
             "type_name": "ReportFit",
             "kind": "output",
-            "bytes": 17162
+            "bytes": 17816
           },
           {
             "path": "schemas/econ/1/report_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/report_spec.schema.json",
             "type_name": "ReportSpec",
             "kind": "input",
-            "bytes": 76612
+            "bytes": 119908
           },
           {
             "path": "schemas/econ/1/residual_coint_fit.schema.json",
@@ -4885,14 +4885,14 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_fit.schema.json",
             "type_name": "StudyArchiveFit",
             "kind": "output",
-            "bytes": 339205
+            "bytes": 371859
           },
           {
             "path": "schemas/econ/1/study_archive_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_spec.schema.json",
             "type_name": "StudyArchiveSpec",
             "kind": "input",
-            "bytes": 246319
+            "bytes": 283085
           },
           {
             "path": "schemas/econ/1/survival_fit.schema.json",
@@ -10372,7 +10372,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/exhibit_spec.schema.json",
             "type_name": "ExhibitSpec",
             "kind": "input",
-            "bytes": 253210
+            "bytes": 374502
           },
           {
             "domain": "econ",
@@ -12076,7 +12076,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/report_fit.schema.json",
             "type_name": "ReportFit",
             "kind": "output",
-            "bytes": 17162
+            "bytes": 17816
           },
           {
             "domain": "econ",
@@ -12084,7 +12084,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/report_spec.schema.json",
             "type_name": "ReportSpec",
             "kind": "input",
-            "bytes": 76612
+            "bytes": 119908
           },
           {
             "domain": "econ",
@@ -12652,7 +12652,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_fit.schema.json",
             "type_name": "StudyArchiveFit",
             "kind": "output",
-            "bytes": 339205
+            "bytes": 371859
           },
           {
             "domain": "econ",
@@ -12660,7 +12660,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_spec.schema.json",
             "type_name": "StudyArchiveSpec",
             "kind": "input",
-            "bytes": 246319
+            "bytes": 283085
           },
           {
             "domain": "econ",

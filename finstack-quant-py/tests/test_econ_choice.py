@@ -17,10 +17,18 @@ def test_censored_reports_keep_latent_slopes_and_observed_means_separate() -> No
     assert len(cases) == 10
     for case in cases:
         report = econ.report({"model": {"kind": "censored", "spec": case["spec"], "response": "volume"}})
-        assert report["log_likelihood"] == pytest.approx(case["ll"], abs=2e-5)
-        assert report["fitted"] == pytest.approx(case["fitted"], abs=2e-5)
-        for row, expected in zip(report["coefficients"], case["beta"], strict=True):
+        assert report.log_likelihood == pytest.approx(case["ll"], abs=2e-5)
+        assert report.fitted == pytest.approx(case["fitted"], abs=2e-5)
+        for row, expected in zip(report.coefficients, case["beta"], strict=True):
             assert row["estimate"] == pytest.approx(expected, abs=2e-5)
+        chart = econ.exhibit({
+            "title": "Expected volume",
+            "source": "Limited response controls",
+            "x_label": "Observation",
+            "x_unit": "index",
+            "data": {"censored": {"fit": econ.censored(case["spec"]), "unit": "units"}},
+        })
+        assert chart.panels[0]["series"][0]["y"] == pytest.approx(case["fitted"], abs=2e-5)
 
 
 def test_pooled_choice_fits_match_glm_polr_and_multinom() -> None:
@@ -38,11 +46,22 @@ def test_pooled_choice_fits_match_glm_polr_and_multinom() -> None:
         assert fit["coefficients"] == pytest.approx(case["coefficients"], abs=tolerance)
         assert fit["log_likelihood"] == pytest.approx(case["log_likelihood"], abs=tolerance)
         report = econ.report({"model": {"kind": "choice", "spec": spec, "response": "selection"}})
-        assert report["log_likelihood"] == pytest.approx(case["log_likelihood"], abs=tolerance)
-        for row, expected in zip(report["coefficients"], case["coefficients"], strict=True):
+        assert report.log_likelihood == pytest.approx(case["log_likelihood"], abs=tolerance)
+        for row, expected in zip(report.coefficients, case["coefficients"], strict=True):
             assert row["estimate"] == pytest.approx(expected, abs=tolerance)
         for actual, expected in zip(fit["probabilities"], case["probabilities"], strict=True):
             assert actual == pytest.approx(expected, abs=tolerance)
+        chart = econ.exhibit({
+            "title": "Choice probabilities",
+            "source": "Pooled choice controls",
+            "x_label": "Observation",
+            "x_unit": "index",
+            "data": {"choice": fit},
+        })
+        assert [panel["label"] for panel in chart.panels] == spec["categories"]
+        for panel, expected in zip(chart.panels, zip(*case["probabilities"], strict=True), strict=True):
+            assert panel["unit"] == "probability"
+            assert panel["series"][0]["y"] == pytest.approx(expected, abs=tolerance)
         for actual, expected in zip(fit["marginal_effects"], case["marginal_effects"], strict=True):
             assert actual == pytest.approx([expected], abs=tolerance)
         if case["effect_std_errors"] is not None:

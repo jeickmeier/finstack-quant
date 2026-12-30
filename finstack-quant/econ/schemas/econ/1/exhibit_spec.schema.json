@@ -55,6 +55,600 @@
       ],
       "type": "object"
     },
+    "ArdlBoundTest": {
+      "additionalProperties": false,
+      "description": "Nonstandard reference for a joint F or signed t statistic.",
+      "properties": {
+        "alpha": {
+          "description": "Tail size used for both critical points.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical": {
+          "description": "Critical values in I(0), I(1) order. For t the second is more negative.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "decision": {
+          "$ref": "#/$defs/ArdlDecision",
+          "description": "Three-way decision allowing ties and the intermediate region."
+        },
+        "p_values": {
+          "description": "Add-one simulated tail probabilities in the same order, absent for tabulated values.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "restrictions": {
+          "description": "Number of restrictions defining the statistic.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statistic": {
+          "description": "Conditional F statistic or signed lagged-outcome t ratio.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "restrictions",
+        "alpha",
+        "critical",
+        "decision"
+      ],
+      "type": "object"
+    },
+    "ArdlBoundsFit": {
+      "additionalProperties": false,
+      "description": "Selected levels equation, equivalent change equation and bounds inference.",
+      "properties": {
+        "autoregressive": {
+          "description": "Coefficients on lagged outcomes in levels, beginning at lag one.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "case": {
+          "$ref": "#/$defs/ArdlCase",
+          "description": "Deterministic terms governing the F and t nulls."
+        },
+        "distributed": {
+          "description": "Level coefficients by expanded driver from lag zero through its last lag.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "ecm": {
+          "$ref": "#/$defs/LinearFit",
+          "description": "Unrestricted change equation on lagged levels, changes and deterministic terms."
+        },
+        "ecm_predictions": {
+          "description": "One-step conditional levels reconstructed from the fitted first differences.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "f_test": {
+          "$ref": "#/$defs/ArdlBoundTest",
+          "description": "Joint PSS levels test including any restricted deterministic term."
+        },
+        "level_predictions": {
+          "description": "One-step conditional predictions in levels, evaluated using level lags.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "long_run": {
+          "description": "Outcome units per unit driver increase, including the slope on each signed decrease series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "multipliers": {
+          "description": "Permanent-step responses by expanded driver from impact through horizon.\nMinus branches use a negative unit change and include its sign.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "n_obs": {
+          "description": "Common observation count, excluding the longest requested lag.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Driver labels after expansion. The minus branch accumulates nonpositive changes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "order": {
+          "$ref": "#/$defs/DistributedOrder",
+          "description": "Selected order before the partial-sum expansion."
+        },
+        "radius": {
+          "description": "Largest autoregressive companion root modulus.",
+          "format": "double",
+          "type": "number"
+        },
+        "scores": {
+          "description": "All common-sample candidate scores in input order.",
+          "items": {
+            "$ref": "#/$defs/ArdlCandidate"
+          },
+          "type": "array"
+        },
+        "std_errors": {
+          "description": "Classical delta-method standard errors of long-run slopes, conditional on selected lags.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "symmetry": {
+          "description": "Symmetry restrictions per asymmetric original driver.",
+          "items": {
+            "$ref": "#/$defs/ArdlSymmetry"
+          },
+          "type": "array"
+        },
+        "t_test": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArdlBoundTest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Left-tail test on the lagged outcome for cases I, III and V."
+        },
+        "warnings": {
+          "description": "Unstable dynamics and conditional-inference qualifications.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "n_obs",
+        "order",
+        "scores",
+        "case",
+        "names",
+        "ecm",
+        "autoregressive",
+        "distributed",
+        "level_predictions",
+        "ecm_predictions",
+        "long_run",
+        "std_errors",
+        "multipliers",
+        "radius",
+        "symmetry",
+        "f_test",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "ArdlCandidate": {
+      "additionalProperties": false,
+      "description": "Model search diagnostics in the supplied candidate order.",
+      "properties": {
+        "order": {
+          "$ref": "#/$defs/DistributedOrder",
+          "description": "Original undoubled lag specification."
+        },
+        "score": {
+          "description": "Penalized negative twice Gaussian log likelihood.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "order",
+        "score"
+      ],
+      "type": "object"
+    },
+    "ArdlCase": {
+      "description": "Deterministic cases in Pesaran, Shin and Smith (2001).",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "I. No constant or trend.",
+          "type": "string"
+        },
+        {
+          "const": "restricted_constant",
+          "description": "II. Constant included in the joint null.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "III. Unrestricted constant only.",
+          "type": "string"
+        },
+        {
+          "const": "restricted_trend",
+          "description": "IV. Unrestricted constant and trend included in the joint null.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "V. Unrestricted constant and trend.",
+          "type": "string"
+        }
+      ]
+    },
+    "ArdlDecision": {
+      "description": "Evidence against the null of no levels relationship at the specified size.",
+      "oneOf": [
+        {
+          "const": "reject",
+          "description": "Strictly beyond both critical values in the rejection direction.",
+          "type": "string"
+        },
+        {
+          "const": "do_not_reject",
+          "description": "Strictly outside the rejection region for either integration order.",
+          "type": "string"
+        },
+        {
+          "const": "inconclusive",
+          "description": "Between the two critical points or tied at a boundary.",
+          "type": "string"
+        }
+      ]
+    },
+    "ArdlFit": {
+      "additionalProperties": false,
+      "description": "A frozen quarterly equation selected by BIC on one common sample.",
+      "properties": {
+        "coefficients": {
+          "description": "Slopes in original outcome units per unit of each term.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "excluded": {
+          "description": "Quarters in the training window missing an outcome, driver or required lag.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "order": {
+          "$ref": "#/$defs/ArdlOrder",
+          "description": "First stable candidate attaining the lowest BIC."
+        },
+        "rank": {
+          "description": "Full design rank including intercept and season indicators.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residuals": {
+          "description": "Chronological fiscal ordinals and one-step observed-minus-fitted innovations.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "int32",
+                "type": "integer"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "scores": {
+          "description": "Diagnostics in the requested order on the same retained quarters.",
+          "items": {
+            "$ref": "#/$defs/ArdlScore"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "$ref": "#/$defs/ArdlSpec",
+          "description": "Requested drivers, seasonality and candidate order grid."
+        },
+        "spectral_radius": {
+          "description": "Companion spectral radius of the selected outcome dynamics.",
+          "format": "double",
+          "type": "number"
+        },
+        "terms": {
+          "description": "Intercept, outcome lags, drivers by lag then column and optional season indicators.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "spec",
+        "order",
+        "terms",
+        "coefficients",
+        "rank",
+        "residuals",
+        "excluded",
+        "scores",
+        "spectral_radius"
+      ],
+      "type": "object"
+    },
+    "ArdlOrder": {
+      "additionalProperties": false,
+      "description": "Autoregressive and distributed lag counts in calendar periods.",
+      "properties": {
+        "p": {
+          "description": "Previous outcomes. Forecast ARDL permits zero while panel ARDL requires at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Last lag of each driver, zero for contemporaneous inputs only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p",
+        "q"
+      ],
+      "type": "object"
+    },
+    "ArdlPrediction": {
+      "additionalProperties": false,
+      "description": "Deterministic conditional mean forecasts from a frozen ARDL equation.",
+      "properties": {
+        "mean": {
+          "description": "Conditional mean forecasts in target units aligned with `periods`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Chronological projected fiscal quarter ordinals after the last released outcome through `end`.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "periods",
+        "mean"
+      ],
+      "type": "object"
+    },
+    "ArdlScore": {
+      "additionalProperties": false,
+      "description": "Common-sample fit diagnostics, including unstable candidates.",
+      "properties": {
+        "bic": {
+          "description": "Gaussian BIC, including the estimated innovation variance in the penalty.",
+          "format": "double",
+          "type": "number"
+        },
+        "order": {
+          "$ref": "#/$defs/ArdlOrder",
+          "description": "Outcome and driver lag counts."
+        },
+        "spectral_radius": {
+          "description": "Largest inverse root modulus of the autoregressive polynomial.",
+          "format": "double",
+          "type": "number"
+        },
+        "stable": {
+          "description": "Whether the autoregressive terms permit a stationary recursion.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "order",
+        "bic",
+        "spectral_radius",
+        "stable"
+      ],
+      "type": "object"
+    },
+    "ArdlSimulation": {
+      "additionalProperties": false,
+      "description": "Chronological ARDL predictive distributions and optional innovation correlation summary.",
+      "properties": {
+        "residual_dependence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResidualDependence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Contemporaneous residual dependence between fitted ARDL residuals and supplied macro innovations."
+        },
+        "steps": {
+          "description": "Simulated summaries for each forecast quarter after the last released outcome through `end`.",
+          "items": {
+            "$ref": "#/$defs/ArdlSimulationStep"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "steps"
+      ],
+      "type": "object"
+    },
+    "ArdlSimulationStep": {
+      "additionalProperties": false,
+      "description": "Simulated quantile summary and draw diagnostics for one forecast quarter.",
+      "properties": {
+        "distribution": {
+          "$ref": "#/$defs/PredictiveDistribution",
+          "description": "Sampling failure tallies, negative outcome share, seed and optional retained draws."
+        },
+        "p10": {
+          "description": "Simulated 10th percentile in target units, absent if any replication failed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p50": {
+          "description": "Simulated 50th percentile in target units, absent if any replication failed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p90": {
+          "description": "Simulated 90th percentile in target units, absent if any replication failed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "period": {
+          "description": "Simulated fiscal quarter ordinal.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "distribution"
+      ],
+      "type": "object"
+    },
+    "ArdlSpec": {
+      "additionalProperties": false,
+      "description": "A common set of drivers and a predeclared grid of lag orders.",
+      "properties": {
+        "names": {
+          "description": "Distinct driver names in column order at each lag. Include at least one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "orders": {
+          "description": "Unique candidates in tie-breaking order. At least one stable fit is required.",
+          "items": {
+            "$ref": "#/$defs/ArdlOrder"
+          },
+          "type": "array"
+        },
+        "seasonal": {
+          "default": false,
+          "description": "Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.",
+          "type": "boolean"
+        },
+        "start": {
+          "default": null,
+          "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "names",
+        "orders"
+      ],
+      "type": "object"
+    },
+    "ArdlSymmetry": {
+      "additionalProperties": false,
+      "description": "Equality restrictions for one partial-sum pair, conditional on the chosen order.",
+      "properties": {
+        "joint": {
+          "$ref": "#/$defs/WaldTest",
+          "description": "Joint equality of both level and difference effects."
+        },
+        "long_run": {
+          "$ref": "#/$defs/WaldTest",
+          "description": "Equal long-run slopes, testing the two level coefficients at their common denominator."
+        },
+        "name": {
+          "description": "Original driver label.",
+          "type": "string"
+        },
+        "short_run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WaldTest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Equal coefficients at all included difference lags, absent for a levels-only driver."
+        }
+      },
+      "required": [
+        "name",
+        "long_run",
+        "joint"
+      ],
+      "type": "object"
+    },
     "ArimaFit": {
       "additionalProperties": false,
       "description": "Conditional estimates for the differenced equation and forecasts in levels.",
@@ -306,6 +900,475 @@
         "probability",
         "probabilities",
         "loadings"
+      ],
+      "type": "object"
+    },
+    "BayesianVarDraw": {
+      "additionalProperties": false,
+      "description": "Parameter and path draw conditional on the selected prior hyperparameters.",
+      "properties": {
+        "chain": {
+          "description": "Zero-based chain identifier.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "coefficients": {
+          "description": "Coefficients by equation then optional intercept and lag blocks.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Row-major innovation covariance.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Zero-shock fixed-coefficient forecasts by step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "innovations": {
+          "description": "Future innovations in model units by step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iteration": {
+          "description": "One-based iteration including burn-in and skipped iterations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "predictive": {
+          "description": "Forecast path including those innovations by step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "spectral_radius": {
+          "description": "Maximum absolute eigenvalue of the companion matrix.",
+          "format": "double",
+          "type": "number"
+        },
+        "structural": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShockFit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional identification and historical reconstruction at this draw."
+        }
+      },
+      "required": [
+        "chain",
+        "iteration",
+        "coefficients",
+        "covariance",
+        "spectral_radius",
+        "forecasts",
+        "innovations",
+        "predictive"
+      ],
+      "type": "object"
+    },
+    "BayesianVarFit": {
+      "additionalProperties": false,
+      "description": "Bayesian VAR posterior, retained sample diagnostics and predictive summaries.\nReported sample means and SDs describe finite simulated draws. Higher-order\npath moments may not exist, especially under short diffuse samples.",
+      "properties": {
+        "accepted": {
+          "description": "Total number selected.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "burn_in": {
+          "description": "Number of warm-up iterations per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "candidates": {
+          "description": "Candidates per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "chain_counts": {
+          "description": "Number selected in each zero-based chain.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "$ref": "#/$defs/BayesianVarSummary",
+          "description": "Parameters in equation-major order, intercept first when present."
+        },
+        "covariance": {
+          "$ref": "#/$defs/BayesianVarSummary",
+          "description": "Innovation covariance by row then column."
+        },
+        "diagnostics": {
+          "$ref": "#/$defs/DrawSummary",
+          "description": "Chain diagnostics on coefficient candidates before any stability filtering."
+        },
+        "draws": {
+          "description": "Selected draws in chain order or empty under summary-only retention.",
+          "items": {
+            "$ref": "#/$defs/BayesianVarDraw"
+          },
+          "type": "array"
+        },
+        "grid_evidence": {
+          "description": "Log training evidence by grid candidate, empty without a grid.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "mode_iterations": {
+          "description": "BFGS iterations when fitting the joint hyperparameter mode.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "$ref": "#/$defs/VarSpec",
+          "description": "Fitted series, lag order, constant flag and horizon."
+        },
+        "nobs": {
+          "description": "Number of actual fitted dates excluding initial lags and dummy observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "posterior": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BayesianVarMoments"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Unrestricted analytic moments. Absent with independent Minnesota coefficients."
+        },
+        "predictive": {
+          "$ref": "#/$defs/BayesianVarSummary",
+          "description": "Paths including future shocks, step then series."
+        },
+        "prior": {
+          "$ref": "#/$defs/BayesianVarPrior",
+          "description": "Prior after any hyperparameter fitting."
+        },
+        "sampler": {
+          "$ref": "#/$defs/BayesianVarSampler",
+          "description": "Method used for parameter simulation."
+        },
+        "seed": {
+          "description": "Reproducibility seed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stable_only": {
+          "description": "Whether unstable draws were excluded from the empirical summaries.",
+          "type": "boolean"
+        },
+        "structural": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BayesianVarStructural"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Draw-wise structural results, when identification was requested."
+        },
+        "thin": {
+          "description": "Iteration spacing between candidates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unstable": {
+          "description": "Number of candidates at or outside the stability boundary.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "model",
+        "nobs",
+        "prior",
+        "grid_evidence",
+        "sampler",
+        "seed",
+        "burn_in",
+        "thin",
+        "candidates",
+        "unstable",
+        "stable_only",
+        "chain_counts",
+        "accepted",
+        "coefficients",
+        "diagnostics",
+        "covariance",
+        "predictive",
+        "draws"
+      ],
+      "type": "object"
+    },
+    "BayesianVarMoments": {
+      "additionalProperties": false,
+      "description": "Exact conjugate posterior moments before stability selection.",
+      "properties": {
+        "coefficients": {
+          "description": "Posterior coefficient mean by equation then predictor.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Row-major posterior mean innovation covariance.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "df": {
+          "description": "Posterior inverse-Wishart degrees of freedom.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "forecasts": {
+          "description": "Recursive path at the posterior mean coefficients with zero future innovations, step by series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "log_evidence": {
+          "description": "Log training evidence conditional on any dummy observations. Absent for the diffuse prior.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "term_covariance": {
+          "description": "Row-major term factor V for the conditional covariance Sigma ⊗ V.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "coefficients",
+        "term_covariance",
+        "covariance",
+        "df",
+        "forecasts"
+      ],
+      "type": "object"
+    },
+    "BayesianVarPrior": {
+      "description": "Prior for an equation system with k series and m predictors.",
+      "oneOf": [
+        {
+          "const": "diffuse",
+          "description": "Flat coefficients and covariance density proportional to |Sigma|^(-(k+1)/2).\nRequires a full-rank joint design with at least k+2 residual degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Matrix-normal coefficients conditional on inverse-Wishart innovations.",
+          "properties": {
+            "normal_inverse_wishart": {
+              "additionalProperties": false,
+              "properties": {
+                "df": {
+                  "description": "Prior inverse-Wishart degrees of freedom, integer at least k+2.\nThe sum with the training response and predictor counts cannot exceed 100 million.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "mean": {
+                  "description": "k by m equation rows, optional intercept first then lag-major slopes.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "scale": {
+                  "description": "Positive definite k by k row-major inverse-Wishart scale in cross-series units.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "term_covariance": {
+                  "description": "Positive definite m by m row-major column factor in Sigma ⊗ V.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "mean",
+                "term_covariance",
+                "scale",
+                "df"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "normal_inverse_wishart"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minnesota means and variances in model series order.",
+          "properties": {
+            "minnesota": {
+              "$ref": "#/$defs/MinnesotaPrior"
+            }
+          },
+          "required": [
+            "minnesota"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BayesianVarSampler": {
+      "description": "Parameter simulation method.",
+      "oneOf": [
+        {
+          "const": "direct",
+          "description": "Independent posterior draws using inverse-Wishart then conditional Gaussian sampling.",
+          "type": "string"
+        },
+        {
+          "const": "gibbs",
+          "description": "Alternate Gaussian coefficient and conditional inverse-Wishart updates.",
+          "type": "string"
+        }
+      ]
+    },
+    "BayesianVarStructural": {
+      "additionalProperties": false,
+      "description": "Structural decompositions summarized across parameter draws.",
+      "properties": {
+        "contributions": {
+          "$ref": "#/$defs/BayesianVarSummary",
+          "description": "Historical contributions by fitted date, response and shock."
+        },
+        "fevd": {
+          "$ref": "#/$defs/BayesianVarSummary",
+          "description": "Forecast error variance shares at steps one through H by response then shock."
+        },
+        "responses": {
+          "$ref": "#/$defs/BayesianVarSummary",
+          "description": "Responses from impact through H by response then shock."
+        }
+      },
+      "required": [
+        "responses",
+        "fevd",
+        "contributions"
+      ],
+      "type": "object"
+    },
+    "BayesianVarSummary": {
+      "additionalProperties": false,
+      "description": "Empirical, coordinatewise posterior summaries in original units.",
+      "properties": {
+        "mean": {
+          "description": "Monte Carlo average across selected draws.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "p10": {
+          "description": "Tenth percentile with linear order-statistic interpolation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "p50": {
+          "description": "Median with linear interpolation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "p90": {
+          "description": "Ninetieth percentile with linear interpolation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "sd": {
+          "description": "Sample standard deviation with divisor accepted minus one.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mean",
+        "sd",
+        "p10",
+        "p50",
+        "p90"
       ],
       "type": "object"
     },
@@ -619,6 +1682,453 @@
         "draws"
       ],
       "type": "object"
+    },
+    "CensoredEffect": {
+      "additionalProperties": false,
+      "description": "Sample averages of continuous derivatives for one slope, holding other regressors fixed.",
+      "properties": {
+        "conditional": {
+          "description": "Change in conditional interior mean per unit.",
+          "format": "double",
+          "type": "number"
+        },
+        "extensive": {
+          "description": "Change in clipped mean from movements across either limit.",
+          "format": "double",
+          "type": "number"
+        },
+        "intensive": {
+          "description": "Interior-probability-weighted change in conditional mean for a clipped outcome.",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Regressor name.",
+          "type": "string"
+        },
+        "observed": {
+          "description": "Change in observed mean, conditional for truncation and intensive plus extensive for censoring.",
+          "format": "double",
+          "type": "number"
+        },
+        "probability": {
+          "description": "Change in probability of an interior observation per regressor unit.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "probability",
+        "conditional",
+        "intensive",
+        "extensive",
+        "observed"
+      ],
+      "type": "object"
+    },
+    "CensoredFit": {
+      "additionalProperties": false,
+      "description": "Maximum-likelihood estimates for interval-limited outcomes.",
+      "properties": {
+        "coefficients": {
+          "description": "Latent location coefficients in input units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Observed-information covariance in coefficient order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "effects": {
+          "description": "McDonald–Moffitt effects averaged over input rows in slope order.",
+          "items": {
+            "$ref": "#/$defs/CensoredEffect"
+          },
+          "type": "array"
+        },
+        "fitted": {
+          "description": "Expected observed outcomes in input row order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Accepted quasi-Newton steps.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "left_censored": {
+          "description": "Number of outcomes at the lower limit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood": {
+          "description": "Total maximized log likelihood in input units.",
+          "format": "double",
+          "type": "number"
+        },
+        "model": {
+          "$ref": "#/$defs/CensoredModel",
+          "description": "Fitted observation rule."
+        },
+        "names": {
+          "description": "Intercept followed by slope names.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "right_censored": {
+          "description": "Number of outcomes at the upper limit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scale": {
+          "description": "Error scale in outcome units, equal to standard deviation for Gaussian errors.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "model",
+        "names",
+        "coefficients",
+        "covariance",
+        "scale",
+        "left_censored",
+        "right_censored",
+        "fitted",
+        "effects",
+        "log_likelihood",
+        "iterations"
+      ],
+      "type": "object"
+    },
+    "CensoredModel": {
+      "description": "Error distribution and observation scheme for a location-scale regression.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Gaussian Tobit.",
+          "type": "string"
+        },
+        {
+          "const": "logistic",
+          "description": "Logistic errors with unit logistic scale before multiplication by scale.",
+          "type": "string"
+        },
+        {
+          "const": "extreme_value",
+          "description": "Minimum type-I extreme-value errors with CDF 1 − exp(−exp(z)).",
+          "type": "string"
+        },
+        {
+          "const": "truncated_normal",
+          "description": "Normal regression conditional on sampling inside the open interval.",
+          "type": "string"
+        }
+      ]
+    },
+    "ChoiceDiagnostic": {
+      "additionalProperties": false,
+      "description": "Joint chi-square test of the requested specification restriction.",
+      "properties": {
+        "df": {
+          "description": "Number of slope contrasts or shared coefficients.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Upper chi-square probability if the statistic is supported.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "Wald statistic when the covariance of the differences is positive definite.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "test": {
+          "description": "Either brant or hausman_mcfadden.",
+          "type": "string"
+        },
+        "unavailable": {
+          "description": "Reason for suppressed inference, absent on success.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "test",
+        "df"
+      ],
+      "type": "object"
+    },
+    "ChoiceEffects": {
+      "description": "Location for evaluating derivatives of category probabilities.",
+      "oneOf": [
+        {
+          "const": "average",
+          "description": "Average observation-specific derivatives with equal row weights.",
+          "type": "string"
+        },
+        {
+          "const": "means",
+          "description": "Evaluate at the vector of arithmetic predictor means.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Evaluate at one finite row in original predictor units.",
+          "properties": {
+            "profile": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "profile"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ChoiceFit": {
+      "additionalProperties": false,
+      "description": "Pooled categorical maximum likelihood estimates and fitted probabilities.",
+      "properties": {
+        "categories": {
+          "description": "Probability and classification axis in original code order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "classification": {
+          "description": "Predicted code by row. Multiclass ties take the first maximum.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "Binary intercept and slopes, ordered slopes then cuts, or nonbase intercept and slopes by alternative.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "confusion": {
+          "description": "Counts indexed by observed code then predicted code.",
+          "items": {
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Inverse summed expected Fisher information in original parameter units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "diagnostic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChoiceDiagnostic"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Requested proportionality or substitution diagnostic."
+        },
+        "effect_std_errors": {
+          "description": "Delta-method standard errors conditional on the evaluation rows.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "effects": {
+          "$ref": "#/$defs/ChoiceEffects",
+          "description": "Evaluation convention for continuous partial derivatives."
+        },
+        "generalized_residuals": {
+          "description": "Score with respect to each linear index, one row per observation.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Number of scoring updates at convergence.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood": {
+          "description": "Summed conditional log likelihood.",
+          "format": "double",
+          "type": "number"
+        },
+        "marginal_effects": {
+          "description": "Probability change per predictor unit, category by predictor.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "model": {
+          "$ref": "#/$defs/ChoiceModel",
+          "description": "Fitted link and parameter convention."
+        },
+        "names": {
+          "description": "Predictor order for the effect columns.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "odds_ratios": {
+          "description": "One-unit slope odds ratios for binary and ordered logit, absent otherwise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "probabilities": {
+          "description": "Training row by category probabilities.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "std_errors": {
+          "description": "Model-based standard errors in coefficient order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "terms": {
+          "description": "Parameter labels on both covariance axes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "model",
+        "names",
+        "categories",
+        "terms",
+        "coefficients",
+        "covariance",
+        "std_errors",
+        "probabilities",
+        "generalized_residuals",
+        "classification",
+        "confusion",
+        "effects",
+        "marginal_effects",
+        "effect_std_errors",
+        "log_likelihood",
+        "iterations"
+      ],
+      "type": "object"
+    },
+    "ChoiceModel": {
+      "description": "Conditional response distribution and index convention.",
+      "oneOf": [
+        {
+          "const": "binary_logit",
+          "description": "Logistic probability of code one, including an intercept.",
+          "type": "string"
+        },
+        {
+          "const": "binary_probit",
+          "description": "Standard normal probability of code one, including an intercept.",
+          "type": "string"
+        },
+        {
+          "const": "ordered_logit",
+          "description": "Logistic latent error and a common slope vector across cutpoints.",
+          "type": "string"
+        },
+        {
+          "const": "ordered_probit",
+          "description": "Standard normal latent error and a common slope vector across cutpoints.",
+          "type": "string"
+        },
+        {
+          "const": "multinomial_logit",
+          "description": "Alternative-specific intercepts and slopes relative to code zero.",
+          "type": "string"
+        }
+      ]
     },
     "ConditionalVarFit": {
       "additionalProperties": false,
@@ -1185,6 +2695,123 @@
         }
       ]
     },
+    "DecompositionFit": {
+      "additionalProperties": false,
+      "description": "Attribution in base-period sector order. Ratios use one for no change.",
+      "properties": {
+        "base_output": {
+          "description": "Earlier gross output in table units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "change": {
+          "description": "Later output less earlier output, or later divided by earlier for ratios.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "current_output": {
+          "description": "Later gross output matched to base labels.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "destination": {
+          "description": "Category mix effect when split, in table units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "factors": {
+          "description": "Forward switching order, reversed for the second path.",
+          "items": {
+            "$ref": "#/$defs/OutputFactor"
+          },
+          "type": "array"
+        },
+        "final_demand": {
+          "description": "Combined final-demand contribution, including any split effects.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "level": {
+          "description": "Aggregate demand effect when split, in table units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/OutputDecomposition",
+          "description": "Difference or ratio convention."
+        },
+        "mix": {
+          "description": "Product mix effect when split, in table units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "residual": {
+          "description": "Reported change less the sum or product of the two main contributions.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "sectors": {
+          "description": "Common labels in base-period order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "technology": {
+          "description": "Effect of changing total requirements.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sectors",
+        "method",
+        "factors",
+        "base_output",
+        "current_output",
+        "change",
+        "technology",
+        "final_demand",
+        "residual"
+      ],
+      "type": "object"
+    },
     "DidCell": {
       "additionalProperties": false,
       "description": "One cohort's change from its baseline minus the never-treated change.",
@@ -1419,6 +3046,223 @@
       ],
       "type": "object"
     },
+    "DistributedOrder": {
+      "additionalProperties": false,
+      "description": "A candidate autoregressive order and potentially distinct distributed lags.",
+      "properties": {
+        "p": {
+          "description": "Number of lagged outcomes, at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Last included lag of each driver, zero for current levels only.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "p",
+        "q"
+      ],
+      "type": "object"
+    },
+    "DrawSummary": {
+      "additionalProperties": false,
+      "description": "Coordinatewise summaries pooled over chains using equal draw weights.",
+      "properties": {
+        "batch_size": {
+          "description": "Full batch length, floor square root of retained draws per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ess": {
+          "description": "Effective sample sizes from nonoverlapping batch means, capped at the sample count.\nAbsent for constant coordinates or fewer than two full batches per chain.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "mcse": {
+          "description": "Monte Carlo errors of means using the positive batch variance with an iid variance floor.\nUnavailable when effective sample sizes cannot be estimated.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Arithmetic means over retained draws.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "r_hat": {
+          "description": "Classical unsplit Gelman–Rubin scale reduction, absent for one chain,\none draw per chain, or zero within-chain variation.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "variance": {
+          "description": "Sample variances with divisor N − 1, absent with one draw.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mean",
+        "ess",
+        "mcse",
+        "r_hat",
+        "batch_size"
+      ],
+      "type": "object"
+    },
+    "DynamicFactorFit": {
+      "additionalProperties": false,
+      "description": "Estimated AR(1) factors and loadings from one information vintage.",
+      "properties": {
+        "filtered": {
+          "description": "Month by factor, conditioned on measurements through that month at\nthis vintage's parameters. Refit by vintage for historical decisions.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "first_month": {
+          "description": "First monthly ordinal of the grid, the month of the first `source_ids` row.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "iterations": {
+          "description": "Number of completed EM updates at convergence.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "loadings": {
+          "description": "Series by factor slopes in original units per aggregated factor.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "log_likelihood": {
+          "description": "Gaussian log likelihood of observed cells in original measurement units.",
+          "format": "double",
+          "type": "number"
+        },
+        "means": {
+          "description": "Training means in original series units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Series names in declared order, the inner axis of `source_ids`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "persistence": {
+          "description": "Factor autoregressive coefficients in initialization order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "residual_variance": {
+          "description": "White measurement error variances in the squared units of each series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "scales": {
+          "description": "Training sample standard deviations in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "smoothed": {
+          "description": "Retrospective month by factor estimates using the full selected vintage.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "source_ids": {
+          "description": "Release identifiers by month then series, null for missing cells.",
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "first_month",
+        "source_ids",
+        "means",
+        "scales",
+        "persistence",
+        "loadings",
+        "residual_variance",
+        "filtered",
+        "smoothed",
+        "log_likelihood",
+        "iterations"
+      ],
+      "type": "object"
+    },
     "DynamicsFit": {
       "additionalProperties": false,
       "description": "Linear responses and exact additive decomposition in original variable units.",
@@ -1643,6 +3487,483 @@
           },
           "required": [
             "series"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Analytical complex response and two-sided density on a nonnegative frequency grid.",
+          "properties": {
+            "transfer": {
+              "additionalProperties": false,
+              "properties": {
+                "density_unit": {
+                  "description": "Squared output units per cycle per observation.",
+                  "type": "string"
+                },
+                "fit": {
+                  "$ref": "#/$defs/TransferFit",
+                  "description": "Transfer result, including the response field of an AR or Burg spectrum."
+                },
+                "gain_unit": {
+                  "description": "Output units per unit input for gain and both complex components.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fit",
+                "gain_unit",
+                "density_unit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "transfer"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Dimensionless analytical filter response with phase in radians.",
+          "properties": {
+            "filter_response": {
+              "$ref": "#/$defs/FilterResponseFit"
+            }
+          },
+          "required": [
+            "filter_response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Predictive median and central 80% interval from the selected Bayesian VAR draws.",
+          "properties": {
+            "bayesian_var": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/BayesianVarFit",
+                  "description": "Draw summaries by lead and variable, including future shocks."
+                },
+                "units": {
+                  "description": "Measurement units in model order.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "fit",
+                "units"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "bayesian_var"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Predictive median and central 80% interval from a time-varying VAR.",
+          "properties": {
+            "tvp_var": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/TvpVarFit",
+                  "description": "Posterior predictive summaries in lead-major order."
+                },
+                "units": {
+                  "description": "Measurement units in model order.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "fit",
+                "units"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "tvp_var"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Effective sample sizes and scale reductions by named draw coordinate.",
+          "properties": {
+            "draw_diagnostics": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/DrawSummary",
+                  "description": "Stored chain summaries, with gaps for unavailable estimates."
+                },
+                "names": {
+                  "description": "Unique labels in summary order.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "fit",
+                "names"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "draw_diagnostics"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Predicted and filtered means and effective sample sizes by one-based sampling stage.",
+          "properties": {
+            "particle": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/ParticleFit",
+                  "description": "Chronological or tempered filter output."
+                },
+                "unit": {
+                  "description": "Observed scalar level unit.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fit",
+                "unit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "particle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fitted probabilities in category order by zero-based observation.",
+          "properties": {
+            "choice": {
+              "$ref": "#/$defs/ChoiceFit"
+            }
+          },
+          "required": [
+            "choice"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Expected observed outcomes after censoring or truncation.",
+          "properties": {
+            "censored": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/CensoredFit",
+                  "description": "Stored values in training row order."
+                },
+                "unit": {
+                  "description": "Observed outcome unit.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fit",
+                "unit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "censored"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rolling coefficients with available pointwise HAC limits by window end.",
+          "properties": {
+            "rolling": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/RollingFit",
+                  "description": "Stored coefficients and confidence limits."
+                },
+                "units": {
+                  "description": "Coefficient units in term order, including any intercept.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "fit",
+                "units"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "rolling"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Filtered and smoothed factor scores by monthly ordinal.",
+          "properties": {
+            "dynamic_factor": {
+              "$ref": "#/$defs/DynamicFactorFit"
+            }
+          },
+          "required": [
+            "dynamic_factor"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Realized levels by solution date in a constrained transition.",
+          "properties": {
+            "transition": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/TransitionFit",
+                  "description": "Structural path in solution order."
+                },
+                "units": {
+                  "description": "Level units in variable order.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "fit",
+                "units"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "transition"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Dated residuals from the selected distributed lag equation.",
+          "properties": {
+            "ardl": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/ArdlFit",
+                  "description": "Stored quarterly estimation residuals."
+                },
+                "unit": {
+                  "description": "Outcome measurement unit.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fit",
+                "unit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ardl"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Signed permanent-step multipliers from impact onward.",
+          "properties": {
+            "ardl_bounds": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/ArdlBoundsFit",
+                  "description": "Distributed lag results including asymmetric driver branches."
+                },
+                "units": {
+                  "description": "Response units per driver step in expanded driver order.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "fit",
+                "units"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ardl_bounds"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Conditional mean by fiscal quarter.",
+          "properties": {
+            "ardl_prediction": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/ArdlPrediction",
+                  "description": "Frozen-equation mean forecasts."
+                },
+                "unit": {
+                  "description": "Target measurement unit.",
+                  "type": "string"
+                },
+                "variable": {
+                  "description": "Target series name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fit",
+                "variable",
+                "unit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ardl_prediction"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Simulated median and central 80% prediction limits by fiscal quarter.",
+          "properties": {
+            "ardl_simulation": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/ArdlSimulation",
+                  "description": "Stored summaries, with gaps for failed replications."
+                },
+                "unit": {
+                  "description": "Target measurement unit.",
+                  "type": "string"
+                },
+                "variable": {
+                  "description": "Target series name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fit",
+                "variable",
+                "unit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ardl_simulation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Actual outcomes, VaR and available ES at scheduled target dates.",
+          "properties": {
+            "risk_replay": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/RiskReplay",
+                  "description": "Signed tail forecasts including missing or failed submissions."
+                },
+                "unit": {
+                  "description": "Decimal return or profit and loss unit shared by all paths.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fit",
+                "unit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "risk_replay"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Policy instrument shifts by decision date including subsequent reoptimizations.",
+          "properties": {
+            "policy_shifts": {
+              "$ref": "#/$defs/CounterfactualFit"
+            }
+          },
+          "required": [
+            "policy_shifts"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Output changes and their sources in base-period sector order.",
+          "properties": {
+            "decomposition": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/DecompositionFit",
+                  "description": "Matched additive or multiplicative decomposition."
+                },
+                "unit": {
+                  "description": "Output table unit for additive changes. Ratios use dimensionless units.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fit",
+                "unit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "decomposition"
           ],
           "type": "object"
         },
@@ -2689,7 +5010,7 @@
       ]
     },
     "ExhibitNetworkView": {
-      "description": "Network quantities with sector labels.",
+      "description": "Network quantities with sector or factor labels.",
       "oneOf": [
         {
           "const": "prices",
@@ -2709,6 +5030,36 @@
         {
           "const": "cost_shares",
           "description": "Industry input-cost shares, with supplier and factor columns.",
+          "type": "string"
+        },
+        {
+          "const": "quantities",
+          "description": "Gross production by sector at benchmark prices.",
+          "type": "string"
+        },
+        {
+          "const": "markups",
+          "description": "Gross industry markup ratios.",
+          "type": "string"
+        },
+        {
+          "const": "household_shares",
+          "description": "Sector fractions of final household spending.",
+          "type": "string"
+        },
+        {
+          "const": "wages",
+          "description": "Factor prices relative to benchmark wages.",
+          "type": "string"
+        },
+        {
+          "const": "factor_payments",
+          "description": "Factor payments aggregated across industries.",
+          "type": "string"
+        },
+        {
+          "const": "endowments",
+          "description": "Factor supplies measured at benchmark wages.",
           "type": "string"
         }
       ]
@@ -2956,6 +5307,68 @@
         "entities",
         "periods",
         "residual_tolerances"
+      ],
+      "type": "object"
+    },
+    "FilterResponseFit": {
+      "additionalProperties": false,
+      "description": "Full complex filter response on the requested grid.",
+      "properties": {
+        "filter": {
+          "$ref": "#/$defs/ResponseFilter",
+          "description": "Filter and supplied parameters."
+        },
+        "frequency": {
+          "description": "Frequencies in cycles per observation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "gain": {
+          "description": "Dimensionless amplitude response.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "imaginary": {
+          "description": "Quadrature weights using negative exponent convention.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "phase": {
+          "description": "Signed angle in radians, absent at gain zero.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "real": {
+          "description": "Signed in-phase weights.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "filter",
+        "frequency",
+        "real",
+        "imaginary",
+        "gain",
+        "phase"
       ],
       "type": "object"
     },
@@ -4179,6 +6592,69 @@
       ],
       "type": "object"
     },
+    "MinnesotaPrior": {
+      "additionalProperties": false,
+      "description": "Minnesota shrinkage with fixed training scales and optional dummy observations.",
+      "properties": {
+        "co_persistence": {
+          "description": "Optional positive divisor on a joint initial-level observation, including the constant.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cross": {
+          "description": "Omit for a conjugate prior. Supply a positive off-equation SD multiplier\nfor independent Gaussian coefficients with separate inverse-Wishart covariance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "decay": {
+          "description": "Nonnegative exponent on lag number in the prior standard deviation denominator.",
+          "format": "double",
+          "type": "number"
+        },
+        "own_lag": {
+          "description": "Prior mean for each first own lag. Other coefficients are centered at zero.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "scales": {
+          "description": "Positive innovation standard deviations by series in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "sum_of_coefficients": {
+          "description": "Optional positive divisor on k sum-of-coefficients observations. Smaller means tighter.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tightness": {
+          "description": "Positive overall lag standard deviation multiplier.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "own_lag",
+        "scales",
+        "tightness",
+        "decay"
+      ],
+      "type": "object"
+    },
     "NetworkAdjustment": {
       "additionalProperties": false,
       "description": "Negative input flow removed by explicit request.",
@@ -4407,6 +6883,51 @@
       ],
       "type": "object"
     },
+    "OutputDecomposition": {
+      "description": "Form of the two-period decomposition.",
+      "oneOf": [
+        {
+          "const": "additive",
+          "description": "Mean of forward and reverse contribution paths in output units.",
+          "type": "string"
+        },
+        {
+          "const": "multiplicative",
+          "description": "Geometric means of the two polar ratios for technology and demand.",
+          "type": "string"
+        }
+      ]
+    },
+    "OutputFactor": {
+      "description": "Determinants switched between the two years in the requested sequence.",
+      "oneOf": [
+        {
+          "const": "technology",
+          "description": "Total requirements matrix.",
+          "type": "string"
+        },
+        {
+          "const": "final_demand",
+          "description": "Unsplit vector of final sales.",
+          "type": "string"
+        },
+        {
+          "const": "level",
+          "description": "Aggregate volume of final sales.",
+          "type": "string"
+        },
+        {
+          "const": "mix",
+          "description": "Product shares overall or within each destination.",
+          "type": "string"
+        },
+        {
+          "const": "destination",
+          "description": "Allocation of demand across final-use categories.",
+          "type": "string"
+        }
+      ]
+    },
     "PanelSummary": {
       "additionalProperties": false,
       "description": "Sample and convergence information for the common within transformation.",
@@ -4479,6 +7000,127 @@
         "components",
         "iterations",
         "max_relative_mean"
+      ],
+      "type": "object"
+    },
+    "ParticleFit": {
+      "additionalProperties": false,
+      "description": "Particle evidence, calibration probabilities and chronological or tempering diagnostics.",
+      "properties": {
+        "log_evidence": {
+          "description": "Log of the estimated marginal density of the observed data in level units.",
+          "format": "double",
+          "type": "number"
+        },
+        "posterior": {
+          "description": "Final weighted calibration probabilities in input order before the last mutation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "prior_overlap": {
+          "description": "Sum of pointwise minima of prior and posterior probabilities.",
+          "format": "double",
+          "type": "number"
+        },
+        "stages": {
+          "description": "One summary per date for the filter and SMC², or per power for tempered SMC.",
+          "items": {
+            "$ref": "#/$defs/ParticleStage"
+          },
+          "type": "array"
+        },
+        "unreliable": {
+          "description": "True if a stage has fewer than two effective state or nontrivial outer draws.\nA false flag does not establish Monte Carlo accuracy.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "log_evidence",
+        "posterior",
+        "prior_overlap",
+        "unreliable",
+        "stages"
+      ],
+      "type": "object"
+    },
+    "ParticleStage": {
+      "additionalProperties": false,
+      "description": "Summary at a date or likelihood power, before outer resampling and mutation.",
+      "properties": {
+        "accepted": {
+          "description": "Proposals accepted after the full likelihood correction.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "filtered": {
+          "description": "Mean of the latest conditional level estimates under the updated outer weights.",
+          "format": "double",
+          "type": "number"
+        },
+        "log_increment": {
+          "description": "Contribution to the log marginal likelihood, including any particle exchange.",
+          "format": "double",
+          "type": "number"
+        },
+        "parameter_ess": {
+          "description": "Effective parameter sample size, one for the ordinary filter.",
+          "format": "double",
+          "type": "number"
+        },
+        "particles": {
+          "description": "State particles per parameter after any adaptive exchange.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "periods": {
+          "description": "Number of processed dates including missing observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "predicted": {
+          "description": "Mean observable before the latest observation under the preceding parameter weights.\nAt a tempering step this uses the preceding power's weights.",
+          "format": "double",
+          "type": "number"
+        },
+        "resampled": {
+          "description": "Whether systematic outer resampling and one Metropolis sweep took place.",
+          "type": "boolean"
+        },
+        "screened": {
+          "description": "Proposals rejected by the delayed-acceptance screen.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state_ess": {
+          "description": "Smallest effective state sample size across the current parameter population.",
+          "format": "double",
+          "type": "number"
+        },
+        "temperature": {
+          "description": "Current likelihood power, always one for chronological filtering.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "periods",
+        "temperature",
+        "log_increment",
+        "predicted",
+        "filtered",
+        "state_ess",
+        "parameter_ess",
+        "particles",
+        "resampled",
+        "screened",
+        "accepted"
       ],
       "type": "object"
     },
@@ -4759,6 +7401,74 @@
         "revision",
         "path",
         "consistent"
+      ],
+      "type": "object"
+    },
+    "PredictiveDistribution": {
+      "additionalProperties": false,
+      "description": "Draw diagnostics. Predictive levels live on the forecast point.",
+      "properties": {
+        "blocks": {
+          "description": "Count of available four-quarter aligned residual blocks before sampling.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "draws": {
+          "description": "Optional simulated target values, unsorted for paired scenario comparisons.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "failures": {
+          "additionalProperties": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Failed draws by cause. Any failure suppresses all simulated summaries.",
+          "type": "object"
+        },
+        "negative_frequency": {
+          "description": "Fraction of simulated outcomes strictly below zero, absent on a failed draw.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "replications": {
+          "description": "Number of attempted simulation paths.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Seed of the joint simulation, absent for a weighted mixture.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "successful": {
+          "description": "Number of paths with finite target values.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "replications",
+        "successful",
+        "blocks",
+        "failures"
       ],
       "type": "object"
     },
@@ -5372,6 +8082,152 @@
       ],
       "type": "object"
     },
+    "ResidualDependence": {
+      "additionalProperties": false,
+      "description": "Sample diagnostic for the assumed independence of future macro and borrower shocks.\nA small historical correlation does not establish independence.",
+      "properties": {
+        "max_absolute_correlation": {
+          "description": "Largest absolute contemporaneous correlation, absent when all pairs are undefined.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "n_obs": {
+          "description": "Number of common training quarters used for every correlation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pairs": {
+          "description": "Number of borrower and macro column pairs with defined Pearson correlation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n_obs",
+        "pairs"
+      ],
+      "type": "object"
+    },
+    "ResponseFilter": {
+      "description": "Time-series filter whose theoretical transfer function is evaluated.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Infinite-history HP trend.",
+          "properties": {
+            "hp_trend": {
+              "additionalProperties": false,
+              "properties": {
+                "lambda": {
+                  "description": "Finite nonnegative second-difference penalty.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "lambda"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hp_trend"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Infinite-history HP cycle.",
+          "properties": {
+            "hp_cycle": {
+              "additionalProperties": false,
+              "properties": {
+                "lambda": {
+                  "description": "Finite nonnegative second-difference penalty.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "lambda"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hp_cycle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Symmetric truncated band pass with zero mean response.",
+          "properties": {
+            "baxter_king": {
+              "additionalProperties": false,
+              "properties": {
+                "high": {
+                  "description": "Longest cycle length in observations, above low.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "low": {
+                  "description": "Shortest cycle length in observations, at least two.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "order": {
+                  "description": "Positive truncation length on each side.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "low",
+                "high",
+                "order"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "baxter_king"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One-sided differencing benchmark, independent of estimated slopes.",
+          "properties": {
+            "hamilton_difference": {
+              "additionalProperties": false,
+              "properties": {
+                "horizon": {
+                  "description": "Positive difference lag in observations.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "horizon"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hamilton_difference"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Restriction": {
       "additionalProperties": false,
       "description": "Hard or noisy guidance for one driver and fiscal quarter.",
@@ -5456,6 +8312,263 @@
         "target",
         "conditioned",
         "residual"
+      ],
+      "type": "object"
+    },
+    "RiskAttempt": {
+      "additionalProperties": false,
+      "description": "A scheduled risk forecast together with the subsequently realized outcome.",
+      "properties": {
+        "actual": {
+          "description": "Signed decimal return or P&L over the target period.",
+          "format": "double",
+          "type": "number"
+        },
+        "breached": {
+          "description": "True when the realized outcome falls strictly below VaR. Ties are\nfalse and failed or missing forecasts have no classification.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "es": {
+          "description": "Signed forecast tail mean if supplied or successfully estimated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "failure": {
+          "description": "Reason for a missing forecast. A failed date is never bridged for transitions.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issued": {
+          "description": "Last training date or external issue period, absent for a missing submission.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "period": {
+          "description": "Target period ordinal.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "training_start": {
+          "description": "Earliest inclusive training period for replayed fits, absent for external forecasts.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "var": {
+          "description": "Signed forecast quantile when available.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "period",
+        "actual"
+      ],
+      "type": "object"
+    },
+    "RiskBacktest": {
+      "additionalProperties": false,
+      "description": "VaR breach frequency, clustering, severity and joint ES calibration.",
+      "properties": {
+        "breaches": {
+          "description": "Count of outcomes strictly below the forecast quantile.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "conditional_coverage": {
+          "$ref": "#/$defs/RiskTest",
+          "description": "Joint test of unconditional coverage and independence."
+        },
+        "expected_breaches": {
+          "description": "Expected count under correct conditional coverage.",
+          "format": "double",
+          "type": "number"
+        },
+        "independence": {
+          "$ref": "#/$defs/RiskTest",
+          "description": "First-order Markov alternative against independent breach indicators."
+        },
+        "joint_calibration": {
+          "$ref": "#/$defs/RiskTest",
+          "description": "Joint test of zero mean quantile and expected shortfall identification scores."
+        },
+        "kupiec": {
+          "$ref": "#/$defs/RiskTest",
+          "description": "Unconditional coverage test of a breach frequency of one minus confidence."
+        },
+        "mean_breach_actual": {
+          "description": "Mean signed outcome on breach dates, absent without a breach.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean_exceedance": {
+          "description": "Mean of VaR minus actual over breaches in original units, absent without a breach.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "n_obs": {
+          "description": "Number of scored forecasts, excluding any failed replay attempts.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/RiskSpec",
+          "description": "Confidence and joint test lag policy used."
+        },
+        "ties": {
+          "description": "Count of exact ties, excluded from breaches.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transitions": {
+          "description": "Adjacent transition counts indexed by prior then current status.\nIndex 0 denotes a nonbreach, index 1 a breach.",
+          "items": {
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "n_obs",
+        "spec",
+        "breaches",
+        "expected_breaches",
+        "ties",
+        "transitions",
+        "kupiec",
+        "independence",
+        "conditional_coverage",
+        "joint_calibration"
+      ],
+      "type": "object"
+    },
+    "RiskReplay": {
+      "additionalProperties": false,
+      "description": "Complete risk forecast schedule and inference on the successfully matched sample.",
+      "properties": {
+        "backtest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RiskBacktest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Backtest on successful forecasts, absent if none succeeded."
+        },
+        "failed": {
+          "description": "Number of missing or failed forecasts.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "forecasts": {
+          "description": "Chronological target records including failures.",
+          "items": {
+            "$ref": "#/$defs/RiskAttempt"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "forecasts",
+        "failed"
+      ],
+      "type": "object"
+    },
+    "RiskSpec": {
+      "additionalProperties": false,
+      "description": "Lower-tail confidence and inference choices for matched forecasts.",
+      "properties": {
+        "bandwidth": {
+          "default": 0,
+          "description": "Largest Bartlett lag for joint VaR and ES scores, below the number\nof scheduled observations. Zero (default) uses only the same date.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "confidence": {
+          "description": "VaR and ES confidence in (0.5, 1), e.g. 0.99 for the worst 1%.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "confidence"
+      ],
+      "type": "object"
+    },
+    "RiskTest": {
+      "additionalProperties": false,
+      "description": "Upper-tail chi-squared inference, with an explicit reason if unidentified.",
+      "properties": {
+        "df": {
+          "description": "Degrees of freedom of the asymptotic reference distribution.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Probability of at least this statistic under the null hypothesis.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "Likelihood ratio or joint Wald statistic when identified.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason the statistic and probability are absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "df"
       ],
       "type": "object"
     },
@@ -5545,6 +8658,92 @@
         "weights",
         "n_obs",
         "iterations"
+      ],
+      "type": "object"
+    },
+    "RollingFit": {
+      "additionalProperties": false,
+      "description": "Chronological rolling estimates, one row per right endpoint.",
+      "properties": {
+        "coefficients": {
+          "description": "Estimated intercept and slopes in original units, by window.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "end_periods": {
+          "description": "Last observed period of each window, inclusive.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "level": {
+          "description": "Pointwise two-sided coverage probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Lower pointwise confidence limits, null for unresolved variance.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Coefficient labels in matrix column order, intercept first when fitted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "std_errors": {
+          "description": "HAC standard errors by window and coefficient.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper pointwise confidence limits, null for unresolved variance.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "end_periods",
+        "coefficients",
+        "std_errors",
+        "lower",
+        "upper",
+        "level"
       ],
       "type": "object"
     },
@@ -7814,6 +11013,730 @@
         }
       ]
     },
+    "TransferFit": {
+      "additionalProperties": false,
+      "description": "Complex frequency response and implied power density, in frequency order.",
+      "properties": {
+        "density": {
+          "description": "Two-sided density in squared output units per cycle per observation, evaluated on the nonnegative grid.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "frequency": {
+          "description": "Supplied cycles per observation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "gain": {
+          "description": "Amplitude response in output units per input unit.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "imaginary": {
+          "description": "Quadrature part under the negative Fourier exponent, in output units per input unit.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "phase": {
+          "description": "Signed response angle in radians from −π through π. Absent at unresolved transfer zeros.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "real": {
+          "description": "In-phase part of the transfer function, in output units per input unit.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "spectral_radius": {
+          "description": "Largest modulus of a feedback companion root, zero without feedback.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "frequency",
+        "real",
+        "imaginary",
+        "gain",
+        "phase",
+        "density",
+        "spectral_radius"
+      ],
+      "type": "object"
+    },
+    "TransitionBound": {
+      "additionalProperties": false,
+      "description": "Pair an equation with a scalar variable for complementarity.\n\nWith the variable at its lower bound, the equation residual must be\nnonnegative. At the upper bound it must be nonpositive. Interior values\nrequire a zero residual. Distinct bounds use distinct equations and variables.",
+      "properties": {
+        "equation": {
+          "description": "Residual label, for example an interest-rate rule in actual-minus-shadow units.",
+          "type": "string"
+        },
+        "lower": {
+          "description": "Inclusive floor in levels. Omit for no floor.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Inclusive ceiling in levels. Omit for no ceiling.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "variable": {
+          "description": "Variable name on the model axis.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variable",
+        "equation"
+      ],
+      "type": "object"
+    },
+    "TransitionFit": {
+      "additionalProperties": false,
+      "description": "Realized path and decision-time expectations under successive information sets.",
+      "properties": {
+        "active_dates": {
+          "description": "Binding dates including weak equalities, one list per bound.",
+          "items": {
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "adjusted_residuals": {
+          "description": "Raw residuals less lower multipliers plus upper multipliers in equation order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "bounds": {
+          "description": "Pair labels for the multiplier and binding-date axes.",
+          "items": {
+            "$ref": "#/$defs/TransitionBound"
+          },
+          "type": "array"
+        },
+        "complementarity_error": {
+          "description": "Largest absolute bound violation or complementary slackness product.",
+          "format": "double",
+          "type": "number"
+        },
+        "dates": {
+          "description": "Dates numbered from zero.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "equations": {
+          "description": "Equation columns in residual order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "innovations": {
+          "description": "Realized innovation values by date and shock.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Total regime solves or Newton updates across all information sets.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "leads": {
+          "description": "Next-period levels anticipated at each decision, before subsequent surprises.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "lower_multipliers": {
+          "description": "Nonnegative multipliers in residual units, date by bound.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "max_error": {
+          "description": "Maximum of adjusted, projected, complementarity and boundary errors.",
+          "format": "double",
+          "type": "number"
+        },
+        "method": {
+          "$ref": "#/$defs/TransitionMethod",
+          "description": "Solver and interpretation of residuals."
+        },
+        "path": {
+          "description": "Realized levels by date and variable.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "residuals": {
+          "description": "Raw equation values at decision-time leads. OccBin uses linearized equations.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "shocks": {
+          "description": "Innovation columns in declaration order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "terminal": {
+          "description": "Last anticipated lead, at the first date outside the reported path.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "terminal_distance": {
+          "description": "Largest terminal departure from the reference steady state, in levels.",
+          "format": "double",
+          "type": "number"
+        },
+        "terminal_error": {
+          "description": "Largest absolute departure of a terminal lead from its boundary equation.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper_multipliers": {
+          "description": "Nonnegative multipliers in residual units, date by bound.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "variables": {
+          "description": "Level columns in the model's solution order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "vintages": {
+          "description": "Forecast origin used for each realized date.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "method",
+        "variables",
+        "equations",
+        "shocks",
+        "dates",
+        "vintages",
+        "innovations",
+        "path",
+        "leads",
+        "residuals",
+        "adjusted_residuals",
+        "bounds",
+        "lower_multipliers",
+        "upper_multipliers",
+        "active_dates",
+        "terminal",
+        "terminal_error",
+        "terminal_distance",
+        "complementarity_error",
+        "max_error",
+        "iterations"
+      ],
+      "type": "object"
+    },
+    "TransitionMethod": {
+      "description": "Dated path equations and treatment of bounds.",
+      "oneOf": [
+        {
+          "const": "perfect_foresight",
+          "description": "Solve the original equations with all announced innovations known.",
+          "type": "string"
+        },
+        {
+          "const": "occ_bin",
+          "description": "Iterate slack and binding equations in a first-order expansion at the steady state.",
+          "type": "string"
+        },
+        {
+          "const": "complementarity",
+          "description": "Solve the nonlinear projected mixed complementarity equations.",
+          "type": "string"
+        }
+      ]
+    },
+    "TvpResponse": {
+      "additionalProperties": false,
+      "description": "Frozen-date recursive response paths and forecast error variance shares.",
+      "properties": {
+        "date": {
+          "description": "Zero-based input row at which dynamics and contemporaneous impact are frozen.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fevd": {
+          "description": "Variance shares at steps one through horizon, then response and shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "irf": {
+          "description": "Original-unit responses to unit variance shocks from impact through horizon,\nflattened by horizon, response and shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "date",
+        "irf",
+        "fevd"
+      ],
+      "type": "object"
+    },
+    "TvpStability": {
+      "description": "Screen complete post-training parameter paths using frozen-date companion roots.",
+      "oneOf": [
+        {
+          "const": "all",
+          "description": "Keep all paths, including locally explosive dynamics.",
+          "type": "string"
+        },
+        {
+          "const": "terminal",
+          "description": "Require a stable final observed parameter vector.",
+          "type": "string"
+        },
+        {
+          "const": "every_date",
+          "description": "Require a stable parameter vector at every post-training observation.",
+          "type": "string"
+        }
+      ]
+    },
+    "TvpVarDraw": {
+      "additionalProperties": false,
+      "description": "A complete eligible posterior state path and one future predictive trajectory.",
+      "properties": {
+        "coefficient_steps": {
+          "description": "Coefficient random-walk covariance in row-major equation/term order,\nempty for fixed coefficients. The fit reports the posterior mean.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "Date, equation, optional intercept and then lag-major series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Date then row-major reduced innovation covariance in squared series units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Terminal-parameter conditional path without future shocks, step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iteration": {
+          "description": "One-based sweep number including burn-in and skipped sweeps.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "loading_steps": {
+          "description": "Innovation covariance of each loading row in row-major order, beginning\nat equation two. Empty for fixed loadings. The fit reports posterior means.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "loadings": {
+          "description": "Date then strictly lower triangle by row of recursive innovation regressions.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "log_variance": {
+          "description": "Date then series, natural log of each structural innovation variance.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "predictive": {
+          "description": "Future simulation including state changes and observation shocks, step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "responses": {
+          "description": "Frozen-parameter structural analysis at requested dates.",
+          "items": {
+            "$ref": "#/$defs/TvpResponse"
+          },
+          "type": "array"
+        },
+        "spectral_radius": {
+          "description": "Frozen-date companion spectral radii, one per post-training row.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "volatility_steps": {
+          "description": "Log variance innovation variances in series order, empty for fixed\ncovariance. The fit reports posterior means.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "iteration",
+        "coefficients",
+        "covariance",
+        "log_variance",
+        "loadings",
+        "coefficient_steps",
+        "loading_steps",
+        "volatility_steps",
+        "spectral_radius",
+        "responses",
+        "forecasts",
+        "predictive"
+      ],
+      "type": "object"
+    },
+    "TvpVarFit": {
+      "additionalProperties": false,
+      "description": "Posterior summaries conditional on the training fit and path selection policy.",
+      "properties": {
+        "burn_in": {
+          "description": "Initial discarded sweeps.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "coefficient_steps": {
+          "description": "Coefficient random-walk covariance in row-major equation/term order,\nempty for fixed coefficients. The fit reports the posterior mean.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "Smoothed coefficient means by date, equation and term, beginning at training.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Mean reduced innovation covariance by post-training date then row-major series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "draws": {
+          "description": "Eligible draws by sweep, empty when retention was disabled.",
+          "items": {
+            "$ref": "#/$defs/TvpVarDraw"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Mean conditional path freezing each draw's final parameters, step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "loading_steps": {
+          "description": "Innovation covariance of each loading row in row-major order, beginning\nat equation two. Empty for fixed loadings. The fit reports posterior means.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "loadings": {
+          "description": "Smoothed recursive loadings by date then strict lower triangle in row order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "log_variance": {
+          "description": "Smoothed log structural variance means by date then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "model": {
+          "$ref": "#/$defs/VarSpec",
+          "description": "Series, lag order, intercept and horizon used throughout."
+        },
+        "n_obs": {
+          "description": "Number of smoothed post-training dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p10": {
+          "description": "Pointwise predictive tenth percentiles by horizon then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "p50": {
+          "description": "Pointwise predictive medians by horizon then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "p90": {
+          "description": "Pointwise predictive ninetieth percentiles by horizon then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "predictive": {
+          "$ref": "#/$defs/DrawSummary",
+          "description": "Future paths including state and observation shocks, step then series.\nBatch diagnostics refer to the eligible draw sequence."
+        },
+        "rejected": {
+          "description": "Number of thinned paths excluded by the stability rule.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "responses": {
+          "description": "Means of draw-specific responses and shares, in requested date order.",
+          "items": {
+            "$ref": "#/$defs/TvpResponse"
+          },
+          "type": "array"
+        },
+        "retained": {
+          "description": "Eligible path count used for all summaries.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Seed used for the chain and future trajectories.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stability": {
+          "$ref": "#/$defs/TvpStability",
+          "description": "Selection rule applied to complete parameter paths."
+        },
+        "stable_probability": {
+          "description": "Fraction of eligible paths locally stable at each post-training date.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "terminal": {
+          "$ref": "#/$defs/DrawSummary",
+          "description": "Selected terminal coefficients in equation and term order, with sampling diagnostics."
+        },
+        "thin": {
+          "description": "Sweeps between candidate paths.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "training": {
+          "description": "Number of rows used to initialize parameters before smoothing.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "training_coefficients": {
+          "description": "OLS training coefficients, equation then optional intercept and lag-major series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "training_covariance": {
+          "description": "Training innovation covariance, row-major, using the ML divisor.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "volatility_steps": {
+          "description": "Log variance innovation variances in series order, empty for fixed\ncovariance. The fit reports posterior means.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "model",
+        "training",
+        "n_obs",
+        "training_coefficients",
+        "training_covariance",
+        "coefficients",
+        "covariance",
+        "log_variance",
+        "loadings",
+        "coefficient_steps",
+        "loading_steps",
+        "volatility_steps",
+        "stable_probability",
+        "responses",
+        "forecasts",
+        "terminal",
+        "predictive",
+        "p10",
+        "p50",
+        "p90",
+        "stability",
+        "seed",
+        "burn_in",
+        "thin",
+        "retained",
+        "rejected",
+        "draws"
+      ],
+      "type": "object"
+    },
     "VarFit": {
       "additionalProperties": false,
       "description": "A fitted VAR. All arrays are flat in row-major order, with the last axis\nvarying fastest. Let k be the number of series, p the lag order and H\nthe requested horizon. Response and shock axes follow the series names.",
@@ -8094,6 +12017,57 @@
       "required": [
         "horizon",
         "seed"
+      ],
+      "type": "object"
+    },
+    "WaldTest": {
+      "additionalProperties": false,
+      "description": "Joint test of linear coefficient restrictions.",
+      "properties": {
+        "denominator_df": {
+          "description": "Residual degrees of freedom for an F test, otherwise absent.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "df": {
+          "description": "F numerator or chi-squared degrees of freedom.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "differences": {
+          "description": "Fitted linear combinations minus the supplied targets in restriction order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "law": {
+          "$ref": "#/$defs/TestLaw",
+          "description": "Classical F or asymptotic chi-squared reference."
+        },
+        "p_value": {
+          "description": "Upper-tail probability under the joint null.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Wald quadratic form divided by the number of restrictions for an F test.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "differences",
+        "law",
+        "df",
+        "statistic",
+        "p_value"
       ],
       "type": "object"
     },

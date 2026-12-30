@@ -16,19 +16,11 @@ use crate::{
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
 
-fn int(name: &str, values: impl IntoIterator<Item = i64>) -> TableColumn {
-    TableColumn::new(name, TableColumnData::Int64(values.into_iter().collect()))
-}
-
 fn nullable_int(name: &str, values: impl IntoIterator<Item = Option<i64>>) -> TableColumn {
     TableColumn::new(
         name,
         TableColumnData::NullableInt64(values.into_iter().collect()),
     )
-}
-
-fn float(name: &str, values: impl IntoIterator<Item = f64>) -> TableColumn {
-    TableColumn::new(name, TableColumnData::Float64(values.into_iter().collect()))
 }
 
 fn nullable(name: &str, values: impl IntoIterator<Item = Option<f64>>) -> TableColumn {
@@ -53,13 +45,6 @@ fn text(name: &str, values: impl IntoIterator<Item = String>) -> TableColumn {
     TableColumn::new(name, TableColumnData::String(values.into_iter().collect()))
 }
 
-fn nullable_text(name: &str, values: impl IntoIterator<Item = Option<String>>) -> TableColumn {
-    TableColumn::new(
-        name,
-        TableColumnData::NullableString(values.into_iter().collect()),
-    )
-}
-
 fn table(columns: Vec<TableColumn>) -> Result<TableEnvelope> {
     TableEnvelope::new(columns, Default::default())
 }
@@ -81,7 +66,7 @@ fn wide(names: &[String], values: &[f64], what: &str) -> Result<Vec<TableColumn>
     Ok(names
         .iter()
         .enumerate()
-        .map(|(j, name)| float(name, values.iter().skip(j).step_by(k).copied()))
+        .map(|(j, name)| TableColumn::float64(name, values.iter().skip(j).step_by(k).copied()))
         .collect())
 }
 
@@ -96,12 +81,12 @@ fn wide_rows(names: &[String], rows: &[Vec<f64>], what: &str) -> Result<Vec<Tabl
     Ok(names
         .iter()
         .enumerate()
-        .map(|(j, name)| float(name, rows.iter().map(|row| row[j])))
+        .map(|(j, name)| TableColumn::float64(name, rows.iter().map(|row| row[j])))
         .collect())
 }
 
 /// Columns shared by one signal decay row per entry delay.
-fn delay_columns(delays: &[&SignalDelay]) -> Vec<TableColumn> {
+fn delay_columns(delays: &[&SignalDelay]) -> Result<Vec<TableColumn>> {
     let quantile = |delay: &SignalDelay, top: bool| {
         let pick = if top {
             delay.quantiles.last()
@@ -110,16 +95,16 @@ fn delay_columns(delays: &[&SignalDelay]) -> Vec<TableColumn> {
         };
         pick.and_then(|mean| mean.mean)
     };
-    vec![
-        int("delay", delays.iter().map(|d| d.delay as i64)),
-        int("dates", delays.iter().map(|d| d.spread.n_dates as i64)),
+    Ok(vec![
+        TableColumn::try_int64("delay", delays.iter().map(|d| d.delay))?,
+        TableColumn::try_int64("dates", delays.iter().map(|d| d.spread.n_dates))?,
         nullable("ic", delays.iter().map(|d| d.ic.mean)),
         nullable("rank_ic", delays.iter().map(|d| d.rank_ic.mean)),
         nullable("bottom", delays.iter().map(|d| quantile(d, false))),
         nullable("top", delays.iter().map(|d| quantile(d, true))),
         nullable("spread", delays.iter().map(|d| d.spread.mean)),
         nullable("spread_p_value", delays.iter().map(|d| d.spread.p_value)),
-    ]
+    ])
 }
 
 impl ConditionalVarFit {
@@ -151,10 +136,13 @@ impl ConditionalVarFit {
             }
             let quarters = p.mean.len() / names.len().max(1);
             path.extend(std::iter::repeat_n(p.name.clone(), quarters));
-            period.extend((0..quarters).map(|q| i64::from(p.first) + q as i64));
+            period.extend((i64::from(p.first)..).take(quarters));
             means.extend_from_slice(&p.mean);
         }
-        let mut columns = vec![text("path", path), int("period", period)];
+        let mut columns = vec![
+            text("path", path),
+            TableColumn::try_int64("period", period)?,
+        ];
         if !names.is_empty() {
             columns.extend(wide(names, &means, "Conditional VAR means")?);
         }
@@ -176,7 +164,7 @@ impl ArdlSimulation {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         let steps = &self.steps;
         table(vec![
-            int("period", steps.iter().map(|s| i64::from(s.period))),
+            TableColumn::try_int64("period", steps.iter().map(|s| s.period))?,
             nullable("p10", steps.iter().map(|s| s.p10)),
             nullable("p50", steps.iter().map(|s| s.p50)),
             nullable("p90", steps.iter().map(|s| s.p90)),
@@ -184,14 +172,14 @@ impl ArdlSimulation {
                 "negative_frequency",
                 steps.iter().map(|s| s.distribution.negative_frequency),
             ),
-            int(
+            TableColumn::try_int64(
                 "replications",
-                steps.iter().map(|s| s.distribution.replications as i64),
-            ),
-            int(
+                steps.iter().map(|s| s.distribution.replications),
+            )?,
+            TableColumn::try_int64(
                 "successful",
-                steps.iter().map(|s| s.distribution.successful as i64),
-            ),
+                steps.iter().map(|s| s.distribution.successful),
+            )?,
         ])
     }
 }
@@ -228,12 +216,12 @@ impl ForecastEvaluation {
             text("unit", rows.iter().map(|(s, _, _)| s.unit.clone())),
             text("slot", rows.iter().map(|(s, _, _)| s.slot.clone())),
             text("scenario", rows.iter().map(|(s, _, _)| s.scenario.clone())),
-            int("horizon", rows.iter().map(|(s, _, _)| i64::from(s.horizon))),
-            int("matched", rows.iter().map(|(s, _, _)| s.matched as i64)),
+            TableColumn::try_int64("horizon", rows.iter().map(|(s, _, _)| s.horizon))?,
+            TableColumn::try_int64("matched", rows.iter().map(|(s, _, _)| s.matched))?,
             text("model", rows.iter().map(|(_, m, _)| (*m).clone())),
-            float("bias", rows.iter().map(|(_, _, c)| c.bias)),
-            float("mae", rows.iter().map(|(_, _, c)| c.mae)),
-            float("rmse", rows.iter().map(|(_, _, c)| c.rmse)),
+            TableColumn::float64("bias", rows.iter().map(|(_, _, c)| c.bias)),
+            TableColumn::float64("mae", rows.iter().map(|(_, _, c)| c.mae)),
+            TableColumn::float64("rmse", rows.iter().map(|(_, _, c)| c.rmse)),
             nullable("coverage", rows.iter().map(|(_, _, c)| c.coverage)),
         ])
     }
@@ -270,24 +258,21 @@ impl ForecastEvaluation {
                 "target",
                 rows.iter().map(|(r, _)| r.schedule.target.clone()),
             ),
-            int(
-                "period",
-                rows.iter().map(|(r, _)| i64::from(r.schedule.period)),
-            ),
-            int("horizon", rows.iter().map(|(r, _)| i64::from(r.horizon))),
+            TableColumn::try_int64("period", rows.iter().map(|(r, _)| r.schedule.period))?,
+            TableColumn::try_int64("horizon", rows.iter().map(|(r, _)| r.horizon))?,
             text("model", rows.iter().map(|(_, m)| self.models[*m].clone())),
             nullable(
                 "error",
                 rows.iter()
                     .map(|(r, m)| r.errors.get(*m).copied().flatten()),
             ),
-            nullable_text(
+            TableColumn::nullable_string(
                 "reason",
                 rows.iter()
                     .map(|(r, m)| r.reasons.get(*m).cloned().flatten()),
             ),
-            nullable_text("actual", rows.iter().map(|(r, _)| r.actual_id.clone())),
-            nullable_text("exclusion", exclusions),
+            TableColumn::nullable_string("actual", rows.iter().map(|(r, _)| r.actual_id.clone())),
+            TableColumn::nullable_string("exclusion", exclusions),
         ])
     }
 }
@@ -337,10 +322,10 @@ impl EventEvaluation {
             text("dimension", rows.iter().map(|r| r.0.to_owned())),
             text("group", rows.iter().map(|r| r.1.to_owned())),
             text("rule", rows.iter().map(|r| r.2.to_owned())),
-            int("reviewed", rows.iter().map(|r| r.3.reviewed as i64)),
-            int("hits", rows.iter().map(|r| r.3.hits as i64)),
-            int("false_alerts", rows.iter().map(|r| r.3.false_alerts as i64)),
-            int("missed", rows.iter().map(|r| r.3.missed as i64)),
+            TableColumn::try_int64("reviewed", rows.iter().map(|r| r.3.reviewed))?,
+            TableColumn::try_int64("hits", rows.iter().map(|r| r.3.hits))?,
+            TableColumn::try_int64("false_alerts", rows.iter().map(|r| r.3.false_alerts))?,
+            TableColumn::try_int64("missed", rows.iter().map(|r| r.3.missed))?,
             nullable("precision", rows.iter().map(|r| r.3.precision)),
             nullable("recall", rows.iter().map(|r| r.3.recall)),
             nullable("mean_lead_days", rows.iter().map(|r| r.3.mean_lead_days)),
@@ -364,7 +349,7 @@ impl VecmFit {
         let names = &self.relation.spec.names;
         let values = self.forecasts.as_deref().unwrap_or_default();
         let steps = values.len() / names.len().max(1);
-        let mut columns = vec![int("step", (1..=steps).map(|s| s as i64))];
+        let mut columns = vec![TableColumn::try_int64("step", 1..=steps)?];
         columns.extend(wide(names, values, "VECM forecasts")?);
         table(columns)
     }
@@ -382,11 +367,11 @@ impl VarianceRatioTest {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         let t = &self.tests;
         table(vec![
-            int("horizon", t.iter().map(|r| r.horizon as i64)),
-            float("ratio", t.iter().map(|r| r.ratio)),
-            float("statistic", t.iter().map(|r| r.statistic)),
-            float("p_value", t.iter().map(|r| r.p_value)),
-            float("adjusted_p_value", t.iter().map(|r| r.adjusted_p_value)),
+            TableColumn::try_int64("horizon", t.iter().map(|r| r.horizon))?,
+            TableColumn::float64("ratio", t.iter().map(|r| r.ratio)),
+            TableColumn::float64("statistic", t.iter().map(|r| r.statistic)),
+            TableColumn::float64("p_value", t.iter().map(|r| r.p_value)),
+            TableColumn::float64("adjusted_p_value", t.iter().map(|r| r.adjusted_p_value)),
         ])
     }
 }
@@ -409,8 +394,8 @@ impl ReversionReport {
         let evidence = self.evidence.as_str().to_owned();
         let interval = self.half_life_interval.as_ref();
         table(vec![
-            int("n_obs", [self.n_obs as i64]),
-            float("current", [self.current]),
+            TableColumn::try_int64("n_obs", [self.n_obs])?,
+            TableColumn::float64("current", [self.current]),
             text("evidence", [evidence]),
             nullable("phi", [self.reversion.as_ref().map(|r| r.phi)]),
             nullable(
@@ -419,11 +404,11 @@ impl ReversionReport {
             ),
             nullable("half_life_lower", [interval.and_then(|i| i.lower)]),
             nullable("half_life_upper", [interval.and_then(|i| i.upper)]),
-            float("hurst", [self.hurst.exponent]),
+            TableColumn::float64("hurst", [self.hurst.exponent]),
             nullable("stationary_std", [self.stationary_std]),
             nullable("z_score", [self.z_score]),
             nullable_bool("break_detected", [self.break_detected]),
-            nullable_text("unavailable", [self.unavailable.clone()]),
+            TableColumn::nullable_string("unavailable", [self.unavailable.clone()]),
         ])
     }
 }
@@ -442,7 +427,7 @@ impl SignalStudy {
     ///
     /// Returns a table validation error if the export schema is invalid.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        table(delay_columns(&self.delays.iter().collect::<Vec<_>>()))
+        table(delay_columns(&self.delays.iter().collect::<Vec<_>>())?)
     }
 }
 
@@ -466,10 +451,13 @@ impl EvaluateSignalsFit {
             .iter()
             .flat_map(|h| h.study.delays.iter().map(move |d| (h.horizon, d)))
             .collect();
-        let mut columns = vec![int("horizon", rows.iter().map(|(h, _)| *h as i64))];
+        let mut columns = vec![TableColumn::try_int64(
+            "horizon",
+            rows.iter().map(|(h, _)| *h),
+        )?];
         columns.extend(delay_columns(
             &rows.iter().map(|(_, d)| *d).collect::<Vec<_>>(),
-        ));
+        )?);
         table(columns)
     }
 }
@@ -498,7 +486,7 @@ impl FamaMacBethFit {
             })
             .collect();
         table(vec![
-            int("delay", rows.iter().map(|r| r.0 as i64)),
+            TableColumn::try_int64("delay", rows.iter().map(|r| r.0))?,
             text("name", rows.iter().map(|r| r.1.clone())),
             nullable("mean", rows.iter().map(|r| r.2.mean)),
             nullable("std_error", rows.iter().map(|r| r.2.std_error)),
@@ -506,7 +494,7 @@ impl FamaMacBethFit {
             nullable("p_value", rows.iter().map(|r| r.2.p_value)),
             nullable("lower", rows.iter().map(|r| r.2.lower)),
             nullable("upper", rows.iter().map(|r| r.2.upper)),
-            int("dates", rows.iter().map(|r| r.2.n_dates as i64)),
+            TableColumn::try_int64("dates", rows.iter().map(|r| r.2.n_dates))?,
         ])
     }
 }
@@ -525,12 +513,12 @@ impl PredictiveFit {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         let f = &self.forecasts;
         table(vec![
-            int("origin", f.iter().map(|r| i64::from(r.origin))),
-            int("target", f.iter().map(|r| i64::from(r.target))),
-            int("training", f.iter().map(|r| r.training as i64)),
-            float("forecast", f.iter().map(|r| r.forecast)),
-            float("benchmark", f.iter().map(|r| r.benchmark)),
-            float("actual", f.iter().map(|r| r.actual)),
+            TableColumn::try_int64("origin", f.iter().map(|r| r.origin))?,
+            TableColumn::try_int64("target", f.iter().map(|r| r.target))?,
+            TableColumn::try_int64("training", f.iter().map(|r| r.training))?,
+            TableColumn::float64("forecast", f.iter().map(|r| r.forecast)),
+            TableColumn::float64("benchmark", f.iter().map(|r| r.benchmark)),
+            TableColumn::float64("actual", f.iter().map(|r| r.actual)),
         ])
     }
 }
@@ -551,12 +539,12 @@ impl EventStudyFit {
         let e = &self.events;
         table(vec![
             text("issuer", e.iter().map(|r| r.issuer.clone())),
-            int("session", e.iter().map(|r| i64::from(r.session))),
+            TableColumn::try_int64("session", e.iter().map(|r| r.session))?,
             boolean("overlaps", e.iter().map(|r| r.overlaps)),
             nullable("alpha", e.iter().map(|r| r.coefficients.map(|c| c[0]))),
             nullable("beta", e.iter().map(|r| r.coefficients.map(|c| c[1]))),
             nullable("car", e.iter().map(|r| r.car)),
-            nullable_text("unavailable", e.iter().map(|r| r.unavailable.clone())),
+            TableColumn::nullable_string("unavailable", e.iter().map(|r| r.unavailable.clone())),
         ])
     }
 }
@@ -576,10 +564,16 @@ impl VarFit {
     /// the series, or a series is named `horizon` or `response`.
     pub fn to_fevd_table(&self) -> Result<TableEnvelope> {
         let names = &self.spec.names;
-        let k = names.len().max(1);
+        let k = names.len();
+        let block = checked_product(k, k, "VAR variance decomposition")?;
+        if block == 0 || !self.fevd.len().is_multiple_of(block) {
+            return Err(Error::Validation(
+                "VAR variance decomposition requires whole horizons".into(),
+            ));
+        }
         let rows = self.fevd.len() / k;
         let mut columns = vec![
-            int("horizon", (0..rows).map(|r| (r / k + 1) as i64)),
+            TableColumn::try_int64("horizon", (0..rows).map(|r| r / k + 1))?,
             text("response", (0..rows).map(|r| names[r % k].clone())),
         ];
         columns.extend(wide(names, &self.fevd, "VAR variance decomposition")?);
@@ -609,11 +603,11 @@ impl PenalizedFit {
             .collect();
         let p = &self.path;
         let mut columns = vec![
-            float("lambda", p.iter().map(|c| c.lambda)),
+            TableColumn::float64("lambda", p.iter().map(|c| c.lambda)),
             boolean("selected", (0..p.len()).map(|i| i == self.selected)),
             nullable("validation_mse", p.iter().map(|c| c.validation_mse)),
-            float("objective", p.iter().map(|c| c.objective)),
-            float("intercept", p.iter().map(|c| c.intercept)),
+            TableColumn::float64("objective", p.iter().map(|c| c.objective)),
+            TableColumn::float64("intercept", p.iter().map(|c| c.intercept)),
         ];
         if !names.is_empty() {
             columns.extend(wide(names, &slopes, "Penalty path slopes")?);
@@ -642,7 +636,7 @@ impl EncompassingFit {
             .flat_map(|(g, group)| group.tests.iter().map(move |t| (g, t)))
             .collect();
         table(vec![
-            int("group", rows.iter().map(|r| r.0 as i64)),
+            TableColumn::try_int64("group", rows.iter().map(|r| r.0))?,
             text("baseline", rows.iter().map(|r| r.1.baseline.clone())),
             text("challenger", rows.iter().map(|r| r.1.challenger.clone())),
             nullable("intercept", rows.iter().map(|r| r.1.intercept)),
@@ -653,7 +647,10 @@ impl EncompassingFit {
                 "adjusted_p_value",
                 rows.iter().map(|r| r.1.adjusted_p_value),
             ),
-            nullable_text("unavailable", rows.iter().map(|r| r.1.unavailable.clone())),
+            TableColumn::nullable_string(
+                "unavailable",
+                rows.iter().map(|r| r.1.unavailable.clone()),
+            ),
         ])
     }
 }
@@ -677,15 +674,15 @@ impl ModelConfidenceSetFit {
             .flat_map(|(g, group)| group.tests.iter().enumerate().map(move |(i, t)| (g, i, t)))
             .collect();
         table(vec![
-            int("group", rows.iter().map(|r| r.0 as i64)),
-            int("step", rows.iter().map(|r| r.1 as i64 + 1)),
-            float("statistic", rows.iter().map(|r| r.2.statistic)),
-            float("p_value", rows.iter().map(|r| r.2.p_value)),
-            float(
+            TableColumn::try_int64("group", rows.iter().map(|r| r.0))?,
+            TableColumn::try_int64("step", rows.iter().map(|r| r.1 + 1))?,
+            TableColumn::float64("statistic", rows.iter().map(|r| r.2.statistic)),
+            TableColumn::float64("p_value", rows.iter().map(|r| r.2.p_value)),
+            TableColumn::float64(
                 "adjusted_p_value",
                 rows.iter().map(|r| r.2.adjusted_p_value),
             ),
-            nullable_text("eliminated", rows.iter().map(|r| r.2.eliminated.clone())),
+            TableColumn::nullable_string("eliminated", rows.iter().map(|r| r.2.eliminated.clone())),
         ])
     }
 }
@@ -705,9 +702,9 @@ impl MixedEffectsFit {
         table(vec![
             text("issuer", e.iter().map(|r| r.issuer.clone())),
             text("sector", e.iter().map(|r| r.sector.clone())),
-            int("count", e.iter().map(|r| r.count as i64)),
-            float("weight", e.iter().map(|r| r.weight)),
-            float("offset", e.iter().map(|r| r.offset)),
+            TableColumn::try_int64("count", e.iter().map(|r| r.count))?,
+            TableColumn::float64("weight", e.iter().map(|r| r.weight)),
+            TableColumn::float64("offset", e.iter().map(|r| r.offset)),
         ])
     }
 }
@@ -727,10 +724,10 @@ impl NewsFit {
         let c = &self.contributions;
         table(vec![
             text("id", c.iter().map(|r| r.id.clone())),
-            nullable_text("previous_id", c.iter().map(|r| r.previous_id.clone())),
-            float("surprise", c.iter().map(|r| r.surprise)),
-            float("weight", c.iter().map(|r| r.weight)),
-            float("impact", c.iter().map(|r| r.impact)),
+            TableColumn::nullable_string("previous_id", c.iter().map(|r| r.previous_id.clone())),
+            TableColumn::float64("surprise", c.iter().map(|r| r.surprise)),
+            TableColumn::float64("weight", c.iter().map(|r| r.weight)),
+            TableColumn::float64("impact", c.iter().map(|r| r.impact)),
         ])
     }
 }
@@ -754,12 +751,12 @@ impl DynamicFactorFit {
             ));
         }
         let months = self.source_ids.len() / k;
-        let mut columns = vec![int(
+        let mut columns = vec![TableColumn::try_int64(
             "month",
-            (0..months).map(|t| i64::from(self.first_month) + t as i64),
-        )];
+            (i64::from(self.first_month)..).take(months),
+        )?];
         columns.extend(self.names.iter().enumerate().map(|(j, name)| {
-            nullable_text(name, self.source_ids.iter().skip(j).step_by(k).cloned())
+            TableColumn::nullable_string(name, self.source_ids.iter().skip(j).step_by(k).cloned())
         }));
         table(columns)
     }
@@ -805,9 +802,9 @@ impl QuantileFit {
             nullable(name, (0..size).map(|i| values.map(|v| v[i])))
         };
         table(vec![
-            float("quantile", (0..size).map(|i| self.quantiles[i / k.max(1)])),
+            TableColumn::float64("quantile", (0..size).map(|i| self.quantiles[i / k.max(1)])),
             text("term", (0..size).map(|i| self.names[i % k].clone())),
-            float(
+            TableColumn::float64(
                 "estimate",
                 self.coefficients.iter().flat_map(|row| row.iter().copied()),
             ),
@@ -861,7 +858,15 @@ impl EquilibriumFit {
     /// Returns a validation error when the simulation is not whole periods of
     /// the variables, or a variable is named `period`.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        let mut columns = vec![int("period", (0..self.periods).map(|t| t as i64))];
+        if self.variables.is_empty()
+            || checked_product(self.periods, self.variables.len(), "Equilibrium simulation")?
+                != self.simulation.len()
+        {
+            return Err(Error::Validation(
+                "Invalid equilibrium simulation dimensions".into(),
+            ));
+        }
+        let mut columns = vec![TableColumn::try_int64("period", 0..self.periods)?];
         columns.extend(wide(
             &self.variables,
             &self.simulation,
@@ -902,8 +907,14 @@ impl BalanceFit {
                 "Balanced flows",
             )?);
         }
-        columns.push(float("row_target", self.row_targets.iter().copied()));
-        columns.push(float("row_residual", self.row_residuals.iter().copied()));
+        columns.push(TableColumn::float64(
+            "row_target",
+            self.row_targets.iter().copied(),
+        ));
+        columns.push(TableColumn::float64(
+            "row_residual",
+            self.row_residuals.iter().copied(),
+        ));
         table(columns)
     }
 }
@@ -987,7 +998,7 @@ impl DccFit {
         }
         table(vec![
             text("model", models.iter().map(|m| m.0.to_owned())),
-            int("periods", models.iter().map(|_| self.scores.len() as i64)),
+            TableColumn::try_int64("periods", models.iter().map(|_| self.scores.len()))?,
             nullable("qlike", qlike),
             nullable("negative_log_score", score),
         ])
@@ -1010,12 +1021,12 @@ impl JointMetricTest {
         let m = &self.metrics;
         table(vec![
             text("name", m.iter().map(|r| r.name.clone())),
-            float("estimate", m.iter().map(|r| r.estimate)),
-            float("null_value", m.iter().map(|r| r.null_value)),
-            float("std_error", m.iter().map(|r| r.std_error)),
-            float("statistic", m.iter().map(|r| r.statistic)),
-            float("p_value", m.iter().map(|r| r.p_value)),
-            float("adjusted_p_value", m.iter().map(|r| r.adjusted_p_value)),
+            TableColumn::float64("estimate", m.iter().map(|r| r.estimate)),
+            TableColumn::float64("null_value", m.iter().map(|r| r.null_value)),
+            TableColumn::float64("std_error", m.iter().map(|r| r.std_error)),
+            TableColumn::float64("statistic", m.iter().map(|r| r.statistic)),
+            TableColumn::float64("p_value", m.iter().map(|r| r.p_value)),
+            TableColumn::float64("adjusted_p_value", m.iter().map(|r| r.adjusted_p_value)),
             nullable("lower", m.iter().map(|r| r.lower)),
             nullable("upper", m.iter().map(|r| r.upper)),
             nullable("simultaneous_lower", m.iter().map(|r| r.simultaneous_lower)),
@@ -1050,7 +1061,7 @@ impl NowcastFit {
                 .map(|variance| variance.max(0.0).sqrt())
         });
         table(vec![
-            int("period", self.rows.iter().map(|r| i64::from(r.period))),
+            TableColumn::try_int64("period", self.rows.iter().map(|r| r.period))?,
             text("target", self.rows.iter().map(|r| r.target.clone())),
             nullable("value", self.rows.iter().map(|r| r.value)),
             boolean(
@@ -1062,12 +1073,12 @@ impl NowcastFit {
                 self.rows.iter().map(|r| {
                     r.equations
                         .iter()
-                        .map(|eq| eq.mask.iter().filter(|seen| **seen).count() as i64)
+                        .map(|eq| eq.mask.iter().copied().map(i64::from).sum::<i64>())
                         .max()
                 }),
             ),
             nullable("std_error", std_error),
-            nullable_text("reason", self.rows.iter().map(|r| r.reason.clone())),
+            TableColumn::nullable_string("reason", self.rows.iter().map(|r| r.reason.clone())),
         ])
     }
 }
@@ -1079,10 +1090,10 @@ impl RollingFit {
     ///
     /// Rejects inconsistent column lengths or invalid table dimensions.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        let mut columns = vec![int(
+        let mut columns = vec![TableColumn::try_int64(
             "end_period",
-            self.end_periods.iter().copied().map(i64::from),
-        )];
+            self.end_periods.iter().copied(),
+        )?];
         columns.extend(wide_rows(
             &self.names,
             &self.coefficients,
@@ -1100,11 +1111,11 @@ impl CorrelogramFit {
     /// Rejects inconsistent column lengths or invalid table dimensions.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         table(vec![
-            int("lag", 0..self.acf.len() as i64),
-            int("pairs", self.pair_counts.iter().map(|&n| n as i64)),
-            float("acf", self.acf.iter().copied()),
-            float("pacf", self.pacf.iter().copied()),
-            float("autocovariance", self.autocovariance.iter().copied()),
+            TableColumn::try_int64("lag", 0..self.acf.len())?,
+            TableColumn::try_int64("pairs", self.pair_counts.iter().copied())?,
+            TableColumn::float64("acf", self.acf.iter().copied()),
+            TableColumn::float64("pacf", self.pacf.iter().copied()),
+            TableColumn::float64("autocovariance", self.autocovariance.iter().copied()),
         ])
     }
 }
@@ -1117,11 +1128,8 @@ impl DidFit {
     /// Rejects inconsistent column lengths or invalid table dimensions.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         table(vec![
-            int(
-                "event_time",
-                self.events.iter().map(|e| i64::from(e.event_time)),
-            ),
-            float("estimate", self.events.iter().map(|e| e.effect.estimate)),
+            TableColumn::try_int64("event_time", self.events.iter().map(|e| e.event_time))?,
+            TableColumn::float64("estimate", self.events.iter().map(|e| e.effect.estimate)),
             nullable("std_error", self.events.iter().map(|e| e.effect.std_error)),
             nullable("lower", self.events.iter().map(|e| e.effect.lower)),
             nullable("upper", self.events.iter().map(|e| e.effect.upper)),
@@ -1142,9 +1150,9 @@ impl GarchFit {
             ));
         }
         table(vec![
-            int("row", 0..self.variance.len() as i64),
-            float("variance", self.variance.iter().copied()),
-            float(
+            TableColumn::try_int64("row", 0..self.variance.len())?,
+            TableColumn::float64("variance", self.variance.iter().copied()),
+            TableColumn::float64(
                 "standardized_residual",
                 self.standardized_residuals.iter().copied(),
             ),
@@ -1162,17 +1170,17 @@ impl RegimeFit {
         let end = self
             .first
             .checked_add(self.filtered.len())
-            .and_then(|n| i64::try_from(n).ok())
+            .filter(|n| i64::try_from(*n).is_ok())
             .ok_or_else(|| Error::Validation("Regime row index overflow".into()))?;
-        let mut columns = vec![int("row", self.first as i64..end)];
+        let mut columns = vec![TableColumn::try_int64("row", self.first..end)?];
         for (name, rows) in [
             ("predicted", &self.predicted),
             ("filtered", &self.filtered),
             ("smoothed", &self.smoothed),
         ] {
             for state in 0..2 {
-                columns.push(float(
-                    &format!("{name}_{state}"),
+                columns.push(TableColumn::float64(
+                    format!("{name}_{state}"),
                     rows.iter().map(|pair| pair[state]),
                 ));
             }
@@ -1196,11 +1204,11 @@ impl KalmanFit {
         }
         let count = self.filtered_mean.len();
         table(vec![
-            int("period", (0..count).map(|i| (i / self.states) as i64)),
-            int("state", (0..count).map(|i| (i % self.states) as i64)),
-            float("filtered", self.filtered_mean.iter().copied()),
-            float("smoothed", self.smoothed_mean.iter().copied()),
-            float("predicted", self.predicted_mean.iter().copied()),
+            TableColumn::try_int64("period", (0..count).map(|i| i / self.states))?,
+            TableColumn::try_int64("state", (0..count).map(|i| i % self.states))?,
+            TableColumn::float64("filtered", self.filtered_mean.iter().copied()),
+            TableColumn::float64("smoothed", self.smoothed_mean.iter().copied()),
+            TableColumn::float64("predicted", self.predicted_mean.iter().copied()),
         ])
     }
 }
@@ -1213,9 +1221,9 @@ impl ArimaFit {
     /// Rejects inconsistent column lengths or invalid table dimensions.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         table(vec![
-            int("horizon", 1..=self.forecasts.len() as i64),
-            float("forecast", self.forecasts.iter().copied()),
-            float("variance", self.forecast_variance.iter().copied()),
+            TableColumn::try_int64("horizon", 1..=self.forecasts.len())?,
+            TableColumn::float64("forecast", self.forecasts.iter().copied()),
+            TableColumn::float64("variance", self.forecast_variance.iter().copied()),
         ])
     }
 }
@@ -1229,9 +1237,9 @@ impl ForecastSummary {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         table(vec![
             text("model", self.scores.keys().cloned()),
-            float("bias", self.scores.values().map(|s| s.bias)),
-            float("mae", self.scores.values().map(|s| s.mae)),
-            float("rmse", self.scores.values().map(|s| s.rmse)),
+            TableColumn::float64("bias", self.scores.values().map(|s| s.bias)),
+            TableColumn::float64("mae", self.scores.values().map(|s| s.mae)),
+            TableColumn::float64("rmse", self.scores.values().map(|s| s.rmse)),
             nullable("coverage", self.scores.values().map(|s| s.coverage)),
         ])
     }
@@ -1246,12 +1254,12 @@ impl DecompositionFit {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         table(vec![
             text("sector", self.sectors.iter().cloned()),
-            float("base_output", self.base_output.iter().copied()),
-            float("current_output", self.current_output.iter().copied()),
-            float("change", self.change.iter().copied()),
-            float("technology", self.technology.iter().copied()),
-            float("final_demand", self.final_demand.iter().copied()),
-            float("residual", self.residual.iter().copied()),
+            TableColumn::float64("base_output", self.base_output.iter().copied()),
+            TableColumn::float64("current_output", self.current_output.iter().copied()),
+            TableColumn::float64("change", self.change.iter().copied()),
+            TableColumn::float64("technology", self.technology.iter().copied()),
+            TableColumn::float64("final_demand", self.final_demand.iter().copied()),
+            TableColumn::float64("residual", self.residual.iter().copied()),
         ])
     }
 }
@@ -1264,8 +1272,8 @@ impl SpreadStudy {
     /// Rejects inconsistent column lengths or invalid table dimensions.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         table(vec![
-            int("period", self.spec.periods.iter().copied().map(i64::from)),
-            float(
+            TableColumn::try_int64("period", self.spec.periods.iter().copied())?,
+            TableColumn::float64(
                 "spread",
                 self.training_spread
                     .iter()
@@ -1289,12 +1297,15 @@ impl RiskReplay {
     /// Rejects inconsistent column lengths or invalid table dimensions.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         table(vec![
-            int("period", self.forecasts.iter().map(|r| i64::from(r.period))),
-            float("actual", self.forecasts.iter().map(|r| r.actual)),
+            TableColumn::try_int64("period", self.forecasts.iter().map(|r| r.period))?,
+            TableColumn::float64("actual", self.forecasts.iter().map(|r| r.actual)),
             nullable("var", self.forecasts.iter().map(|r| r.var)),
             nullable("es", self.forecasts.iter().map(|r| r.es)),
             nullable_bool("breached", self.forecasts.iter().map(|r| r.breached)),
-            nullable_text("failure", self.forecasts.iter().map(|r| r.failure.clone())),
+            TableColumn::nullable_string(
+                "failure",
+                self.forecasts.iter().map(|r| r.failure.clone()),
+            ),
         ])
     }
 }
@@ -1524,6 +1535,39 @@ mod tests {
     }
 
     #[test]
+    fn equilibrium_rejects_wrong_period_count_before_allocating_a_column() {
+        let fit = EquilibriumFit {
+            variables: vec!["output".into()],
+            shocks: vec!["shock".into()],
+            steady_state: vec![0.],
+            transition: vec![0.],
+            impact: vec![1.],
+            responses: vec![1.],
+            simulation: vec![1.],
+            horizon: 1,
+            periods: usize::MAX,
+            spectral_radius: 0.,
+            max_relative_residual: 0.,
+        };
+        assert!(matches!(fit.to_table(), Err(Error::Validation(_))));
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn restored_table_rejects_an_unsigned_horizon_above_int64() {
+        let input = r#"{"n_obs":50,"tests":[{
+            "horizon":18446744073709551615,"ratio":0.5,"statistic":-2.0,
+            "p_value":0.04,"adjusted_p_value":0.08
+        }]}"#;
+        let result: VarianceRatioTest = serde_json::from_str(input).expect("unsigned input");
+        assert!(matches!(
+            result.to_table(),
+            Err(Error::Validation(message))
+                if message == "column 'horizon' expected int64, got 18446744073709551615"
+        ));
+    }
+
+    #[test]
     fn variance_ratio_table_keeps_horizon_order() {
         let test = VarianceRatioTest {
             n_obs: 50,
@@ -1545,6 +1589,10 @@ mod tests {
             ],
         };
         let table = test.to_table().expect("table");
+        assert_eq!(
+            table.column("horizon").expect("horizon").data,
+            TableColumnData::Int64(vec![4, 2])
+        );
         assert_eq!(floats(&table, "ratio"), [0.5, 0.75]);
         assert_eq!(floats(&table, "adjusted_p_value"), [0.08, 0.3]);
     }

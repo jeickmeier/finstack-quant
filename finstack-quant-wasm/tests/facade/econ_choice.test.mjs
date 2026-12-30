@@ -23,6 +23,17 @@ test('econ: censored reports keep latent slopes and observed means separate', ()
     assert.equal(report.coefficients.length, beta.length);
     fitted.forEach((value, i) => close(report.fitted[i], value));
     beta.forEach((value, i) => close(report.coefficients[i].estimate, value));
+    const chart = econ.exhibit({
+      title: 'Observed volume',
+      source: 'Limited outcomes',
+      x_label: 'Observation',
+      x_unit: 'index',
+      data: { censored: { fit: econ.censored(spec), unit: 'contracts' } },
+    });
+    const observed = chart.panels[0].series[0];
+    assert.equal(observed.unit, 'contracts');
+    assert.equal(observed.y.length, fitted.length);
+    fitted.forEach((value, i) => close(observed.y[i], value));
   }
 });
 
@@ -46,9 +57,25 @@ for (const expected of cases) {
     assert.equal(report.coefficients.length, expected.coefficients.length);
     expected.coefficients.forEach((b, i) => close(report.coefficients[i].estimate, b));
     assert.equal(fit.probabilities.length, expected.probabilities.length);
+    const chart = econ.exhibit({
+      title: 'Fitted probabilities',
+      source: 'Choice model',
+      x_label: 'Observation',
+      x_unit: 'index',
+      panels: 'overlay',
+      data: { choice: fit },
+    });
+    const series = chart.panels[0].series;
+    assert.deepEqual(
+      series.map((item) => item.variable),
+      spec.categories
+    );
     expected.probabilities.forEach((row, i) => {
       assert.equal(fit.probabilities[i].length, row.length);
-      row.forEach((prob, j) => close(fit.probabilities[i][j], prob));
+      row.forEach((prob, j) => {
+        close(fit.probabilities[i][j], prob);
+        close(series[j].y[i], prob);
+      });
     });
     assert.equal(fit.marginal_effects.length, expected.marginal_effects.length);
     expected.marginal_effects.forEach((slope, i) => close(fit.marginal_effects[i][0], slope));

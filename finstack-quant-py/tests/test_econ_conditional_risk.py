@@ -48,9 +48,9 @@ def test_gjr_active_constraints() -> None:
             "forecast": {"horizon": 1, "seed": 42, "simulations": 1000},
         }
     })
-    assert report["coefficient_band"] == "unavailable"
-    assert report["predictions"][0]["estimate"] == pytest.approx(5.069066681934672e-5, rel=0, abs=1e-10)
-    assert report["predictions"][0]["lower"] is None
+    assert report.coefficient_band == "unavailable"
+    assert report.predictions[0]["estimate"] == pytest.approx(5.069066681934672e-5, rel=0, abs=1e-10)
+    assert report.predictions[0]["lower"] is None
 
 
 @pytest.mark.parametrize("seed", [1, 2])

@@ -48,6 +48,7 @@ from finstack_quant.econ._accounts import (
 )
 from finstack_quant.econ._shared import (
     ExhibitFit as ExhibitFit,
+    ReportFit as ReportFit,
     bounded_regression as bounded_regression,
     citations as citations,
     dataset as dataset,
@@ -59,8 +60,6 @@ from finstack_quant.econ._shared import (
     prepare_sample as prepare_sample,
     prepared_table as prepared_table,
     report as report,
-    report_prediction_table as report_prediction_table,
-    report_table as report_table,
     restore_sample as restore_sample,
     study_archive as study_archive,
 )
@@ -576,6 +575,7 @@ __all__ = [
     "wald_test",
     "wild_cluster",
     "ExhibitFit",
+    "ReportFit",
     "bounded_regression",
     "citations",
     "dataset",
@@ -587,8 +587,6 @@ __all__ = [
     "prepare_sample",
     "prepared_table",
     "report",
-    "report_prediction_table",
-    "report_table",
     "restore_sample",
     "study_archive",
     "aggregate_law",

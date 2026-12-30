@@ -82,6 +82,54 @@ It excludes future observation noise. The coefficient table preserves the
 fitted confidence level, full precision and nulls for the statistic, p-value and both
 confidence bounds of each unsupported term.
 
+## Report and plot a fit
+
+Use the original estimation sample and a response label alongside the fitted
+model. The prediction rows here contain a single predictor each. Install
+`finstack-quant-py[plots]` for Matplotlib.
+
+```python
+import matplotlib.pyplot as plt
+from finstack_quant import econ
+
+x = [-2.0, -1.0, 0.0, 1.0, 2.0]
+y = [0.0, 0.0, 2.0, 3.0, 5.0]
+spec = {"names": ["orders"], "intercept": True, "covariance": "hc0", "level": 0.95}
+fit = econ.linear([[v] for v in x], y, spec)
+report = econ.report({
+    "model": {
+        "kind": "linear",
+        "fit": fit,
+        "x": x,
+        "y": y,
+        "response": "Shipments",
+        "predict": [1.5, 2.0, 2.5],
+    },
+    "options": {"level": 0.90, "digits": 3},
+})
+
+print(report)
+coefficients = report.to_arrow()
+predictions = report.to_prediction_table()
+fig, axes = plt.subplots(2, 2, figsize=(11, 7), layout="constrained")
+report.plot(ax=axes[0, 0])
+report.plot.predictions(ax=axes[0, 1])
+report.plot.fitted(ax=axes[1, 0])
+report.plot.residuals(against="fitted", ax=axes[1, 1])
+plt.show()
+```
+
+Display digits affect `text`, `html` and `latex`. The two CSV strings, tables
+and charts use the full-precision estimates. Coefficients also export directly
+with `to_pandas()`, `to_polars()` or `to_pyarrow()`. To focus on a single slope,
+call `report.plot.coefficients(terms="orders")`. For several equations, select
+one by name with `equation=` when drawing predictions or sample diagnostics.
+
+See [report families and reuse](tests/golden/reporting_contract.md) for the
+available diagnostics, [exhibits](tests/golden/exhibits.md) for grouped views
+and [publication examples](tests/golden/publication.md) for offline HTML and
+image exports.
+
 ## Test a performance metric
 
 Use `metric_test` for a scalar statistic you can recompute on each sample.

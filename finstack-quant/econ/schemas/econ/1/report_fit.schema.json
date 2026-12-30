@@ -206,8 +206,8 @@
         4.6
       ],
       "horizon": 0,
-      "html": "<p>linear · n = 5 · Pointwise coverage 0.9</p>\n<p>Log likelihood = -3.309</p>\n<p>Null log likelihood = -10.297</p>\n<p>AIC = 12.619</p>\n<p>BIC = 11.447</p>\n<p>R squared = 0.939</p>\n<table><caption>Coefficients</caption>\n<tr><th>equation</th><th>term</th><th>estimate</th><th>std_error</th><th>statistic</th><th>p_value</th><th>lower</th><th>upper</th><th>level</th><th>band</th><th>simultaneous</th></tr>\n<tr><td>output</td><td>x</td><td>1.300</td><td>0.163</td><td>7.971</td><td>0.004</td><td>0.916</td><td>1.684</td><td>0.900</td><td>confidence</td><td>false</td></tr>\n<tr><td>output</td><td>intercept</td><td>2.000</td><td>0.210</td><td>9.535</td><td>0.002</td><td>1.506</td><td>2.494</td><td>0.900</td><td>confidence</td><td>false</td></tr>\n</table>\n<table><caption>Predictions</caption>\n<tr><th>step</th><th>equation</th><th>estimate</th><th>std_error</th><th>lower</th><th>upper</th><th>level</th><th>band</th><th>simultaneous</th></tr>\n<tr><td>1</td><td>output</td><td>5.900</td><td>0.433</td><td>4.881</td><td>6.919</td><td>0.900</td><td>confidence</td><td>false</td></tr>\n</table>\n<p>finstack-quant-econ 0.11.0 · Linear WithIntercept, Hc0 covariance, weighted false, reference df 3, original level 0.95</p>\n",
-      "latex": "linear · n = 5 · Pointwise coverage 0.9\\par\nLog likelihood = -3.309\\par\nNull log likelihood = -10.297\\par\nAIC = 12.619\\par\nBIC = 11.447\\par\nR squared = 0.939\\par\n\\paragraph{Coefficients}\n\\begin{tabular}{lllllllllll}\nequation & term & estimate & std\\_error & statistic & p\\_value & lower & upper & level & band & simultaneous \\\\\noutput & x & 1.300 & 0.163 & 7.971 & 0.004 & 0.916 & 1.684 & 0.900 & confidence & false \\\\\noutput & intercept & 2.000 & 0.210 & 9.535 & 0.002 & 1.506 & 2.494 & 0.900 & confidence & false \\\\\n\\end{tabular}\n\\paragraph{Predictions}\n\\begin{tabular}{lllllllll}\nstep & equation & estimate & std\\_error & lower & upper & level & band & simultaneous \\\\\n1 & output & 5.900 & 0.433 & 4.881 & 6.919 & 0.900 & confidence & false \\\\\n\\end{tabular}\nfinstack-quant-econ 0.11.0 · Linear WithIntercept, Hc0 covariance, weighted false, reference df 3, original level 0.95\\par\n",
+      "html": "<p>linear · n = 5 · rank = 2 · residual df = 3 · reference df = 3</p>\n<p>Log likelihood = -3.309</p>\n<p>Null log likelihood = -10.297</p>\n<p>AIC = 12.619</p>\n<p>BIC = 11.447</p>\n<p>R squared = 0.939</p>\n<p>Rank cutoff = 7.022e-15</p>\n<p>Coefficient critical value = 2.353</p>\n<table><caption>Coefficients · pointwise confidence intervals at level 0.9</caption>\n<thead><tr><th scope=\"col\">equation</th><th scope=\"col\">term</th><th scope=\"col\">estimate</th><th scope=\"col\">std_error</th><th scope=\"col\">statistic</th><th scope=\"col\">p_value</th><th scope=\"col\">lower</th><th scope=\"col\">upper</th></tr>\n</thead>\n<tbody>\n<tr><td>output</td><td>x</td><td>1.300</td><td>0.163</td><td>7.971</td><td>0.004</td><td>0.916</td><td>1.684</td></tr>\n<tr><td>output</td><td>intercept</td><td>2.000</td><td>0.210</td><td>9.535</td><td>0.002</td><td>1.506</td><td>2.494</td></tr>\n</tbody>\n</table>\n<table><caption>Predictions · pointwise confidence intervals at level 0.9</caption>\n<thead><tr><th scope=\"col\">step</th><th scope=\"col\">equation</th><th scope=\"col\">estimate</th><th scope=\"col\">std_error</th><th scope=\"col\">lower</th><th scope=\"col\">upper</th></tr>\n</thead>\n<tbody>\n<tr><td>1</td><td>output</td><td>5.900</td><td>0.433</td><td>4.881</td><td>6.919</td></tr>\n</tbody>\n</table>\n<p>Log · linear used 5 rows and 2 terms at level 0.9</p>\n<p>Replication · finstack-quant-econ 0.11.0 · Linear WithIntercept, Hc0 covariance, weighted false, reference df 3, original level 0.95</p>\n",
+      "latex": "linear · n = 5 · rank = 2 · residual df = 3 · reference df = 3\\par\nLog likelihood = -3.309\\par\nNull log likelihood = -10.297\\par\nAIC = 12.619\\par\nBIC = 11.447\\par\nR squared = 0.939\\par\nRank cutoff = 7.022e-15\\par\nCoefficient critical value = 2.353\\par\n\\paragraph{Coefficients · pointwise confidence intervals at level 0.9}\n\\begin{tabular}{llrrrrrr}\nequation & term & estimate & std\\_error & statistic & p\\_value & lower & upper \\\\\n\\hline\noutput & x & 1.300 & 0.163 & 7.971 & 0.004 & 0.916 & 1.684 \\\\\noutput & intercept & 2.000 & 0.210 & 9.535 & 0.002 & 1.506 & 2.494 \\\\\n\\end{tabular}\n\\paragraph{Predictions · pointwise confidence intervals at level 0.9}\n\\begin{tabular}{rlrrrr}\nstep & equation & estimate & std\\_error & lower & upper \\\\\n\\hline\n1 & output & 5.900 & 0.433 & 4.881 & 6.919 \\\\\n\\end{tabular}\nLog · linear used 5 rows and 2 terms at level 0.9\\par\nReplication · finstack-quant-econ 0.11.0 · Linear WithIntercept, Hc0 covariance, weighted false, reference df 3, original level 0.95\\par\n",
       "level": 0.9,
       "log": [
         "linear used 5 rows and 2 terms at level 0.9"
@@ -260,7 +260,7 @@
         "x",
         "intercept"
       ],
-      "text": "linear · n = 5 · Pointwise coverage 0.9\nLog likelihood = -3.309\nNull log likelihood = -10.297\nAIC = 12.619\nBIC = 11.447\nR squared = 0.939\n\nCoefficients\nequation\tterm\testimate\tstd_error\tstatistic\tp_value\tlower\tupper\tlevel\tband\tsimultaneous\noutput\tx\t1.300\t0.163\t7.971\t0.004\t0.916\t1.684\t0.900\tconfidence\tfalse\noutput\tintercept\t2.000\t0.210\t9.535\t0.002\t1.506\t2.494\t0.900\tconfidence\tfalse\n\nPredictions\nstep\tequation\testimate\tstd_error\tlower\tupper\tlevel\tband\tsimultaneous\n1\toutput\t5.900\t0.433\t4.881\t6.919\t0.900\tconfidence\tfalse\nfinstack-quant-econ 0.11.0 · Linear WithIntercept, Hc0 covariance, weighted false, reference df 3, original level 0.95\n",
+      "text": "linear · n = 5 · rank = 2 · residual df = 3 · reference df = 3\nLog likelihood = -3.309\nNull log likelihood = -10.297\nAIC = 12.619\nBIC = 11.447\nR squared = 0.939\nRank cutoff = 7.022e-15\nCoefficient critical value = 2.353\n\nCoefficients · pointwise confidence intervals at level 0.9\nequation\tterm\testimate\tstd_error\tstatistic\tp_value\tlower\tupper\noutput\tx\t1.300\t0.163\t7.971\t0.004\t0.916\t1.684\noutput\tintercept\t2.000\t0.210\t9.535\t0.002\t1.506\t2.494\n\nPredictions · pointwise confidence intervals at level 0.9\nstep\tequation\testimate\tstd_error\tlower\tupper\n1\toutput\t5.900\t0.433\t4.881\t6.919\nLog · linear used 5 rows and 2 terms at level 0.9\nReplication · finstack-quant-econ 0.11.0 · Linear WithIntercept, Hc0 covariance, weighted false, reference df 3, original level 0.95\n",
       "warnings": [],
       "weights": null
     }
@@ -314,7 +314,7 @@
       ]
     },
     "design": {
-      "description": "Flat retained regression design including any constant.",
+      "description": "Flat retained regression design including any explicit constant,\nomitting absorbed effects and using observed treatment for IV.",
       "items": {
         "format": "double",
         "type": "number"
@@ -332,7 +332,7 @@
       "type": "array"
     },
     "fitted": {
-      "description": "Flat model predictions on the retained data.",
+      "description": "Flat model predictions on the retained data, including any absorbed effects.",
       "items": {
         "format": "double",
         "type": "number"
@@ -410,7 +410,7 @@
       "type": "array"
     },
     "r_squared": {
-      "description": "Ordinary or analytically weighted coefficient of determination for a linear fit.",
+      "description": "Ordinary or analytically weighted R², including absorbed effects for panel regressions.",
       "format": "double",
       "type": [
         "number",

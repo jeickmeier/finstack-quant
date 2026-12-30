@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import pickle
 from statistics import fmean
+import sys
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -229,6 +230,25 @@ def test_forecasting_kernels_compose_and_validate_schemas() -> None:
     # correlation root, four-quarter blocks and 199 simulated USD draws.
     assert sim_base.steps[1].p50 == pytest.approx(5416024.524688776, abs=0.01)
     assert sim_down.steps[1].p50 == pytest.approx(-563156.6442756914, abs=0.01)
+    chart_spec: wire.ExhibitSpec = {
+        "title": "Free cash flow",
+        "source": "Seasonal ARDL baseline",
+        "x_label": "Fiscal quarter",
+        "x_unit": "ordinal",
+        "data": {"ardl_prediction": {"fit": pred_base, "variable": "FCF", "unit": "USD"}},
+    }
+    forecast = econ.exhibit(chart_spec).panels[0]["series"][0]
+    assert forecast["x"] == [8102, 8103]
+    assert forecast["y"] == pytest.approx([11924861.101634694, 6164987.4789035935], abs=0.01)
+    simulated = econ.exhibit({
+        **chart_spec,
+        "data": {"ardl_simulation": {"fit": sim_base, "variable": "FCF", "unit": "USD"}},
+    }).panels[0]["series"][0]
+    assert simulated["x"] == [8102, 8103]
+    assert simulated["y"][1] == pytest.approx(5416024.524688776, abs=0.01)
+    assert simulated["band"] is not None
+    assert simulated["band"]["kind"] == "prediction"
+    assert simulated["band"]["level"] == 0.8
 
     far_scenario: wire.Scenario = {
         "name": "far",
@@ -764,10 +784,10 @@ def test_robust_fit_resamples_rows_and_issuer_histories() -> None:
     assert len(fit["uncertainty"]["std_errors"]) == 2
     assert econ.predict_robust(json.loads(json.dumps(fit)), [[4], [2]], ["signal"]) == pytest.approx([11, 7])
     report = econ.report({"model": {"kind": "robust", "fit": fit, "response": "return", "predict": [4, 2]}})
-    assert report["coefficient_band"] == "percentile"
-    assert report["prediction_band"] == "unavailable"
-    assert report["predictions"][0]["estimate"] == pytest.approx(11, abs=1e-6)
-    assert report["predictions"][1]["estimate"] == pytest.approx(7, abs=1e-6)
+    assert report.coefficient_band == "percentile"
+    assert report.prediction_band == "unavailable"
+    assert report.predictions[0]["estimate"] == pytest.approx(11, abs=1e-6)
+    assert report.predictions[1]["estimate"] == pytest.approx(7, abs=1e-6)
     rows = econ.robust(x, y, {**spec, "bootstrap": {"seed": 67, "replications": 20}})
     assert rows["uncertainty"] is not None
     assert rows["uncertainty"]["cluster_count"] is None
@@ -802,6 +822,15 @@ def test_pca_reuses_training_scale_and_projects_in_fit_order() -> None:
     assert chart.panels[0]["series"][0]["x"] == [1]
     assert chart.panels[0]["series"][0]["y"] == pytest.approx([1], abs=1e-12)
     restored = econ.PcaFit.from_json(fit.to_json())
+    report = econ.report({"model": {"kind": "pca", "fit": restored}})
+    assert report.equations == ["a", "b"]
+    assert report.terms == ["PC1"]
+    # The standardized columns coincide. The first unit axis points along (1, 1).
+    assert [row["estimate"] for row in report.coefficients] == pytest.approx(
+        [0.7071067811865476, 0.7071067811865476], abs=1e-12
+    )
+    assert report.fitted == pytest.approx([1, 2, 2, 4, 3, 6], abs=1e-12)
+    assert report.coefficient_band == "unavailable"
     scores = econ.project_pca(restored, [[4, 8], [5, 10]], ["a", "b"])
     assert np.shape(scores) == (2, 1)
     np.testing.assert_allclose(scores, [[2.8284271247461903], [4.242640687119285]], rtol=0, atol=1e-12)
@@ -1350,6 +1379,29 @@ def test_missing_kalman_measurement_advances_the_clock() -> None:
     assert fit.filtered_mean == pytest.approx([1, 1])
     assert fit.filtered_covariance == pytest.approx([0.75, 1.0])
     assert fit.forecast_covariance == pytest.approx([4.25])
+    reports = [
+        econ.report({"model": {"kind": "kalman", "spec": spec, "y": [4, None], "names": ["y"], "states": ["level"]}}),
+        econ.report({
+            "model": {
+                "kind": "linear_state",
+                "spec": {
+                    "system": spec,
+                    "y": [4, 0],
+                    "observed": [True, False],
+                    "initialization": "explicit",
+                    "regularization": 0,
+                },
+                "names": ["y"],
+                "states": ["level"],
+            }
+        }),
+    ]
+    for report in reports:
+        assert report.n_obs == 2
+        assert report.terms == ["intercept", "level"]
+        assert report.prediction_band == "prediction"
+        assert report.predictions[0]["estimate"] == pytest.approx(1, abs=1e-12)
+        assert report.predictions[0]["std_error"] == pytest.approx(2.0615528128088303, abs=1e-12)
     chart = econ.exhibit({
         "title": "Filtered state",
         "source": "One missing observation",
@@ -1596,6 +1648,13 @@ def test_correlogram_exact_calendar_pairs_and_long_run_covariance() -> None:
     assert fit.p_value is not None
     assert 0 <= fit.p_value <= 1
     _check_wire("correlogram_fit", fit)
+    if sys.maxsize > 2_147_483_647:
+        # The largest u64 is a valid usize here but cannot fit in Arrow's signed count column.
+        saved = json.loads(fit.to_json())
+        saved["pair_counts"] = [6, 18_446_744_073_709_551_615, 4]
+        restored = econ.CorrelogramFit.from_json(json.dumps(saved))
+        with pytest.raises(ValueError, match="pairs"):
+            restored.to_arrow()
     gapped = econ.correlogram(y, {**spec, "periods": [1, 2, 3, 5, 6, 7], "other": y})
     assert gapped.pair_counts == [6, 4, 3]
     assert gapped.cross_correlation is not None
@@ -1626,6 +1685,20 @@ def test_output_decomposition_with_fixed_technology() -> None:
     assert fit.technology == pytest.approx([0])
     assert fit.final_demand == pytest.approx([20])
     _check_wire("decomposition_fit", fit)
+    chart = econ.exhibit({
+        "title": "Sources of output change",
+        "source": "One-sector fixed technology",
+        "x_label": "Sector",
+        "x_unit": "index",
+        "data": {"decomposition": {"fit": fit, "unit": "USD"}},
+        "groups": ["final_demand", "technology"],
+    })
+    demand, technology = chart.panels[0]["series"]
+    assert demand["x_labels"] == ["A"]
+    assert demand["group"] == "final_demand"
+    assert demand["y"] == pytest.approx([20])
+    assert technology["group"] == "technology"
+    assert technology["y"] == pytest.approx([0])
 
 
 @pytest.mark.parametrize("method", ["policy_iteration", "value_iteration", "anderson"])

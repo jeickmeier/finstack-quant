@@ -371,8 +371,8 @@ Table cells retain full precision independently of display settings.
 | `restore_sample` | `restoreSample` | `restoration_spec` | `restoration_fit` |
 | `prepared_table` | `preparedTable` | `preparation_fit` | Core table |
 | `report` | `report` | `report_spec` | `report_fit` |
-| `report_table` | `reportTable` | `report_fit` | Core table |
-| `report_prediction_table` | `reportPredictionTable` | `report_fit` | Core table |
+| `ReportFit::to_table` / `ReportFit.to_arrow` | `reportTable` | `report_fit` | Core table |
+| `ReportFit::to_prediction_table` / `ReportFit.to_prediction_table` | `reportPredictionTable` | `report_fit` | Core table |
 | `matrix_diagnostics` | `matrixDiagnostics` | `matrix_diagnostics_spec` | `matrix_diagnostics_fit` |
 | `bounded_regression` | `boundedRegression` | `bounded_regression_spec` | `bounded_regression_fit` |
 | `expectation` | `expectation` | `expectation_spec` | `expectation_fit` |
@@ -393,7 +393,13 @@ each failed outcome when analyzing the simulations. Pairs bootstrap results expo
 require at least two usable draws and at most 5% failures.
 The [archive format](../finstack-quant/econ/tests/golden/archive.md)
 uses a bounded directory and typed records. The host owns storage.
-The Python `ExhibitFit.plot` accessor handles rendering. Rust and
+
+In Python, `econ.report(spec)` returns an immutable `ReportFit`. Pass a saved
+JSON document to `ReportFit.from_json` to restore it. Both table exports
+check the full report and supply Core column roles and long-table metadata.
+`print(report)` shows the text summary. `report.plot` reads the stored
+numerical values. Render saved HTML and LaTeX only from trusted sources.
+The Python `ExhibitFit.plot` accessor draws grouped layouts. Rust and
 JavaScript can send the same labelled data to the [publication consumer](../finstack-quant/econ/tests/golden/publication.md).
 
 #### Structural models

@@ -1,3 +1,5 @@
+import { verify } from './econ_empirical.mjs';
+
 // Shared by the Node facade suite, browser and Python replay recorder.
 function equal(actual, expected) {
   if (actual !== expected) throw new Error(`Expected ${expected}, got ${actual}`);
@@ -275,6 +277,26 @@ export const financeCases = {
     close(wald.statistic, ((fit.coefficients[1] - 1) / fit.std_errors[1]) ** 2);
     const rolling = econ.rollingLinear(x, y, { ...regression, ...hac, periods, window: 4 });
     equal(rolling.end_periods.join(','), '5,6,7,8,9');
+    const slopes = econ.exhibit({
+      title: 'Rolling exposure',
+      source: 'Four observations per window',
+      x_label: 'Window end',
+      x_unit: 'period',
+      variables: ['x'],
+      data: { rolling: { fit: rolling, units: ['USD', 'USD per contract'] } },
+    });
+    // R lm(y ~ x) on each four-row window, including the calendar gap in the first two.
+    verify(
+      slopes.panels[0].series[0],
+      {
+        x: [5, 6, 7, 8, 9],
+        y: [2, 2, 1.6, 0.5, 1.4],
+        unit: 'USD per contract',
+        band: { kind: 'confidence', level: 0.95 },
+      },
+      'rolling slopes',
+      1e-10
+    );
     const classical = { ...regression, covariance: 'classical' };
     equal(econ.chowTest(x, y, 4, classical).denominator_df, 4);
     equal(econ.cusumTest(econ.linear(x, y, classical)).n_obs, 8);
@@ -397,6 +419,21 @@ export const financeCases = {
       train_rows: y.length,
     });
     equal(switching.means[0] <= switching.means[1], true);
+    // statsmodels MarkovRegression controls and optimizer tolerances in econ/tests/fit.rs.
+    const regimes = econ.report({ model: { kind: 'regime', fit: switching, response: 'return' } });
+    verify(
+      regimes,
+      {
+        equations: ['return [state 1]', 'return [state 2]'],
+        coefficient_band: 'unavailable',
+        log_likelihood: -67.37583738139641,
+      },
+      'regime likelihood',
+      1e-8
+    );
+    const means = econ.reportTable(regimes).columns[2].data.values;
+    verify(means[0], -0.0242718125795162, 'low-state mean', 2e-6);
+    verify(means[1], 0.0217479631024831, 'high-state mean', 2e-5);
     close(switching.durations[0] * switching.transition[0][1], 1);
     close(switching.durations[1] * switching.transition[1][0], 1);
     equal(switching.filtered.length, y.length);
@@ -433,5 +470,23 @@ export const financeCases = {
     equal(history.forecasts[0].breached, false);
     equal(history.forecasts[3].breached, true);
     close(history.forecasts[0].es, -0.05);
+    // Every trailing window contains the 5% loss. The final 6% loss has not matured at issuance.
+    const comparison = econ.exhibit({
+      title: 'Historical shortfall',
+      source: 'Four trailing observations',
+      x_label: 'Realization',
+      x_unit: 'period',
+      groups: ['actual', 'es'],
+      data: { risk_replay: { fit: history, unit: 'decimal return' } },
+    });
+    verify(
+      comparison.panels[0].series,
+      [
+        { group: 'actual', x: [5, 6, 7, 8], y: [0.01, 0.02, 0.03, -0.06] },
+        { group: 'es', x: [5, 6, 7, 8], y: [-0.05, -0.05, -0.05, -0.05] },
+      ],
+      'matured returns and ES',
+      1e-10
+    );
   },
 };

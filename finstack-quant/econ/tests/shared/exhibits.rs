@@ -1,4 +1,6 @@
 //! Controls and provenance in golden/exhibits.md.
+#[path = "exhibits_diagnostics.rs"]
+mod diagnostics;
 #[path = "exhibits_models.rs"]
 mod models;
 use finstack_quant_core::Result;
@@ -361,14 +363,26 @@ fn frequency_bins_and_sector_labels_are_distinct_axes() -> Result<()> {
         },
         ..Default::default()
     })?;
-    let result = exhibit(&spec(ExhibitData::Network {
-        fit: Box::new(network),
-        unit: "CAD".into(),
-        view: ExhibitNetworkView::Sales,
-    }))?;
-    let sales = &result.panels[0].series[0];
-    assert_eq!(sales.x_labels.as_ref().unwrap(), &["A"]);
-    assert!((sales.y[0].unwrap() - 100.).abs() < 1e-8);
+    use ExhibitNetworkView::*;
+    for (view, label, unit, value) in [
+        (Sales, "A", "CAD", 100.),
+        (Quantities, "A", "CAD", 100.),
+        (Markups, "A", "ratio", 1.),
+        (HouseholdShares, "A", "fraction", 1.),
+        (Wages, "primary", "ratio", 1.),
+        (FactorPayments, "primary", "CAD", 100.),
+        (Endowments, "primary", "CAD", 100.),
+    ] {
+        let result = exhibit(&spec(ExhibitData::Network {
+            fit: Box::new(network.clone()),
+            unit: "CAD".into(),
+            view,
+        }))?;
+        let s = &result.panels[0].series[0];
+        assert_eq!(s.x_labels.as_ref().unwrap(), &[label]);
+        assert_eq!(s.unit, unit);
+        assert!((s.y[0].unwrap() - value).abs() < 1e-8);
+    }
     Ok(())
 }
 
@@ -390,6 +404,12 @@ fn dated_policy_permutation_carries_both_signed_endpoints() -> Result<()> {
         }),
         ..Default::default()
     })?;
+    let shifts = exhibit(&spec(ExhibitData::PolicyShifts(Box::new(fit.clone()))))?;
+    let rate = &shifts.panels[0].series[0];
+    assert_eq!(rate.variable, "rate");
+    assert_eq!(rate.unit, "pp");
+    assert_eq!(rate.x, [0.]);
+    assert!((rate.y[0].unwrap() + 1.5).abs() < 2e-9);
     let result = exhibit(&spec(ExhibitData::Policy {
         fit: Box::new(fit),
         units: vec!["CAD".into()],

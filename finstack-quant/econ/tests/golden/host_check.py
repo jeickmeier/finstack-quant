@@ -102,13 +102,18 @@ def main() -> None:
         "predict": econ.LinearFit,
         "project_pca": econ.PcaFit,
         "reconstruct_pca": econ.PcaFit,
+        "report_prediction_table": econ.ReportFit,
+        "report_table": econ.ReportFit,
         "volatility_forecast": econ.GarchFit,
         "wald_test": econ.LinearFit,
     }
-    operations["coefficient_table"] = econ.LinearFit.to_arrow
-    tables = {"coefficient_table", "prepared_table", "report_table", "report_prediction_table"}
-    for name in tables - {"coefficient_table"}:
-        operations[name] = getattr(econ, name)
+    tables = {
+        "coefficient_table": econ.LinearFit.to_arrow,
+        "prepared_table": econ.prepared_table,
+        "report_table": econ.ReportFit.to_arrow,
+        "report_prediction_table": econ.ReportFit.to_prediction_table,
+    }
+    operations.update(tables)
     seen = set()
     peak = 0.0
     calls = json.load(sys.stdin)

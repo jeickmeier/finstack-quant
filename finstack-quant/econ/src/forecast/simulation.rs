@@ -5,7 +5,7 @@ use crate::{ArdlFit, MacroPath, check_names, check_workspace, forecast::ardl::Re
 use finstack_quant_core::{
     Error, Result,
     math::{
-        linalg::{symmetric_eigen, validate_covariance_matrix},
+        linalg::{normalized_covariance, symmetric_eigen},
         random::Pcg64Rng,
         stats::{correlation, mean, quantile_sorted},
     },
@@ -200,22 +200,8 @@ impl Blocks {
 // unique symmetric root of the correlation matrix, then restore driver units.
 // Scaling first also keeps the numerical rank independent of the chosen units.
 fn path_factor(covariance: &[f64], n: usize) -> Result<DMatrix<f64>> {
-    validate_covariance_matrix(covariance, n)?;
+    let correlation = normalized_covariance(covariance, n)?;
     let scales: Vec<_> = (0..n).map(|i| covariance[i * n + i].sqrt()).collect();
-    let mut correlation = vec![0.; covariance.len()];
-    for (i, &scale) in scales.iter().enumerate() {
-        if scale == 0. {
-            continue;
-        }
-        correlation[i * n + i] = 1.;
-        for (j, &other) in scales[..i].iter().enumerate() {
-            if other > 0. {
-                let rho = (covariance[i * n + j] / scale.min(other)) / scale.max(other);
-                correlation[i * n + j] = rho;
-                correlation[j * n + i] = rho;
-            }
-        }
-    }
     let (values, vectors) = symmetric_eigen(&correlation, n).map_err(|e| {
         Error::Computation(format!("forecast covariance decomposition failed: {e}"))
     })?;

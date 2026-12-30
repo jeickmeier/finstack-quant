@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
     from finstack_quant._wire.econ import MetricTest
-    from finstack_quant.econ import CorrelogramFit, DidFit, LinearFit, RollingFit
+    from finstack_quant.econ import CorrelogramFit, DidFit, FeFit, IvFit, LinearFit, RollingFit
 
 
 def metric_tests(
@@ -206,6 +206,12 @@ def _coefficient_panel(
     return ax
 
 
+def _fitted_coefficients(fit: LinearFit, title: str, reference: float, xlabel: str, ax: Axes | None) -> Axes:
+    return _coefficient_panel(
+        fit.names, fit.coefficients, fit.lower, fit.upper, fit.level, title, reference, xlabel, ax
+    )
+
+
 class LinearFitPlots(_ObjectPlots):
     """Compare regression coefficients and pointwise confidence intervals in a forest plot.
 
@@ -260,10 +266,7 @@ class LinearFitPlots(_ObjectPlots):
         >>> fit.plot(ax=ax) is ax
         True
         """
-        fit = self._obj
-        names, estimates, lower, upper = fit.names, fit.coefficients, fit.lower, fit.upper
-        level, title = fit.level, "Regression coefficients"
-        return _coefficient_panel(names, estimates, lower, upper, level, title, reference, xlabel, ax)
+        return _fitted_coefficients(self._obj, "Regression coefficients", reference, xlabel, ax)
 
     def residuals(self, *, ax: Axes | None = None) -> Axes:
         """Inspect the sign and dispersion of regression residuals in source row order.
@@ -594,4 +597,168 @@ class DidFitPlots(_ObjectPlots):
         )
         _intervals(ax, rows, fit.level)
         _integer_ticks(ax)
+        return ax
+
+
+class IvFitPlots(_ObjectPlots):
+    """Show second-stage coefficients and their instrumental-variable intervals.
+
+    Examples:
+    --------
+    >>> import json
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> record = json.loads(econ.schema.get("iv_fit.schema.json"))["examples"][0]
+    >>> fit = econ.IvFit.from_json(json.dumps(record))
+    >>> ax = Figure().subplots()
+    >>> fit.plot(ax=ax) is ax
+    True
+    """
+
+    __slots__ = ()
+    _obj: IvFit
+
+    def __call__(self, *, reference: float = 0.0, xlabel: str = "Estimate", ax: Axes | None = None) -> Axes:
+        """Show second-stage coefficients and their instrumental-variable intervals.
+
+        Parameters
+        ----------
+        reference : float
+            Vertical reference in coefficient units. Defaults to zero.
+        xlabel : str
+            Label describing the coefficient scale. Defaults to "Estimate".
+        ax : Axes or None
+            Matplotlib panel to draw on. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Forest plot in fitted term order. Crosses mark estimates without
+            pointwise confidence intervals.
+
+        Raises:
+        ------
+        ModuleNotFoundError
+            If Matplotlib is unavailable. Install finstack-quant-py[plots].
+        ValueError
+            If the term, estimate and interval counts differ.
+
+        Examples:
+        --------
+        >>> import json
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant import econ
+        >>> record = json.loads(econ.schema.get("iv_fit.schema.json"))["examples"][0]
+        >>> fit = econ.IvFit.from_json(json.dumps(record))
+        >>> ax = Figure().subplots()
+        >>> fit.plot(ax=ax) is ax
+        True
+        """
+        return _fitted_coefficients(self._obj.fit, "Instrumental-variable coefficients", reference, xlabel, ax)
+
+
+class FeFitPlots(_ObjectPlots):
+    """Show the slopes estimated after absorbing fixed effects.
+
+    Examples:
+    --------
+    >>> import json
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> record = json.loads(econ.schema.get("fe_fit.schema.json"))["examples"][0]
+    >>> fit = econ.FeFit.from_json(json.dumps(record))
+    >>> ax = Figure().subplots()
+    >>> fit.plot(ax=ax) is ax
+    True
+    """
+
+    __slots__ = ()
+    _obj: FeFit
+
+    def __call__(self, *, reference: float = 0.0, xlabel: str = "Estimate", ax: Axes | None = None) -> Axes:
+        """Show the slopes estimated after absorbing fixed effects.
+
+        Parameters
+        ----------
+        reference : float
+            Vertical reference in coefficient units. Defaults to zero.
+        xlabel : str
+            Label describing the coefficient scale. Defaults to "Estimate".
+        ax : Axes or None
+            Matplotlib panel to draw on. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Forest plot in fitted term order. Crosses mark estimates without
+            pointwise confidence intervals.
+
+        Raises:
+        ------
+        ModuleNotFoundError
+            If Matplotlib is unavailable. Install finstack-quant-py[plots].
+        ValueError
+            If the term, estimate and interval counts differ.
+
+        Examples:
+        --------
+        >>> import json
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant import econ
+        >>> record = json.loads(econ.schema.get("fe_fit.schema.json"))["examples"][0]
+        >>> fit = econ.FeFit.from_json(json.dumps(record))
+        >>> ax = Figure().subplots()
+        >>> fit.plot(ax=ax) is ax
+        True
+        """
+        return _fitted_coefficients(self._obj.fit, "Fixed-effects coefficients", reference, xlabel, ax)
+
+    def residuals(self, *, entity: int | None = None, ax: Axes | None = None) -> Axes:
+        """Inspect retained panel residuals at their original fiscal periods.
+
+        Parameters
+        ----------
+        entity : int or None
+            Retained entity code to inspect. Omit for a single scatter plot of all retained rows.
+        ax : Axes or None
+            Matplotlib panel to draw on. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Residuals in response units. Points are unconnected across gaps.
+
+        Raises:
+        ------
+        ModuleNotFoundError
+            If Matplotlib is unavailable. Install finstack-quant-py[plots].
+        ValueError
+            If no retained rows match or the residuals and panel keys differ
+            in length.
+
+        Examples:
+        --------
+        >>> import json
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant import econ
+        >>> record = json.loads(econ.schema.get("fe_fit.schema.json"))["examples"][0]
+        >>> fit = econ.FeFit.from_json(json.dumps(record))
+        >>> ax = Figure().subplots()
+        >>> fit.plot.residuals(entity=0, ax=ax) is ax
+        True
+        """
+        fit = self._obj
+        periods, residuals = [], []
+        for code, period, residual in zip(fit.entities, fit.periods, fit.fit.residuals, strict=True):
+            if entity is None or entity == code:
+                periods.append(period)
+                residuals.append(residual)
+        if not periods:
+            raise ValueError("No retained residuals for the requested entity selection.")
+        ax = _axes(ax, title="Fixed-effects residuals", xlabel="Fiscal period", ylabel="Residual")
+        ax.axhline(0, color=_MUTED, linewidth=0.9)
+        label = "All entities" if entity is None else f"Entity {entity}"
+        ax.plot(periods, residuals, "o", label=label, alpha=0.6)
+        _integer_ticks(ax)
+        _legend(ax)
         return ax

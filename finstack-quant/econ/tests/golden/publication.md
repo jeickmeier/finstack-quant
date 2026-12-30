@@ -6,6 +6,23 @@ a second, explicitly tabulated uncertainty example. Every producer calls its pub
 consumer uses `ExhibitFit.plot()` and the optional Matplotlib renderer for the
 complete figure. The example owns the files, HTML and browser controls.
 
+## Python plotting
+
+The [replication notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/replication.ipynb)
+composes the coefficient, prediction, fitted and residual charts on one
+Matplotlib figure. Each report chart returns the axes it draws on. Supply
+`ax=` to use an existing panel and `equation=` to select an outcome. The
+[chart index](../../../../finstack-quant-py/finstack_quant/reporting/README.md#chart-index)
+also links direct views for panel estimation, instruments, forecast errors
+and dated signal premia.
+
+For grouped exhibits, `fit.plot()` returns the full figure.
+`fit.plot.panel(0, kind="bar", ax=ax)` draws just the first panel. Select
+a label instead of an index to keep the selection stable when reordering.
+Line, step, scatter and grouped bar charts accept stored intervals. A
+heatmap requires matching coordinates and no bands. Its color scale
+retains the measurement unit and marks gaps separately.
+
 ## Reproduce from the workspace root
 
 Use the development Python environment with the plots extra. Build the Python

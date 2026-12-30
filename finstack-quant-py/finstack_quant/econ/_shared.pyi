@@ -9,9 +9,12 @@
 """
 
 from __future__ import annotations
+from typing import Any
+import pandas as pd
+import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.reporting.accessors import ExhibitFitPlots
+from finstack_quant.reporting.accessors import ExhibitFitPlots, ReportFitPlots
 from finstack_quant._wire.econ import (
     BoundedRegressionFit,
     BoundedRegressionSpec,
@@ -31,7 +34,9 @@ from finstack_quant._wire.econ import (
     MatrixDiagnosticsSpec,
     PreparationFit,
     PreparationSpec,
-    ReportFit,
+    ReportBand,
+    ReportedCoefficient,
+    ReportedPrediction,
     ReportSpec,
     RestorationFit,
     RestorationSpec,
@@ -254,6 +259,720 @@ class ExhibitFit(_FactoryOnly):
         """
         ...
 
+class ReportFit(_FactoryOnly):
+    """Inspect an immutable fitted-model report and plot its full-precision estimates.
+
+    Print the report for a text summary. Use to_arrow for coefficients
+    and to_prediction_table for prediction rows in Arrow format.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("report_spec.schema.json"))["examples"][0]
+    >>> result = econ.report(spec)
+    >>> result.terms
+    ['x', 'intercept']
+    >>> str(result) == result.text
+    True
+    """
+
+    def __repr__(self) -> str: ...
+    def __str__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize numerical results and presentation fields together.
+
+        Returns
+        -------
+        str
+            A report_fit JSON document retaining the original numerical precision.
+
+        Raises
+        ------
+        ValueError
+            The result cannot be represented in JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ReportFit:
+        """Restore the report after checking table and sample consistency.
+
+        Parameters
+        ----------
+        json : str
+            Complete report_fit JSON as emitted by to_json. Validation does not
+            authenticate the saved HTML or LaTeX. Only render trusted documents.
+
+        Returns
+        -------
+        ReportFit
+            A report with the saved coefficient order, diagnostics and predictions.
+
+        Raises
+        ------
+        ValueError
+            JSON, sample dimensions, coverage or table rows are invalid.
+
+        Examples
+        --------
+        >>> import json
+        >>> from finstack_quant import econ
+        >>> spec = json.loads(econ.schema.get("report_spec.schema.json"))["examples"][0]
+        >>> fit = econ.report(spec)
+        >>> econ.ReportFit.from_json(fit.to_json()) == fit
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the validating restoration callable and JSON arguments for pickle."""
+        ...
+
+    @property
+    def aic(self) -> float | None:
+        """Akaike information criterion.
+
+        Returns
+        -------
+        float or None
+            Includes fitted likelihood parameters when defined.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def bic(self) -> float | None:
+        """Schwarz information criterion.
+
+        Returns
+        -------
+        float or None
+            Uses the retained sample size when available.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def coefficient_band(self) -> ReportBand:
+        """Interpretation of the coefficient intervals.
+
+        Returns
+        -------
+        ReportBand
+            Identifies the statistical construction or marks intervals unavailable.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def coefficients(self) -> list[ReportedCoefficient]:
+        """Estimates, tests and intervals by equation.
+
+        Returns
+        -------
+        list[ReportedCoefficient]
+            Rows follow the requested term order and preserve unavailable statistics as None.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def critical(self) -> float | None:
+        """Two-sided critical value for coefficient inference.
+
+        Returns
+        -------
+        float or None
+            Multiplier for standard errors when the report uses a reference distribution.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def csv(self) -> str:
+        """Full-precision coefficient table with column names.
+
+        Returns
+        -------
+        str
+            CSV with quoted labels and blank fields for unavailable quantities.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def cutoff(self) -> float | None:
+        """Threshold used to determine numerical rank.
+
+        Returns
+        -------
+        float or None
+            Stored design cutoff when the estimator provides it.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def design(self) -> list[float] | None:
+        """Retained predictors in row-major order.
+
+        Returns
+        -------
+        list[float] or None
+            Columns follow terms and use observed treatment for IV. Absorbed effects are excluded.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def equations(self) -> list[str]:
+        """Outcome labels in model order.
+
+        Returns
+        -------
+        list[str]
+            One label for each equation represented in the coefficient table.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def fitted(self) -> list[float] | None:
+        """In-sample model estimates on retained rows.
+
+        Returns
+        -------
+        list[float] or None
+            Flat values in outcome units, including absorbed effects where applicable.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def horizon(self) -> int:
+        """Forecast length in model periods.
+
+        Returns
+        -------
+        int
+            Zero for cross-sectional models, even when new rows are supplied.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def html(self) -> str:
+        """HTML presentation of the report.
+
+        Returns
+        -------
+        str
+            Generated labels are escaped. Only embed restored markup from a trusted source.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def latex(self) -> str:
+        """LaTeX presentation of the report.
+
+        Returns
+        -------
+        str
+            Tabular environments with rounded estimates. Only compile trusted documents.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def level(self) -> float:
+        """Resolved two-sided coverage probability.
+
+        Returns
+        -------
+        float
+            Fraction between zero and one, applicable to the available bands.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def log(self) -> list[str]:
+        """Diagnostic messages requested for this call.
+
+        Returns
+        -------
+        list[str]
+            Empty when logging is disabled.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def log_likelihood(self) -> float | None:
+        """Log likelihood on the estimation sample.
+
+        Returns
+        -------
+        float or None
+            Maximized or conditional value when defined by the estimator.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def model(self) -> str:
+        """Estimator family used to assemble the report.
+
+        Returns
+        -------
+        str
+            Identifies the model independently of its equation names.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def n_obs(self) -> int:
+        """Number of observations used in estimation.
+
+        Returns
+        -------
+        int
+            Excludes discarded initial lags for autoregressions.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def null_log_likelihood(self) -> float | None:
+        """Log likelihood of the corresponding null model.
+
+        Returns
+        -------
+        float or None
+            Uses a constant or a zero mean on the same sample, when supported.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def prediction_band(self) -> ReportBand:
+        """Interpretation of the out-of-sample bands.
+
+        Returns
+        -------
+        ReportBand
+            Describes uncertainty around predictions or marks it unavailable.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def prediction_csv(self) -> str:
+        """Full-precision forecast or prediction table.
+
+        Returns
+        -------
+        str
+            CSV ordered by prediction step and then by equation, with a header.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def predictions(self) -> list[ReportedPrediction]:
+        """New observations or forecasts in response units.
+
+        Returns
+        -------
+        list[ReportedPrediction]
+            Step-major rows with one entry per equation, empty without predictions.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def r_squared(self) -> float | None:
+        """Proportion of sample variation explained by the model.
+
+        Returns
+        -------
+        float or None
+            Includes absorbed effects and respects any analytic weights when defined.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def rank(self) -> int | None:
+        """Numerical rank of the design per equation.
+
+        Returns
+        -------
+        int or None
+            Number of independent design directions when identified.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def reference_df(self) -> int | None:
+        """Degrees of freedom for the coefficient reference distribution.
+
+        Returns
+        -------
+        int or None
+            Present for Student t inference and absent for a normal reference.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def replication(self) -> str | None:
+        """Optional record of the estimation and reporting choices.
+
+        Returns
+        -------
+        str or None
+            Plain text when replication details were requested.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def residual_df(self) -> int | None:
+        """Residual degrees of freedom per equation.
+
+        Returns
+        -------
+        int or None
+            Remaining sample degrees of freedom when applicable.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def residuals(self) -> list[float] | None:
+        """Observed responses minus fitted values.
+
+        Returns
+        -------
+        list[float] or None
+            Flat residuals in outcome units, aligned with the retained sample.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def response(self) -> list[float] | None:
+        """Retained outcomes in their original units.
+
+        Returns
+        -------
+        list[float] or None
+            Flat observations in estimation order where supplied by the estimator.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def rows(self) -> list[int]:
+        """Original row positions of the retained sample.
+
+        Returns
+        -------
+        list[int]
+            Zero-based indices, empty if the model does not supply a mapping.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def simultaneous(self) -> bool:
+        """Whether coverage applies jointly within each table.
+
+        Returns
+        -------
+        bool
+            True for Bonferroni-adjusted intervals.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def spectral_radius(self) -> float | None:
+        """Largest absolute companion root.
+
+        Returns
+        -------
+        float or None
+            Dimensionless stability diagnostic for supported autoregressions.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def terms(self) -> list[str]:
+        """Names of the reported coefficients.
+
+        Returns
+        -------
+        list[str]
+            Display order shared by the equations and any retained design.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def text(self) -> str:
+        """Plain-text report for printing.
+
+        Returns
+        -------
+        str
+            Uses the requested display precision without rounding the numerical tables.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def warnings(self) -> list[str]:
+        """Estimation caveats and unavailable diagnostics.
+
+        Returns
+        -------
+        list[str]
+            Model-specific explanations in the order emitted by the report.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def weights(self) -> list[float] | None:
+        """Analytic weights on retained observations.
+
+        Returns
+        -------
+        list[float] or None
+            Explicit weights in estimation order, absent for unweighted fits.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def plot(self) -> ReportFitPlots:
+        """Plot coefficient intervals, predictions and sample diagnostics.
+
+        Returns
+        -------
+        ReportFitPlots
+            Call to draw coefficients or choose a named chart. Pass ax to use an existing Matplotlib axes.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    def to_prediction_table(self) -> ArrowTable:
+        """Export full-precision predictions or forecasts by step and equation.
+
+        Returns
+        -------
+        ArrowTable
+            One row per step and equation with estimate, standard error, interval
+            endpoints in outcome units, level, band and simultaneous flag. Missing
+            quantities remain null. The table is empty for reports without predictions.
+
+        Raises
+        ------
+        ValueError
+            The stored report dimensions, steps, intervals or equation order are invalid.
+        RuntimeError
+            The Arrow columns cannot be constructed.
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """Export coefficient estimates and inference by equation and term.
+
+        Returns
+        -------
+        ArrowTable
+            A table of coefficient estimates and inference by equation and term in display order.
+
+        Raises
+        ------
+        ValueError
+            The stored fields cannot form a rectangular table.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Export coefficient estimates and inference by equation and term.
+
+        Returns
+        -------
+        pd.DataFrame
+            A table of coefficient estimates and inference by equation and term in display order.
+
+        Raises
+        ------
+        ValueError
+            The stored fields cannot form a rectangular table.
+        ImportError
+            The optional pandas package is unavailable.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Export coefficient estimates and inference by equation and term.
+
+        Returns
+        -------
+        pl.DataFrame
+            A table of coefficient estimates and inference by equation and term in display order.
+
+        Raises
+        ------
+        ValueError
+            The stored fields cannot form a rectangular table.
+        ImportError
+            The optional polars package is unavailable.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Export coefficient estimates and inference by equation and term.
+
+        Returns
+        -------
+        pyarrow.Table
+            A table of coefficient estimates and inference by equation and term in display order.
+
+        Raises
+        ------
+        ValueError
+            The stored fields cannot form a rectangular table.
+        ImportError
+            The optional pyarrow package is unavailable.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
+
 def bounded_regression(spec: BoundedRegressionSpec) -> BoundedRegressionFit:
     """Estimate regression exposures with coefficient bounds by minimizing half the sum of squared residuals.
 
@@ -398,12 +1117,14 @@ def exhibit(spec: ExhibitSpec) -> ExhibitFit:
         Choose confidence, prediction, credible or simultaneous with a level in (0, 1), or
         sensitivity without a level. For model-derived coordinates supply one data key
         with its complete fit and any required units, labels and view. Regression
-        keys include linear, iv, fixed_effects, logit, count, robust and quantile.
-        Time series support arima, sarima, var, bvar, conditional_var, correlogram,
-        spectrum, hp, seasonal, revision, garch and volatility_forecast. For latent
-        states or factors use kalman, linear_state, regime, switching, pca or
-        static_factor. Other keys are shocks, dynamics, did, projection, network and
-        policy. Select variables, shocks or groups in display order. Set
+        keys include linear, iv, fixed_effects, logit, count, choice, censored,
+        robust, quantile and rolling. Select ardl, ardl_prediction, ardl_simulation,
+        ardl_bounds, arima, sarima, var, bvar, bayesian_var, tvp_var or conditional_var
+        for time series. Other keys include correlogram, spectrum, transfer, filter_response, hp, seasonal,
+        revision, decomposition, risk_replay, garch, volatility_forecast, kalman,
+        linear_state, particle, regime, switching, pca, static_factor, dynamic_factor,
+        draw_diagnostics, shocks, dynamics, did, projection, network, transition,
+        policy and policy_shifts. Select variables, shocks or groups in display order. Set
         panels to variable (default), shock, group, series or overlay. Set shared_x
         or shared_y to True for common ranges. A shared vertical axis requires like
         units. A requested level must already be present in every selected series.
@@ -414,7 +1135,8 @@ def exhibit(spec: ExhibitSpec) -> ExhibitFit:
     -------
     ExhibitFit
         Publication labels, source, ordered panels with label, unit, x_range, y_range, series
-        and annotations. Missing values remain None.
+        and annotations. Missing values remain None. Call fit.plot() for the whole figure
+        or fit.plot.panel(label, ax=ax) for one panel on an existing Matplotlib axes.
 
     Raises
     ------
@@ -708,17 +1430,24 @@ def report(spec: ReportSpec) -> ReportFit:
     Parameters
     ----------
     spec : ReportSpec
-        Supply model with a kind and a response label except for var and bvar, which
-        retain their equation labels. For count, censored and choice supply the original
-        spec for estimation. Set robust to True for HC0 count covariance. For other kinds
-        supply the fit. Linear and logit also take the original flat row-major predictors x
-        without any implicit intercept, response vector y and original weights for weighted
-        linear fits. Linear, logit, robust and quantile accept new flat rows in predict.
-        Use arima for level forecasts or garch with a forecast specification for variance
-        in squared return units. VAR requires the original flat x and accepts replacement
+        Supply model with a kind and a response label for scalar outcomes.
+        Linear and logit require fit, the original flat row-major predictors x
+        without an implicit intercept, response y and any original linear weights.
+        Linear, logit, robust and quantile accept new flat rows in predict.
+        Count, censored and choice take the original spec. Set robust for HC0 count
+        covariance. For iv pass spec, controls, treatment, instruments and y.
+        For fixed_effects use spec, x and y in the original panel order.
+
+        ARDL takes spec, flat x, nullable y, integer quarter periods and optional
+        predict with history, drivers and end. SARIMA uses spec including its level.
+        Kalman and linear_state take spec, measurement names and states with fixed
+        measurement equations. Kalman also needs nullable y in date-major order.
+        Regime and pca take fit and report point estimates. Use arima for level
+        forecasts or garch with a forecast specification for variance in squared
+        return units. VAR requires the original flat x and accepts replacement
         history of exactly the last lag block in chronological order. BVAR requires
-        retained draws to change predictive coverage from 80%. For a typed fit,
-        json.loads(fit.to_json()) supplies the same fields as the result dictionary.
+        retained draws to change predictive coverage from 80%. Pass typed fits
+        directly in the model dictionary where a fit is required.
 
         Optional options and call-local scope overrides set level in (0,1), terms as a
         permutation, digits from 0 to 15, simultaneous Bonferroni coverage where supported,
@@ -732,6 +1461,7 @@ def report(spec: ReportSpec) -> ReportFit:
         Full precision coefficients and predictions, retained sample and design when
         available, fit criteria, uncertainty conventions and diagnostics. CSV retains
         numerical precision. Text, HTML and LaTeX use presentation digits.
+        Call result.plot() for coefficients or result.plot.predictions() for forecasts.
 
     Raises
     ------
@@ -752,78 +1482,8 @@ def report(spec: ReportSpec) -> ReportFit:
     >>> import json
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("report_spec.schema.json"))["examples"][0]
-    >>> econ.report(spec)["terms"]
+    >>> econ.report(spec).terms
     ['x', 'intercept']
-    """
-    ...
-
-def report_prediction_table(fit: ReportFit) -> ArrowTable:
-    """Export conditional means or forecasts in step and equation order.
-
-    Parameters
-    ----------
-    fit : ReportFit
-        A report result with predictions in their original order. Preserve all
-        equations, the one-based steps, interval type and coverage settings.
-
-    Returns
-    -------
-    ArrowTable
-        One row per step and equation with estimate, standard error, lower and
-        upper limits in response units, level, band and simultaneous flag. Missing
-        estimates or limits remain null. A report without predictions has no rows.
-
-    Raises
-    ------
-    TypeError
-        The fit is not a dictionary or contains unserializable values.
-    ValueError
-        Coverage is invalid or a step or equation is missing or out of order.
-    RuntimeError
-        The Arrow columns cannot be constructed.
-
-    Examples
-    --------
-    >>> import json
-    >>> from finstack_quant import econ
-    >>> spec = json.loads(econ.schema.get("report_spec.schema.json"))["examples"][0]
-    >>> econ.report_prediction_table(econ.report(spec)).num_rows
-    1
-    """
-    ...
-
-def report_table(fit: ReportFit) -> ArrowTable:
-    """Export full-precision coefficient estimates, tests and intervals by equation.
-
-    Parameters
-    ----------
-    fit : ReportFit
-        A report result with the original equation and term labels in display
-        order. Keep its confidence or credible interval settings unchanged.
-
-    Returns
-    -------
-    ArrowTable
-        One row per equation and term with estimate and standard error in coefficient
-        units, statistic, p-value, interval endpoints, level, band and simultaneous
-        flag. Unavailable statistics remain null.
-
-    Raises
-    ------
-    TypeError
-        The fit is not a dictionary or contains unserializable values.
-    ValueError
-        Coverage is invalid or the coefficient rows disagree with equations or terms.
-    RuntimeError
-        The Arrow columns cannot be constructed.
-
-    Examples
-    --------
-    >>> import json
-    >>> from finstack_quant import econ
-    >>> spec = json.loads(econ.schema.get("report_spec.schema.json"))["examples"][0]
-    >>> econ.report_table(econ.report(spec)).column_names()[:3]
-    ['equation', 'term', 'estimate']
     """
     ...
 

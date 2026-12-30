@@ -1057,6 +1057,20 @@ mod unit_tests {
     }
 
     #[test]
+    fn normalized_covariance_preserves_zero_axes_and_tests_joint_psd() {
+        // Two measurements with standard deviations two and three, correlation
+        // minus one half, and a third measurement known without error.
+        let matrix = [4., -3., 0., -3., 9., 0., 0., 0., 0.];
+        assert_eq!(
+            normalized_covariance(&matrix, 3).unwrap(),
+            [1., -0.5, 0., -0.5, 1., 0., 0., 0., 0.]
+        );
+        // All pairwise correlations are admissible but the joint determinant is negative.
+        let indefinite = [1., 0.9, 0.9, 0.9, 1., -0.9, 0.9, -0.9, 1.];
+        assert!(normalized_covariance(&indefinite, 3).is_err());
+    }
+
+    #[test]
     fn covariance_pivots_respect_explicit_tolerance_and_marginal_units() {
         let covariance = [10_000.0, 0.0, 0.0, 1e-8];
         let strict = cholesky_correlation(&covariance, 2, 0.0).expect("two positive variances");

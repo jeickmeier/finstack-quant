@@ -226,14 +226,13 @@ fn fit_with_diagnostics(
         return Err(Error::Validation("linear design needs one row per response, named columns and positive residual degrees of freedom".into()));
     }
     check_workspace(n.saturating_mul(k.saturating_mul(12).saturating_add(24)))?;
-    let solution = LeastSquares::fit(
+    let solution = solve(
         x,
-        spec.names.len(),
         y,
+        spec.names.len(),
         spec.intercept,
         spec.weights.as_deref(),
-    )
-    .map_err(|err| crate::map_core_numeric("Linear regression failed", err))?;
+    )?;
     let design = if absorbed_rank != 0 {
         LinearDesign::Absorbed
     } else if spec.intercept {
@@ -251,6 +250,19 @@ fn fit_with_diagnostics(
         design,
         compute_diagnostics: diagnostics,
     })
+}
+
+// A detached model report needs the same scaled solve to verify its supplied
+// sample and recover the coefficient of determination without cancellation.
+pub(crate) fn solve(
+    x: &[f64],
+    y: &[f64],
+    slopes: usize,
+    intercept: bool,
+    weights: Option<&[f64]>,
+) -> Result<LeastSquares> {
+    LeastSquares::fit(x, slopes, y, intercept, weights)
+        .map_err(|err| crate::map_core_numeric("Linear regression failed", err))
 }
 
 pub(crate) fn inference(

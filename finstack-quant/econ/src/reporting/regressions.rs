@@ -1,26 +1,27 @@
 use super::{estimates::*, types::*};
 use crate::{
-    LinearDesign, LinearFit, LogitFit,
+    FeSpec, IvSpec, LinearDesign, LinearFit, LogitFit, PanelSummary,
     regression::{self, report::check_terms},
 };
 use finstack_quant_core::{
     Result,
     math::{
         elementary::{log, log1p},
-        summation::neumaier_sum,
+        stats::mean,
+        summation::{ScaledSumOfSquares, neumaier_sum},
     },
 };
 
 fn predictions(data: Option<&[f64]>, p: usize) -> usize {
     data.map_or(0, |x| x.len().checked_div(p).unwrap_or(1))
 }
-fn gaussian(rss: f64, n: usize, log_weights: f64) -> Result<Option<f64>> {
-    if rss == 0. {
+fn gaussian(norm: f64, n: usize, log_weights: f64) -> Result<Option<f64>> {
+    if norm == 0. {
         return Ok(None);
     }
     Ok(Some(finite(
         0.5 * (log_weights
-            - n as f64 * (1. + log(std::f64::consts::TAU) + log(rss) - log(n as f64))),
+            - n as f64 * (1. + log(std::f64::consts::TAU) + 2. * log(norm) - log(n as f64))),
     )?))
 }
 pub(super) fn linear(
@@ -75,48 +76,79 @@ pub(super) fn linear(
     for ((&a, &b), &e) in y.iter().zip(&fitted).zip(&fit.residuals) {
         consistent(a, b + e, b.abs().max(e.abs()))?;
     }
-    let w = |i: usize| weights.map_or(1., |v| v[i]);
-    if let Some(weights) = weights {
-        // A detached fit stores the residuals but only a flag for weights.
-        // Compatible analytic weights must yield zero weighted scores.
-        for j in 0..k {
-            let wx = |i: usize| weights[i] * design[i * k + j];
-            let score = neumaier_sum((0..n).map(|i| wx(i) * fit.residuals[i]))?;
-            let scale =
-                neumaier_sum((0..n).map(|i| wx(i).abs() * y[i].abs().max(fitted[i].abs())))?;
-            consistent(score, 0., scale)?;
-        }
+    // Detached fits carry only a flag for weighting. Verify that the supplied
+    // sample gives the same solution, including the original unweighted RSS.
+    let solution = regression::linear::solve(x, y, p, intercept, weights)?;
+    for (&stored, &value) in fit.coefficients.iter().zip(solution.coefficients()) {
+        consistent(stored, value, 0.)?;
     }
+    consistent(fit.rss, solution.rss()?, 0.)?;
+    out.r_squared = solution.r_squared();
+
+    // Rescaling every analytic weight by a common factor leaves the full
+    // Gaussian likelihood unchanged. Use the solver's relative weights.
+    let max_weight = weights.map_or(1., crate::max_abs);
+    let w = |i: usize| weights.map_or(1., |v| v[i] / max_weight);
     let center = if intercept {
         neumaier_sum((0..n).map(|i| w(i) * y[i]))? / neumaier_sum((0..n).map(w))?
     } else {
         0.
     };
-    let rss = neumaier_sum((0..n).map(|i| w(i) * fit.residuals[i] * fit.residuals[i]))?;
-    consistent(
-        fit.rss,
-        neumaier_sum(fit.residuals.iter().map(|v| v * v))?,
-        0.,
-    )?;
-    let null = neumaier_sum((0..n).map(|i| w(i) * (y[i] - center) * (y[i] - center)))?;
+    let residual_norm =
+        ScaledSumOfSquares::try_from_iter((0..n).map(|i| w(i).sqrt() * fit.residuals[i]))?
+            .norm()?;
+    let null_norm =
+        ScaledSumOfSquares::try_from_iter((0..n).map(|i| w(i).sqrt() * (y[i] - center)))?.norm()?;
     let log_weights = neumaier_sum((0..n).map(|i| log(w(i))))?;
-    if !fit.negligible_residuals {
-        out.log_likelihood = gaussian(rss, n, log_weights)?;
-    }
-    out.null_log_likelihood = gaussian(null, n, log_weights)?;
-    if null > 0. {
-        out.r_squared = Some(finite(1. - rss / null)?);
-    }
-    out.criteria(k + 1)?;
-    out.rank = Some(k);
-    out.residual_df = Some(fit.residual_df);
-    out.reference_df = Some(fit.reference_df);
-    out.cutoff = Some(fit.cutoff);
-    out.rows = fit.rows.clone();
+    gaussian_diagnostics(out, fit, residual_norm, null_norm, log_weights)?;
     out.design = Some(design.into_owned());
     out.weights = weights.map(<[f64]>::to_vec);
     out.response = Some(y.to_vec());
     out.fitted = Some(fitted);
+    linear_inference(out, fit, response)?;
+    if let Some(data) = predict {
+        let pred = crate::predict(fit, data, &fit.names[k - p..])?;
+        let q = t_critical(out.coverage(future)?, fit.reference_df)?;
+        out.prediction_band = ReportBand::Confidence;
+        for (i, (&value, &se)) in pred.mean.iter().zip(&pred.std_errors).enumerate() {
+            let (lower, upper) = bounds(value, se, q)?;
+            out.predictions.push(ReportedPrediction {
+                equation: response.into(),
+                step: i + 1,
+                estimate: Some(value),
+                std_error: Some(se),
+                lower,
+                upper,
+            });
+        }
+    }
+    Ok(format!(
+        "Linear {:?}, {:?} covariance, weighted {}, reference df {}, original level {}",
+        fit.design, fit.method, fit.weighted, fit.reference_df, fit.level
+    ))
+}
+
+fn gaussian_diagnostics(
+    out: &mut ReportFit,
+    fit: &LinearFit,
+    residual_norm: f64,
+    null_norm: f64,
+    log_weights: f64,
+) -> Result<()> {
+    let n = fit.n_obs;
+    if !fit.negligible_residuals {
+        out.log_likelihood = gaussian(residual_norm, n, log_weights)?;
+    }
+    out.null_log_likelihood = gaussian(null_norm, n, log_weights)?;
+    out.criteria(fit.rank + 1)
+}
+
+fn linear_inference(out: &mut ReportFit, fit: &LinearFit, response: &str) -> Result<()> {
+    out.rank = Some(fit.rank);
+    out.residual_df = Some(fit.residual_df);
+    out.reference_df = Some(fit.reference_df);
+    out.cutoff = Some(fit.cutoff);
+    out.rows = fit.rows.clone();
     out.residuals = Some(fit.residuals.clone());
     out.warnings = fit.warnings.clone();
     let level = out.coefficient_level()?;
@@ -146,25 +178,128 @@ pub(super) fn linear(
         out.coefficient_band = ReportBand::Unavailable;
     }
     out.prediction_band = ReportBand::Unavailable;
-    if let Some(data) = predict {
-        let pred = crate::predict(fit, data, &fit.names[k - p..])?;
-        let q = t_critical(out.coverage(future)?, fit.reference_df)?;
-        out.prediction_band = ReportBand::Confidence;
-        for (i, (&value, &se)) in pred.mean.iter().zip(&pred.std_errors).enumerate() {
-            let (lower, upper) = bounds(value, se, q)?;
-            out.predictions.push(ReportedPrediction {
-                equation: response.into(),
-                step: i + 1,
-                estimate: Some(value),
-                std_error: Some(se),
-                lower,
-                upper,
-            });
-        }
+    Ok(())
+}
+
+// IV and absorbed estimates store structural residuals on the retained sample.
+// Subtracting these from the original outcome includes absorbed effects and
+// avoids replacing the observed treatment with its first-stage projection.
+fn structural_sample(
+    out: &mut ReportFit,
+    fit: &LinearFit,
+    y: &[f64],
+    response: &str,
+) -> Result<Vec<f64>> {
+    out.n_obs = fit.n_obs;
+    out.terms = fit.names.clone();
+    out.equations = vec![response.into()];
+    out.check_size(0)?;
+    linear_inference(out, fit, response)?;
+    let observed: Vec<_> = fit.rows.iter().map(|&i| y[i]).collect();
+    out.fitted = Some(
+        observed
+            .iter()
+            .zip(&fit.residuals)
+            .map(|(a, e)| finite(a - e))
+            .collect::<Result<_>>()?,
+    );
+    Ok(observed)
+}
+
+fn panel_details(panel: &PanelSummary) -> String {
+    format!(
+        "{} entities, {} periods, time effects {}, absorbed rank {}, {} singleton rows removed",
+        panel.entities,
+        panel.periods,
+        panel.time_effects,
+        panel.absorbed_rank,
+        panel.singleton_rows.len()
+    )
+}
+
+pub(super) fn fixed_effects(
+    out: &mut ReportFit,
+    spec: &FeSpec,
+    x: &[f64],
+    y: &[f64],
+    response: &str,
+) -> Result<String> {
+    let result = crate::fixed_effects(x, y, spec)?;
+    let fit = &result.fit;
+    let retained = structural_sample(out, fit, y, response)?;
+    let k = fit.names.len();
+    out.design = Some(
+        fit.rows
+            .iter()
+            .flat_map(|&i| x[i * k..(i + 1) * k].iter().copied())
+            .collect(),
+    );
+    // The intercept-only comparison and R² refer to the full dummy model.
+    let center = mean(&retained)?.ok_or_else(|| invalid("empty retained panel"))?;
+    let null_norm =
+        ScaledSumOfSquares::try_from_iter(retained.iter().map(|a| a - center))?.norm()?;
+    let residual_norm = fit.rss.sqrt();
+    if null_norm > 0. {
+        let relative = residual_norm / null_norm;
+        out.r_squared = Some(finite((1. - relative) * (1. + relative))?);
     }
+    gaussian_diagnostics(out, fit, residual_norm, null_norm, 0.)?;
+    out.response = Some(retained);
     Ok(format!(
-        "Linear {:?}, {:?} covariance, weighted {}, reference df {}, original level {}",
-        fit.design, fit.method, fit.weighted, fit.reference_df, fit.level
+        "Fixed effects, {}, {:?} covariance, overall R² including effects",
+        panel_details(&result.panel),
+        fit.method
+    ))
+}
+
+pub(super) fn iv(
+    out: &mut ReportFit,
+    spec: &IvSpec,
+    controls: &[f64],
+    y: &[f64],
+    treatment: &[f64],
+    instruments: &[f64],
+    response: &str,
+) -> Result<String> {
+    let result = crate::iv(controls, y, treatment, instruments, spec)?;
+    let fit = &result.fit;
+    out.response = Some(structural_sample(out, fit, y, response)?);
+    let p = spec.controls.len();
+    let mut design = Vec::with_capacity(fit.n_obs * fit.names.len());
+    for &i in &fit.rows {
+        if spec.intercept {
+            design.push(1.);
+        }
+        design.extend_from_slice(&controls[i * p..(i + 1) * p]);
+        design.push(treatment[i]);
+    }
+    out.design = Some(design);
+    let test = result.first_stage;
+    let relevance = match (test.statistic, test.p_value) {
+        (Some(stat), Some(p)) => match test.denominator_df {
+            Some(df) => format!("F({}, {df}) = {stat}, p = {p}", test.df),
+            None => format!("Wald chi-square({}) = {stat}, p = {p}", test.df),
+        },
+        _ => {
+            let reason = test
+                .unavailable
+                .as_deref()
+                .unwrap_or("unresolved instrument covariance");
+            out.warnings
+                .push(format!("First-stage test unavailable: {reason}."));
+            "test unavailable".to_owned()
+        }
+    };
+    out.warnings.push("Conventional IV coefficient intervals can be unreliable with weak instruments. Use Anderson–Rubin inference for a proposed treatment effect.".into());
+    let sample = result
+        .panel
+        .as_ref()
+        .map_or_else(|| "cross section".into(), panel_details);
+    Ok(format!(
+        "Two-stage least squares, {sample}, {:?} covariance, {} excluded instruments, first-stage partial R² = {}, {relevance}",
+        fit.method,
+        spec.instruments.len(),
+        result.partial_r_squared
     ))
 }
 

@@ -10,7 +10,7 @@ use finstack_quant_econ::{
 };
 use serde::de::DeserializeOwned;
 
-fn example<S: DeserializeOwned>(name: &str) -> S {
+pub(super) fn example<S: DeserializeOwned>(name: &str) -> S {
     let suffix = format!("/{name}_spec.schema.json");
     let mut schema = ARTIFACTS
         .iter()

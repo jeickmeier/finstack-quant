@@ -115,7 +115,11 @@ impl Chain {
                     now[i] += joint;
                 }
             }
-            smoothed[t] = now;
+            // The two marginal masses sum to one analytically. Renormalize
+            // before the next backward step so accumulated rounding cannot
+            // push a nearly certain state above one. Keep both small tails.
+            let total = now[0] + now[1];
+            smoothed[t] = now.map(|mass| mass / total);
         }
         count
     }

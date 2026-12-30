@@ -89,7 +89,7 @@ pub use errors::{CholeskyError, CorrelationError};
 pub use factor::{
     CorrelationFactor, PivotedCholesky, cholesky_correlation, cholesky_pivoted,
     covariance_from_correlation, covariance_pair_correlation, covariance_to_correlation,
-    pearson_correlation_matrix, validate_covariance_matrix,
+    normalized_covariance, pearson_correlation_matrix, validate_covariance_matrix,
 };
 pub use nearest_correlation::{NearestCorrelationOpts, nearest_correlation};
 pub use quad::{

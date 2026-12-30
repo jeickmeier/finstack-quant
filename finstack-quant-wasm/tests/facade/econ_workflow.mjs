@@ -153,6 +153,13 @@ export const workflowCases = {
     const coefficients = econ.reportTable(report);
     verify(coefficients.row_count, 2, 'coefficient count', 0);
     verify(
+      coefficients.metadata,
+      { layout: 'long', source: 'econ.report.coefficients' },
+      'coefficient metadata'
+    );
+    verify(coefficients.columns[1].role, 'dimension', 'term role');
+    verify(coefficients.columns[2].role, 'measure', 'coefficient role');
+    verify(
       coefficients.columns.map((column) => column.name),
       [
         'equation',
@@ -174,6 +181,13 @@ export const workflowCases = {
     verify(coefficients.columns[2].data.values, [1.3, 2], 'tabulated coefficients', 1e-10);
     const forecasts = econ.reportPredictionTable(report);
     verify(forecasts.row_count, 1, 'prediction count', 0);
+    verify(
+      forecasts.metadata,
+      { layout: 'long', source: 'econ.report.predictions' },
+      'forecast metadata'
+    );
+    verify(forecasts.columns[0].role, 'index', 'step role');
+    verify(forecasts.columns[7].role, 'attribute', 'band role');
     verify(
       forecasts.columns.map((column) => column.name),
       [
@@ -206,6 +220,245 @@ export const workflowCases = {
     );
     verify(econ.report({ model }).level, 0.95, 'stored fit level', 0);
     rejects('validation', () => econ.report({ model, options, scope: { level: 1 } }));
+  },
+
+  'seasonal random walk reports include accumulating forecast uncertainty'(econ) {
+    const spec = {
+      y: [1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6],
+      orders: [{ p: 0, d: 0, q: 0, seasonal_p: 0, seasonal_d: 1, seasonal_q: 0 }],
+      period: 4,
+      method: 'exact',
+      term: 'none',
+      search: 'grid',
+      criterion: 'bic',
+      horizon: 5,
+      level: 0.95,
+      fixed: {
+        ar: [],
+        ma: [],
+        seasonal_ar: [],
+        seasonal_ma: [],
+        regression: [],
+        constant: 0,
+        variance: 1,
+      },
+    };
+    const model = { kind: 'sarima', response: 'sales', spec };
+    const report = econ.report({ model });
+    verify(
+      report,
+      { level: 0.95, horizon: 5, prediction_band: 'prediction' },
+      'seasonal report',
+      0
+    );
+    // The last four observations repeat. The fifth lead contains two independent unit shocks.
+    const forecasts = econ.reportPredictionTable(report);
+    verify(forecasts.columns[2].data.values, [3, 4, 5, 6, 3], 'seasonal forecast', 1e-10);
+    verify(
+      forecasts.columns[3].data.values,
+      [1, 1, 1, 1, 1.4142135623730951],
+      'seasonal errors',
+      1e-10
+    );
+    rejects('validation', () =>
+      econ.report({ model: { ...model, spec: { ...spec, horizon: 0 } } })
+    );
+  },
+
+  'frequency exhibits preserve phase gaps and separate gain from spectral density'(econ) {
+    // First differences suppress constants and double a Nyquist input.
+    // Golden frequency controls use 2e-12 for complex trigonometric rounding.
+    const base = {
+      title: 'Response',
+      source: 'Linear filters',
+      x_label: 'Frequency',
+      x_unit: 'cycles per period',
+    };
+    const fit = econ.transfer({ numerator: [1, -1], ar: [], variance: 2, frequency: [0, 0.5] });
+    const response = econ.exhibit({
+      ...base,
+      variables: ['phase', 'gain', 'density'],
+      data: { transfer: { fit, gain_unit: 'ratio', density_unit: 'variance per cycle' } },
+    });
+    verify(
+      response.panels,
+      [
+        { series: [{ variable: 'phase', unit: 'radians', y: [null, 0] }] },
+        { series: [{ variable: 'gain', unit: 'ratio', y: [0, 2] }] },
+        { series: [{ variable: 'density', unit: 'variance per cycle', y: [0, 8] }] },
+      ],
+      'first difference',
+      2e-12
+    );
+    const cycle = econ.filterResponse({
+      filter: { hp_cycle: { lambda: 1 } },
+      frequency: [0, 0.25, 0.5],
+    });
+    const chart = econ.exhibit({ ...base, variables: ['gain'], data: { filter_response: cycle } });
+    verify(
+      chart.panels[0].series[0],
+      {
+        x: [0, 0.25, 0.5],
+        y: [0, 0.8, 0.9411764705882353],
+      },
+      'HP cycle',
+      2e-12
+    );
+  },
+
+  'asymmetric distributed lags keep signed impact responses and driver labels'(econ) {
+    // R signed partial sums from golden/distributed.md, with the negative driver first.
+    const spec = econ.schema.get('ardl_bounds_spec.schema.json').examples[0];
+    const fit = econ.ardlBounds({ ...spec, asymmetric: ['x'], reference: { kind: 'asymptotic' } });
+    const chart = econ.exhibit({
+      title: 'Permanent step',
+      source: 'Asymmetric lags',
+      x_label: 'Horizon',
+      x_unit: 'period',
+      variables: ['x-', 'x+'],
+      data: { ardl_bounds: { fit, units: ['USD per unit', 'USD per unit'] } },
+    });
+    const [decrease, increase] = chart.panels;
+    verify(decrease.series[0].x, [0, 1, 2, 3], 'impact through third lead', 0);
+    verify(decrease.series[0].y[0], 0.4724171226263267, 'negative step', 1e-10);
+    verify(increase.series[0].y[0], 0.5379948503379468, 'positive step', 1e-10);
+  },
+
+  'posterior exhibits keep forecast leads and sampling coordinates distinct'(econ) {
+    const bayes = econ.bayesianVar(econ.schema.get('bayesian_var_spec.schema.json').examples[0]);
+    const tvp = econ.tvpVar(econ.schema.get('tvp_var_spec.schema.json').examples[0]);
+    const base = {
+      title: 'Posterior predictions',
+      source: 'Scalar VAR',
+      x_label: 'Lead',
+      x_unit: 'period',
+    };
+    for (const [kind, fit, name] of [
+      ['bayesian_var', bayes, 'y'],
+      ['tvp_var', tvp, 'growth'],
+    ]) {
+      const data = { [kind]: { fit, units: ['decimal'] } };
+      const chart = econ.exhibit({ ...base, data });
+      verify(
+        chart.panels[0].series[0],
+        {
+          variable: name,
+          x: [1, 2],
+          unit: 'decimal',
+          band: { kind: 'prediction', level: 0.8 },
+        },
+        kind,
+        0
+      );
+      rejects('validation', () => econ.exhibit({ ...base, data, level: 0.95 }));
+    }
+    // One TVP chain supplies effective sample sizes only. R-hat requires multiple chains.
+    const diagnostics = econ.exhibit({
+      ...base,
+      x_label: 'Coordinate',
+      x_unit: 'index',
+      data: { draw_diagnostics: { fit: tvp.predictive, names: ['one step', 'two steps'] } },
+    });
+    verify(
+      diagnostics.panels,
+      [
+        {
+          series: [
+            {
+              variable: 'ess',
+              unit: 'draws',
+              x: [0, 1],
+              x_labels: ['one step', 'two steps'],
+            },
+          ],
+        },
+      ],
+      'sampling diagnostics',
+      0
+    );
+  },
+
+  'state exhibits retain monthly ordinals and one-based sampling stages'(econ) {
+    const factors = econ.dynamicFactor(
+      econ.schema.get('dynamic_factor_spec.schema.json').examples[0]
+    );
+    const chart = econ.exhibit({
+      title: 'Monthly factor',
+      source: 'Release panel',
+      x_label: 'Month',
+      x_unit: 'ordinal',
+      data: { dynamic_factor: factors },
+    });
+    verify(
+      chart.panels[0].series,
+      [
+        { variable: 'factor 1', unit: 'score', group: 'filtered' },
+        { variable: 'factor 1', unit: 'score', group: 'smoothed' },
+      ],
+      'factor conditioning'
+    );
+    verify(
+      chart.panels[0].series[0].x,
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+      'months',
+      0
+    );
+    // The sole calibration has all parameter mass at each observation date, including the gap.
+    const particles = econ.particleFilter(econ.schema.get('particle_spec.schema.json').examples[0]);
+    const diagnostics = econ.exhibit({
+      title: 'Parameter diversity',
+      source: 'One calibration',
+      x_label: 'Stage',
+      x_unit: 'ordinal',
+      groups: ['parameter'],
+      data: { particle: { fit: particles, unit: 'decimal' } },
+    });
+    verify(
+      diagnostics.panels[0].series[0],
+      {
+        variable: 'ess',
+        unit: 'particles',
+        x: [1, 2, 3],
+        y: [1, 1, 1],
+      },
+      'parameter particles',
+      1e-12
+    );
+  },
+
+  'limited response exhibits use probabilities and observed outcomes'(econ) {
+    const base = {
+      title: 'Fitted values',
+      source: 'Intercept only',
+      x_label: 'Row',
+      x_unit: 'index',
+    };
+    // Three of four outcomes are positive. Use the same binary optimizer tolerance as the R fixtures.
+    const choice = econ.choice(econ.schema.get('choice_spec.schema.json').examples[0]);
+    const selected = econ.exhibit({ ...base, variables: ['yes'], data: { choice } });
+    verify(
+      selected.panels[0].series[0],
+      {
+        unit: 'probability',
+        x: [0, 1, 2, 3],
+        y: [0.75, 0.75, 0.75, 0.75],
+      },
+      'event frequencies',
+      2e-7
+    );
+    // Symmetric outcomes and censoring limits leave the observed mean at zero.
+    const fit = econ.censored(econ.schema.get('censored_spec.schema.json').examples[0]);
+    const observed = econ.exhibit({ ...base, data: { censored: { fit, unit: 'USD' } } });
+    verify(
+      observed.panels[0].series[0],
+      {
+        unit: 'USD',
+        x: [0, 1, 2, 3, 4],
+        y: [0, 0, 0, 0, 0],
+      },
+      'censored mean',
+      1e-8
+    );
   },
 
   'Poisson report and exhibit preserve the original exposure scale'(econ) {

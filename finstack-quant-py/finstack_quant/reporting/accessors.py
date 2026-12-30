@@ -6,7 +6,7 @@ others. A class without one obvious chart has methods only.
 
 Single-panel charts draw into one Matplotlib axes and return it. Pass ``ax`` to add
 to an existing panel, or omit it for a new figure. A complete ``ExhibitFit``
-owns its panel layout and returns a Matplotlib figure. Theme, units and overlays
+returns a Matplotlib figure unless given an axes for a single panel. Theme, units and overlays
 follow :mod:`~finstack_quant.reporting.plots`, which holds the charts that take
 several objects.
 
@@ -60,6 +60,7 @@ from .plots._exhibit import ExhibitFitPlots
 from .plots._exposure import ExposureProfilePlots, ImProfilePlots, XvaResultPlots
 from .plots._factor import FactorPnlProfilePlots, RiskBudgetResultPlots, RiskDecompositionPlots, SensitivityMatrixPlots
 from .plots._features import PanelTransformResultPlots
+from .plots._fit_diagnostics import EvaluateSignalsFitPlots, ForecastEvaluationPlots, SignalHorizonPlots
 from .plots._fixed_income import (
     BondBreakevenLadderPlots,
     BondWorkoutLadderPlots,
@@ -118,7 +119,8 @@ from .plots._portfolio import (
 from .plots._pricing import EquityOptionPlots
 from .plots._private_markets import BasketPlots, PrivateMarketsFundPlots, RealEstateAssetPlots
 from .plots._rates import VolCubeExpirySlicePlots, VolCubePlots
-from .plots._regression import CorrelogramFitPlots, DidFitPlots, LinearFitPlots, RollingFitPlots
+from .plots._regression import CorrelogramFitPlots, DidFitPlots, FeFitPlots, IvFitPlots, LinearFitPlots, RollingFitPlots
+from .plots._report import ReportFitPlots
 from .plots._research import RiskReplayPlots, SignalStudyPlots, SpreadStudyPlots
 from .plots._scenarios import (
     ArdlSimulationPlots,
@@ -174,13 +176,16 @@ __all__ = [
     "EntityRecoveryPlots",
     "EquityOptionPlots",
     "EstimateProfilePlots",
+    "EvaluateSignalsFitPlots",
     "ExecutionCostPlots",
     "ExhibitFitPlots",
     "ExposureProfilePlots",
     "FacilityProjectionPlots",
     "FactorPnlProfilePlots",
+    "FeFitPlots",
     "FiAttributionResultPlots",
     "FiCarinoLinkedResultPlots",
+    "ForecastEvaluationPlots",
     "ForecastExplanationPlots",
     "ForecastSummaryPlots",
     "ForwardCurvePlots",
@@ -197,6 +202,7 @@ __all__ = [
     "ImResultPlots",
     "InflationCurvePlots",
     "InstrumentCashflowEnvelopePlots",
+    "IvFitPlots",
     "KalmanFitPlots",
     "LboResultPlots",
     "LinearFitPlots",
@@ -239,6 +245,7 @@ __all__ = [
     "RelativeValueDimensionPlots",
     "RelativeValueReportPlots",
     "ReplayResultPlots",
+    "ReportFitPlots",
     "ReturnContributionResultPlots",
     "RiskBudgetResultPlots",
     "RiskDecompositionPlots",
@@ -253,6 +260,7 @@ __all__ = [
     "SculptedDebtResultPlots",
     "SensitivityMatrixPlots",
     "SensitivityResultPlots",
+    "SignalHorizonPlots",
     "SignalStudyPlots",
     "SimulatedPathsPlots",
     "SimulationDiagnosticsPlots",

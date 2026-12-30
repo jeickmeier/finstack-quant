@@ -8,7 +8,8 @@ dispatch surface from the coordinates that Quant prepares directly. See
 
 ## Quant input and output
 
-Call `exhibit` with one tagged input. All direct views select stored cells.
+Call `exhibit` with one of 49 model adapters or the explicit `series` input.
+All direct views select stored cells.
 They preserve the input scale, including fractional variance shares, and
 never choose an estimator or refit a model. Supply source and vintage in
 `source`, the horizontal quantity and its unit, and measurement units in
@@ -24,15 +25,26 @@ the shock. The corresponding path needs the outcome unit.
 | `linear` | Coefficients with category labels and confidence limits, residuals, leverage and Cook distances at retained original row indices. |
 | `correlogram` | ACF and PACF starting at zero, and signed-lag cross-correlation when available. |
 | `spectrum` | Per-bin powers, real and imaginary cross power, coherence, phase in radians and gain at frequencies in cycles per sample. |
+| `transfer`, `filter_response` | Real and imaginary components, gain and available phase in radians. A transfer also includes two-sided spectral density. For AR and Burg spectra, pass the fit's `response` as the transfer. Frequencies are cycles per sample. |
 | `revision` | Previous levels and signed seasonal revisions on the common vintage span. |
-| `network` | Prices, sales or profits by sector and cost shares across sector and factor inputs. |
+| `network` | Prices, quantities, sales, profits, markups and household shares by sector. Wages, factor payments and endowments use factor labels. Cost shares span sector and factor inputs. Quantities and endowments use benchmark prices and wages. |
+| `decomposition` | Sector output change, technology, combined final demand and residual as groups. Additive tables may also contain level, mix and destination details of final demand. Multiplicative changes are ratios. |
 | `policy` | Dated policy path with signed sensitivity bounds when stored. The bounds carry no nominal probability. |
+| `policy_shifts` | Instrument shifts in each instrument's own unit at the original decision and any subsequent decisions. |
+| `transition` | Realized levels in solution order by date starting at zero. |
 | `arima` | Point forecasts in original units at leads beginning with one. |
-| `bvar` | Predictive medians by variable and lead, with stored P10 and P90 endpoints. The interval kind is prediction. The nominal level is 0.8 even if the predictive mean is unavailable. |
+| `ardl`, `ardl_prediction`, `ardl_simulation` | Residuals at retained quarters, conditional means at forecast quarters, or simulated predictive medians with central 80% prediction limits. Failed simulation summaries leave gaps. |
+| `ardl_bounds` | Permanent-step multipliers from impact, with one unit per expanded driver. Negative branches keep the sign of the step. |
+| `bvar`, `bayesian_var`, `tvp_var` | Predictive medians by variable and lead, with stored P10 and P90 endpoints. The interval kind is prediction. The nominal level is 0.8 even if the predictive mean is unavailable. |
+| `draw_diagnostics` | Effective sample sizes and R-hat by named coordinate of a draw summary. Missing cells are gaps. Entirely unavailable diagnostics are omitted. |
+| `particle` | Predicted and filtered scalar means and effective sample sizes for state and parameter particles by one-based sampling stage. A stage is a date for chronological filters and a likelihood power step for tempered samplers. |
+| `risk_replay` | Signed actual, VaR and available ES by target date. A missing or failed forecast leaves a gap while the realization remains visible. |
 | `conditional_var` | Driver means grouped by scenario starting with the first quarter ordinal, including quarters pending at the decision date. All paths must have the same date and driver axes. |
 | `quantile` | One coefficient curve per named term against quantile probability. Supply one unit per term. Retain the fit's bootstrap confidence level and limits when available. |
 | `iv`, `fixed_effects` | Same diagnostic choices as linear regression, using the stored structural or within-estimator fit. An unavailable diagnostic fails explicitly. |
 | `logit`, `count` | Fitted probabilities and expected counts respectively by zero-based training row. |
+| `choice`, `censored` | Fitted probabilities per named category, or expected observed outcomes in original units, by zero-based training row. |
+| `rolling` | Coefficients with available pointwise HAC confidence limits at the original window end periods. Supply one unit per term. |
 | `robust` | Fitted values, raw residuals and weights by zero-based training row. Weights use a separate ratio scale. |
 | `hp` | Trend and cycle groups in original units at observed integer dates. |
 | `seasonal` | Original, adjusted, trend, seasonal, calendar and irregular components by zero-based observation index. With multiplicative decomposition the last three are factors. Requires an available decomposition. |
@@ -41,6 +53,7 @@ the shock. The corresponding path needs the outcome unit.
 | `regime`, `switching` | One variable per state in model order (`state 1`, `state 2`, …) with `predicted`, `filtered` and `smoothed` groups. Regime uses original row indices including the lag offset. Switching uses modeled period labels. |
 | `pca` | Fraction of total transformed variance by retained component starting at one. |
 | `static_factor` | Common and residual groups per named series, in original units, by zero-based row. |
+| `dynamic_factor` | Filtered and smoothed factor scores in initialization order by original monthly ordinal. The smoothed path uses the entire selected vintage. |
 | `sarima` | Point forecasts at leads beginning with one. The result omits the nominal level, so the view cannot attach or relabel its stored limits. |
 | `series` | Any other labelled table of estimates or diagnostics. Supply one path per variable, shock and group, optionally with category labels and paired interval endpoints. |
 
@@ -65,8 +78,34 @@ at each rendering destination.
 
 ## Additional direct views
 
-The [model tests](../shared/exhibits_models.rs) pass fitted results
+The [model tests](../shared/exhibits_models.rs) and
+[diagnostic tests](../shared/exhibits_diagnostics.rs) pass fitted results
 directly to the publication API. Schema examples supply inputs only.
+
+* Three events in four independent rows with a common binary logit
+  intercept give probability 0.75. A symmetric sample censored at −2 and
+  2 has zero expected observed outcome. Allow 1e−9 for the iterative fits.
+* The [rolling regression](../hac.rs) has first and last four-row
+  slopes 2 and 1.4 at periods 4 and 8 within 1e−13. The
+  [asymmetric lag regression](distributed.md) has a negative-branch impact
+  of 0.4724171226263267 within 1e−10. The quarterly ARDL with one lag
+  uses residual dates 1 through 11. Its first forecast quarter is 12.
+* [External risk forecasts](../risk.rs) are zero at dates 25 and 27,
+  absent at date 26. The realized values are −1, 1 and −2. A supplied
+  two-coordinate chain table has an unavailable constant-coordinate ESS,
+  slope ESS of 32 and no scale reductions. The Bayesian VAR and
+  time-varying VAR each have two forecast leads and 80% predictive limits.
+* The dynamic factor grid spans months 0 to 17. A single calibration
+  gives parameter ESS one at all three particle stages. A transition
+  starting at zero with shock −2, floor −1 and persistence one half
+  gives −1 on impact and −0.25 at date two within 1e−9.
+* The one-sector decomposition moves gross output from 100 to 200,
+  a change of 100 within 1e−10. All discrete labels, ordinals and
+  supplied binary-exact values require exact equality.
+* The [first-difference filter](frequency.md) removes the constant
+  component, leaving its phase undefined. At Nyquist the gain is two,
+  the phase is zero, and input variance two gives two-sided density
+  eight. The complex transfer check uses the original 2e−12 tolerance.
 
 * In the [clustered quantile control](2026-12-30-shared.md#quantile-bootstrap-table-reference),
   the 75th-percentile slope is 12 and its lower bootstrap limit is 3.45.
@@ -131,10 +170,13 @@ following predeclared targets.
   Its entire unit mean-square lies at 0.5 cycles per sample. The 1e−12
   tolerance covers roundoff in the Fourier transform. A single sector
   with no intermediate sales or shocks has benchmark gross sales equal
-  to the 100 units of final demand. The 1e−8 absolute tolerance allows
+  to the 100 units of final demand. Gross production, factor payments
+  and endowments are also 100. The markup, household share and wage
+  ratio equal one. The 1e−8 absolute tolerance allows
   for iterative market-clearing precision.
 * The hand-worked [policy example](counterfactual.md) places date 2
-  before date 1 in the input. Ordered by date, its chosen deviations are
+  before date 1 in the input. The optimal shift is −1.5 percentage
+  points at decision date zero. Ordered by date, its chosen deviations are
   −0.5 and 0.5. Signed bounds are [−1.25, 0.25] and [−1, 0.875].
   The projection tolerance of 2e−9 is inherited from that example.
 * For the centered design (−1, 0, 1) with intercept, the least-squares

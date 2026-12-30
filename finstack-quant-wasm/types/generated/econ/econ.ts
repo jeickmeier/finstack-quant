@@ -1704,6 +1704,198 @@ export type ExhibitData =
       series: ExhibitSeries[];
     }
   | {
+      transfer: {
+        /**
+         * Squared output units per cycle per observation.
+         */
+        density_unit: string;
+        /**
+         * Transfer result, including the response field of an AR or Burg spectrum.
+         */
+        fit: TransferFit;
+        /**
+         * Output units per unit input for gain and both complex components.
+         */
+        gain_unit: string;
+      };
+    }
+  | {
+      filter_response: FilterResponseFit;
+    }
+  | {
+      bayesian_var: {
+        /**
+         * Draw summaries by lead and variable, including future shocks.
+         */
+        fit: BayesianVarFit;
+        /**
+         * Measurement units in model order.
+         */
+        units: string[];
+      };
+    }
+  | {
+      tvp_var: {
+        /**
+         * Posterior predictive summaries in lead-major order.
+         */
+        fit: TvpVarFit;
+        /**
+         * Measurement units in model order.
+         */
+        units: string[];
+      };
+    }
+  | {
+      draw_diagnostics: {
+        /**
+         * Stored chain summaries, with gaps for unavailable estimates.
+         */
+        fit: DrawSummary;
+        /**
+         * Unique labels in summary order.
+         */
+        names: string[];
+      };
+    }
+  | {
+      particle: {
+        /**
+         * Chronological or tempered filter output.
+         */
+        fit: ParticleFit;
+        /**
+         * Observed scalar level unit.
+         */
+        unit: string;
+      };
+    }
+  | {
+      choice: ChoiceFit;
+    }
+  | {
+      censored: {
+        /**
+         * Stored values in training row order.
+         */
+        fit: CensoredFit;
+        /**
+         * Observed outcome unit.
+         */
+        unit: string;
+      };
+    }
+  | {
+      rolling: {
+        /**
+         * Stored coefficients and confidence limits.
+         */
+        fit: RollingFit;
+        /**
+         * Coefficient units in term order, including any intercept.
+         */
+        units: string[];
+      };
+    }
+  | {
+      dynamic_factor: DynamicFactorFit;
+    }
+  | {
+      transition: {
+        /**
+         * Structural path in solution order.
+         */
+        fit: TransitionFit;
+        /**
+         * Level units in variable order.
+         */
+        units: string[];
+      };
+    }
+  | {
+      ardl: {
+        /**
+         * Stored quarterly estimation residuals.
+         */
+        fit: ArdlFit;
+        /**
+         * Outcome measurement unit.
+         */
+        unit: string;
+      };
+    }
+  | {
+      ardl_bounds: {
+        /**
+         * Distributed lag results including asymmetric driver branches.
+         */
+        fit: ArdlBoundsFit;
+        /**
+         * Response units per driver step in expanded driver order.
+         */
+        units: string[];
+      };
+    }
+  | {
+      ardl_prediction: {
+        /**
+         * Frozen-equation mean forecasts.
+         */
+        fit: ArdlPrediction;
+        /**
+         * Target measurement unit.
+         */
+        unit: string;
+        /**
+         * Target series name.
+         */
+        variable: string;
+      };
+    }
+  | {
+      ardl_simulation: {
+        /**
+         * Stored summaries, with gaps for failed replications.
+         */
+        fit: ArdlSimulation;
+        /**
+         * Target measurement unit.
+         */
+        unit: string;
+        /**
+         * Target series name.
+         */
+        variable: string;
+      };
+    }
+  | {
+      risk_replay: {
+        /**
+         * Signed tail forecasts including missing or failed submissions.
+         */
+        fit: RiskReplay;
+        /**
+         * Decimal return or profit and loss unit shared by all paths.
+         */
+        unit: string;
+      };
+    }
+  | {
+      policy_shifts: CounterfactualFit;
+    }
+  | {
+      decomposition: {
+        /**
+         * Matched additive or multiplicative decomposition.
+         */
+        fit: DecompositionFit;
+        /**
+         * Output table unit for additive changes. Ratios use dimensionless units.
+         */
+        unit: string;
+      };
+    }
+  | {
       shocks: {
         /**
          * Stored result with variable and shock axes in model order.
@@ -2114,6 +2306,58 @@ export type ExhibitData =
       };
     };
 /**
+ * Time-series filter whose theoretical transfer function is evaluated.
+ */
+export type ResponseFilter =
+  | {
+      hp_trend: {
+        /**
+         * Finite nonnegative second-difference penalty.
+         */
+        lambda: number;
+      };
+    }
+  | {
+      hp_cycle: {
+        /**
+         * Finite nonnegative second-difference penalty.
+         */
+        lambda: number;
+      };
+    }
+  | {
+      baxter_king: {
+        /**
+         * Longest cycle length in observations, above low.
+         */
+        high: number;
+        /**
+         * Shortest cycle length in observations, at least two.
+         */
+        low: number;
+        /**
+         * Positive truncation length on each side.
+         */
+        order: number;
+      };
+    }
+  | {
+      hamilton_difference: {
+        /**
+         * Positive difference lag in observations.
+         */
+        horizon: number;
+      };
+    };
+/**
+ * Screen complete post-training parameter paths using frozen-date companion roots.
+ */
+export type TvpStability = "all" | "terminal" | "every_date";
+/**
+ * Dated path equations and treatment of bounds.
+ */
+export type TransitionMethod = "perfect_foresight" | "occ_bin" | "complementarity";
+/**
  * Views of an identified structural impulse model.
  */
 export type ExhibitShockView =
@@ -2147,9 +2391,19 @@ export type SeasonalMethod = "x11" | "seats";
  */
 export type ExhibitStateView = "predicted" | "filtered" | "smoothed" | "forecast";
 /**
- * Network quantities with sector labels.
+ * Network quantities with sector or factor labels.
  */
-export type ExhibitNetworkView = "prices" | "sales" | "profits" | "cost_shares";
+export type ExhibitNetworkView =
+  | "prices"
+  | "sales"
+  | "profits"
+  | "cost_shares"
+  | "quantities"
+  | "markups"
+  | "household_shares"
+  | "wages"
+  | "factor_payments"
+  | "endowments";
 /**
  * Choice of panel partition after label selection.
  */
@@ -2276,50 +2530,6 @@ export type FactorVarMethod =
          * Relative fitted-component tolerance in (0,1).
          */
         tolerance: number;
-      };
-    };
-/**
- * Time-series filter whose theoretical transfer function is evaluated.
- */
-export type ResponseFilter =
-  | {
-      hp_trend: {
-        /**
-         * Finite nonnegative second-difference penalty.
-         */
-        lambda: number;
-      };
-    }
-  | {
-      hp_cycle: {
-        /**
-         * Finite nonnegative second-difference penalty.
-         */
-        lambda: number;
-      };
-    }
-  | {
-      baxter_king: {
-        /**
-         * Longest cycle length in observations, above low.
-         */
-        high: number;
-        /**
-         * Shortest cycle length in observations, at least two.
-         */
-        low: number;
-        /**
-         * Positive truncation length on each side.
-         */
-        order: number;
-      };
-    }
-  | {
-      hamilton_difference: {
-        /**
-         * Positive difference lag in observations.
-         */
-        horizon: number;
       };
     };
 /**
@@ -4298,6 +4508,52 @@ export type ReportModel =
     }
   | {
       /**
+       * Original row-major exogenous controls, omitting the constant. Empty for none.
+       */
+      controls: number[];
+      /**
+       * Original excluded instruments, flattened by observation then instrument.
+       */
+      instruments: number[];
+      kind: "iv";
+      /**
+       * Label for the structural response equation.
+       */
+      response: string;
+      /**
+       * Control, treatment and excluded instrument labels, inference and optional panel index.
+       */
+      spec: IvSpec;
+      /**
+       * Observed endogenous regressor in outcome row order.
+       */
+      treatment: number[];
+      /**
+       * Original outcomes before any singleton pruning.
+       */
+      y: number[];
+    }
+  | {
+      kind: "fixed_effects";
+      /**
+       * Label for the response equation.
+       */
+      response: string;
+      /**
+       * Predictor labels, panel index, absorption and inference settings.
+       */
+      spec: FeSpec;
+      /**
+       * Original row-major predictors before demeaning, excluding absorbed effects.
+       */
+      x: number[];
+      /**
+       * Original outcomes before any singleton pruning.
+       */
+      y: number[];
+    }
+  | {
+      /**
        * Fitted binary model, including estimated probabilities and any ridge penalty.
        */
       fit: LogitFit;
@@ -4387,6 +4643,96 @@ export type ReportModel =
       response: string;
     }
   | {
+      kind: "ardl";
+      /**
+       * Distinct fiscal quarter ordinals aligned with the outcomes.
+       */
+      periods: number[];
+      /**
+       * Optional future periods and predictors for recursive prediction.
+       */
+      predict?: ArdlPredictionSpec | null;
+      /**
+       * Label for the response equation.
+       */
+      response: string;
+      /**
+       * Candidate lag orders, predictor labels, seasonality and sample start.
+       */
+      spec: ArdlSpec;
+      /**
+       * Original row-major predictors, excluding the implicit constant.
+       */
+      x: number[];
+      /**
+       * Outcomes aligned with the training dates, with missing values explicit.
+       */
+      y: (number | null)[];
+    }
+  | {
+      kind: "sarima";
+      /**
+       * Label for the response equation.
+       */
+      response: string;
+      /**
+       * Training series, seasonal orders, parameter settings and forecast controls.
+       */
+      spec: SarimaSpec;
+    }
+  | {
+      kind: "kalman";
+      /**
+       * Response labels in observation order.
+       */
+      names: string[];
+      /**
+       * System matrices, initial distribution and forecast controls.
+       */
+      spec: KalmanSpec;
+      /**
+       * State labels in measurement-column order.
+       */
+      states: string[];
+      /**
+       * Observations flattened by time then series, with missing entries explicit.
+       */
+      y: (number | null)[];
+    }
+  | {
+      kind: "linear_state";
+      /**
+       * Response labels in observation order.
+       */
+      names: string[];
+      /**
+       * Training sample, system matrices, initial distribution and forecast controls.
+       */
+      spec: LinearStateSpec;
+      /**
+       * State labels in measurement-column order.
+       */
+      states: string[];
+    }
+  | {
+      /**
+       * Estimated state-specific parameters and probability paths.
+       */
+      fit: RegimeFit;
+      kind: "regime";
+      /**
+       * Label for the observed series.
+       */
+      response: string;
+    }
+  | {
+      /**
+       * Stored decomposition with original series labels.
+       */
+      fit: PcaFit;
+      kind: "pca";
+    }
+  | {
       /**
        * Differenced equation, scored innovations and original-level forecasts.
        */
@@ -4435,6 +4781,18 @@ export type ReportModel =
       kind: "bvar";
     };
 /**
+ * Gaussian criteria minimized on common response rows.
+ */
+export type SarimaCriterion = "aic" | "aicc" | "bic" | "hq";
+/**
+ * Search strategy on the explicit candidate list.
+ */
+export type SarimaSearch = "grid" | "stepwise";
+/**
+ * Constant convention after differencing and regressor removal.
+ */
+export type SarimaTerm = "none" | "intercept" | "drift";
+/**
  * Resistant regression criterion and initialization.
  */
 export type ResistantMethod =
@@ -4482,18 +4840,6 @@ export type RiskModel =
   | {
       external: RiskForecast[];
     };
-/**
- * Gaussian criteria minimized on common response rows.
- */
-export type SarimaCriterion = "aic" | "aicc" | "bic" | "hq";
-/**
- * Search strategy on the explicit candidate list.
- */
-export type SarimaSearch = "grid" | "stepwise";
-/**
- * Constant convention after differencing and regressor removal.
- */
-export type SarimaTerm = "none" | "intercept" | "drift";
 /**
  * Sampling covariance for the likelihood parameters in optimizer coordinates.
  */
@@ -5139,14 +5485,6 @@ export type VecmRank =
  * Estimation procedure for an aligned equation system.
  */
 export type SystemMethod = "sur" | "iterated_sur" | "three_stage";
-/**
- * Dated path equations and treatment of bounds.
- */
-export type TransitionMethod = "perfect_foresight" | "occ_bin" | "complementarity";
-/**
- * Screen complete post-training parameter paths using frozen-date companion roots.
- */
-export type TvpStability = "all" | "terminal" | "every_date";
 /**
  * Wright score transformation and its null randomization.
  */
@@ -19350,6 +19688,596 @@ export interface ExhibitSeries {
   y: (number | null)[];
 }
 /**
+ * Full complex filter response on the requested grid.
+ */
+export interface FilterResponseFit {
+  /**
+   * Filter and supplied parameters.
+   */
+  filter: ResponseFilter;
+  /**
+   * Frequencies in cycles per observation.
+   */
+  frequency: number[];
+  /**
+   * Dimensionless amplitude response.
+   */
+  gain: number[];
+  /**
+   * Quadrature weights using negative exponent convention.
+   */
+  imaginary: number[];
+  /**
+   * Signed angle in radians, absent at gain zero.
+   */
+  phase: (number | null)[];
+  /**
+   * Signed in-phase weights.
+   */
+  real: number[];
+}
+/**
+ * Posterior summaries conditional on the training fit and path selection policy.
+ */
+export interface TvpVarFit {
+  /**
+   * Initial discarded sweeps.
+   */
+  burn_in: number;
+  /**
+   * Coefficient random-walk covariance in row-major equation/term order,
+   * empty for fixed coefficients. The fit reports the posterior mean.
+   */
+  coefficient_steps: number[];
+  /**
+   * Smoothed coefficient means by date, equation and term, beginning at training.
+   */
+  coefficients: number[];
+  /**
+   * Mean reduced innovation covariance by post-training date then row-major series.
+   */
+  covariance: number[];
+  /**
+   * Eligible draws by sweep, empty when retention was disabled.
+   */
+  draws: TvpVarDraw[];
+  /**
+   * Mean conditional path freezing each draw's final parameters, step then series.
+   */
+  forecasts: number[];
+  /**
+   * Innovation covariance of each loading row in row-major order, beginning
+   * at equation two. Empty for fixed loadings. The fit reports posterior means.
+   */
+  loading_steps: number[][];
+  /**
+   * Smoothed recursive loadings by date then strict lower triangle in row order.
+   */
+  loadings: number[];
+  /**
+   * Smoothed log structural variance means by date then series.
+   */
+  log_variance: number[];
+  /**
+   * Series, lag order, intercept and horizon used throughout.
+   */
+  model: VarSpec;
+  /**
+   * Number of smoothed post-training dates.
+   */
+  n_obs: number;
+  /**
+   * Pointwise predictive tenth percentiles by horizon then series.
+   */
+  p10: number[];
+  /**
+   * Pointwise predictive medians by horizon then series.
+   */
+  p50: number[];
+  /**
+   * Pointwise predictive ninetieth percentiles by horizon then series.
+   */
+  p90: number[];
+  /**
+   * Future paths including state and observation shocks, step then series.
+   * Batch diagnostics refer to the eligible draw sequence.
+   */
+  predictive: DrawSummary;
+  /**
+   * Number of thinned paths excluded by the stability rule.
+   */
+  rejected: number;
+  /**
+   * Means of draw-specific responses and shares, in requested date order.
+   */
+  responses: TvpResponse[];
+  /**
+   * Eligible path count used for all summaries.
+   */
+  retained: number;
+  /**
+   * Seed used for the chain and future trajectories.
+   */
+  seed: number;
+  /**
+   * Selection rule applied to complete parameter paths.
+   */
+  stability: TvpStability;
+  /**
+   * Fraction of eligible paths locally stable at each post-training date.
+   */
+  stable_probability: number[];
+  /**
+   * Selected terminal coefficients in equation and term order, with sampling diagnostics.
+   */
+  terminal: DrawSummary;
+  /**
+   * Sweeps between candidate paths.
+   */
+  thin: number;
+  /**
+   * Number of rows used to initialize parameters before smoothing.
+   */
+  training: number;
+  /**
+   * OLS training coefficients, equation then optional intercept and lag-major series.
+   */
+  training_coefficients: number[];
+  /**
+   * Training innovation covariance, row-major, using the ML divisor.
+   */
+  training_covariance: number[];
+  /**
+   * Log variance innovation variances in series order, empty for fixed
+   * covariance. The fit reports posterior means.
+   */
+  volatility_steps: number[];
+}
+/**
+ * A complete eligible posterior state path and one future predictive trajectory.
+ */
+export interface TvpVarDraw {
+  /**
+   * Coefficient random-walk covariance in row-major equation/term order,
+   * empty for fixed coefficients. The fit reports the posterior mean.
+   */
+  coefficient_steps: number[];
+  /**
+   * Date, equation, optional intercept and then lag-major series.
+   */
+  coefficients: number[];
+  /**
+   * Date then row-major reduced innovation covariance in squared series units.
+   */
+  covariance: number[];
+  /**
+   * Terminal-parameter conditional path without future shocks, step then series.
+   */
+  forecasts: number[];
+  /**
+   * One-based sweep number including burn-in and skipped sweeps.
+   */
+  iteration: number;
+  /**
+   * Innovation covariance of each loading row in row-major order, beginning
+   * at equation two. Empty for fixed loadings. The fit reports posterior means.
+   */
+  loading_steps: number[][];
+  /**
+   * Date then strictly lower triangle by row of recursive innovation regressions.
+   */
+  loadings: number[];
+  /**
+   * Date then series, natural log of each structural innovation variance.
+   */
+  log_variance: number[];
+  /**
+   * Future simulation including state changes and observation shocks, step then series.
+   */
+  predictive: number[];
+  /**
+   * Frozen-parameter structural analysis at requested dates.
+   */
+  responses: TvpResponse[];
+  /**
+   * Frozen-date companion spectral radii, one per post-training row.
+   */
+  spectral_radius: number[];
+  /**
+   * Log variance innovation variances in series order, empty for fixed
+   * covariance. The fit reports posterior means.
+   */
+  volatility_steps: number[];
+}
+/**
+ * Frozen-date recursive response paths and forecast error variance shares.
+ */
+export interface TvpResponse {
+  /**
+   * Zero-based input row at which dynamics and contemporaneous impact are frozen.
+   */
+  date: number;
+  /**
+   * Variance shares at steps one through horizon, then response and shock.
+   */
+  fevd: number[];
+  /**
+   * Original-unit responses to unit variance shocks from impact through horizon,
+   * flattened by horizon, response and shock.
+   */
+  irf: number[];
+}
+/**
+ * Particle evidence, calibration probabilities and chronological or tempering diagnostics.
+ */
+export interface ParticleFit {
+  /**
+   * Log of the estimated marginal density of the observed data in level units.
+   */
+  log_evidence: number;
+  /**
+   * Final weighted calibration probabilities in input order before the last mutation.
+   */
+  posterior: number[];
+  /**
+   * Sum of pointwise minima of prior and posterior probabilities.
+   */
+  prior_overlap: number;
+  /**
+   * One summary per date for the filter and SMC², or per power for tempered SMC.
+   */
+  stages: ParticleStage[];
+  /**
+   * True if a stage has fewer than two effective state or nontrivial outer draws.
+   * A false flag does not establish Monte Carlo accuracy.
+   */
+  unreliable: boolean;
+}
+/**
+ * Summary at a date or likelihood power, before outer resampling and mutation.
+ */
+export interface ParticleStage {
+  /**
+   * Proposals accepted after the full likelihood correction.
+   */
+  accepted: number;
+  /**
+   * Mean of the latest conditional level estimates under the updated outer weights.
+   */
+  filtered: number;
+  /**
+   * Contribution to the log marginal likelihood, including any particle exchange.
+   */
+  log_increment: number;
+  /**
+   * Effective parameter sample size, one for the ordinary filter.
+   */
+  parameter_ess: number;
+  /**
+   * State particles per parameter after any adaptive exchange.
+   */
+  particles: number;
+  /**
+   * Number of processed dates including missing observations.
+   */
+  periods: number;
+  /**
+   * Mean observable before the latest observation under the preceding parameter weights.
+   * At a tempering step this uses the preceding power's weights.
+   */
+  predicted: number;
+  /**
+   * Whether systematic outer resampling and one Metropolis sweep took place.
+   */
+  resampled: boolean;
+  /**
+   * Proposals rejected by the delayed-acceptance screen.
+   */
+  screened: number;
+  /**
+   * Smallest effective state sample size across the current parameter population.
+   */
+  state_ess: number;
+  /**
+   * Current likelihood power, always one for chronological filtering.
+   */
+  temperature: number;
+}
+/**
+ * Chronological rolling estimates, one row per right endpoint.
+ */
+export interface RollingFit {
+  /**
+   * Estimated intercept and slopes in original units, by window.
+   */
+  coefficients: number[][];
+  /**
+   * Last observed period of each window, inclusive.
+   */
+  end_periods: number[];
+  /**
+   * Pointwise two-sided coverage probability.
+   */
+  level: number;
+  /**
+   * Lower pointwise confidence limits, null for unresolved variance.
+   */
+  lower: (number | null)[][];
+  /**
+   * Coefficient labels in matrix column order, intercept first when fitted.
+   */
+  names: string[];
+  /**
+   * HAC standard errors by window and coefficient.
+   */
+  std_errors: number[][];
+  /**
+   * Upper pointwise confidence limits, null for unresolved variance.
+   */
+  upper: (number | null)[][];
+}
+/**
+ * Realized path and decision-time expectations under successive information sets.
+ */
+export interface TransitionFit {
+  /**
+   * Binding dates including weak equalities, one list per bound.
+   */
+  active_dates: number[][];
+  /**
+   * Raw residuals less lower multipliers plus upper multipliers in equation order.
+   */
+  adjusted_residuals: number[][];
+  /**
+   * Pair labels for the multiplier and binding-date axes.
+   */
+  bounds: TransitionBound[];
+  /**
+   * Largest absolute bound violation or complementary slackness product.
+   */
+  complementarity_error: number;
+  /**
+   * Dates numbered from zero.
+   */
+  dates: number[];
+  /**
+   * Equation columns in residual order.
+   */
+  equations: string[];
+  /**
+   * Realized innovation values by date and shock.
+   */
+  innovations: number[][];
+  /**
+   * Total regime solves or Newton updates across all information sets.
+   */
+  iterations: number;
+  /**
+   * Next-period levels anticipated at each decision, before subsequent surprises.
+   */
+  leads: number[][];
+  /**
+   * Nonnegative multipliers in residual units, date by bound.
+   */
+  lower_multipliers: number[][];
+  /**
+   * Maximum of adjusted, projected, complementarity and boundary errors.
+   */
+  max_error: number;
+  /**
+   * Solver and interpretation of residuals.
+   */
+  method: TransitionMethod;
+  /**
+   * Realized levels by date and variable.
+   */
+  path: number[][];
+  /**
+   * Raw equation values at decision-time leads. OccBin uses linearized equations.
+   */
+  residuals: number[][];
+  /**
+   * Innovation columns in declaration order.
+   */
+  shocks: string[];
+  /**
+   * Last anticipated lead, at the first date outside the reported path.
+   */
+  terminal: number[];
+  /**
+   * Largest terminal departure from the reference steady state, in levels.
+   */
+  terminal_distance: number;
+  /**
+   * Largest absolute departure of a terminal lead from its boundary equation.
+   */
+  terminal_error: number;
+  /**
+   * Nonnegative multipliers in residual units, date by bound.
+   */
+  upper_multipliers: number[][];
+  /**
+   * Level columns in the model's solution order.
+   */
+  variables: string[];
+  /**
+   * Forecast origin used for each realized date.
+   */
+  vintages: number[];
+}
+/**
+ * Pair an equation with a scalar variable for complementarity.
+ *
+ * With the variable at its lower bound, the equation residual must be
+ * nonnegative. At the upper bound it must be nonpositive. Interior values
+ * require a zero residual. Distinct bounds use distinct equations and variables.
+ */
+export interface TransitionBound {
+  /**
+   * Residual label, for example an interest-rate rule in actual-minus-shadow units.
+   */
+  equation: string;
+  /**
+   * Inclusive floor in levels. Omit for no floor.
+   */
+  lower?: number | null;
+  /**
+   * Inclusive ceiling in levels. Omit for no ceiling.
+   */
+  upper?: number | null;
+  /**
+   * Variable name on the model axis.
+   */
+  variable: string;
+}
+/**
+ * Complete risk forecast schedule and inference on the successfully matched sample.
+ */
+export interface RiskReplay {
+  /**
+   * Backtest on successful forecasts, absent if none succeeded.
+   */
+  backtest?: RiskBacktest | null;
+  /**
+   * Number of missing or failed forecasts.
+   */
+  failed: number;
+  /**
+   * Chronological target records including failures.
+   */
+  forecasts: RiskAttempt[];
+}
+/**
+ * VaR breach frequency, clustering, severity and joint ES calibration.
+ */
+export interface RiskBacktest {
+  /**
+   * Count of outcomes strictly below the forecast quantile.
+   */
+  breaches: number;
+  /**
+   * Joint test of unconditional coverage and independence.
+   */
+  conditional_coverage: RiskTest;
+  /**
+   * Expected count under correct conditional coverage.
+   */
+  expected_breaches: number;
+  /**
+   * First-order Markov alternative against independent breach indicators.
+   */
+  independence: RiskTest;
+  /**
+   * Joint test of zero mean quantile and expected shortfall identification scores.
+   */
+  joint_calibration: RiskTest;
+  /**
+   * Unconditional coverage test of a breach frequency of one minus confidence.
+   */
+  kupiec: RiskTest;
+  /**
+   * Mean signed outcome on breach dates, absent without a breach.
+   */
+  mean_breach_actual?: number | null;
+  /**
+   * Mean of VaR minus actual over breaches in original units, absent without a breach.
+   */
+  mean_exceedance?: number | null;
+  /**
+   * Number of scored forecasts, excluding any failed replay attempts.
+   */
+  n_obs: number;
+  /**
+   * Confidence and joint test lag policy used.
+   */
+  spec: RiskSpec;
+  /**
+   * Count of exact ties, excluded from breaches.
+   */
+  ties: number;
+  /**
+   * Adjacent transition counts indexed by prior then current status.
+   * Index 0 denotes a nonbreach, index 1 a breach.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  transitions: [[number, number], [number, number]];
+}
+/**
+ * Upper-tail chi-squared inference, with an explicit reason if unidentified.
+ */
+export interface RiskTest {
+  /**
+   * Degrees of freedom of the asymptotic reference distribution.
+   */
+  df: number;
+  /**
+   * Probability of at least this statistic under the null hypothesis.
+   */
+  p_value?: number | null;
+  /**
+   * Likelihood ratio or joint Wald statistic when identified.
+   */
+  statistic?: number | null;
+  /**
+   * Reason the statistic and probability are absent.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Lower-tail confidence and inference choices for matched forecasts.
+ */
+export interface RiskSpec {
+  /**
+   * Largest Bartlett lag for joint VaR and ES scores, below the number
+   * of scheduled observations. Zero (default) uses only the same date.
+   */
+  bandwidth?: number;
+  /**
+   * VaR and ES confidence in (0.5, 1), e.g. 0.99 for the worst 1%.
+   */
+  confidence: number;
+}
+/**
+ * A scheduled risk forecast together with the subsequently realized outcome.
+ */
+export interface RiskAttempt {
+  /**
+   * Signed decimal return or P&L over the target period.
+   */
+  actual: number;
+  /**
+   * True when the realized outcome falls strictly below VaR. Ties are
+   * false and failed or missing forecasts have no classification.
+   */
+  breached?: boolean | null;
+  /**
+   * Signed forecast tail mean if supplied or successfully estimated.
+   */
+  es?: number | null;
+  /**
+   * Reason for a missing forecast. A failed date is never bridged for transitions.
+   */
+  failure?: string | null;
+  /**
+   * Last training date or external issue period, absent for a missing submission.
+   */
+  issued?: number | null;
+  /**
+   * Target period ordinal.
+   */
+  period: number;
+  /**
+   * Earliest inclusive training period for replayed fits, absent for external forecasts.
+   */
+  training_start?: number | null;
+  /**
+   * Signed forecast quantile when available.
+   */
+  var?: number | null;
+}
+/**
  * A fitted VAR. All arrays are flat in row-major order, with the last axis
  * varying fastest. Let k be the number of series, p the lag order and H
  * the requested horizon. Response and shock axes follow the series names.
@@ -21474,35 +22402,6 @@ export interface FeSpec {
    * Entity and date keys for the rows of the response and predictors.
    */
   panel: PanelIndex;
-}
-/**
- * Signed real and imaginary weights, absolute gain and phase in radians for each frequency. Phase is unavailable at transfer zeros. Symmetric negative responses carry phase pi.
- */
-export interface FilterResponseFit {
-  /**
-   * Filter and supplied parameters.
-   */
-  filter: ResponseFilter;
-  /**
-   * Frequencies in cycles per observation.
-   */
-  frequency: number[];
-  /**
-   * Dimensionless amplitude response.
-   */
-  gain: number[];
-  /**
-   * Quadrature weights using negative exponent convention.
-   */
-  imaginary: number[];
-  /**
-   * Signed angle in radians, absent at gain zero.
-   */
-  phase: (number | null)[];
-  /**
-   * Signed in-phase weights.
-   */
-  real: number[];
 }
 /**
  * Evaluate idealized trend and cycle filter responses.
@@ -28302,82 +29201,6 @@ export interface PartialFit {
   transient_std: number;
 }
 /**
- * Sequential likelihood, effective sample sizes and calibration weights.
- */
-export interface ParticleFit {
-  /**
-   * Log of the estimated marginal density of the observed data in level units.
-   */
-  log_evidence: number;
-  /**
-   * Final weighted calibration probabilities in input order before the last mutation.
-   */
-  posterior: number[];
-  /**
-   * Sum of pointwise minima of prior and posterior probabilities.
-   */
-  prior_overlap: number;
-  /**
-   * One summary per date for the filter and SMC², or per power for tempered SMC.
-   */
-  stages: ParticleStage[];
-  /**
-   * True if a stage has fewer than two effective state or nontrivial outer draws.
-   * A false flag does not establish Monte Carlo accuracy.
-   */
-  unreliable: boolean;
-}
-/**
- * Summary at a date or likelihood power, before outer resampling and mutation.
- */
-export interface ParticleStage {
-  /**
-   * Proposals accepted after the full likelihood correction.
-   */
-  accepted: number;
-  /**
-   * Mean of the latest conditional level estimates under the updated outer weights.
-   */
-  filtered: number;
-  /**
-   * Contribution to the log marginal likelihood, including any particle exchange.
-   */
-  log_increment: number;
-  /**
-   * Effective parameter sample size, one for the ordinary filter.
-   */
-  parameter_ess: number;
-  /**
-   * State particles per parameter after any adaptive exchange.
-   */
-  particles: number;
-  /**
-   * Number of processed dates including missing observations.
-   */
-  periods: number;
-  /**
-   * Mean observable before the latest observation under the preceding parameter weights.
-   * At a tempering step this uses the preceding power's weights.
-   */
-  predicted: number;
-  /**
-   * Whether systematic outer resampling and one Metropolis sweep took place.
-   */
-  resampled: boolean;
-  /**
-   * Proposals rejected by the delayed-acceptance screen.
-   */
-  screened: number;
-  /**
-   * Smallest effective state sample size across the current parameter population.
-   */
-  state_ess: number;
-  /**
-   * Current likelihood power, always one for chronological filtering.
-   */
-  temperature: number;
-}
-/**
  * A point of the discrete structural parameter prior.
  */
 export interface ParticleModel {
@@ -30614,7 +31437,8 @@ export interface ReportFit {
    */
   cutoff?: number | null;
   /**
-   * Flat retained regression design including any constant.
+   * Flat retained regression design including any explicit constant,
+   * omitting absorbed effects and using observed treatment for IV.
    */
   design?: number[] | null;
   /**
@@ -30622,7 +31446,7 @@ export interface ReportFit {
    */
   equations: string[];
   /**
-   * Flat model predictions on the retained data.
+   * Flat model predictions on the retained data, including any absorbed effects.
    */
   fitted?: number[] | null;
   /**
@@ -30674,7 +31498,7 @@ export interface ReportFit {
    */
   predictions: ReportedPrediction[];
   /**
-   * Ordinary or analytically weighted coefficient of determination for a linear fit.
+   * Ordinary or analytically weighted R², including absorbed effects for panel regressions.
    */
   r_squared?: number | null;
   /**
@@ -30797,6 +31621,82 @@ export interface ReportedPrediction {
   upper?: number | null;
 }
 /**
+ * Data and controls for a regression with seasonal ARIMA errors.
+ */
+export interface SarimaSpec {
+  /**
+   * Selection criterion on a common sample.
+   */
+  criterion: SarimaCriterion;
+  /**
+   * If present, interpret shared d and seasonal_d as maxima. Choose D by
+   * the joint HEGY seasonal test, then d by level KPSS. A zero maximum
+   * skips its test. Omit to estimate the supplied differences exactly.
+   */
+  differencing?: SarimaDifferencing | null;
+  /**
+   * Optional fixed point for one order, otherwise estimate parameters.
+   */
+  fixed?: SarimaFixed | null;
+  /**
+   * Level regressor rows for each horizon, empty if there are no regressors.
+   */
+  future_x?: number[][];
+  /**
+   * Positive number of future periods in levels.
+   */
+  horizon: number;
+  /**
+   * Pointwise prediction coverage strictly between zero and one.
+   */
+  level: number;
+  /**
+   * Initial state and likelihood convention.
+   */
+  method: SarimaMethod;
+  /**
+   * Nonempty list sharing both differencing orders. Ties retain request order.
+   */
+  orders: SarimaOrder[];
+  /**
+   * Integer observations per season, at least two for seasonal factors or differences.
+   */
+  period: number;
+  /**
+   * Candidate traversal strategy.
+   */
+  search: SarimaSearch;
+  /**
+   * Meaning of the reported constant.
+   */
+  term: SarimaTerm;
+  /**
+   * Optional rectangular level regressors with one row per y.
+   */
+  x?: number[][];
+  /**
+   * Consecutive finite levels, oldest first.
+   */
+  y: number[];
+}
+/**
+ * Sequential differencing before candidate ARMA fits. Tests use a 5% size.
+ */
+export interface SarimaDifferencing {
+  /**
+   * Largest Bartlett lag for each ordinary KPSS test. Zero uses sample variance.
+   */
+  bandwidth: number;
+  /**
+   * PCG stream-zero seed for HEGY. Unused without seasonal testing.
+   */
+  seed: number;
+  /**
+   * HEGY Gaussian null draws, at least 19. Unused without seasonal testing.
+   */
+  simulations: number;
+}
+/**
  * Presentation, logging and inference controls. Omitted settings inherit the outer choice.
  */
 export interface ReportOptions {
@@ -30805,8 +31705,9 @@ export interface ReportOptions {
    */
   digits?: number | null;
   /**
-   * Two-sided probability in (0,1). Defaults to stored regression coverage,
-   * 0.90 for other micro models, 0.68 for classical time series and 0.80 for Bayesian VAR.
+   * Two-sided probability in (0,1). Defaults to the supplied level for linear,
+   * IV, fixed effects, bootstrap and SARIMA fits, 0.90 for other micro models,
+   * 0.80 for Bayesian VAR and 0.68 otherwise.
    */
   level?: number | null;
   /**
@@ -31254,136 +32155,6 @@ export interface RiccatiSpec {
   tolerance: number;
 }
 /**
- * A scheduled risk forecast together with the subsequently realized outcome.
- */
-export interface RiskAttempt {
-  /**
-   * Signed decimal return or P&L over the target period.
-   */
-  actual: number;
-  /**
-   * True when the realized outcome falls strictly below VaR. Ties are
-   * false and failed or missing forecasts have no classification.
-   */
-  breached?: boolean | null;
-  /**
-   * Signed forecast tail mean if supplied or successfully estimated.
-   */
-  es?: number | null;
-  /**
-   * Reason for a missing forecast. A failed date is never bridged for transitions.
-   */
-  failure?: string | null;
-  /**
-   * Last training date or external issue period, absent for a missing submission.
-   */
-  issued?: number | null;
-  /**
-   * Target period ordinal.
-   */
-  period: number;
-  /**
-   * Earliest inclusive training period for replayed fits, absent for external forecasts.
-   */
-  training_start?: number | null;
-  /**
-   * Signed forecast quantile when available.
-   */
-  var?: number | null;
-}
-/**
- * Coverage, breach independence and joint expected-shortfall calibration diagnostics.
- */
-export interface RiskBacktest {
-  /**
-   * Count of outcomes strictly below the forecast quantile.
-   */
-  breaches: number;
-  /**
-   * Joint test of unconditional coverage and independence.
-   */
-  conditional_coverage: RiskTest;
-  /**
-   * Expected count under correct conditional coverage.
-   */
-  expected_breaches: number;
-  /**
-   * First-order Markov alternative against independent breach indicators.
-   */
-  independence: RiskTest;
-  /**
-   * Joint test of zero mean quantile and expected shortfall identification scores.
-   */
-  joint_calibration: RiskTest;
-  /**
-   * Unconditional coverage test of a breach frequency of one minus confidence.
-   */
-  kupiec: RiskTest;
-  /**
-   * Mean signed outcome on breach dates, absent without a breach.
-   */
-  mean_breach_actual?: number | null;
-  /**
-   * Mean of VaR minus actual over breaches in original units, absent without a breach.
-   */
-  mean_exceedance?: number | null;
-  /**
-   * Number of scored forecasts, excluding any failed replay attempts.
-   */
-  n_obs: number;
-  /**
-   * Confidence and joint test lag policy used.
-   */
-  spec: RiskSpec;
-  /**
-   * Count of exact ties, excluded from breaches.
-   */
-  ties: number;
-  /**
-   * Adjacent transition counts indexed by prior then current status.
-   * Index 0 denotes a nonbreach, index 1 a breach.
-   *
-   * @minItems 2
-   * @maxItems 2
-   */
-  transitions: [[number, number], [number, number]];
-}
-/**
- * Upper-tail chi-squared inference, with an explicit reason if unidentified.
- */
-export interface RiskTest {
-  /**
-   * Degrees of freedom of the asymptotic reference distribution.
-   */
-  df: number;
-  /**
-   * Probability of at least this statistic under the null hypothesis.
-   */
-  p_value?: number | null;
-  /**
-   * Likelihood ratio or joint Wald statistic when identified.
-   */
-  statistic?: number | null;
-  /**
-   * Reason the statistic and probability are absent.
-   */
-  unavailable?: string | null;
-}
-/**
- * Lower-tail confidence and inference choices for matched forecasts.
- */
-export interface RiskSpec {
-  /**
-   * Largest Bartlett lag for joint VaR and ES scores, below the number
-   * of scheduled observations. Zero (default) uses only the same date.
-   */
-  bandwidth?: number;
-  /**
-   * VaR and ES confidence in (0.5, 1), e.g. 0.99 for the worst 1%.
-   */
-  confidence: number;
-}
-/**
  * One archived forecast issued before the target observation.
  */
 export interface RiskForecast {
@@ -31404,23 +32175,6 @@ export interface RiskForecast {
    * Signed lower quantile in the same units as the observations.
    */
   var: number;
-}
-/**
- * Dated risk forecasts, evaluation sample and coverage diagnostics.
- */
-export interface RiskReplay {
-  /**
-   * Backtest on successful forecasts, absent if none succeeded.
-   */
-  backtest?: RiskBacktest | null;
-  /**
-   * Number of missing or failed forecasts.
-   */
-  failed: number;
-  /**
-   * Chronological target records including failures.
-   */
-  forecasts: RiskAttempt[];
 }
 /**
  * Observation periods, forecast source, estimation window and risk confidence.
@@ -31481,39 +32235,6 @@ export interface RobustSpec {
    * Positive clipping threshold in residual scale units. Defaults to 1.345.
    */
   tuning?: number;
-}
-/**
- * Time-indexed coefficient estimates and pointwise intervals by regression window.
- */
-export interface RollingFit {
-  /**
-   * Estimated intercept and slopes in original units, by window.
-   */
-  coefficients: number[][];
-  /**
-   * Last observed period of each window, inclusive.
-   */
-  end_periods: number[];
-  /**
-   * Pointwise two-sided coverage probability.
-   */
-  level: number;
-  /**
-   * Lower pointwise confidence limits, null for unresolved variance.
-   */
-  lower: (number | null)[][];
-  /**
-   * Coefficient labels in matrix column order, intercept first when fitted.
-   */
-  names: string[];
-  /**
-   * HAC standard errors by window and coefficient.
-   */
-  std_errors: number[][];
-  /**
-   * Upper pointwise confidence limits, null for unresolved variance.
-   */
-  upper: (number | null)[][];
 }
 /**
  * Moving regression window, period codes and covariance options.
@@ -31707,82 +32428,6 @@ export interface SandwichSpec {
    * Ordinary or weighted design, with grouping labels for multiway clustering only.
    */
   regression: CustomCovarianceSpec;
-}
-/**
- * Sequential differencing before candidate ARMA fits. Tests use a 5% size.
- */
-export interface SarimaDifferencing {
-  /**
-   * Largest Bartlett lag for each ordinary KPSS test. Zero uses sample variance.
-   */
-  bandwidth: number;
-  /**
-   * PCG stream-zero seed for HEGY. Unused without seasonal testing.
-   */
-  seed: number;
-  /**
-   * HEGY Gaussian null draws, at least 19. Unused without seasonal testing.
-   */
-  simulations: number;
-}
-/**
- * Fit or evaluate a multiplicative seasonal ARIMA with optional level regressors and forecast restored levels.
- */
-export interface SarimaSpec {
-  /**
-   * Selection criterion on a common sample.
-   */
-  criterion: SarimaCriterion;
-  /**
-   * If present, interpret shared d and seasonal_d as maxima. Choose D by
-   * the joint HEGY seasonal test, then d by level KPSS. A zero maximum
-   * skips its test. Omit to estimate the supplied differences exactly.
-   */
-  differencing?: SarimaDifferencing | null;
-  /**
-   * Optional fixed point for one order, otherwise estimate parameters.
-   */
-  fixed?: SarimaFixed | null;
-  /**
-   * Level regressor rows for each horizon, empty if there are no regressors.
-   */
-  future_x?: number[][];
-  /**
-   * Positive number of future periods in levels.
-   */
-  horizon: number;
-  /**
-   * Pointwise prediction coverage strictly between zero and one.
-   */
-  level: number;
-  /**
-   * Initial state and likelihood convention.
-   */
-  method: SarimaMethod;
-  /**
-   * Nonempty list sharing both differencing orders. Ties retain request order.
-   */
-  orders: SarimaOrder[];
-  /**
-   * Integer observations per season, at least two for seasonal factors or differences.
-   */
-  period: number;
-  /**
-   * Candidate traversal strategy.
-   */
-  search: SarimaSearch;
-  /**
-   * Meaning of the reported constant.
-   */
-  term: SarimaTerm;
-  /**
-   * Optional rectangular level regressors with one row per y.
-   */
-  x?: number[][];
-  /**
-   * Consecutive finite levels, oldest first.
-   */
-  y: number[];
 }
 /**
  * Regressors derived from the Gregorian calendar for flow series.
@@ -34756,120 +35401,6 @@ export interface TransferSpec {
   variance: number;
 }
 /**
- * Pair an equation with a scalar variable for complementarity.
- *
- * With the variable at its lower bound, the equation residual must be
- * nonnegative. At the upper bound it must be nonpositive. Interior values
- * require a zero residual. Distinct bounds use distinct equations and variables.
- */
-export interface TransitionBound {
-  /**
-   * Residual label, for example an interest-rate rule in actual-minus-shadow units.
-   */
-  equation: string;
-  /**
-   * Inclusive floor in levels. Omit for no floor.
-   */
-  lower?: number | null;
-  /**
-   * Inclusive ceiling in levels. Omit for no ceiling.
-   */
-  upper?: number | null;
-  /**
-   * Variable name on the model axis.
-   */
-  variable: string;
-}
-/**
- * Transition path, binding dates, equation errors and constraint multipliers.
- */
-export interface TransitionFit {
-  /**
-   * Binding dates including weak equalities, one list per bound.
-   */
-  active_dates: number[][];
-  /**
-   * Raw residuals less lower multipliers plus upper multipliers in equation order.
-   */
-  adjusted_residuals: number[][];
-  /**
-   * Pair labels for the multiplier and binding-date axes.
-   */
-  bounds: TransitionBound[];
-  /**
-   * Largest absolute bound violation or complementary slackness product.
-   */
-  complementarity_error: number;
-  /**
-   * Dates numbered from zero.
-   */
-  dates: number[];
-  /**
-   * Equation columns in residual order.
-   */
-  equations: string[];
-  /**
-   * Realized innovation values by date and shock.
-   */
-  innovations: number[][];
-  /**
-   * Total regime solves or Newton updates across all information sets.
-   */
-  iterations: number;
-  /**
-   * Next-period levels anticipated at each decision, before subsequent surprises.
-   */
-  leads: number[][];
-  /**
-   * Nonnegative multipliers in residual units, date by bound.
-   */
-  lower_multipliers: number[][];
-  /**
-   * Maximum of adjusted, projected, complementarity and boundary errors.
-   */
-  max_error: number;
-  /**
-   * Solver and interpretation of residuals.
-   */
-  method: TransitionMethod;
-  /**
-   * Realized levels by date and variable.
-   */
-  path: number[][];
-  /**
-   * Raw equation values at decision-time leads. OccBin uses linearized equations.
-   */
-  residuals: number[][];
-  /**
-   * Innovation columns in declaration order.
-   */
-  shocks: string[];
-  /**
-   * Last anticipated lead, at the first date outside the reported path.
-   */
-  terminal: number[];
-  /**
-   * Largest terminal departure from the reference steady state, in levels.
-   */
-  terminal_distance: number;
-  /**
-   * Largest absolute departure of a terminal lead from its boundary equation.
-   */
-  terminal_error: number;
-  /**
-   * Nonnegative multipliers in residual units, date by bound.
-   */
-  upper_multipliers: number[][];
-  /**
-   * Level columns in the model's solution order.
-   */
-  variables: string[];
-  /**
-   * Forecast origin used for each realized date.
-   */
-  vintages: number[];
-}
-/**
  * One addition to a dated innovation, in the model's declared shock units.
  */
 export interface TransitionShock {
@@ -34959,197 +35490,6 @@ export interface TvpDrift {
    * Positive standard deviation of each subsequent one-period parameter increment.
    */
   innovation_sd: number;
-}
-/**
- * Frozen-date recursive response paths and forecast error variance shares.
- */
-export interface TvpResponse {
-  /**
-   * Zero-based input row at which dynamics and contemporaneous impact are frozen.
-   */
-  date: number;
-  /**
-   * Variance shares at steps one through horizon, then response and shock.
-   */
-  fevd: number[];
-  /**
-   * Original-unit responses to unit variance shocks from impact through horizon,
-   * flattened by horizon, response and shock.
-   */
-  irf: number[];
-}
-/**
- * A complete eligible posterior state path and one future predictive trajectory.
- */
-export interface TvpVarDraw {
-  /**
-   * Coefficient random-walk covariance in row-major equation/term order,
-   * empty for fixed coefficients. The fit reports the posterior mean.
-   */
-  coefficient_steps: number[];
-  /**
-   * Date, equation, optional intercept and then lag-major series.
-   */
-  coefficients: number[];
-  /**
-   * Date then row-major reduced innovation covariance in squared series units.
-   */
-  covariance: number[];
-  /**
-   * Terminal-parameter conditional path without future shocks, step then series.
-   */
-  forecasts: number[];
-  /**
-   * One-based sweep number including burn-in and skipped sweeps.
-   */
-  iteration: number;
-  /**
-   * Innovation covariance of each loading row in row-major order, beginning
-   * at equation two. Empty for fixed loadings. The fit reports posterior means.
-   */
-  loading_steps: number[][];
-  /**
-   * Date then strictly lower triangle by row of recursive innovation regressions.
-   */
-  loadings: number[];
-  /**
-   * Date then series, natural log of each structural innovation variance.
-   */
-  log_variance: number[];
-  /**
-   * Future simulation including state changes and observation shocks, step then series.
-   */
-  predictive: number[];
-  /**
-   * Frozen-parameter structural analysis at requested dates.
-   */
-  responses: TvpResponse[];
-  /**
-   * Frozen-date companion spectral radii, one per post-training row.
-   */
-  spectral_radius: number[];
-  /**
-   * Log variance innovation variances in series order, empty for fixed
-   * covariance. The fit reports posterior means.
-   */
-  volatility_steps: number[];
-}
-/**
- * Training parameters, smoothed posterior means by date, stability frequencies, recursive responses and FEVD at requested dates, conditional forecasts with terminal parameters frozen, predictive summaries with future shocks and state variation, retention counts and optional paths. Response axes are horizon from zero, response and shock. An empty stability selection fails.
- */
-export interface TvpVarFit {
-  /**
-   * Initial discarded sweeps.
-   */
-  burn_in: number;
-  /**
-   * Coefficient random-walk covariance in row-major equation/term order,
-   * empty for fixed coefficients. The fit reports the posterior mean.
-   */
-  coefficient_steps: number[];
-  /**
-   * Smoothed coefficient means by date, equation and term, beginning at training.
-   */
-  coefficients: number[];
-  /**
-   * Mean reduced innovation covariance by post-training date then row-major series.
-   */
-  covariance: number[];
-  /**
-   * Eligible draws by sweep, empty when retention was disabled.
-   */
-  draws: TvpVarDraw[];
-  /**
-   * Mean conditional path freezing each draw's final parameters, step then series.
-   */
-  forecasts: number[];
-  /**
-   * Innovation covariance of each loading row in row-major order, beginning
-   * at equation two. Empty for fixed loadings. The fit reports posterior means.
-   */
-  loading_steps: number[][];
-  /**
-   * Smoothed recursive loadings by date then strict lower triangle in row order.
-   */
-  loadings: number[];
-  /**
-   * Smoothed log structural variance means by date then series.
-   */
-  log_variance: number[];
-  /**
-   * Series, lag order, intercept and horizon used throughout.
-   */
-  model: VarSpec;
-  /**
-   * Number of smoothed post-training dates.
-   */
-  n_obs: number;
-  /**
-   * Pointwise predictive tenth percentiles by horizon then series.
-   */
-  p10: number[];
-  /**
-   * Pointwise predictive medians by horizon then series.
-   */
-  p50: number[];
-  /**
-   * Pointwise predictive ninetieth percentiles by horizon then series.
-   */
-  p90: number[];
-  /**
-   * Future paths including state and observation shocks, step then series.
-   * Batch diagnostics refer to the eligible draw sequence.
-   */
-  predictive: DrawSummary;
-  /**
-   * Number of thinned paths excluded by the stability rule.
-   */
-  rejected: number;
-  /**
-   * Means of draw-specific responses and shares, in requested date order.
-   */
-  responses: TvpResponse[];
-  /**
-   * Eligible path count used for all summaries.
-   */
-  retained: number;
-  /**
-   * Seed used for the chain and future trajectories.
-   */
-  seed: number;
-  /**
-   * Selection rule applied to complete parameter paths.
-   */
-  stability: TvpStability;
-  /**
-   * Fraction of eligible paths locally stable at each post-training date.
-   */
-  stable_probability: number[];
-  /**
-   * Selected terminal coefficients in equation and term order, with sampling diagnostics.
-   */
-  terminal: DrawSummary;
-  /**
-   * Sweeps between candidate paths.
-   */
-  thin: number;
-  /**
-   * Number of rows used to initialize parameters before smoothing.
-   */
-  training: number;
-  /**
-   * OLS training coefficients, equation then optional intercept and lag-major series.
-   */
-  training_coefficients: number[];
-  /**
-   * Training innovation covariance, row-major, using the ML divisor.
-   */
-  training_covariance: number[];
-  /**
-   * Log variance innovation variances in series order, empty for fixed
-   * covariance. The fit reports posterior means.
-   */
-  volatility_steps: number[];
 }
 /**
  * Estimate a time-varying parameter VAR with optional stochastic covariance.

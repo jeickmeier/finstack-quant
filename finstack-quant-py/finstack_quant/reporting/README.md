@@ -22,6 +22,27 @@ An Econ `ExhibitFit` stores a complete panel layout. Its `plot()` returns
 a Matplotlib `Figure` with all selected panels, their shared axes and
 stored uncertainty bands. The [publication example](../../examples/scripts/publication.py)
 shows how to export the figure or offer offline response and shock choices.
+Choose `kind="line"`, `"step"`, `"scatter"` or `"bar"`. For aligned series without
+bands, `kind="heatmap"` uses a color scale in the panel's units. Use
+`exhibit.plot.panel("Output", ax=ax)` to draw just one panel on your own axes.
+
+An Econ `ReportFit` keeps estimates at their original precision. Call
+`report.plot()` for all coefficients or select terms and equations by name.
+For example, after [fitting the shipment model](../../examples/notebooks/08_econometrics/replication.ipynb),
+compare the slope with the fitted errors on the same figure.
+
+```python
+import matplotlib.pyplot as plt
+
+fig, (left, right) = plt.subplots(1, 2, figsize=(10, 3), layout="constrained")
+summary.plot.coefficients(terms="orders", ax=left)
+summary.plot.residuals(against="fitted", ax=right)
+fig.savefig("shipments.svg")
+```
+
+For a multi-equation model, pass `equation=` to select the outcome for
+predictions, fitted values and residuals. Unavailable diagnostics raise
+`ValueError`. The plots use the saved estimates and interval endpoints.
 
 ## House theme
 
@@ -311,7 +332,13 @@ Find the class of the object you hold. `obj.plot()` draws the main chart and
 
 | Object | `obj.plot()` | `obj.plot.<name>()` |
 |---|---|---|
-| `ExhibitFit` | [Ordered panels with labelled axes and intervals](../../examples/notebooks/08_econometrics/replication.ipynb) | — |
+| `EvaluateSignalsFit` | [Mean premia by holding horizon](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) | — |
+| `ExhibitFit` | [Ordered panels with labelled axes and intervals](../../examples/notebooks/08_econometrics/replication.ipynb) | [`panel`](../../examples/notebooks/08_econometrics/replication.ipynb) |
+| `FeFit` | [Within-panel coefficient intervals](../../examples/notebooks/08_econometrics/instrumental_variables.ipynb) | [`residuals`](../../examples/notebooks/08_econometrics/instrumental_variables.ipynb) |
+| `ForecastEvaluation` | [Forecast errors by scheduled period](../../examples/notebooks/08_econometrics/forecast_selection.ipynb) | — |
+| `IvFit` | [Instrumental variable estimates and intervals](../../examples/notebooks/08_econometrics/instrumental_variables.ipynb) | — |
+| `ReportFit` | [Coefficients by equation](../../examples/notebooks/08_econometrics/replication.ipynb) | [`coefficients`](../../examples/notebooks/08_econometrics/replication.ipynb), [`predictions`](../../examples/notebooks/08_econometrics/replication.ipynb), [`fitted`](../../examples/notebooks/08_econometrics/replication.ipynb), [`residuals`](../../examples/notebooks/08_econometrics/replication.ipynb) |
+| `SignalHorizon` | [Dated signal premia](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) | — |
 | `LinearFit` | [Coefficients with confidence intervals](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | [`residuals`](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb), [`influence`](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) |
 | `RollingFit` | [One coefficient through time with its band](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | — |
 | `CorrelogramFit` | [Autocorrelation by lag](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | — |

@@ -1,6 +1,7 @@
 use crate::{
-    ArimaFit, BvarFit, CensoredSpec, ChoiceSpec, CountSpec, GarchFit, LinearFit, LogitFit,
-    QuantileFit, RobustFit, VarFit, VolatilitySpec,
+    ArdlPredictionSpec, ArdlSpec, ArimaFit, BvarFit, CensoredSpec, ChoiceSpec, CountSpec, FeSpec,
+    GarchFit, IvSpec, KalmanSpec, LinearFit, LinearStateSpec, LogitFit, PcaFit, QuantileFit,
+    RegimeFit, RobustFit, SarimaSpec, VarFit, VolatilitySpec,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,32 @@ pub enum ReportModel {
         weights: Option<Vec<f64>>,
         /// New flat predictor rows in fitted order for conditional mean inference.
         predict: Option<Vec<f64>>,
+    },
+    /// Two-stage least squares with one treatment and optional absorbed effects.
+    Iv {
+        /// Control, treatment and excluded instrument labels, inference and optional panel index.
+        spec: Box<IvSpec>,
+        /// Original row-major exogenous controls, omitting the constant. Empty for none.
+        controls: Vec<f64>,
+        /// Original outcomes before any singleton pruning.
+        y: Vec<f64>,
+        /// Observed endogenous regressor in outcome row order.
+        treatment: Vec<f64>,
+        /// Original excluded instruments, flattened by observation then instrument.
+        instruments: Vec<f64>,
+        /// Label for the structural response equation.
+        response: String,
+    },
+    /// Within regression with entity and optionally period effects.
+    FixedEffects {
+        /// Predictor labels, panel index, absorption and inference settings.
+        spec: Box<FeSpec>,
+        /// Original row-major predictors before demeaning, excluding absorbed effects.
+        x: Vec<f64>,
+        /// Original outcomes before any singleton pruning.
+        y: Vec<f64>,
+        /// Label for the response equation.
+        response: String,
     },
     /// Binary logistic regression.
     Logit {
@@ -79,6 +106,60 @@ pub enum ReportModel {
         /// Optional new predictor rows in fitted order, omitting implicit constants.
         predict: Option<Vec<f64>>,
     },
+    /// Autoregressive distributed lag regression with optional recursive forecasts.
+    Ardl {
+        /// Candidate lag orders, predictor labels, seasonality and sample start.
+        spec: Box<ArdlSpec>,
+        /// Original row-major predictors, excluding the implicit constant.
+        x: Vec<f64>,
+        /// Outcomes aligned with the training dates, with missing values explicit.
+        y: Vec<Option<f64>>,
+        /// Distinct fiscal quarter ordinals aligned with the outcomes.
+        periods: Vec<i32>,
+        /// Label for the response equation.
+        response: String,
+        /// Optional future periods and predictors for recursive prediction.
+        predict: Option<Box<ArdlPredictionSpec>>,
+    },
+    /// Seasonal ARIMA using the original sample and model specification.
+    Sarima {
+        /// Training series, seasonal orders, parameter settings and forecast controls.
+        spec: Box<SarimaSpec>,
+        /// Label for the response equation.
+        response: String,
+    },
+    /// State-space filtering with a fixed measurement matrix.
+    Kalman {
+        /// System matrices, initial distribution and forecast controls.
+        spec: Box<KalmanSpec>,
+        /// Observations flattened by time then series, with missing entries explicit.
+        y: Vec<Option<f64>>,
+        /// Response labels in observation order.
+        names: Vec<String>,
+        /// State labels in measurement-column order.
+        states: Vec<String>,
+    },
+    /// General linear state-space model with fixed observation loadings.
+    LinearState {
+        /// Training sample, system matrices, initial distribution and forecast controls.
+        spec: Box<LinearStateSpec>,
+        /// Response labels in observation order.
+        names: Vec<String>,
+        /// State labels in measurement-column order.
+        states: Vec<String>,
+    },
+    /// Regime-switching estimates with one equation for each state.
+    Regime {
+        /// Estimated state-specific parameters and probability paths.
+        fit: Box<RegimeFit>,
+        /// Label for the observed series.
+        response: String,
+    },
+    /// Principal component loadings by series and component.
+    Pca {
+        /// Stored decomposition with original series labels.
+        fit: Box<PcaFit>,
+    },
     /// Conditional-sum-of-squares ARIMA with level forecasts.
     Arima {
         /// Differenced equation, scored innovations and original-level forecasts.
@@ -115,6 +196,12 @@ impl ReportModel {
     pub(crate) fn archive_axes(&self) -> (usize, Vec<String>) {
         match self {
             Self::Linear { fit, .. } => (fit.n_obs, fit.names.clone()),
+            Self::Iv { spec, y, .. } => {
+                let mut names = crate::with_intercept_name(&spec.controls, spec.intercept);
+                names.push(spec.treatment.clone());
+                (y.len(), names)
+            }
+            Self::FixedEffects { spec, y, .. } => (y.len(), spec.names.clone()),
             Self::Logit { fit, .. } => (fit.n_obs, fit.names.clone()),
             Self::Var { fit, .. } => (fit.n_obs, fit.spec.names.clone()),
             Self::Bvar { fit } => (fit.nobs, fit.model.names.clone()),
@@ -127,6 +214,17 @@ impl ReportModel {
             Self::Choice { spec, response } => (spec.y.len(), vec![response.clone()]),
             Self::Robust { fit, .. } => (fit.n_obs, fit.names.clone()),
             Self::Quantile { fit, .. } => (fit.n_obs, fit.names.clone()),
+            Self::Ardl { spec, periods, .. } => (periods.len(), spec.names.clone()),
+            Self::Sarima { spec, response } => (spec.y.len(), vec![response.clone()]),
+            Self::Kalman { y, names, .. } => (y.len() / names.len().max(1), names.clone()),
+            Self::LinearState { spec, names, .. } => {
+                (spec.y.len() / names.len().max(1), names.clone())
+            }
+            Self::Regime { fit, response } => (
+                fit.train_rows.saturating_sub(fit.first),
+                vec![response.clone()],
+            ),
+            Self::Pca { fit } => (fit.n_obs, fit.names.clone()),
             Self::Arima { fit, response } => (fit.n_obs, vec![response.clone()]),
             Self::Garch { fit, .. } => (fit.n_obs, fit.names.clone()),
         }
@@ -137,8 +235,9 @@ impl ReportModel {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReportOptions {
-    /// Two-sided probability in (0,1). Defaults to stored regression coverage,
-    /// 0.90 for other micro models, 0.68 for classical time series and 0.80 for Bayesian VAR.
+    /// Two-sided probability in (0,1). Defaults to the supplied level for linear,
+    /// IV, fixed effects, bootstrap and SARIMA fits, 0.90 for other micro models,
+    /// 0.80 for Bayesian VAR and 0.68 otherwise.
     pub level: Option<f64>,
     /// Permutation of every coefficient label, shared across equations.
     pub terms: Option<Vec<String>>,
@@ -245,13 +344,14 @@ pub struct ReportFit {
     pub cutoff: Option<f64>,
     /// Original zero-based retained row indices, if supplied by the estimator.
     pub rows: Vec<usize>,
-    /// Flat retained regression design including any constant.
+    /// Flat retained regression design including any explicit constant,
+    /// omitting absorbed effects and using observed treatment for IV.
     pub design: Option<Vec<f64>>,
     /// Flat retained outcomes in original units.
     pub response: Option<Vec<f64>>,
     /// Explicit analytic weights, absent for unweighted fits.
     pub weights: Option<Vec<f64>>,
-    /// Flat model predictions on the retained data.
+    /// Flat model predictions on the retained data, including any absorbed effects.
     pub fitted: Option<Vec<f64>>,
     /// Observed minus fitted, in original units.
     pub residuals: Option<Vec<f64>>,
@@ -263,7 +363,7 @@ pub struct ReportFit {
     pub aic: Option<f64>,
     /// Schwarz criterion counting all fitted likelihood parameters.
     pub bic: Option<f64>,
-    /// Ordinary or analytically weighted coefficient of determination for a linear fit.
+    /// Ordinary or analytically weighted R², including absorbed effects for panel regressions.
     pub r_squared: Option<f64>,
     /// Largest absolute autoregressive companion root.
     pub spectral_radius: Option<f64>,

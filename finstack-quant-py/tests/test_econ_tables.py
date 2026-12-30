@@ -836,12 +836,19 @@ def test_table_exports_enumeration_matches_live_surface() -> None:
         "ForecastEvaluation",
         "LinearFit",
         "RegimeFit",
+        "ReportFit",
         "SpreadStudy",
         "PcaFit",
         "ArimaFit",
     }
-    assert len(TABLE_EXPORTS) + len(result_tables) == 44
-    assert callable(econ.ForecastEvaluation.to_errors_table)
+    assert len(TABLE_EXPORTS) == 21
+    secondary = {
+        (owner, method)
+        for owner in result_tables
+        for method in dir(getattr(econ, owner))
+        if method.startswith("to_") and method.endswith("_table") and callable(getattr(getattr(econ, owner), method))
+    }
+    assert secondary == {("ForecastEvaluation", "to_errors_table"), ("ReportFit", "to_prediction_table")}
 
 
 @pytest.mark.parametrize("name", TABLE_EXPORTS)

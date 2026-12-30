@@ -150,7 +150,7 @@ pub enum ExhibitLinearView {
     Cook,
 }
 
-/// Network quantities with sector labels.
+/// Network quantities with sector or factor labels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ExhibitNetworkView {
@@ -162,6 +162,18 @@ pub enum ExhibitNetworkView {
     Profits,
     /// Industry input-cost shares, with supplier and factor columns.
     CostShares,
+    /// Gross production by sector at benchmark prices.
+    Quantities,
+    /// Gross industry markup ratios.
+    Markups,
+    /// Sector fractions of final household spending.
+    HouseholdShares,
+    /// Factor prices relative to benchmark wages.
+    Wages,
+    /// Factor payments aggregated across industries.
+    FactorPayments,
+    /// Factor supplies measured at benchmark wages.
+    Endowments,
 }
 
 /// Typed model outputs or already labelled paths for additional estimators.
@@ -173,6 +185,118 @@ pub enum ExhibitNetworkView {
 pub enum ExhibitData {
     /// Explicit paths from a labelled result table.
     Series(Vec<ExhibitSeries>),
+    /// Analytical complex response and two-sided density on a nonnegative frequency grid.
+    Transfer {
+        /// Transfer result, including the response field of an AR or Burg spectrum.
+        fit: Box<crate::TransferFit>,
+        /// Output units per unit input for gain and both complex components.
+        gain_unit: String,
+        /// Squared output units per cycle per observation.
+        density_unit: String,
+    },
+    /// Dimensionless analytical filter response with phase in radians.
+    FilterResponse(Box<crate::FilterResponseFit>),
+    /// Predictive median and central 80% interval from the selected Bayesian VAR draws.
+    BayesianVar {
+        /// Draw summaries by lead and variable, including future shocks.
+        fit: Box<crate::BayesianVarFit>,
+        /// Measurement units in model order.
+        units: Vec<String>,
+    },
+    /// Predictive median and central 80% interval from a time-varying VAR.
+    TvpVar {
+        /// Posterior predictive summaries in lead-major order.
+        fit: Box<crate::TvpVarFit>,
+        /// Measurement units in model order.
+        units: Vec<String>,
+    },
+    /// Effective sample sizes and scale reductions by named draw coordinate.
+    DrawDiagnostics {
+        /// Stored chain summaries, with gaps for unavailable estimates.
+        fit: Box<crate::DrawSummary>,
+        /// Unique labels in summary order.
+        names: Vec<String>,
+    },
+    /// Predicted and filtered means and effective sample sizes by one-based sampling stage.
+    Particle {
+        /// Chronological or tempered filter output.
+        fit: Box<crate::ParticleFit>,
+        /// Observed scalar level unit.
+        unit: String,
+    },
+    /// Fitted probabilities in category order by zero-based observation.
+    Choice(Box<crate::ChoiceFit>),
+    /// Expected observed outcomes after censoring or truncation.
+    Censored {
+        /// Stored values in training row order.
+        fit: Box<crate::CensoredFit>,
+        /// Observed outcome unit.
+        unit: String,
+    },
+    /// Rolling coefficients with available pointwise HAC limits by window end.
+    Rolling {
+        /// Stored coefficients and confidence limits.
+        fit: Box<crate::RollingFit>,
+        /// Coefficient units in term order, including any intercept.
+        units: Vec<String>,
+    },
+    /// Filtered and smoothed factor scores by monthly ordinal.
+    DynamicFactor(Box<crate::DynamicFactorFit>),
+    /// Realized levels by solution date in a constrained transition.
+    Transition {
+        /// Structural path in solution order.
+        fit: Box<crate::TransitionFit>,
+        /// Level units in variable order.
+        units: Vec<String>,
+    },
+    /// Dated residuals from the selected distributed lag equation.
+    Ardl {
+        /// Stored quarterly estimation residuals.
+        fit: Box<crate::ArdlFit>,
+        /// Outcome measurement unit.
+        unit: String,
+    },
+    /// Signed permanent-step multipliers from impact onward.
+    ArdlBounds {
+        /// Distributed lag results including asymmetric driver branches.
+        fit: Box<crate::ArdlBoundsFit>,
+        /// Response units per driver step in expanded driver order.
+        units: Vec<String>,
+    },
+    /// Conditional mean by fiscal quarter.
+    ArdlPrediction {
+        /// Frozen-equation mean forecasts.
+        fit: Box<crate::ArdlPrediction>,
+        /// Target series name.
+        variable: String,
+        /// Target measurement unit.
+        unit: String,
+    },
+    /// Simulated median and central 80% prediction limits by fiscal quarter.
+    ArdlSimulation {
+        /// Stored summaries, with gaps for failed replications.
+        fit: Box<crate::ArdlSimulation>,
+        /// Target series name.
+        variable: String,
+        /// Target measurement unit.
+        unit: String,
+    },
+    /// Actual outcomes, VaR and available ES at scheduled target dates.
+    RiskReplay {
+        /// Signed tail forecasts including missing or failed submissions.
+        fit: Box<crate::RiskReplay>,
+        /// Decimal return or profit and loss unit shared by all paths.
+        unit: String,
+    },
+    /// Policy instrument shifts by decision date including subsequent reoptimizations.
+    PolicyShifts(Box<CounterfactualFit>),
+    /// Output changes and their sources in base-period sector order.
+    Decomposition {
+        /// Matched additive or multiplicative decomposition.
+        fit: Box<crate::DecompositionFit>,
+        /// Output table unit for additive changes. Ratios use dimensionless units.
+        unit: String,
+    },
     /// Responses and decompositions from a structural shock analysis.
     Shocks {
         /// Stored result with variable and shock axes in model order.

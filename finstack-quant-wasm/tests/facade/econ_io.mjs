@@ -614,8 +614,9 @@ GO,Gross output,,,100,50,80,25,150
       productivity: [0.09531017980432493],
     };
     for (const solver of ['newton', 'fixed_point']) {
+      const fit = econ.networkEquilibrium({ ...network, solver });
       verify(
-        econ.networkEquilibrium({ ...network, solver }),
+        fit,
         {
           prices: [0.9090909090909091],
           wages: [1],
@@ -625,6 +626,35 @@ GO,Gross output,,,100,50,80,25,150
         },
         solver
       );
+      // The only household good absorbs all demand. With no intermediates
+      // and no markup, all nominal income goes to the single primary factor.
+      for (const [view, label, unit, value] of [
+        ['quantities', 'A', 'USD', 110],
+        ['markups', 'A', 'ratio', 1],
+        ['household_shares', 'A', 'fraction', 1],
+        ['wages', 'primary', 'ratio', 1],
+        ['factor_payments', 'primary', 'USD', 100],
+        ['endowments', 'primary', 'USD', 100],
+      ]) {
+        const chart = econ.exhibit({
+          title: 'One-sector equilibrium',
+          source: solver,
+          x_label: 'Account',
+          x_unit: 'index',
+          data: { network: { fit, view, unit: 'USD' } },
+        });
+        verify(
+          chart.panels[0].series[0],
+          {
+            variable: view,
+            unit,
+            x_labels: [label],
+            y: [value],
+          },
+          view,
+          1e-8
+        );
+      }
     }
     const incidence = { network, scales: [0, 0.5, 1], full: true, step: 0.001 };
     verify(

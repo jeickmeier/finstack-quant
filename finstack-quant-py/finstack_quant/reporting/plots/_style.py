@@ -357,6 +357,7 @@ def _intervals(
     *,
     horizontal: bool = False,
     prefix: str = "",
+    band: str | None = None,
 ) -> None:
     """Draw supplied limits directly and distinguish estimates withheld from inference."""
     positions: list[float] = []
@@ -376,12 +377,13 @@ def _intervals(
             upper.append(hi)
     if estimates:
         x, y = (estimates, positions) if horizontal else (positions, estimates)
-        (line,) = ax.plot(x, y, "o", label=f"{prefix}{level * 100:g}% pointwise CI")
+        (line,) = ax.plot(x, y, "o", label=f"{prefix}{level * 100:g}% {band or 'pointwise CI'}")
         draw = ax.hlines if horizontal else ax.vlines
         draw(positions, lower, upper, colors=line.get_color(), linewidth=1.6)
     if missing:
         x, y = (points, missing) if horizontal else (missing, points)
-        ax.plot(x, y, "x", markersize=7, markeredgewidth=1.8, label=f"{prefix}CI unavailable")
+        unavailable = "Interval unavailable" if band else "CI unavailable"
+        ax.plot(x, y, "x", markersize=7, markeredgewidth=1.8, label=f"{prefix}{unavailable}")
     _legend(ax)
 
 

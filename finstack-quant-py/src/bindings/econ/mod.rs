@@ -108,6 +108,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(estimators::linear, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::wild_cluster, &m)?)?;
     m.add_class::<shared::PyExhibitFit>()?;
+    m.add_class::<shared::PyReportFit>()?;
     m.add_function(wrap_pyfunction!(shared::bounded_regression, &m)?)?;
     m.add_function(wrap_pyfunction!(shared::citations, &m)?)?;
     m.add_function(wrap_pyfunction!(shared::dataset, &m)?)?;
@@ -119,8 +120,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(shared::prepare_sample, &m)?)?;
     m.add_function(wrap_pyfunction!(shared::prepared_table, &m)?)?;
     m.add_function(wrap_pyfunction!(shared::report, &m)?)?;
-    m.add_function(wrap_pyfunction!(shared::report_prediction_table, &m)?)?;
-    m.add_function(wrap_pyfunction!(shared::report_table, &m)?)?;
     m.add_function(wrap_pyfunction!(shared::restore_sample, &m)?)?;
     m.add_function(wrap_pyfunction!(shared::study_archive, &m)?)?;
     m.add_function(wrap_pyfunction!(structural::aggregate_law, &m)?)?;
@@ -542,6 +541,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "wald_test",
             "wild_cluster",
             "ExhibitFit",
+            "ReportFit",
             "bounded_regression",
             "citations",
             "dataset",
@@ -553,8 +553,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "prepare_sample",
             "prepared_table",
             "report",
-            "report_prediction_table",
-            "report_table",
             "restore_sample",
             "study_archive",
             "aggregate_law",
