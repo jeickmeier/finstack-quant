@@ -448,6 +448,7 @@ operation to the notebook that uses it.
 | [`08_econometrics/selection_and_rotation`](08_econometrics/selection_and_rotation.ipynb) | Test whether a ranking could have been traded |
 | [`08_econometrics/vintage_forecast`](08_econometrics/vintage_forecast.ipynb) | Nowcast a monthly figure as the releases arrive |
 | [`08_econometrics/macro_releases`](08_econometrics/macro_releases.ipynb) | Read the economy from early releases, and its effect on spreads |
+| [`08_econometrics/empirical_methods`](08_econometrics/empirical_methods.ipynb) | Choose an estimator for empirical research |
 | [`08_econometrics/instrumental_variables`](08_econometrics/instrumental_variables.ipynb) | Separate the effect of credit from the borrower's prospects |
 | [`08_econometrics/policy_effects`](08_econometrics/policy_effects.ipynb) | Measure a policy's effect when it starts at different times or at a cutoff |
 | [`08_econometrics/sector_scenarios`](08_econometrics/sector_scenarios.ipynb) | Trace a demand shock through a supply chain to one borrower's decision |
