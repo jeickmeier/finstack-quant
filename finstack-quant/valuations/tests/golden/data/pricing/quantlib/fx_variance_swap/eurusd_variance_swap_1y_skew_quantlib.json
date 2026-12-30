@@ -1201,11 +1201,11 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-12-18",
     "name": "eurusd_variance_swap_1y_skew_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product fx_variance_swap",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product fx_variance_swap",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib C++ 1.44 ReplicatingVarianceSwapEngine on strikes 0.4..3.0 step 0.000625 (dk=0.000625), flat 4% continuous Act/365F domestic rate, 0% foreign rate, forward 1.144891851611627. trading_days_per_year=261 matches the weekday return count so (trading_days_per_year / N) * T = 1. Finstack refinement: 0.016384735252 at strike step 0.01, 0.016375035369 at step 0.005. Built by scripts/golden/quantlib/cpp/variance_reference.cpp.",
+    "source_detail": "QuantLib C++ 1.44 ReplicatingVarianceSwapEngine on strikes 0.4..3.0 step 0.000625 (dk=0.000625), flat 4% continuous Act/365F domestic rate, 0% foreign rate, forward 1.144891851611627. trading_days_per_year=261 matches the weekday return count so (trading_days_per_year / N) * T = 1. Finstack refinement: 0.016384735252 at strike step 0.01, 0.016375035369 at step 0.005. Built by goldens/generators/quantlib/cpp/variance_reference.cpp.",
     "valuation_date": "2026-04-30"
   },
   "model": "discounting",

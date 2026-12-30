@@ -388,7 +388,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-11-24",
     "name": "usd_zc_inflation_swap_5y_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product zero_coupon_inflation_swap",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product zero_coupon_inflation_swap",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",

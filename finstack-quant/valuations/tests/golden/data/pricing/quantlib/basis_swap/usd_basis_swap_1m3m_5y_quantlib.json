@@ -162,7 +162,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-11-23",
     "name": "usd_basis_swap_1m3m_5y_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product basis_swap",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product basis_swap",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",

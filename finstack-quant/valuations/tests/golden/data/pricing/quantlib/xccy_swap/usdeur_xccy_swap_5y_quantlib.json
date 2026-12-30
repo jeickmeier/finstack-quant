@@ -204,7 +204,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-11-23",
     "name": "usdeur_xccy_swap_5y_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product xccy_swap",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product xccy_swap",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",

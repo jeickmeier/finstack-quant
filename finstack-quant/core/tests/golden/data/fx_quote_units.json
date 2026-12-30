@@ -1,5 +1,5 @@
 {
-  "source": "Record CORE-CONVENTIONS-011 #1-#4 and CME 'Understanding FX quote conventions': rate points = pips * pip_size in quote units per base unit; inverse quote = 1 / rate. Exact decimal arithmetic at 40 significant digits by scripts/golden/academic/fx_quote_units_reference.py.",
+  "source": "Record CORE-CONVENTIONS-011 #1-#4 and CME 'Understanding FX quote conventions': rate points = pips * pip_size in quote units per base unit; inverse quote = 1 / rate. Exact decimal arithmetic at 40 significant digits by goldens/generators/academic/fx_quote_units_reference.py.",
   "rate_points": [
     {
       "base": "EUR",

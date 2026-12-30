@@ -139,11 +139,11 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-12-05",
     "name": "homogeneous_gaussian_3_7_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product gaussian_mezzanine_tranche",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product gaussian_mezzanine_tranche",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib C++ 1.44 RecursiveLossModel<GaussianCopulaPolicy> on a Basket of 100 unit names, flat hazard 0.01 (Act/365F), recovery 0.4, correlation 0.3; expected tranche loss at 2031-04-30 as a fraction of tranche notional 0.1957899289056652. Cross-check: HomogeneousPoolLossModel 0.1958624342914533. DV01: protection buyer, MidPointCDOEngine, central +/-1bp parallel move of the discount rate. Built by scripts/golden/quantlib/cpp/tranche_reference.cpp.",
+    "source_detail": "QuantLib C++ 1.44 RecursiveLossModel<GaussianCopulaPolicy> on a Basket of 100 unit names, flat hazard 0.01 (Act/365F), recovery 0.4, correlation 0.3; expected tranche loss at 2031-04-30 as a fraction of tranche notional 0.1957899289056652. Cross-check: HomogeneousPoolLossModel 0.1958624342914533. DV01: protection buyer, MidPointCDOEngine, central +/-1bp parallel move of the discount rate. Built by goldens/generators/quantlib/cpp/tranche_reference.cpp.",
     "valuation_date": "2026-04-30"
   },
   "model": "hazard_rate",

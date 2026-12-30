@@ -174,7 +174,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-12-27",
     "name": "usd_convertible_tf_put_3y",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product tf_convertible_put",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product tf_convertible_put",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "formula",

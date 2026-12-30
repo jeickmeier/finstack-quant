@@ -112,7 +112,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-11-23",
     "name": "eurusd_fx_swap_3m_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product fx_swap",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product fx_swap",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",

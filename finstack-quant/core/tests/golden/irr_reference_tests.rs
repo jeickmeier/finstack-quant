@@ -96,7 +96,7 @@ fn load() -> IrrSuite {
     assert_eq!(suite.meta.suite_id, "irr_reference");
     assert_eq!(
         suite.meta.generated.by,
-        "scripts.golden.academic.irr_reference"
+        "goldens.generators.academic.irr_reference"
     );
     suite
 }

@@ -1,5 +1,5 @@
 {
-  "source": "CORE-CONVENTIONS-012 rules evaluated with Python fractions.Fraction and decimal (80 digits); scripts/golden/academic/money_decimal_reference.py",
+  "source": "CORE-CONVENTIONS-012 rules evaluated with Python fractions.Fraction and decimal (80 digits); goldens/generators/academic/money_decimal_reference.py",
   "parse_decimal": [
     {
       "input": "1.2345e3",

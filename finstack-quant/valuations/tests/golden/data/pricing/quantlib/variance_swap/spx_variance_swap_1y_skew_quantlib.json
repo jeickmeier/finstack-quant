@@ -2494,7 +2494,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-12-20",
     "name": "spx_variance_swap_1y_skew_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product variance_swap",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product variance_swap",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",

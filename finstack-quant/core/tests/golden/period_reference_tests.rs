@@ -459,7 +459,7 @@ fn period_calendar_reference_cases() {
     assert_eq!(suite.meta.suite_id, "period_calendar_reference");
     assert_eq!(
         suite.meta.generated.by,
-        "scripts.golden.academic.period_calendar_reference"
+        "goldens.generators.academic.period_calendar_reference"
     );
     assert_eq!(suite.meta.status, "certified");
     let failures: Vec<String> = suite

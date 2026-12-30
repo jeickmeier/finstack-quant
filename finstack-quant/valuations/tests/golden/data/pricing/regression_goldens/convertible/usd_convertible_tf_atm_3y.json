@@ -158,11 +158,11 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-11-23",
     "name": "usd_convertible_tf_atm_3y",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product tf_convertible_at_the_money",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product tf_convertible_at_the_money",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "formula",
-    "source_detail": "Tsiveriotis-Fernandes (1998) two-component CRR lattice (35072 steps) coded in scripts/golden/quantlib/convertible.py, independent of Finstack: each node carries the total value and its cash part, the cash part is discounted at the risk-free rate plus the spread and the remainder at the risk-free rate, and conversion leaves no cash part. Zero-coupon bond with American conversion, spot 100.0, flat 0.3 volatility, 0.03 continuous dividend yield, flat 0.04 continuous Act/365F curve and a flat 0.02 spread. The Finstack bond carries a flat 0.02 hazard curve with zero recovery, which is the same spread. QuantLib's BinomialCRRConvertibleEngine is not the reference: it discounts each node at one blended rate and converges about 0.25% lower at the money.",
+    "source_detail": "Tsiveriotis-Fernandes (1998) two-component CRR lattice (35072 steps) coded in goldens/generators/quantlib/convertible.py, independent of Finstack: each node carries the total value and its cash part, the cash part is discounted at the risk-free rate plus the spread and the remainder at the risk-free rate, and conversion leaves no cash part. Zero-coupon bond with American conversion, spot 100.0, flat 0.3 volatility, 0.03 continuous dividend yield, flat 0.04 continuous Act/365F curve and a flat 0.02 spread. The Finstack bond carries a flat 0.02 hazard curve with zero recovery, which is the same spread. QuantLib's BinomialCRRConvertibleEngine is not the reference: it discounts each node at one blended rate and converges about 0.25% lower at the money.",
     "valuation_date": "2026-04-30"
   },
   "model": "tsiveriotis_fernandes",

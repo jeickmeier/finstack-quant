@@ -126,7 +126,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-11-24",
     "name": "spx_geometric_asian_call_1y_monte_carlo_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product geometric_asian_option_monte_carlo",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product geometric_asian_option_monte_carlo",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",

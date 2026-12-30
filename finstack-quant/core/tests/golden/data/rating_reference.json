@@ -8,8 +8,8 @@
     },
     "generated": {
       "at": "2026-12-28T15:05:24Z",
-      "by": "scripts.golden.academic.rating_reference",
-      "command": "uv run --no-sync python -m scripts.golden.academic.rating_reference"
+      "by": "goldens.generators.academic.rating_reference",
+      "command": "uv run --no-sync python -m goldens.generators.academic.rating_reference"
     },
     "status": "certified",
     "schema_version": 1

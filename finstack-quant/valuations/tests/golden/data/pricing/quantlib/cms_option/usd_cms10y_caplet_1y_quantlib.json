@@ -159,7 +159,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-12-05",
     "name": "usd_cms10y_caplet_1y_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product cms_caplet",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product cms_caplet",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",

@@ -98,7 +98,7 @@ fn load() -> RatingSuite {
     assert_eq!(suite.meta.suite_id, "rating_reference");
     assert_eq!(
         suite.meta.generated.by,
-        "scripts.golden.academic.rating_reference"
+        "goldens.generators.academic.rating_reference"
     );
     suite
 }

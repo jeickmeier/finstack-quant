@@ -8,8 +8,8 @@
     },
     "generated": {
       "at": "2026-12-28T15:03:07Z",
-      "by": "scripts.golden.academic.irr_reference",
-      "command": "uv run --no-sync python -m scripts.golden.academic.irr_reference"
+      "by": "goldens.generators.academic.irr_reference",
+      "command": "uv run --no-sync python -m goldens.generators.academic.irr_reference"
     },
     "status": "certified",
     "schema_version": 1

@@ -272,7 +272,7 @@ fn flat_discount_factor_matches_high_precision_reference() {
     assert_eq!(suite.meta.suite_id, "flat_discount_factor");
     assert_eq!(
         suite.meta.generated.by,
-        "scripts.golden.academic.flat_discount_reference"
+        "goldens.generators.academic.flat_discount_reference"
     );
     assert_eq!(suite.cases.len(), 12);
 

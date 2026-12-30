@@ -136,7 +136,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-11-23",
     "name": "wti_swaption_black76_put_6m_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product commodity_swaption_put",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product commodity_swaption_put",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",

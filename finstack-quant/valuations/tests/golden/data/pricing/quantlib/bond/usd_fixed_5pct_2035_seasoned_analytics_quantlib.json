@@ -102,7 +102,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-12-05",
     "name": "usd_fixed_5pct_2035_seasoned_analytics_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product seasoned_fixed_bond_analytics",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product seasoned_fixed_bond_analytics",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",

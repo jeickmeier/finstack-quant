@@ -116,7 +116,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-11-24",
     "name": "eurusd_future_dec26_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product fx_future",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product fx_future",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",

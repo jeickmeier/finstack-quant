@@ -95,7 +95,7 @@
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-11-23",
     "name": "spx_future_3m_quantlib",
-    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product equity_future",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product equity_future",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
