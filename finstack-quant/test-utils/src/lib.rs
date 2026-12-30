@@ -1,8 +1,8 @@
 //! Shared test utilities for finstack-quant workspace crates.
 //!
-//! [`assert`] compares observed numbers with expected ones. Golden suites, which
-//! compare with external reference values, are loaded by the unpublished
-//! `finstack-quant-goldens` crate.
+//! The [`mod@assert`] module compares observed numbers with expected ones. Golden
+//! suites, which compare with external reference values, are loaded by the
+//! unpublished `finstack-quant-goldens` crate.
 
 #![forbid(unsafe_code)]
 #![warn(clippy::float_cmp)]
