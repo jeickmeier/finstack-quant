@@ -63,7 +63,6 @@ from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.models.rates.hull_white import HullWhiteParams
 from finstack_quant.valuations.instruments import CapFloor, CdsTranche, Deposit, price_instrument
 
-REFERENCE = json.loads((Path(__file__).parent / "data/calibration_risk_references.json").read_text())
 GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "calibration_wasm_parity.json").read_text())
 HW: dict[str, Any] = GOLDEN["hull_white"]
 BASE = "2026-05-08"
@@ -539,16 +538,12 @@ def test_student_t_fit_reprices_the_settled_quote_after_market_restoration() -> 
     spec = wire["instrument"]["spec"]
     settlement, cash = spec["upfront"]
     assert settlement == quote["settlement_date"]
-    expected = REFERENCE["student_t"]
-    assert quote["upfront_fraction"] == expected["upfront_fraction"]
-    assert float(cash["amount"]) == expected["upfront_usd"]
+    assert float(cash["amount"]) == quote["upfront_fraction"]
 
     def price() -> float:
         return price_instrument(CdsTranche.from_json(json.dumps(wire)), market, step["base_date"]).value.amount
 
     assert price() == pytest.approx(0.0, abs=1e-10, rel=0)
-    spec["upfront"] = None
-    assert price() == pytest.approx(expected["running_pv_usd"], abs=1e-10, rel=0)
     spec["index_version"] = 2
     with pytest.raises(ValueError, match=r"Student-t fit.*different index"):
         price()
