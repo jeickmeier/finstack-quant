@@ -593,7 +593,7 @@ fn ex_coupon_cfg(days: u32) -> AccrualConfig {
 }
 
 #[test]
-fn ex_coupon_negative_ai_linear_golden() {
+fn ex_coupon_negative_ai_linear_value() {
     // The record date is June 24; settlement June 25 trades ex-coupon.
     // AI = −C × (total − elapsed) / total = −25_000 × 6/180.
     let schedule = ex_coupon_test_schedule();

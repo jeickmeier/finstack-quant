@@ -1,5 +1,5 @@
 {
- "description": "Read-only Python wire snapshot for cross-host agreement on synthetic inputs. Independent SciPy controls are in curve_fit_controls.json.",
+ "description": "Read-only Python wire snapshot for cross-host agreement on synthetic inputs. Independent SciPy values for the same inputs are in goldens/data/curve_fit/sector_ladder.json.",
  "as_of": "2026-06-30",
  "spec": {
   "schema": "finstack_quant.curve_fit_spec/1",

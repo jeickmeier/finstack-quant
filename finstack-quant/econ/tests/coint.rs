@@ -1,6 +1,6 @@
 //! Cointegrating regression checks cover fully modified and canonical estimators and the
 //! sample retained by dynamic OLS.
-//! Dense R references and independent NumPy draw starts in golden/coint.R.
+//! Dense R references and independent NumPy draw starts in reference/coint.R.
 use finstack_quant_econ::{
     AdfRegression, CointBootstrap, CointData, CointDiagnostic, CointEstimator, CointShift,
     CointegratingSpec, HacKernel, PanelCointMethod, PanelCointSpec, ResidualCointSpec,

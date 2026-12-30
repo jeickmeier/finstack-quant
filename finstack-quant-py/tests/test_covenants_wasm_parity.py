@@ -1,8 +1,8 @@
-"""Typed covenants surface: Python results against the cross-host goldens.
+"""Typed covenants surface: Python results against the cross-host fixtures.
 
 ``finstack-quant-wasm/tests/facade/covenants_parity.test.mjs`` computes every
 case below through the WASM facade and pins the values in
-``finstack-quant-wasm/tests/facade/golden/covenants_parity.json``. The same
+``finstack-quant-wasm/tests/facade/parity/covenants_parity.json``. The same
 inputs go through the Python bindings here and must give the same JSON.
 Floats compare to 1e-12 relative, the native-vs-wasm32 allowance of
 INVARIANTS.md §2.1.
@@ -37,8 +37,8 @@ from finstack_quant.covenants import (
     ThresholdSchedule,
 )
 
-GOLDEN: dict[str, Any] = json.loads(
-    (Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/golden/covenants_parity.json").read_text()
+PARITY: dict[str, Any] = json.loads(
+    (Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/parity/covenants_parity.json").read_text()
 )
 
 SERIES = pd.DataFrame(
@@ -367,13 +367,13 @@ CASES: dict[str, Callable[[], Any]] = {
 }
 
 
-def test_python_cases_cover_the_golden_file() -> None:
-    assert sorted(CASES) == sorted(GOLDEN)
+def test_python_cases_cover_the_fixture_file() -> None:
+    assert sorted(CASES) == sorted(PARITY)
 
 
 @pytest.mark.parametrize("name", sorted(set(CASES) - {"engine_evaluate_series"}))
-def test_python_matches_the_wasm_golden(name: str) -> None:
-    assert_same(CASES[name](), GOLDEN[name])
+def test_python_matches_the_wasm_fixture(name: str) -> None:
+    assert_same(CASES[name](), PARITY[name])
 
 
 def test_evaluate_series_frame_holds_the_rust_reports() -> None:
@@ -398,7 +398,7 @@ def test_evaluate_series_frame_holds_the_rust_reports() -> None:
                 for key, report in row["reports"].items()
             },
         }
-        for row in GOLDEN["engine_evaluate_series"]
+        for row in PARITY["engine_evaluate_series"]
     ]
     assert_same(_engine_evaluate_series(), expected)
 

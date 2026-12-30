@@ -1,6 +1,6 @@
 //! Static panel checks distinguish the observations supporting between estimates from those
 //! forming consecutive differences.
-//! Independent GLS, dummy regression and specification tests in golden/static_panel.md.
+//! Independent GLS, dummy regression and specification tests in reference/static_panel.md.
 
 use finstack_quant_core::Result;
 use finstack_quant_econ::{
@@ -139,7 +139,7 @@ fn unbalanced_random_and_mundlak_match_dense_block_gls() -> Result<()> {
 #[test]
 fn grunfeld_random_matches_published_plm_summary() -> Result<()> {
     let mut model = spec(StaticPanelMethod::Random);
-    model.data = serde_json::from_str(include_str!("golden/static_panel_grunfeld.json")).unwrap();
+    model.data = serde_json::from_str(include_str!("data/static_panel_grunfeld.json")).unwrap();
     let fit = static_panel(&model)?;
     assert_eq!(fit.fit.n_obs, 200);
     // Half a final decimal place in the printed plm results.

@@ -1,13 +1,13 @@
 //! Input-output reader checks align labelled rectangular tables and select archive members
 //! before validating margins.
-//! Independent two-economy fixtures and negative format cases in golden/io_reader.md.
+//! Independent two-economy fixtures and negative format cases in reference/io_reader.md.
 use finstack_quant_econ::{
     FinalUse, IoFormat, IoLayout, IoMetadata, IoReadSpec, IoSector, IoSheet, read_io,
 };
 
-const XLS: &[u8] = include_bytes!("../golden/io_reader.xls");
-const XLSX: &[u8] = include_bytes!("../golden/io_reader.xlsx");
-const ZIP: &[u8] = include_bytes!("../golden/io_reader.zip");
+const XLS: &[u8] = include_bytes!("../data/io_reader.xls");
+const XLSX: &[u8] = include_bytes!("../data/io_reader.xlsx");
+const ZIP: &[u8] = include_bytes!("../data/io_reader.zip");
 const CSV: &[u8] = b"20,5,70,5\n20,0,10,20\n";
 
 fn spec(format: IoFormat, bytes: &[u8]) -> IoReadSpec {
@@ -88,9 +88,9 @@ fn zip_chooses_explicit_member_or_unique_reference_year() {
 #[test]
 fn unselected_entries_are_bounded_and_checked() {
     for bytes in [
-        include_bytes!("../golden/io_reader_unsafe.zip").as_slice(),
-        include_bytes!("../golden/io_reader_oversize.zip").as_slice(),
-        include_bytes!("../golden/io_reader_understated.zip").as_slice(),
+        include_bytes!("../data/io_reader_unsafe.zip").as_slice(),
+        include_bytes!("../data/io_reader_oversize.zip").as_slice(),
+        include_bytes!("../data/io_reader_understated.zip").as_slice(),
     ] {
         let mut input = spec(IoFormat::Csv, bytes);
         input.member = Some("2020.csv".into());
@@ -169,7 +169,7 @@ fn oecd_zip(bytes: &[u8]) -> IoReadSpec {
 
 #[test]
 fn a_single_or_named_icio_member_must_match_the_observation_year() {
-    let mut input = oecd_zip(include_bytes!("../golden/io_reader_year.zip"));
+    let mut input = oecd_zip(include_bytes!("../data/io_reader_year.zip"));
     for member in [None, Some("ICIO2023_2019.csv".to_owned())] {
         input.member = member;
         let err = read_io(&input).unwrap_err();
@@ -183,7 +183,7 @@ fn a_single_or_named_icio_member_must_match_the_observation_year() {
 
 #[test]
 fn edition_is_distinct_from_reference_year_and_duplicate_matches_require_selection() {
-    let mut input = oecd_zip(include_bytes!("../golden/io_reader_years.zip"));
+    let mut input = oecd_zip(include_bytes!("../data/io_reader_years.zip"));
     let err = read_io(&input).unwrap_err();
     assert!(err.to_string().contains("ambiguous ZIP members"), "{err}");
     input.member = Some("first/ICIO2023_2020.csv".into());
@@ -201,7 +201,7 @@ fn edition_is_distinct_from_reference_year_and_duplicate_matches_require_selecti
 
 #[test]
 fn directory_and_file_reference_years_must_agree_even_on_explicit_selection() {
-    let mut input = oecd_zip(include_bytes!("../golden/io_reader_conflict.zip"));
+    let mut input = oecd_zip(include_bytes!("../data/io_reader_conflict.zip"));
     for member in [None, Some("2020/ICIO2023_2019.csv".to_owned())] {
         input.member = member;
         let err = read_io(&input).unwrap_err();

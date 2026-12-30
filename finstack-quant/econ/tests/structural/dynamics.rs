@@ -58,7 +58,7 @@ fn invalid_axes_and_unbounded_output_fail_before_simulation() {
     assert!(dynamics(&spec).is_err());
 }
 
-// Direct joint Gaussian density and Brent search in golden/2026-12-30-structural.md.
+// Direct joint Gaussian density and Brent search in reference/2026-12-30-structural.md.
 #[test]
 fn monetary_rule_estimate_matches_the_joint_density() -> finstack_quant_core::Result<()> {
     use finstack_quant_econ::{

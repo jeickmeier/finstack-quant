@@ -9,24 +9,22 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.valuations.instruments import price_instrument
-from tests.golden.conftest import fixture_path
-from tests.golden.schema import GoldenFixture
 
+INPUTS = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/fx_barrier_inputs.json"
 AS_OF = "2026-04-30"
 ROLLED = "2026-05-01"
 
 
-def _golden() -> tuple[dict[str, Any], MarketContext]:
-    fixture = GoldenFixture.from_path(
-        fixture_path("pricing/quantlib/fx_barrier_option/eurusd_up_out_call_3m_quantlib.json")
-    )
-    return fixture.body["instrument"], MarketContext.from_json(json.dumps(fixture.body["market"]["data"]))
+def _inputs() -> tuple[dict[str, Any], MarketContext]:
+    inputs = json.loads(INPUTS.read_text())
+    return inputs["instrument"], MarketContext.from_json(json.dumps(inputs["market"]))
 
 
 def _with_spec(envelope: dict[str, Any], **fields: Any) -> dict[str, Any]:
@@ -70,8 +68,8 @@ def _theta(instrument: dict[str, Any], market: MarketContext) -> float:
 )
 def test_theta_observes_the_held_spot(case: str, expected: float) -> None:
     """A live observation and an explicit unbreached state give the same carry."""
-    golden, market = _golden()
-    envelope = golden if case == "fx_barrier_option" else _touch()
+    barrier, market = _inputs()
+    envelope = barrier if case == "fx_barrier_option" else _touch()
     observed = _with_spec(envelope, observed_barrier_breached=False)
     assert _theta(envelope, market) == pytest.approx(expected, abs=1e-9, rel=0)
     assert _theta(observed, market) == pytest.approx(expected, abs=1e-9, rel=0)
@@ -83,13 +81,13 @@ def test_theta_observes_the_held_spot(case: str, expected: float) -> None:
 )
 def test_seasoned_pricing_still_requires_observed_state(envelope: str) -> None:
     """Only theta rolls the observed state; ordinary seasoned pricing still raises ValueError."""
-    golden, market = _golden()
-    instrument = golden if envelope == "fx_barrier_option" else _touch()
+    barrier, market = _inputs()
+    instrument = barrier if envelope == "fx_barrier_option" else _touch()
     with pytest.raises(ValueError, match="observed_barrier_breached"):
         price_instrument(instrument, market, ROLLED)
 
 
-def test_fx_barrier_golden_theta_is_negative() -> None:
+def test_fx_barrier_theta_is_negative() -> None:
     """A long up-and-out call far from its barrier decays."""
-    golden, market = _golden()
-    assert _theta(golden, market) < 0.0
+    barrier, market = _inputs()
+    assert _theta(barrier, market) < 0.0

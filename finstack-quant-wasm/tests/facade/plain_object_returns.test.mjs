@@ -70,7 +70,7 @@ test('metricsForInstrument returns the grouped metrics registered for one type',
 });
 
 test('FxOption price and standard option Greeks return plain objects', () => {
-  // Reuse the canonical FX-option golden fixture (instrument + calibration
+  // Reuse the recorded FX-option pin (instrument + calibration
   // envelope) so the market shape cannot drift from the pricing pipeline.
   const fixturePath = join(
     __dirname,
@@ -80,10 +80,8 @@ test('FxOption price and standard option Greeks return plain objects', () => {
     'finstack-quant',
     'valuations',
     'tests',
-    'golden',
     'data',
-    'pricing',
-    'regression_goldens',
+    'pins',
     'fx_option',
     'gk_eurusd_atm_3m.json'
   );

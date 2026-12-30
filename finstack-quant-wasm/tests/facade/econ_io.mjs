@@ -1,5 +1,5 @@
 // Synthetic A/B table and independent controls from the Stage 11 study.
-// The file fixtures are authored offline in econ/tests/golden/io_reader.py.
+// The file fixtures are authored offline in econ/tests/reference/io_reader.py.
 import { rejects, verify } from './econ_empirical.mjs';
 
 const metadata = {
@@ -182,7 +182,7 @@ function study(econ, source) {
 export async function checkIoFiles(econ, load) {
   for (const [extension, source] of Object.entries(files)) {
     const url = new URL(
-      `../../../finstack-quant/econ/tests/golden/io_reader.${extension}`,
+      `../../../finstack-quant/econ/tests/data/io_reader.${extension}`,
       import.meta.url
     );
     const bytes = Array.from(await load(url));
@@ -572,7 +572,7 @@ GO,Gross output,,,100,50,80,25,150
     rejects('validation', () => econ.valueChain({ table, exporter: 'D' }));
   },
   'input substitution and markup incidence'(econ) {
-    // Symmetric no-intermediate economy from tests/golden/incidence.md.
+    // Symmetric no-intermediate economy from tests/reference/incidence.md.
     const table = {
       sectors: ['A', 'B'],
       transactions: [

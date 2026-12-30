@@ -1,6 +1,6 @@
 //! Exhibit tests preserve labelled axes, gaps and limits and reject malformed interval
 //! bands.
-//! Controls and provenance in golden/exhibits.md.
+//! Controls and provenance in reference/exhibits.md.
 #[path = "exhibits_diagnostics.rs"]
 mod diagnostics;
 #[path = "exhibits_models.rs"]

@@ -1,0 +1,62 @@
+{
+  "description": "Five-year CDS and its flat hazard curve. Inputs only.",
+  "valuation_date": "2026-01-05",
+  "model": "hazard_rate",
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "attributes": {
+          "meta": {},
+          "tags": []
+        },
+        "convention": "isda_na",
+        "doc_clause": "xr14",
+        "id": "QL-FLAT-HAZARD-CDS-5Y-20260105",
+        "include_valuation_date_cashflows": false,
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "premium_leg": {
+          "calendar_id": "weekends_only",
+          "coupon_bp": "100.0",
+          "date_regime": "standard",
+          "day_count": "act_360",
+          "discount_curve_id": "USD-FLAT-2PCT",
+          "end": "2030-12-20",
+          "frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "start": "2025-09-22"
+        },
+        "protection_effective_date": "2026-01-05",
+        "protection_leg": {
+          "credit_curve_id": "QL-FLAT-HAZARD",
+          "recovery_rate": 0.4,
+          "settlement_delay": 0
+        },
+        "side": "pay",
+        "valuation_convention": "quant_lib_isda_parity"
+      },
+      "type": "credit_default_swap"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "hazard_curve": {
+    "base": "2026-01-05",
+    "currency": null,
+    "day_count": "act_365f",
+    "id": "QL-FLAT-HAZARD",
+    "issuer": null,
+    "kind": "hazard_curve",
+    "knot_points": [
+      [
+        10.0,
+        0.01
+      ]
+    ],
+    "recovery_rate": 0.4,
+    "seniority": null
+  }
+}

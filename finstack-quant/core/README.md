@@ -27,8 +27,8 @@ finstack-quant = { path = "../finstack-quant" }
 ```
 
 Its only dev-dependency inside the workspace is
-[`finstack-quant-test-utils`](../test-utils/README.md), the golden-fixture
-harness.
+[`finstack-quant-test-utils`](../test-utils/README.md), the shared numerical
+assertions.
 
 ## Public surface
 
@@ -336,7 +336,7 @@ produced by the `gen_core_schemas` binary. Regenerate with
 The crate has no Cargo features. `schemars` derives, the `schema` generation
 module and the `jsonschema` validator behind `schema::diagnostics` always
 compile. Serde and tracing hooks compile unconditionally; there is no `std`/`no_std`
-split (the crate uses the standard library). Golden-test helpers live in
+split (the crate uses the standard library). Test helpers live in
 `finstack-quant-test-utils`, not behind a feature here.
 
 ## Bindings
@@ -356,7 +356,7 @@ authority on what the namespaces must contain.
 ## Testing and benchmarks
 
 - Integration tests: [`tests/README.md`](tests/README.md)
-- Golden fixtures: [`tests/golden/README.md`](tests/golden/README.md)
+- Goldens: [`goldens/data/core/README.md`](../../goldens/data/core/README.md)
 - Criterion suites: [`benches/README.md`](benches/README.md)
 
 ## Verification

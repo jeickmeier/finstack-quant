@@ -175,12 +175,19 @@ plt.show()
 
 For linear, logistic, Huber and quantile regressions, `fit.to_pandas()`
 gives a labelled coefficient table. Use a DataFrame to keep the case names
-when predicting. For example, with the fitted regression above,
+when predicting. For example:
 
 ```python
 import pandas as pd
+
+from finstack_quant import econ
 from finstack_quant.reporting import tables
 
+fit = econ.linear(
+    [[-2], [-1], [0], [1], [2]],
+    [0, 0, 2, 3, 5],
+    {"names": ["market"], "intercept": True, "covariance": "hc1", "level": 0.95},
+)
 cases = pd.DataFrame({"market": [-1.5, 0.5]}, index=["Stress", "Base"])
 tables.show(tables.predictions(fit, cases))
 ```
@@ -461,7 +468,7 @@ Full surface: `finstack_quant/**/*.pyi`.
 | `parity_contract.toml` | Authoritative Rust↔Python↔WASM API map |
 | `tests/` | Runtime and behavioral tests |
 | `tests/parity/` | Contract topology, return shapes, covenant bindings |
-| `tests/golden/` | Per-instrument pricing goldens; fixtures are the Rust crate's own JSON under `finstack-quant/valuations/tests/golden/data/pricing/{regression_goldens,quantlib,bloomberg}` |
+| [`../goldens/python/`](../goldens/README.md) | Comparisons with QuantLib, Bloomberg and published values |
 | `benchmarks/` | `pytest-benchmark` suites (marked `perf`) |
 | `examples/notebooks/` | Example notebooks, in reading order ([index](examples/notebooks/README.md)) |
 | `DOCS_STYLE.md` | Docstring/stub requirements for contributors |

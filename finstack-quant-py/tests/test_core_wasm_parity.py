@@ -1,9 +1,9 @@
-"""Cross-host goldens for the ``finstack_quant.core`` surface bound in WASM.
+"""Cross-host fixtures for the ``finstack_quant.core`` surface bound in WASM.
 
 Every case below is computed by Rust and exposed through both hosts. The same
 case names, inputs and expected values are asserted by the WASM facade test
 ``finstack-quant-wasm/tests/facade/core_parity.test.mjs`` against the shared
-golden file ``tests/data/core_wasm_parity.json``. Dates are compared as ISO
+fixture file ``tests/data/core_wasm_parity.json``. Dates are compared as ISO
 strings: Python returns ``datetime.date`` and WASM returns epoch days, which
 each test converts.
 
@@ -45,7 +45,7 @@ from finstack_quant.core.math import linalg, special_functions, stats
 from finstack_quant.core.money import Money
 from finstack_quant.models import volatility
 
-GOLDEN = Path(__file__).parent / "data" / "core_wasm_parity.json"
+PARITY = Path(__file__).parent / "data" / "core_wasm_parity.json"
 
 
 def _iso(value: datetime.date | None) -> str | None:
@@ -536,7 +536,7 @@ def _close(actual: Any, expected: Any, path: str) -> None:
         assert actual == expected, path
 
 
-REFERENCES = json.loads(GOLDEN.with_name("core_independent.json").read_text())["expected"]
+REFERENCES = json.loads(PARITY.with_name("core_independent.json").read_text())["expected"]
 
 
 @pytest.mark.parametrize("name", sorted(REFERENCES))
@@ -559,13 +559,13 @@ def test_registry_and_market_queries_match_inputs() -> None:
     assert context["converted"] == [110.0, "USD", 1.1, False, True]
 
 
-def test_golden_lists_exactly_these_cases() -> None:
-    assert sorted(json.loads(GOLDEN.read_text())) == sorted(CASES)
+def test_fixture_lists_exactly_these_cases() -> None:
+    assert sorted(json.loads(PARITY.read_text())) == sorted(CASES)
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_python_matches_the_cross_host_golden(name: str) -> None:
-    _close(CASES[name](), json.loads(GOLDEN.read_text())[name], name)
+def test_python_matches_the_cross_host_fixture(name: str) -> None:
+    _close(CASES[name](), json.loads(PARITY.read_text())[name], name)
 
 
 def test_fx_matrix_rejects_unknown_currency_in_set_quotes() -> None:

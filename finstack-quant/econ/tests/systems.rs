@@ -1,6 +1,6 @@
 //! Equation system tests compare unrestricted and restricted seemingly unrelated
 //! regressions with dense solutions.
-//! Independent dense GLS references in golden/systems.R and golden/systems.md.
+//! Independent dense GLS references in reference/systems.R and reference/systems.md.
 
 use finstack_quant_core::Result;
 use finstack_quant_econ::{SystemEquation, SystemMethod, SystemRestriction, SystemSpec, systems};

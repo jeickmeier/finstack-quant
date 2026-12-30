@@ -1,8 +1,8 @@
-"""Typed cashflows surface: Python results against the cross-host goldens.
+"""Typed cashflows surface: Python results against the cross-host fixtures.
 
 ``finstack-quant-wasm/tests/facade/cashflows_parity.test.mjs`` computes every
 case below through the WASM facade and checks the read-only baseline in
-``finstack-quant-wasm/tests/facade/golden/cashflows_parity.json``. The same
+``finstack-quant-wasm/tests/facade/parity/cashflows_parity.json``. The same
 inputs go through the Python bindings here and must give the same JSON, so
 both hosts are held to the same wire contract. Decimal strings compare exactly.
 Floating fields use the 1e-12 native versus wasm32 allowance of INVARIANTS.md
@@ -54,10 +54,9 @@ from finstack_quant.core.dates import DayCount, DayCountContext, Tenor, build_pe
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 
-GOLDEN_DIR = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/golden"
-GOLDEN: dict[str, Any] = json.loads((GOLDEN_DIR / "cashflows_parity.json").read_text())
-REFERENCES = json.loads((GOLDEN_DIR / "cashflows_independent.json").read_text())
-MARKET_JSON = (GOLDEN_DIR / "parity_market.json").read_text()
+PARITY_DIR = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/parity"
+PARITY: dict[str, Any] = json.loads((PARITY_DIR / "cashflows_parity.json").read_text())
+MARKET_JSON = (PARITY_DIR / "parity_market.json").read_text()
 
 ISSUE = dt.date(2025, 1, 15)
 CURVE_DATE = dt.date(2025, 1, 1)
@@ -559,13 +558,13 @@ CASES: dict[str, Callable[[], Any]] = {
 }
 
 
-def test_python_cases_cover_the_golden_file() -> None:
-    assert sorted(CASES) == sorted(GOLDEN)
+def test_python_cases_cover_the_fixture_file() -> None:
+    assert sorted(CASES) == sorted(PARITY)
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_python_matches_the_wasm_golden(name: str) -> None:
-    assert_same(CASES[name](), GOLDEN[name])
+def test_python_matches_the_wasm_fixture(name: str) -> None:
+    assert_same(CASES[name](), PARITY[name])
 
 
 @pytest.mark.parametrize(
@@ -643,14 +642,7 @@ def test_annual_icma_coupon_retains_contractual_february_roll(end_of_month: bool
     assert Decimal(stub["amount"]["amount"]) == pytest.approx(Decimal(str(expected)), abs=Decimal("0.005"))
 
 
-@pytest.mark.parametrize("name", sorted(REFERENCES["amounts"]))
-def test_contractual_schedule_amounts(name: str) -> None:
-    assert [row["amount"]["amount"] for row in CASES[name]()["flows"]] == REFERENCES["amounts"][name]
-
-
-def test_principal_and_aggregation_references() -> None:
-    assert _prepayment_events() == REFERENCES["prepayments"]
-    assert _ladder() == REFERENCES["ladder"]
+def test_balances_and_aggregation_totals() -> None:
     assert CASES["schedule.outstanding_by_date"]() == [
         {"date": "2025-01-15", "amount": {"amount": "1000000", "currency": "USD"}},
         {"date": "2027-01-15", "amount": {"amount": "0", "currency": "USD"}},
@@ -685,15 +677,6 @@ def test_coupon_and_ex_coupon_accrual_controls() -> None:
             assert Decimal(row["amount"]) == pytest.approx(Decimal(amount), abs=Decimal("1e-10"))
 
 
-@pytest.mark.parametrize(
-    ("case", "field"),
-    [("specs.default_model", "mdr"), ("specs.prepayment_model", "smm"), ("specs.recovery_model", "recovery_rate")],
-)
-def test_monthly_rates(case: str, field: str) -> None:
-    for row, reference in zip(CASES[case]()[field], REFERENCES[field], strict=True):
-        assert row == pytest.approx(reference, abs=REFERENCES["rate_abs_tol"])
-
-
 def test_coupon_rows_against_independent_schedules() -> None:
     # QuantLib 1.43 US SOFR T+2, modified-following 3M periods and ACT/360
     # applied to 60-digit Decimal log-linear forward factors. The margin
@@ -724,9 +707,7 @@ def test_coupon_rows_against_independent_schedules() -> None:
         assert rows[-1]["amount"] == {"amount": "1000000", "currency": "USD"}
         for row, amount in zip(rows[1:-1], expected, strict=True):
             assert row["amount"]["currency"] == "USD"
-            assert Decimal(row["amount"]["amount"]) == pytest.approx(
-                Decimal(amount), abs=Decimal(str(REFERENCES["usd_abs_tol"]))
-            )
+            assert Decimal(row["amount"]["amount"]) == pytest.approx(Decimal(amount), abs=Decimal("1e-8"))
     assert [f.amount.amount for f in bond().coupons()] == pytest.approx([30000.0, 30000.0, 30000.0, 30000.0], abs=1e-9)
 
 

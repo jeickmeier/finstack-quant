@@ -1,6 +1,6 @@
 //! Break tests compare fixed and trimmed scans and check recursive residuals against
 //! one-step forecasts.
-//! Fixed reference comparisons documented in golden/stability.md.
+//! Fixed reference comparisons documented in reference/stability.md.
 
 use finstack_quant_econ::{BreaksSpec, StabilitySpec, breaks, stability};
 
@@ -214,7 +214,7 @@ fn rejects_unsupported_trimming_singular_start_and_invalid_counts() {
 #[test]
 fn stable_gaussian_design_respects_predeclared_binomial_intervals() {
     let null: Vec<Vec<f64>> =
-        serde_json::from_str(include_str!("golden/stability_null.json")).unwrap();
+        serde_json::from_str(include_str!("data/stability_null.json")).unwrap();
     assert_eq!(null.len(), 128);
     let mut spec = example();
     spec.data.x = vec![vec![]; 12];

@@ -260,5 +260,7 @@ export const instruments = {
   cdsTrancheParams: wasm.cdsTrancheParams,
   cdsTrancheParamsGaussianEquityTranche: wasm.cdsTrancheParamsGaussianEquityTranche,
   cdsTrancheParamsGaussianMezzanineTranche: wasm.cdsTrancheParamsGaussianMezzanineTranche,
+  expectedPoolLoss: wasm.expectedPoolLoss,
+  poolLossDistribution: wasm.poolLossDistribution,
   instrumentEnvelopeFromSpec: wasm.instrumentEnvelopeFromSpec,
 };

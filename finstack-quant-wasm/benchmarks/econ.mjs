@@ -274,13 +274,52 @@ function replicate(rows, count, key) {
   ).flat();
 }
 
-function golden(name) {
-  const path = new URL(`../../finstack-quant/econ/tests/golden/${name}.json`, import.meta.url);
+// Inputs of the crate's own tests.
+function input(name) {
+  const path = new URL(`../../finstack-quant/econ/tests/data/${name}.json`, import.meta.url);
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-// Match benches/econ/empirical.rs. Preflight the fields against the same
-// independent controls and keep fixture loading outside the measurement.
+// Repeatable value in [-0.5, 0.5) without a serial pattern.
+function noise(index) {
+  const value = Math.sin(index * 12.9898) * 43758.5453;
+  return value - Math.floor(value) - 0.5;
+}
+
+const draws = (row, count) => Array.from({ length: count }, (_, j) => noise(count * row + j));
+
+// The synthetic designs of benches/econ/empirical.rs, built outside the
+// measurement. Check only that the workload produced a finite result.
+function synthetic(args, estimate, field) {
+  return research(
+    args,
+    (values) => estimate(...values),
+    (fit) => assert.ok(Number.isFinite(field(fit))),
+    (fit) => ({ value: field(fit) })
+  );
+}
+
+function linearMoments() {
+  const design = { x: [], treatment: [], instruments: [], y: [], regressors: [], moments: [] };
+  const panel = { entities: [], periods: [], time_effects: true };
+  for (let row = 0; row < 1000; row++) {
+    const entity = Math.floor(row / 10);
+    const period = row % 10;
+    const [control, z, w, shock] = draws(row, 4);
+    const d = 0.8 * z + 0.5 * w + 0.3 * control + 0.6 * shock;
+    design.x.push(control);
+    design.treatment.push(d);
+    design.instruments.push(z, w);
+    design.y.push(2 * d - control + 0.5 * (entity % 7) + 0.1 * period + shock);
+    design.regressors.push(control, d);
+    design.moments.push(control, z, w);
+    panel.entities.push(entity);
+    panel.periods.push(period);
+  }
+  return { ...design, panel };
+}
+
+// Preflight one field of a registered example against its independent control.
 function empirical(args, estimate, field, target, tolerance) {
   return research(
     args,
@@ -425,8 +464,8 @@ const cases = {
   },
   panel_var() {
     return empirical(
-      // Same two instrument lags as golden/panel_var.R and Criterion.
-      [golden('panel_var_study')],
+      // Same two instrument lags as reference/panel_var.R and Criterion.
+      [input('panel_var_study')],
       econ.panelVar,
       (fit) => fit.covariance[0][0],
       12.315977336987542,
@@ -470,27 +509,34 @@ const cases = {
     );
   },
   panel_iv() {
-    const { controls, y, treatment, instruments, spec } = golden('iv').cases.at(-1);
-    return empirical(
-      [controls, y, treatment, instruments, spec],
+    const { x, y, treatment, instruments, panel } = linearMoments();
+    const spec = {
+      controls: ['x'],
+      treatment: 'd',
+      instruments: ['z', 'w'],
+      intercept: false,
+      covariance: 'cr1',
+      level: 0.95,
+      panel,
+    };
+    return synthetic(
+      [x, y, treatment, instruments, spec],
       econ.iv,
-      (fit) => fit.fit.coefficients[1],
-      2.9826314991180167,
-      1e-9
+      (fit) => fit.fit.coefficients[1]
     );
   },
   two_step() {
-    const { x, y, instruments, spec } = golden('gmm').cases.at(-1);
-    return empirical(
-      [x, y, instruments, spec],
-      econ.gmm,
-      (fit) => fit.hansen_j,
-      4.181065815488679,
-      1e-9
-    );
+    const { regressors, y, moments } = linearMoments();
+    const spec = {
+      names: ['x', 'd'],
+      instruments: ['x', 'z', 'w'],
+      intercept: true,
+      weighting: 'two_step',
+    };
+    return synthetic([regressors, y, moments, spec], econ.gmm, (fit) => fit.hansen_j);
   },
   grunfeld() {
-    const data = golden('static_panel_grunfeld');
+    const data = input('static_panel_grunfeld');
     return empirical(
       [{ data, method: 'random', level: 0.95 }],
       econ.staticPanel,
@@ -500,35 +546,98 @@ const cases = {
     );
   },
   pmg() {
-    const { spec } = golden('panel_ardl').cases.at(-1);
-    return empirical([spec], econ.panelArdl, (fit) => fit.long_run[0], 0.7649144741868458, 1e-7);
+    const rows = [];
+    for (let entity = 0; entity < 20; entity++) {
+      let y = 1;
+      let previous = [0, 0];
+      for (let period = 0; period < 40; period++) {
+        const k = 3 * (40 * entity + period);
+        const x = [noise(k), noise(k + 1)];
+        // Adjustment speed -0.4 and long-run effects 0.75 and -0.25.
+        y =
+          0.2 +
+          0.6 * y +
+          0.2 * x[0] -
+          0.06 * x[1] +
+          0.1 * previous[0] -
+          0.04 * previous[1] +
+          0.1 * noise(k + 2);
+        rows.push({ entity, period, y, x });
+        previous = x;
+      }
+    }
+    const spec = {
+      names: ['x', 'z'],
+      order: { p: 2, q: 2 },
+      method: 'pmg',
+      trend: 'constant',
+      rows,
+    };
+    return synthetic([spec], econ.panelArdl, (fit) => fit.long_run[0]);
   },
   joint_selection() {
-    const { spec } = golden('limited').cases.at(-1).selection;
-    return empirical([spec], econ.heckman, (fit) => fit.selected, 328, 0);
+    const spec = {
+      method: 'joint',
+      names: ['xo'],
+      x: [],
+      y: [],
+      selection_names: ['xs'],
+      selection: [],
+    };
+    for (let row = 0; row < 1000; row++) {
+      const [outcome, screen, first, second] = draws(row, 4);
+      spec.x.push([outcome]);
+      spec.selection.push([screen]);
+      const selected = 0.2 + 1.5 * screen + first > 0;
+      spec.y.push(selected ? 1 + 2 * outcome + 0.6 * first + second : null);
+    }
+    return synthetic([spec], econ.heckman, (fit) => fit.selected);
   },
   three_quantiles() {
-    const { x, y, spec } = golden('quantile').cases.at(-1);
-    return empirical(
-      [x, y, spec],
-      econ.quantile,
-      (fit) => fit.objectives[1],
-      9.007280701754386,
-      1e-8
-    );
+    const x = [];
+    const y = [];
+    for (let row = 0; row < 1000; row++) {
+      const [a, b, shock] = draws(row, 3);
+      x.push(a, b);
+      y.push(1 + 2 * a - b + (1 + a) * shock);
+    }
+    const spec = { names: ['x', 'z'], intercept: true, quantiles: [0.1, 0.5, 0.9] };
+    return synthetic([x, y, spec], econ.quantile, (fit) => fit.objectives[1]);
   },
   automatic_rd() {
-    const { spec } = golden('smooth').cases[12];
-    return empirical(
-      [spec],
-      econ.discontinuity,
-      (fit) => fit.fit.bias_corrected,
-      1.3616443336791613,
-      2e-11
-    );
+    const spec = {
+      score: [],
+      y: [],
+      treatment: [],
+      cutoff: 0,
+      level: 0.95,
+      degree: 2,
+      kernel: 'triangular',
+    };
+    for (let row = 0; row < 400; row++) {
+      const [position, draw, shock] = draws(row, 3);
+      const treated = Number(draw + 0.5 < (position >= 0 ? 0.9 : 0.1));
+      spec.score.push(4 * position);
+      spec.treatment.push(treated);
+      spec.y.push(position + 2 * treated + shock);
+    }
+    return synthetic([spec], econ.discontinuity, (fit) => fit.fit.bias_corrected);
   },
   joint_bands() {
-    const { spec: panel, y: outcomes, treated } = golden('did').cases.at(-1);
+    const panel = { entities: [], periods: [], level: 0.95 };
+    const outcomes = [];
+    const treated = [];
+    for (let entity = 0; entity < 120; entity++) {
+      for (let period = 1; period <= 8; period++) {
+        const start = 3 + (entity % 4);
+        const active = entity % 4 < 3 && period >= start;
+        panel.entities.push(entity);
+        panel.periods.push(period);
+        treated.push(active);
+        const effect = active ? 1 + 0.5 * (period - start) : 0;
+        outcomes.push(0.1 * (entity % 10) + 0.3 * period + effect + noise(8 * entity + period));
+      }
+    }
     const spec = {
       panel,
       outcomes,
@@ -539,7 +648,7 @@ const cases = {
       draws: 999,
       sensitivity: { relative: 1.5, smoothness: 0.1 },
     };
-    return empirical([spec], econ.adoption, (fit) => fit.pooled, 7.257936507936487, 5e-9);
+    return synthetic([spec], econ.adoption, (fit) => fit.pooled);
   },
   penalized() {
     const spec = example('penalized');

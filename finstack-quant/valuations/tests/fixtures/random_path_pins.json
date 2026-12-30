@@ -1,0 +1,59 @@
+{
+  "source": "Path values that depend on the engine's seeded random streams. An offline script replayed the streams, so these are regression pins and not independent references (ADR 0051, clause 7).",
+  "clo_per_name": {
+    "source": "Offline CPython 3.14 calculation from CLO-TYPED on 2024-01-01. FNV seed 16461712379803975443, Philox4x32-10, Box-Muller and eight antithetic pairs. Gaussian default barrier from statistics.NormalDist for quarterly 2% annual CDR, correlation 20%. Names L0 to L9 use per-ID default streams. The persistent normal Z sets CPR to 20% times exp(0.0375 Z). Directly discount the aggregate collateral receipts at 4% ACT/365F on NYSE payment dates. No fees. Use 8% ACT/360 interest with mid-period defaults, prepayments, 40% recovery after four quarters and 99% sale plus pending claims at the 2028 call. USD 0.00001 covers binary64 rounding across hosts.",
+    "npv": 108577382.69090861,
+    "minimum": 100530614.11738002,
+    "maximum": 110117197.5141946,
+    "path_pvs": [
+      109934276.71859656,
+      106886125.52604702,
+      109999278.25731692,
+      109996175.54740287,
+      109955366.3349177,
+      105430028.22245225,
+      104655174.40468867,
+      110043249.75394058,
+      109887714.61286771,
+      110105437.5353511,
+      109875417.8793437,
+      110117197.5141946,
+      109826613.98069756,
+      100530614.11738002,
+      110000616.57933013,
+      109994836.07001036
+    ]
+  },
+  "merton": {
+    "source": "NumPy 2.5.1 PCG64 XSL-RR replay, FNV-1a(PIK-1, FF, base) seed 5301652489531685887, SplitMix64 outputs of states 0..63 as streams, with antithetic signs and reflected Box-Muller. 61 uniform ACT/365F steps merged with QuantLib 1.43 US settlement modified-following semiannual coupon dates produce 70 intervals. GBM assets USD 100 at 4% drift, 25% volatility, terminal barrier USD 60. Independent 52-digit Decimal PV of ten 4% PIK periods on USD 100, or 40% recovery after nine periods. Discount to 2024-01-15 at continuous 4% ACT/365F from 2029-01-16. Standard error is across antithetic pairs in USD per 100. Effective spread in basis points compounds semiannually, the bond's quote basis, and follows from the terminal-only payment ratio: 2[(PV/redemption)^(-1/2T) - DF^(-1/2T)] with T = 1828/365 years. Loss, shortfall and sample dispersion are fractions. Absolute USD 1e-11 and 1e-14 on fractions allow summation rounding.",
+    "default_path_ids": [
+      19,
+      32,
+      35,
+      45,
+      47,
+      55,
+      61,
+      85,
+      87,
+      92,
+      94,
+      101,
+      103,
+      111,
+      114,
+      125
+    ],
+    "default_rate": 0.125,
+    "standard_error": 2.0336617260274767,
+    "effective_spread_bp": 163.70454706302107,
+    "recovery_pv": 46.59704398727728,
+    "redemption": 148.02442849183444,
+    "discount_factor": 0.8184616255661084,
+    "survival_pv": 121.15231436692098,
+    "clean_price_pct": 111.83290556946548,
+    "expected_loss": 0.07692307692307693,
+    "expected_shortfall_95": 0.7455527037964368,
+    "path_pv_dispersion_fraction": 0.24753721867510217
+  }
+}

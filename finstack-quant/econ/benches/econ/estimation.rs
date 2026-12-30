@@ -1,69 +1,52 @@
-//! VAR, Kalman and sample construction benchmarks. The VAR and filter checks compare
-//! outputs with independent R suites before entering the timed loops.
+//! VAR, Kalman and sample construction benchmarks on synthetic designs built in code.
 
+use crate::empirical::noise;
 use criterion::Criterion;
 use finstack_quant_econ::{
-    KalmanFit, KalmanSpec, SampleReason, SampleRow, SampleSpec, VarFit, kalman, sample, var,
+    KalmanSpec, SampleReason, SampleRow, SampleSpec, VarSpec, kalman, sample, var,
 };
-use finstack_quant_test_utils::golden::load_suite_from_str;
-use serde::Deserialize;
 use std::hint::black_box;
 
-#[derive(Deserialize)]
-struct Responses {
-    x: Vec<f64>,
-    fit: VarFit,
-}
-
-#[derive(Deserialize)]
-struct Filter {
-    y: Vec<Option<f64>>,
-    spec: KalmanSpec,
-    expected: KalmanFit,
-}
-
-fn close(actual: &[f64], expected: &[f64], tolerance: f64) {
-    assert_eq!(actual.len(), expected.len());
-    for (&a, &e) in actual.iter().zip(expected) {
-        assert!((a - e).abs() <= tolerance * (1. + e.abs()), "{a} vs {e}");
-    }
-}
-
 pub(super) fn checks(c: &mut Criterion) {
-    let suite =
-        load_suite_from_str::<Responses>(include_str!("../../tests/golden/var.json")).unwrap();
-    for case in suite.cases {
-        let expected = case.fit;
-        let spec = &expected.spec;
-        let result = var(&case.x, spec).unwrap();
-        close(&result.coefficients, &expected.coefficients, 2e-12);
-        close(&result.innovations, &expected.innovations, 2e-12);
-        close(&result.forecasts, &expected.forecasts, 2e-12);
-        c.bench_function(
-            &format!("multiple_responses/var{}", spec.names.len()),
-            |b| b.iter(|| var(black_box(&case.x), black_box(spec)).unwrap()),
-        );
+    for (names, lags) in [
+        (vec!["prices", "output"], 3),
+        (vec!["output", "prices", "policy"], 2),
+    ] {
+        for periods in [100, 1000] {
+            let k = names.len();
+            let mut x = vec![0.; k];
+            for i in k..periods * k {
+                x.push(0.5 * x[i - k] + 0.2 * x[i - 1] + noise(i));
+            }
+            let spec = VarSpec {
+                names: names.iter().map(|&name| name.into()).collect(),
+                lags,
+                intercept: true,
+                horizon: 4,
+            };
+            c.bench_function(&format!("multiple_responses/var{k}/{periods}"), |b| {
+                b.iter(|| var(black_box(&x), black_box(&spec)).unwrap())
+            });
+        }
     }
-    let suite =
-        load_suite_from_str::<Filter>(include_str!("../../tests/golden/kalman.json")).unwrap();
-    for (i, case) in suite.cases.into_iter().enumerate() {
-        let actual = kalman(&case.y, &case.spec).unwrap();
-        let expected = case.expected;
-        assert_eq!(actual.observed, expected.observed);
-        close(&[actual.log_likelihood], &[expected.log_likelihood], 1e-12);
-        close(&actual.filtered_mean, &expected.filtered_mean, 1e-12);
-        close(
-            &actual.filtered_covariance,
-            &expected.filtered_covariance,
-            1e-12,
-        );
-        close(
-            &actual.smoothed_covariance,
-            &expected.smoothed_covariance,
-            1e-12,
-        );
-        c.bench_function(&format!("filter/kalman{i}"), |b| {
-            b.iter(|| kalman(black_box(&case.y), black_box(&case.spec)).unwrap())
+    // Two states and three correlated measurements. Every fourth reading is missing.
+    let spec = KalmanSpec {
+        initial_mean: vec![1., -0.5],
+        initial_covariance: vec![2., 0.3, 0.3, 1.],
+        transition: vec![0.8, 0.25, -0.1, 0.6],
+        state_offset: vec![0.2, -0.1],
+        process_covariance: vec![0.3, -0.05, -0.05, 0.1],
+        observation: vec![1., 0.5, -0.25, 1., 1., -1.],
+        observation_offset: vec![0.5, -0.5, 1.],
+        measurement_covariance: vec![2., 0.2, 0.3, 0.2, 1., -0.1, 0.3, -0.1, 1.5],
+        horizon: 2,
+    };
+    for periods in [32, 1024] {
+        let y: Vec<_> = (0..3 * periods)
+            .map(|i| (i % 4 != 3).then(|| noise(i)))
+            .collect();
+        c.bench_function(&format!("filter/kalman/{periods}"), |b| {
+            b.iter(|| kalman(black_box(&y), black_box(&spec)).unwrap())
         });
     }
     // The later revision of period one is unavailable at the cutoff.

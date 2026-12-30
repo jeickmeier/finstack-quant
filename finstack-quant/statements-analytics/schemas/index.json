@@ -173,7 +173,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_watchlist_spec.schema.json",
-      "bytes": 103275,
+      "bytes": 103274,
       "kind": "input",
       "path": "schemas/statements_analytics/1/credit_watchlist_spec.schema.json",
       "summary": "Borrower reviews and covenant tests at one date with the caller's follow-up thresholds.",
@@ -308,7 +308,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_scenario_outcome.schema.json",
-      "bytes": 36794,
+      "bytes": 36793,
       "kind": "output",
       "path": "schemas/statements_analytics/1/ecl_scenario_outcome.schema.json",
       "summary": "A scenario weight and its measured or unavailable allowance.",
@@ -704,7 +704,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
-      "bytes": 81051,
+      "bytes": 81050,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
       "summary": "Effective covenant terms and available evidence by dated period.",
@@ -713,7 +713,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
-      "bytes": 93846,
+      "bytes": 93845,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
       "summary": "Qualified forecast, breach evidence and per-period coverage.",
@@ -785,7 +785,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/weighted_ecl_result.schema.json",
-      "bytes": 42729,
+      "bytes": 42728,
       "kind": "output",
       "path": "schemas/statements_analytics/1/weighted_ecl_result.schema.json",
       "summary": "Probability-weighted ECL across macro scenarios with the per-scenario audit trail.",

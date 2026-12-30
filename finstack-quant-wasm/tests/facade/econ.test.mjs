@@ -140,7 +140,7 @@ test('econ: predict and report from a persisted native Rust fit', () => {
 
 test('econ: unresolved estimates raise mapped errors', () => {
   const url = new URL(
-    '../../../finstack-quant/econ/tests/golden/host_rejections.json',
+    '../../../finstack-quant/econ/tests/data/host_rejections.json',
     import.meta.url
   );
   for (const [name, args] of Object.entries(JSON.parse(readFileSync(url, 'utf8')))) {

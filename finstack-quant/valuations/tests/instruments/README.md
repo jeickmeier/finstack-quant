@@ -128,7 +128,7 @@ instead of discounting spot and strike in the test. A calibration round trip
 checks consistency only. Keep an independent pricing case for accuracy.
 
 External vendor references (QuantLib, Bloomberg, ISDA) belong in
-[`../golden/`](../golden/README.md), where the fixture schema forces a `source`,
+[`goldens/`](../../../../goldens/data/pricing/README.md), where the fixture schema forces a `source`,
 `source_detail`, capture date, and reviewer alongside the number. Do not paste a
 bare vendor value into a `#[test]` here.
 

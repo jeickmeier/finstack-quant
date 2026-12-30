@@ -2,7 +2,7 @@
 //!
 //! Kostakis, Magdalinos and Stamatogiannis (2015, 2023), [long-horizon
 //! IVX equations 15 and 23](https://doi.org/10.1016/j.jeconom.2022.10.009).
-//! Independent comparison against R ivx 2.0.0 in tests/golden/returns.R.
+//! Independent comparison against R ivx 2.0.0 in tests/reference/returns.R.
 
 use crate::{
     check_names, check_workspace,

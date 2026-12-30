@@ -127,7 +127,7 @@ pub(super) fn stages(c: &mut Criterion) {
             assert!((fit.value.expect("finite estimate") - 11.885856079404467).abs() < 1e-9);
         },
     );
-    // One control per time-series milestone. See golden/2026-12-29-stage9.md.
+    // One control per time-series milestone. See reference/2026-12-29-stage9.md.
     measure(
         c,
         "ar_spectrum",
@@ -169,8 +169,8 @@ pub(super) fn stages(c: &mut Criterion) {
         "panel_var",
         // The dense R control uses instruments at lags 2 and 3. The
         // documentation example now uses only lag 2.
-        serde_json::from_str(include_str!("../../tests/golden/panel_var_study.json"))
-            .expect("panel VAR study from golden/panel_var.R"),
+        serde_json::from_str(include_str!("../../tests/data/panel_var_study.json"))
+            .expect("panel VAR study from reference/panel_var.R"),
         econ::panel_var,
         |fit| {
             assert!((fit.covariance[0][0] - 12.315977336987542).abs() < 1e-8);
@@ -280,7 +280,7 @@ pub(super) fn stages(c: &mut Criterion) {
         econ::panel_projection,
         |fit| {
             assert_eq!(fit.responses.len(), 2);
-            // Explicit issuer dummy regressions in tests/golden/projection.R.
+            // Explicit issuer dummy regressions in tests/reference/projection.R.
             assert!((fit.responses[0].effect.unwrap() + 0.3683322537672783).abs() < 1e-10);
             assert!((fit.responses[1].effect.unwrap() + 0.04435630973847929).abs() < 1e-10);
         },
@@ -293,7 +293,7 @@ pub(super) fn stages(c: &mut Criterion) {
         econ::dynamic_factor,
         |fit| {
             assert_eq!(fit.filtered.len(), 18);
-            // Dense Gaussian conditioning in tests/golden/factors.R.
+            // Dense Gaussian conditioning in tests/reference/factors.R.
             assert!((fit.log_likelihood + 78.69745291593458).abs() < 1e-8);
         },
     );
@@ -318,7 +318,7 @@ pub(super) fn stages(c: &mut Criterion) {
     let mut posterior: econ::BvarSpec = example("bvar");
     posterior.draws = 256;
     measure(c, "bvar", posterior, econ::bvar, |fit| {
-        // tests/golden/bayesian.R, Student posterior means with five
+        // tests/reference/bayesian.R, Student posterior means with five
         // simulation standard errors for 256 independent trajectories.
         assert!((fit.forecasts[0].unwrap() - 6.2518736341578975).abs() < 0.542);
         assert!((fit.forecasts[1].unwrap() - 18.268731167148996).abs() < 2.984);

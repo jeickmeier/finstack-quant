@@ -19,7 +19,6 @@ tests/
 ├── dates/                   calendars, adjustments, day counts, schedules, DateExt
 ├── e2e_perf_invariants/     cross-module workflows and workload invariants
 ├── expr/                    AST, context, evaluation, functions, serialization
-├── golden/                  reference fixtures and tests (see golden/README.md)
 ├── infrastructure/          config, explain, ResultsMeta
 ├── market_data/             curves, surfaces, context, bumps, FX, indices, hierarchy
 ├── math/                    compounding, solvers, interpolation, integration, statistics
@@ -83,5 +82,7 @@ network. See
 for the workspace policy, and [INVARIANTS.md](../../../INVARIANTS.md) for the
 determinism and currency-safety contracts these tests defend.
 
-Reference-value fixtures go through the golden harness instead — see
-[`golden/README.md`](golden/README.md).
+Tests against external reference values are goldens: they live in
+[`goldens/`](../../../goldens/README.md), and
+[`goldens/data/core/README.md`](../../../goldens/data/core/README.md) describes the
+core references.

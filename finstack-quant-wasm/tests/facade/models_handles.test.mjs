@@ -1,6 +1,6 @@
 /**
  * Behaviour of the `models` handles and functions bound in parity slice P5
- * that a numeric golden does not show: JSON round trips, error kinds, strict
+ * that a numeric comparison does not show: JSON round trips, error kinds, strict
  * input conversion, builder ownership and optional-argument defaults.
  *
  * The numeric results are pinned across hosts by `models_parity.test.mjs`.
@@ -391,7 +391,7 @@ test('correlation handles expose their accessors and reject bad input', () => {
   const withLoadings = (factor_loadings) =>
     correlation.simulatePortfolioLoss([{ ...exposures[0], factor_loadings }], config);
   const replay = JSON.parse(
-    repoFile('finstack-quant-wasm/tests/facade/golden/portfolio_losses.json')
+    repoFile('finstack-quant-wasm/tests/facade/parity/portfolio_losses.json')
   );
   const assertLosses = (losses, expected) => {
     assert.equal(losses.length, expected.length);

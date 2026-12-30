@@ -481,11 +481,11 @@ fn test_extreme_rate_environment_stress() {
     );
 }
 
-// Golden Value Tests
+// Fixed Value Tests
 
 #[test]
-fn test_golden_5y_usd_swap_par_npv() {
-    // Golden test: 5Y USD swap at par should have NPV ≈ 0
+fn test_5y_usd_swap_par_npv() {
+    // 5Y USD swap at par should have NPV ≈ 0
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);
 
@@ -521,7 +521,7 @@ fn test_golden_5y_usd_swap_par_npv() {
 
     // Now create a swap at the computed par rate
     let swap_at_par = test_utils::usd_irs_swap(
-        InstrumentId::new("GOLDEN_PAR"),
+        InstrumentId::new("IRS_PAR"),
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         par_rate, // Use computed par rate
         as_of,
@@ -542,8 +542,8 @@ fn test_golden_5y_usd_swap_par_npv() {
 }
 
 #[test]
-fn test_golden_annuity_5y_at_5pct() {
-    // Golden test: 5Y semi-annual fixed leg at 5% flat
+fn test_annuity_5y_at_5pct() {
+    // 5Y semi-annual fixed leg at 5% flat
     // Annuity ≈ Σ (0.5 × e^(-0.05×t)) for t = 0.5, 1.0, ..., 5.0
     // ≈ 4.32 (analytical approximation)
     let as_of = date!(2024 - 01 - 01);
@@ -559,7 +559,7 @@ fn test_golden_annuity_5y_at_5pct() {
         .expect("insert market curve");
 
     let swap = test_utils::usd_irs_swap(
-        InstrumentId::new("GOLDEN_ANNUITY"),
+        InstrumentId::new("IRS_ANNUITY"),
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         0.05,
         as_of,
@@ -589,8 +589,8 @@ fn test_golden_annuity_5y_at_5pct() {
 }
 
 #[test]
-fn test_golden_dv01_approximation() {
-    // Golden test: DV01 ≈ Annuity × Notional × 0.0001
+fn test_dv01_approximation() {
+    // DV01 ≈ Annuity × Notional × 0.0001
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);
     let notional = 10_000_000.0;
@@ -605,7 +605,7 @@ fn test_golden_dv01_approximation() {
         .expect("insert market curve");
 
     let swap = test_utils::usd_irs_swap(
-        InstrumentId::new("GOLDEN_DV01"),
+        InstrumentId::new("IRS_DV01"),
         Money::new(notional, Currency::USD).expect("valid money fixture"),
         0.05,
         as_of,

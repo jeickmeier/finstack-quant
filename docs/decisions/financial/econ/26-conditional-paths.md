@@ -59,6 +59,6 @@ coordinates, restrictions on known cells, horizons above 40 and invalid
 covariances. The [Gaussian update](07-kalman.md) treats the restrictions as
 observations with the stated uncertainty. Reusing the indicators already
 in the bridge as new independent guidance would double-count information.
-The [R fixture](../../../../finstack-quant/econ/tests/golden/conditional.R)
+The [R fixture](../../../../goldens/data/econ/conditional.R)
 uses stacked structural equations and a dense solve, with absolute tolerance
 10⁻¹⁰ plus relative tolerance 10⁻⁸ for path coordinates.

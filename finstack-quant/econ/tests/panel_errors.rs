@@ -1,6 +1,6 @@
 //! Panel covariance tests preserve calendar gaps after absorption and restrict residual
 //! moments to overlapping observations.
-//! Dense matrix references prepared in base R 4.6.1. See golden/panel_errors.md.
+//! Dense matrix references prepared in base R 4.6.1. See reference/panel_errors.md.
 
 use finstack_quant_core::Result;
 use finstack_quant_econ::{
@@ -266,7 +266,7 @@ fn complete_pcse_and_ragged_calendar_windows_match_dense_weights() -> Result<()>
 fn grunfeld_within_matches_published_plm_driscoll_kraay()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     let data: finstack_quant_econ::StaticPanelData =
-        serde_json::from_str(include_str!("golden/static_panel_grunfeld.json"))?;
+        serde_json::from_str(include_str!("data/static_panel_grunfeld.json"))?;
     let spec = PanelErrorsSpec {
         x: data.x.into_iter().flatten().collect(),
         y: data.y,

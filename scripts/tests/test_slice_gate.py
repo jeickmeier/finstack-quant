@@ -38,7 +38,7 @@ def test_every_stage_task_exists() -> None:
         # A JSON fixture under tests/ can be a generated artifact other hosts read.
         ("finstack-quant/valuations/tests/instruments/json_examples/bond.json", RUST_LIBRARY),
         # Pure Rust tests/benches run lint (including schema-residue) + rust-test only.
-        ("finstack-quant/valuations/tests/golden/theta.rs", ["lint", "rust-test"]),
+        ("finstack-quant/valuations/tests/metrics/theta_horizons.rs", ["lint", "rust-test"]),
         ("finstack-quant/calibration/benches/calibration.rs", ["lint", "rust-test"]),
         ("finstack-quant-py/src/bindings/core/types.rs", PYTHON),
         ("finstack-quant-py/finstack_quant/core/__init__.pyi", PYTHON),
@@ -53,6 +53,14 @@ def test_every_stage_task_exists() -> None:
         ("finstack-quant-wasm/tests/wasm/wasm_core_primitives.rs", ["lint", "rust-test", "wasm-test"]),
         ("finstack-quant-wasm/tests/scripts/prepare_schema.test.mjs", ["lint", "wasm-test", "gen-check"]),
         ("docs-site/content/docs/index.mdx", ["lint"]),
+        ("goldens/README.md", ["lint"]),
+        ("goldens/data/pricing/bloomberg/cds_option/RECONCILIATION.md", ["lint"]),
+        ("goldens/rust/tests/core.rs", ["lint", "rust-test"]),
+        ("goldens/python/test_core.py", ["lint", "python-test"]),
+        ("goldens/wasm/core.test.mjs", ["lint", "wasm-test"]),
+        ("goldens/generators/quantlib/common.py", ["lint", "python-test"]),
+        ("goldens/data/core/realized_variance.json", ["lint", "rust-test", "wasm-test", "python-test"]),
+        ("goldens/fixtures.toml", ["lint", "rust-test", "wasm-test", "python-test"]),
         # The notebooks read neither the WASM facade nor the checkers.
         ("scripts/checks/check_loc.py", ["lint", "gen-check", "python-test"]),
         ("docs/decisions/financial/README.md", ["lint"]),

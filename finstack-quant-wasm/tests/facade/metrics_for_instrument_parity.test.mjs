@@ -1,5 +1,5 @@
 /**
- * Cross-host golden for the ungrouped ids of `metricsForInstrument`.
+ * Cross-host fixture for the ungrouped ids of `metricsForInstrument`.
  *
  * The Python twin is `finstack-quant-py/tests/test_metrics_for_instrument_parity.py`:
  * both hosts compare to the same pinned ids.

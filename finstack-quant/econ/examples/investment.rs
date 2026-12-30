@@ -3,7 +3,7 @@
 //! Run `cargo run -p finstack-quant-econ --example investment`.
 //! Use `-- --export` to emit host-replay JSON on stdout. Add `--full` after
 //! generating the 240-name supplement with
-//! `uv run --no-sync python finstack-quant/econ/tests/golden/investment.py --full`.
+//! `uv run --no-sync python finstack-quant/econ/tests/data/investment/investment.py --full`.
 //! The predictors and sample sizes illustrate the calculations. Simulated
 //! defaults, transitions and returns provide no evidence about actual markets.
 //!

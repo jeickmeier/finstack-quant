@@ -9,19 +9,19 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { GOLDEN, facade, readCases, schemaAt, summary } from '../../scripts/facade-snapshots.mjs';
+import { PARITY, facade, readCases, schemaAt, summary } from '../../scripts/facade-snapshots.mjs';
 
 // Run the expensive registry scan inside the first selected test, once per file.
 let results;
 const cases = () => (results ??= readCases());
 
-const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
+const parity = JSON.parse(readFileSync(PARITY, 'utf8'));
 
-test('WASM matches the cross-host golden', () => {
-  assert.deepEqual(cases().actual, golden);
+test('WASM matches the cross-host fixture', () => {
+  assert.deepEqual(cases().actual, parity);
 });
 
-for (const [path, expected] of Object.entries(golden.registries)) {
+for (const [path, expected] of Object.entries(parity.registries)) {
   const label = path ? `${path}.schema` : 'schema';
   test(`${label} index/get/validate return the Python documents`, () => {
     const schema = schemaAt(path);
@@ -31,7 +31,7 @@ for (const [path, expected] of Object.entries(golden.registries)) {
     assert.deepEqual(actual.registries[path], expected);
     assert.deepEqual(summary(schema.get(selector, 'canonical')), expected.canonical);
     assert.deepEqual(
-      schema.validate(selector, JSON.parse(golden.invalid_payload)),
+      schema.validate(selector, JSON.parse(parity.invalid_payload)),
       expected.report
     );
   });
@@ -74,10 +74,10 @@ test('a schema example validates against its own schema', () => {
 
 test('schema.domains lists the domains of the workspace index', () => {
   const { actual, indices } = cases();
-  assert.deepEqual(actual.domains, golden.domains);
+  assert.deepEqual(actual.domains, parity.domains);
   const { artifacts } = indices[''];
   const domains = new Set(artifacts.map((row) => row.domain));
-  assert.deepEqual([...domains].sort(), golden.domains);
+  assert.deepEqual([...domains].sort(), parity.domains);
 
   // The factor crate publishes its own domain, apart from the models crate's.
   for (const [domain, name] of [
@@ -101,15 +101,15 @@ test('schema.domains lists the domains of the workspace index', () => {
 test('the cashflow schema registry resolves every indexed URI', () => {
   const { actual, indices } = cases();
   const ids = indices.cashflows.artifacts.map(({ $id }) => $id);
-  assert.deepEqual(ids.sort(), Object.keys(golden.cashflows_resources).sort());
-  for (const [uri, expected] of Object.entries(golden.cashflows_resources)) {
+  assert.deepEqual(ids.sort(), Object.keys(parity.cashflows_resources).sort());
+  for (const [uri, expected] of Object.entries(parity.cashflows_resources)) {
     assert.deepEqual(actual.cashflows_resources[uri], expected, uri);
   }
 });
 
 test('instrument schema validation accepts the published example and reports field-level failures', () => {
   const { schema } = facade.valuations;
-  const { json, envelope, typed } = golden.instrument;
+  const { json, envelope, typed } = parity.instrument;
   assert.deepEqual(envelope, []);
   assert.deepEqual(typed, []);
   assert.deepEqual(cases().actual.instrument.envelope, envelope);

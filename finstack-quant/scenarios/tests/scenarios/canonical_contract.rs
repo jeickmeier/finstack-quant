@@ -11,7 +11,7 @@ fn scenario_json(attrs: &str) -> String {
 }
 
 #[test]
-fn scenario_spec_has_golden_canonical_bytes_hash_and_order_invariance() {
+fn scenario_spec_has_pinned_canonical_bytes_hash_and_order_invariance() {
     let first = ScenarioSpec::from_json(&scenario_json(r#"{"desk":"rates","region":"us"}"#))
         .expect("first scenario is strictly valid");
     let second = ScenarioSpec::from_json(&scenario_json(r#"{"region":"us","desk":"rates"}"#))

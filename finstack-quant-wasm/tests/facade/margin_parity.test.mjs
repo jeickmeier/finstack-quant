@@ -4,7 +4,7 @@
  * Wire parity values come from `finstack-quant-py/tests/data/margin_wasm_parity.json`,
  * the Python outputs for the same inputs
  * (`finstack-quant-py/tests/test_margin_wasm_parity.py` pins Python to the
- * same file), so every case is a cross-host golden: both hosts call the same
+ * same file), so every case is a cross-host fixture: both hosts call the same
  * Rust entry point. Separate numerical checks below use independent
  * schedules, SIMM worksheets and dated funding integrals.
  *
@@ -20,7 +20,7 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const golden = JSON.parse(
+const parity = JSON.parse(
   readFileSync(
     new URL('../../../finstack-quant-py/tests/data/margin_wasm_parity.json', import.meta.url),
     'utf8'
@@ -150,7 +150,7 @@ function frtbSensitivities() {
   return sens;
 }
 
-/** Config carrying the margin-registry overlay shared with the Python golden generator. */
+/** Config carrying the margin-registry overlay shared with the Python fixture generator. */
 function marginOverlayConfig() {
   const config = new core.FinstackConfig();
   config.setExtension('margin.registry.v1', { defaults: { defaults: { vm: { mta: 250_000 } } } });
@@ -173,21 +173,21 @@ test('calculators build from a FinstackConfig registry overlay', () => {
 });
 
 test('constants() is the Rust MarginConstants value Python publishes as CONSTANTS', () => {
-  close(margin.constants(), golden.constants, 'constants');
+  close(margin.constants(), parity.constants, 'constants');
 });
 
 test('collateral asset class haircuts match Python', () => {
-  for (const [label, haircut] of Object.entries(golden.collateral_asset_class.standard_haircut)) {
+  for (const [label, haircut] of Object.entries(parity.collateral_asset_class.standard_haircut)) {
     close(margin.collateralAssetClassStandardHaircut(label), haircut, `standard_haircut.${label}`);
   }
-  for (const [label, addon] of Object.entries(golden.collateral_asset_class.fx_addon)) {
+  for (const [label, addon] of Object.entries(parity.collateral_asset_class.fx_addon)) {
     close(margin.collateralAssetClassFxAddon(label), addon, `fx_addon.${label}`);
   }
   throwsKind(() => margin.collateralAssetClassStandardHaircut('bitcoin'), 'validation');
 });
 
 test('CsaSpec twins build, amend, apply and validate plain specifications', () => {
-  const csa = golden.csa;
+  const csa = parity.csa;
   const usd = margin.csaSpecUsdRegulatory('USD-OIS');
   close(usd, csa.usd, 'usd');
   close(margin.csaSpecEurRegulatory('EUR-ESTR'), csa.eur, 'eur');
@@ -310,8 +310,8 @@ test('CsaSpec twins build, amend, apply and validate plain specifications', () =
   );
 });
 
-test('OtcMarginSpec twins match Python golden', () => {
-  const expected = golden.otc_margin_spec;
+test('OtcMarginSpec twins match Python fixture', () => {
+  const expected = parity.otc_margin_spec;
   const usd = margin.csaSpecUsdRegulatory('USD-OIS');
   const bilateralSimm = margin.otcMarginSpecBilateralSimm(usd);
   const bilateralSchedule = margin.otcMarginSpecBilateralSchedule(usd);
@@ -354,7 +354,7 @@ test('OtcMarginSpec twins match Python golden', () => {
 });
 
 test('EligibleCollateralSchedule twins match Python', () => {
-  const schedule = golden.schedule;
+  const schedule = parity.schedule;
   const bcbs = margin.eligibleCollateralScheduleBcbsStandard();
   const cashOnly = margin.eligibleCollateralScheduleCashOnly();
   close(bcbs, schedule.bcbs, 'bcbs');
@@ -415,7 +415,7 @@ test('EligibleCollateralSchedule twins match Python', () => {
 });
 
 test('margin metric constructors and methods match Python', () => {
-  const metrics = golden.metrics;
+  const metrics = parity.metrics;
   const utilization = margin.marginUtilization(8_000_000, 10_000_000, 'USD');
   close(utilization, metrics.utilization.wire, 'utilization');
   close(margin.marginUtilizationRatio(utilization), metrics.utilization.ratio, 'ratio');
@@ -454,7 +454,7 @@ test('margin metric constructors and methods match Python', () => {
 });
 
 test('FundingConfig, profile and decay twins match Python', () => {
-  const xva = golden.xva;
+  const xva = parity.xva;
   close(
     margin.fundingConfigEffectiveBenefitBp(xva.funding.wire),
     xva.funding.effective_benefit_bp,
@@ -560,7 +560,7 @@ test('CSA and netting identifiers resolve contractual requirements in Rust', () 
 });
 
 test('SimmSensitivities and SimmCalculator match Python', () => {
-  const simm = golden.simm;
+  const simm = parity.simm;
   const sens = simmSensitivities();
   close(wire(sens.toJson()), simm.wire, 'wire');
   assert.equal(sens.baseCurrency, simm.base_currency);
@@ -728,7 +728,7 @@ test('imProfileFromSimm and computeMva match Python', () => {
     decay: margin.imDecayProfileLinearToMaturity(5.0),
   };
   const profile = margin.imProfileFromSimm(calculator, sens, projection);
-  close(profile, golden.mva.profile, 'profile');
+  close(profile, parity.mva.profile, 'profile');
   // ACT/365F elapsed years 0, 1, 2 and 4. Five-year linear runoff of
   // the independent SIMM worksheet leaves 100%, 80%, 60% and 20%.
   assert.deepEqual(profile.dates, projection.dates);
@@ -754,8 +754,8 @@ test('imProfileFromSimm and computeMva match Python', () => {
   );
   const base = margin.computeMva(profile, spreads, discount, null);
   const risky = margin.computeMva(JSON.stringify(profile), spreads, discount, hazard);
-  close(base, golden.mva.without_survival, 'null survival');
-  close(risky, golden.mva.with_survival, 'with_survival');
+  close(base, parity.mva.without_survival, 'null survival');
+  close(risky, parity.mva.with_survival, 'with_survival');
 
   // Four-point Gauss-Legendre integration of linearly interpolated IM,
   // dated spread (50 to 80 bp over 1826 days), 3% discount and, for
@@ -783,7 +783,7 @@ test('imProfileFromSimm and computeMva match Python', () => {
 });
 
 test('ScheduleImCalculator matches Python', () => {
-  const expected = golden.schedule_im;
+  const expected = parity.schedule_im;
   const schedule = margin.ScheduleImCalculator.fromRegistryId('bcbs_iosco');
   close(schedule.rate('interest_rate', 5.0), expected.rate, 'rate');
   assert.equal(schedule.rate('interest_rate', 5), 0.04);
@@ -796,7 +796,7 @@ test('ScheduleImCalculator matches Python', () => {
     'defaults'
   );
   close(
-    margin.ScheduleImCalculator.fromRegistryId(golden.constants.BCBS_IOSCO_SCHEDULE_ID).rate(
+    margin.ScheduleImCalculator.fromRegistryId(parity.constants.BCBS_IOSCO_SCHEDULE_ID).rate(
       'credit',
       3.0
     ),
@@ -829,7 +829,7 @@ test('ScheduleImCalculator matches Python', () => {
 });
 
 test('HaircutImCalculator matches Python', () => {
-  const expected = golden.haircut_im;
+  const expected = parity.haircut_im;
   const haircut = margin.HaircutImCalculator.fromSchedule(
     margin.eligibleCollateralScheduleBcbsStandard()
   );
@@ -843,7 +843,7 @@ test('HaircutImCalculator matches Python', () => {
     'treasuries_terms_haircut'
   );
   close(
-    margin.HaircutImCalculator.fromSchedule(golden.schedule.cash_only).haircutFor('cash'),
+    margin.HaircutImCalculator.fromSchedule(parity.schedule.cash_only).haircutFor('cash'),
     expected.from_schedule_haircut,
     'from_schedule_haircut'
   );
@@ -860,7 +860,7 @@ test('HaircutImCalculator matches Python', () => {
 });
 
 test('VmCalculator and the VmResult twins match Python', () => {
-  const expected = golden.vm;
+  const expected = parity.vm;
   const calc = new margin.VmCalculator(margin.csaSpecUsdRegulatory('USD-OIS'));
   assert.equal(calc.csa.id, expected.csa_id);
   const result = calc.calculate(1_000_000, 0, 'USD', '2024-06-17');
@@ -936,7 +936,7 @@ test('VmCalculator and the VmResult twins match Python', () => {
 });
 
 test('FrtbSensitivities and FrtbSbaEngine match Python', () => {
-  const expected = golden.frtb;
+  const expected = parity.frtb;
   const sens = frtbSensitivities();
   close(wire(sens.toJson()), expected.wire, 'wire');
   assert.equal(sens.baseCurrency, expected.base_currency);
@@ -987,7 +987,7 @@ test('FrtbSensitivities and FrtbSbaEngine match Python', () => {
 });
 
 test('SA-CCR configuration twins and SaCcrEngine match Python', () => {
-  const expected = golden.saccr;
+  const expected = parity.saccr;
   const nettingSet = { kind: 'bilateral', counterparty_id: 'CPTY', csa_id: 'CSA' };
   const unmargined = margin.saCcrNettingSetConfigUnmargined(nettingSet, 0, '2025-01-15');
   const margined = margin.saCcrNettingSetConfigMargined(

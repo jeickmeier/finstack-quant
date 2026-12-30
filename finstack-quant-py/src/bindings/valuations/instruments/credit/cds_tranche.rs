@@ -23,7 +23,9 @@ use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::PayReceive;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTrancheParams;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
+    self, CdsTrancheParams, PoolLossDistribution, PoolLossParams,
+};
 
 use super::super::super::convert::{attributes_from_py, dated_money_from_py};
 use crate::bindings::extract::extract_basis_points;
@@ -212,9 +214,61 @@ py_getters!(PyCdsTranche("CdsTranche", module = "finstack_quant.valuations.instr
     stub -> PyStubKind = PyStubKind::from_inner(s.inner.stub);
 });
 
-/// Register the tranche helper classes on the instruments submodule.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "expected_pool_loss")]
+#[pyfunction]
+fn expected_pool_loss(py: Python<'_>, params: &Bound<'_, PyAny>, cap: f64) -> PyResult<f64> {
+    let params: PoolLossParams = py_to_serde(py, params, "PoolLossParams")?;
+    py.detach(|| cds_tranche::expected_pool_loss(&params, cap))
+        .map_err(core_to_py)
+}
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "PoolLossDistribution")]
+#[pyclass(
+    module = "finstack_quant.valuations.instruments",
+    name = "PoolLossDistribution",
+    frozen
+)]
+pub struct PyPoolLossDistribution {
+    inner: PoolLossDistribution,
+}
+
+crate::bindings::macros::wire_methods!(
+    PyPoolLossDistribution,
+    PoolLossDistribution,
+    "PoolLossDistribution",
+    module = "finstack_quant.valuations.instruments._credit.cds_tranche"
+);
+
+py_getters!(PyPoolLossDistribution("PoolLossDistribution", module = "finstack_quant.valuations.instruments._credit.cds_tranche") |s| {
+    losses -> Vec<f64> = s.inner.losses.clone();
+    probabilities -> Vec<f64> = s.inner.probabilities.clone();
+});
+
+#[pymethods]
+impl PyPoolLossDistribution {
+    fn __repr__(&self) -> String {
+        format!("PoolLossDistribution(levels={})", self.inner.losses.len())
+    }
+}
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "pool_loss_distribution")]
+#[pyfunction]
+fn pool_loss_distribution(
+    py: Python<'_>,
+    params: &Bound<'_, PyAny>,
+) -> PyResult<PyPoolLossDistribution> {
+    let params: PoolLossParams = py_to_serde(py, params, "PoolLossParams")?;
+    py.detach(|| cds_tranche::pool_loss_distribution(&params))
+        .map(|inner| PyPoolLossDistribution { inner })
+        .map_err(core_to_py)
+}
+
+/// Register the tranche helper classes and the pool-loss functions on the instruments submodule.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyCdsTrancheParams>()?;
+    m.add_class::<PyPoolLossDistribution>()?;
+    m.add_function(wrap_pyfunction!(expected_pool_loss, m)?)?;
+    m.add_function(wrap_pyfunction!(pool_loss_distribution, m)?)?;
     Ok(())
 }
 

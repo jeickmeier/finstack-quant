@@ -1,6 +1,6 @@
 //! Vintage bridge tests check quarterly growth against first releases and restrict
 //! interpolation to visible data.
-//! Fixed controls from golden/vintage_bridge.R and factors/tests.rs.
+//! Fixed controls from reference/vintage_bridge.R and factors/tests.rs.
 use finstack_quant_econ::{
     AccuracySpec, FactorRelease, GroupedNewsSpec, VintageBridgeSpec, forecast_accuracy,
     grouped_news, schema::ARTIFACTS, vintage_bridge,
@@ -134,7 +134,7 @@ fn simultaneous_news_revision_only_and_unchanged_groups() {
 }
 
 // Fixed system generated independently by statsmodels DynamicFactorMQ in
-// golden/vintage_mq.py. The quarterly observation aggregates both the common
+// reference/vintage_mq.py. The quarterly observation aggregates both the common
 // factor and its own monthly innovation across five months.
 #[test]
 fn dynamic_factor_mq_joint_release_updates_unpublished_quarter() {

@@ -1,7 +1,7 @@
 {
   "sources": {
     "breaks": "All admissible partitions of the alternating 18 observations. OLS means minimize the sum of squared residuals and BIC selects the three six-period groups.",
-    "bvar": "econ/tests/golden/bayesian.R. Sequential Student predictive densities and conjugate updates for the two prior tightnesses, with the best training evidence selecting the fitted coefficients.",
+    "bvar": "econ/tests/reference/bayesian.R. Sequential Student predictive densities and conjugate updates for the two prior tightnesses, with the best training evidence selecting the fitted coefficients.",
     "competing_risks": "Nine at-risk quarters. Intercepts are log count ratios against continued loans. The likelihood sums count times log relative frequency for each outcome."
   },
   "breaks": {

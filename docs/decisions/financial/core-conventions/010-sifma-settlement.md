@@ -209,11 +209,11 @@ source edition for every cell or qualify every published class/month.
 
 ## Independent qualification, 2026-12-28
 
-The [SIFMA runner](../../../../finstack-quant/core/tests/golden/sifma_reference_tests.rs) calls `sifma_settlement_date` and `next_sifma_settlement` on every case of two fixtures. A `not_found` expectation requires `InputError::NotFound` naming the month; a `validation` expectation requires `Error::Validation`. No expected date is computed in Rust.
+The [SIFMA runner](../../../../goldens/rust/tests/core/sifma.rs) calls `sifma_settlement_date` and `next_sifma_settlement` on every case of two fixtures. A `not_found` expectation requires `InputError::NotFound` naming the month; a `validation` expectation requires `Error::Validation`. No expected date is computed in Rust.
 
 - **Source and pin (#8).** SIFMA's workbook [`SIFMASettlementDatesCalendar-2026-2027.xlsx`](https://www.sifma.org/wp-content/uploads/2024/08/SIFMASettlementDatesCalendar-2026-2027.xlsx), linked from the [source page](https://www.sifma.org/resources/general/mbs-notification-and-settlement-dates), workbook modified 2026-01-29, retrieved 2026-12-28, SHA-256 `17acc6bdeee26b6d59a4260980ebc2f87302deba1fe4085a7964f298efbec702`. Its sheet "2024 onward readable format" publishes a Notification and a Settlement row for every month from 2024-01 to 2027-12, for all four classes. [`sifma_settlements.provenance.json`](../../../../finstack-quant/core/data/sifma_settlements.provenance.json), beside the CSV, records this pin, the Settlement-row extraction and each class's maintained range: Class A 2025-01 to 2027-12, Classes B, C and D 2026-01 to 2027-12, without gaps.
-- [`sifma_settlement_source.json`](../../../../finstack-quant/core/tests/golden/data/sifma_settlement_source.json), 48 months, transcribed by [`extract_sifma_settlements.py`](../../../../finstack-quant/core/tests/golden/extract_sifma_settlements.py), which refuses any other file hash.
-- [`sifma_settlement_search.json`](../../../../finstack-quant/core/tests/golden/data/sifma_settlement_search.json), 565 cases, from the [cited-formula script](../../../../scripts/golden/academic/sifma_settlement_reference.py), which applies #2, #4 and #11 to the transcription and the declared coverage and pins both inputs by SHA-256.
+- [`sifma_settlement_source.json`](../../../../goldens/data/core/sifma_settlement_source.json), 48 months, transcribed by [`extract_sifma_settlements.py`](../../../../goldens/data/core/extract_sifma_settlements.py), which refuses any other file hash.
+- [`sifma_settlement_search.json`](../../../../goldens/data/core/sifma_settlement_search.json), 565 cases, from the [cited-formula script](../../../../goldens/generators/academic/sifma_settlement_reference.py), which applies #2, #4 and #11 to the transcription and the declared coverage and pins both inputs by SHA-256.
 
 All cases pass against unchanged production code and data; nothing was excluded.
 

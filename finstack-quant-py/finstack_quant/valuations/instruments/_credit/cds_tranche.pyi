@@ -6,7 +6,7 @@ import datetime
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.valuations import TrancheCreditEvent, TrancheCopula
+from finstack_quant._wire.valuations import PoolLossParams, TrancheCreditEvent, TrancheCopula
 from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps
@@ -1688,3 +1688,224 @@ class CdsTrancheParams:
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the canonical JSON decoder and arguments for pickle."""
         ...
+
+class PoolLossDistribution(_FactoryOnly):
+    """
+    Loss levels of a finite homogeneous credit pool and their probabilities.
+
+    Returned by :func:`pool_loss_distribution`.
+
+    Examples
+    --------
+    >>> from finstack_quant.valuations.instruments import PoolLossDistribution
+    >>> two_names = PoolLossDistribution.from_json('{"losses": [0.0, 0.3, 0.6], "probabilities": [0.81, 0.18, 0.01]}')
+    >>> two_names.losses
+    [0.0, 0.3, 0.6]
+    """
+
+    @property
+    def losses(self) -> list[float]:
+        """
+        Pool loss after 0, 1, ... N defaults.
+
+        Returns
+        -------
+        list[float]
+            Increasing fractions of pool notional, one more than the number of names.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def probabilities(self) -> list[float]:
+        """
+        Probability of each loss.
+
+        Returns
+        -------
+        list[float]
+            Decimals in the order of ``losses``.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    def __repr__(self) -> str:
+        """
+        One-line summary with the number of loss levels.
+
+        Returns
+        -------
+        str
+            ``PoolLossDistribution(levels=<count>)``.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """
+        Serialize to the JSON shape ``from_json`` accepts.
+
+        Returns
+        -------
+        str
+            The distribution as canonical JSON.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> PoolLossDistribution:
+        """
+        Deserialize from the JSON produced by ``to_json``.
+
+        Parameters
+        ----------
+        json : str
+            JSON-encoded ``PoolLossDistribution`` (the shape ``to_json`` writes).
+
+        Returns
+        -------
+        PoolLossDistribution
+            The decoded value.
+
+        Raises
+        ------
+        ValueError
+            If ``json`` is malformed or carries unknown fields.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import PoolLossDistribution
+        >>> PoolLossDistribution.from_json('{"losses": [0.0], "probabilities": [1.0]}').probabilities
+        [1.0]
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the canonical JSON decoder and arguments for pickle."""
+        ...
+
+def expected_pool_loss(params: PoolLossParams, cap: float) -> float:
+    """
+    Expected loss of a finite homogeneous credit pool, counted up to a cap.
+
+    Returns ``E[min(L, cap)]``, where ``L`` is the loss on the whole pool:
+    each default loses ``1 - recovery_rate`` of one name's equal share. The
+    tranche pricer uses the same calculation for an equity tranche. The
+    expected loss between two attachment points is the difference of two
+    capped losses. To get the expected capped recovered amount instead, pass
+    ``1 - recovery_rate`` as the recovery.
+
+    The correlation is used exactly as given. Tranche pricing smooths a
+    correlation near ``0.01`` and ``0.99`` first, so its results differ there.
+
+    Parameters
+    ----------
+    params : PoolLossParams
+        The pool as a dict. Every key is required:
+
+        - ``num_constituents`` (int): number of equally weighted names, at least 1.
+        - ``default_probability`` (float): default probability of each name over the horizon, a decimal in ``[0, 1]``.
+        - ``recovery_rate`` (float): recovery on each defaulted name, a decimal in ``[0, 1]``.
+        - ``correlation`` (float): effective pairwise latent correlation, a decimal in ``[0, 1)``.
+        - ``copula`` (CopulaSpec | dict): dependence model, such as ``CopulaSpec.gaussian()``. There is no default.
+    cap : float
+        Largest loss counted, as a finite non-negative fraction of pool
+        notional (``0.03`` for a 3% equity tranche). A cap at or above
+        ``1 - recovery_rate`` gives the uncapped expected loss.
+
+    Returns
+    -------
+    float
+        Expected capped loss as a fraction of pool notional.
+
+    Raises
+    ------
+    ValueError
+        If ``params`` has a missing, unknown or out-of-range field, or
+        ``cap`` is negative or not finite.
+    RuntimeError
+        If the factor integration cannot meet its absolute error budget of
+        ``1e-10`` of pool notional. A Student-t copula with few degrees of
+        freedom often cannot: 6 at a 5% default probability fails.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.correlation import CopulaSpec
+    >>> from finstack_quant.valuations.instruments import expected_pool_loss
+    >>> pool = {
+    ...     "num_constituents": 125,
+    ...     "default_probability": 0.01,
+    ...     "recovery_rate": 0.4,
+    ...     "correlation": 0.3,
+    ...     "copula": CopulaSpec.gaussian(),
+    ... }
+    >>> round(expected_pool_loss(pool, 0.03), 6)
+    0.004849
+    """
+    ...
+
+def pool_loss_distribution(params: PoolLossParams) -> PoolLossDistribution:
+    """
+    Probability of every possible loss on a finite homogeneous credit pool.
+
+    Entry ``k`` is the loss after ``k`` defaults,
+    ``(1 - recovery_rate) * k / N``, and its probability. Probabilities are
+    differences of the cumulative default distribution. Each cumulative
+    probability has an absolute error budget of ``1e-10``, so an entry can be
+    off by ``2e-10`` and a smaller one can be reported as zero.
+
+    The correlation is used exactly as given, as in
+    :func:`expected_pool_loss`. The cost is one factor integration per name.
+    Random factor loading and two-factor copulas integrate two factors, which
+    takes tens of seconds for an index-sized pool.
+
+    Parameters
+    ----------
+    params : PoolLossParams
+        The pool as a dict. Every key is required:
+
+        - ``num_constituents`` (int): number of equally weighted names, at least 1.
+        - ``default_probability`` (float): default probability of each name over the horizon, a decimal in ``[0, 1]``.
+        - ``recovery_rate`` (float): recovery on each defaulted name, a decimal in ``[0, 1]``.
+        - ``correlation`` (float): effective pairwise latent correlation, a decimal in ``[0, 1)``.
+        - ``copula`` (CopulaSpec | dict): dependence model, such as ``CopulaSpec.gaussian()``. There is no default.
+
+    Returns
+    -------
+    PoolLossDistribution
+        Loss levels for 0 to N defaults and their probabilities.
+
+    Raises
+    ------
+    ValueError
+        If ``params`` has a missing, unknown or out-of-range field.
+    RuntimeError
+        If the factor integration cannot meet its absolute error budget. A
+        Student-t copula with few degrees of freedom often cannot: 6 at a 5%
+        default probability fails.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.correlation import CopulaSpec
+    >>> from finstack_quant.valuations.instruments import pool_loss_distribution
+    >>> distribution = pool_loss_distribution({
+    ...     "num_constituents": 2,
+    ...     "default_probability": 0.1,
+    ...     "recovery_rate": 0.4,
+    ...     "correlation": 0.0,
+    ...     "copula": CopulaSpec.gaussian(),
+    ... })
+    >>> [(round(loss, 2), round(p, 6)) for loss, p in zip(distribution.losses, distribution.probabilities)]
+    [(0.0, 0.81), (0.3, 0.18), (0.6, 0.01)]
+    """
+    ...

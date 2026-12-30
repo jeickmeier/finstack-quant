@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import json
+from pathlib import Path
 
 import pytest
 
+from finstack_quant.calibration import calibrate
 from finstack_quant.core.market_data import MarketContext
+from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import (
     instrument_cashflows,
     list_standard_metrics_grouped,
@@ -20,9 +22,6 @@ from finstack_quant.valuations.instruments import (
     tranche_scenario_table,
     validate_instrument_json,
 )
-from tests.golden.conftest import fixture_path
-from tests.golden.pricing_validation import validated_instrument_json
-from tests.golden.runners.pricing_common import _resolve_market
 
 
 def _money(amount: str) -> dict[str, str]:
@@ -661,57 +660,57 @@ def test_structured_credit_waterfall_rules_prices_through_json() -> None:
 # so `core_to_py` maps it to `ValueError`, matching the documented contract in
 # the `price_instrument` docstring and `.pyi` stub.
 
-_TERM_LOAN_GOLDEN = "pricing/regression_goldens/term_loan/term_loan_b_5y_floating.json"
-_FX_FORWARD_GOLDEN = "pricing/quantlib/fx_forward/eurusd_1y_forward_quantlib.json"
+_VALUATIONS_TESTS = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests"
+_TERM_LOAN = "term_loan"
+_FX_FORWARD = "fx_forward"
 
 
-def _golden_pricing_call(golden: str, metrics: list[str]) -> Callable[[], object]:
-    body = json.loads(fixture_path(golden).read_text(encoding="utf-8"))
-    return lambda: price_instrument(
-        validated_instrument_json(body["instrument"]),
-        _resolve_market(body["market"]),
-        body["metadata"]["valuation_date"],
-        model=body["model"],
-        metrics=metrics,
+def _priced(instrument_type: str, metrics: list[str]) -> ValuationResult:
+    if instrument_type == _TERM_LOAN:
+        pin = json.loads((_VALUATIONS_TESTS / "data/pins/term_loan/term_loan_b_5y_floating.json").read_text())
+        market = calibrate(pin["market"]["envelope"]).market
+        return price_instrument(
+            pin["instrument"], market, pin["metadata"]["valuation_date"], model=pin["model"], metrics=metrics
+        )
+    inputs = json.loads((_VALUATIONS_TESTS / "fixtures/fx_forward_inputs.json").read_text())
+    market = MarketContext.from_json(json.dumps(inputs["market"]))
+    return price_instrument(
+        inputs["instrument"], market, inputs["valuation_date"], model=inputs["model"], metrics=metrics
     )
 
 
 @pytest.mark.parametrize(
-    ("golden", "instrument_type", "metric"),
+    ("instrument_type", "metric"),
     [
-        (_TERM_LOAN_GOLDEN, "term_loan", "duration_mod"),
-        (_TERM_LOAN_GOLDEN, "term_loan", "accrued"),
-        (_TERM_LOAN_GOLDEN, "term_loan", "clean_price"),
-        (_FX_FORWARD_GOLDEN, "fx_forward", "spot_rate"),
-        (_FX_FORWARD_GOLDEN, "fx_forward", "base_amount"),
+        (_TERM_LOAN, "duration_mod"),
+        (_TERM_LOAN, "accrued"),
+        (_TERM_LOAN, "clean_price"),
+        (_FX_FORWARD, "spot_rate"),
+        (_FX_FORWARD, "base_amount"),
     ],
 )
-def test_unsupported_requested_metric_raises_rather_than_returning_nothing(
-    golden: str, instrument_type: str, metric: str
-) -> None:
+def test_unsupported_requested_metric_raises_rather_than_returning_nothing(instrument_type: str, metric: str) -> None:
     with pytest.raises(ValueError, match="is not applicable to instrument type") as excinfo:
-        _golden_pricing_call(golden, [metric])()
+        _priced(instrument_type, [metric])
     message = str(excinfo.value)
     assert metric in message, message
     assert instrument_type in message, message
 
 
 @pytest.mark.parametrize(
-    ("golden", "metrics"),
+    ("instrument_type", "metrics"),
     [
-        (_TERM_LOAN_GOLDEN, ["ytm", "dv01", "discount_margin"]),
-        (_FX_FORWARD_GOLDEN, ["dv01", "fx01"]),
+        (_TERM_LOAN, ["ytm", "dv01", "discount_margin"]),
+        (_FX_FORWARD, ["dv01", "fx01"]),
     ],
 )
-def test_supported_requested_metrics_are_still_returned(golden: str, metrics: list[str]) -> None:
-    result = _golden_pricing_call(golden, metrics)()
+def test_supported_requested_metrics_are_still_returned(instrument_type: str, metrics: list[str]) -> None:
+    result = _priced(instrument_type, metrics)
     for metric in metrics:
         assert metric in result.metrics, metric
 
 
 def test_commodity_spot_cash_claim_survives_json_replay() -> None:
-    from pathlib import Path
-
     root = Path(__file__).parents[2]
     envelope = json.loads(
         (root / "finstack-quant/valuations/tests/instruments/json_examples/commodity_spot_option.json").read_text()

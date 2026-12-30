@@ -1,6 +1,6 @@
 //! Panel unit root tests compare pooled and mean-group statistics while retaining the
 //! stationary null for Hadri.
-//! Independent controls and predeclared Monte Carlo size bands in golden/panel_roots.md.
+//! Independent controls and predeclared Monte Carlo size bands in reference/panel_roots.md.
 
 use finstack_quant_core::Result;
 use finstack_quant_econ::{
@@ -164,7 +164,7 @@ fn rejects_incomplete_samples_and_unidentified_transformations() {
 
 #[test]
 fn independent_null_panels_fall_inside_predeclared_binomial_bands() -> Result<()> {
-    let inputs = include_str!("golden/panel_roots.csv");
+    let inputs = include_str!("data/panel_roots.csv");
     assert_eq!(inputs.lines().count(), 256);
     let mut ips = 0;
     let mut hadri = 0;

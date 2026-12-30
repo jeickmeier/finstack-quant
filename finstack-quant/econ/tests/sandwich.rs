@@ -1,6 +1,6 @@
 //! Covariance checks cover Euclidean and geographic distances, temporal lags and explicit
 //! projection of indefinite estimates.
-//! Fixed base R references from golden/sandwich.R.
+//! Fixed base R references from reference/sandwich.R.
 use finstack_quant_core::{Error, Result};
 use finstack_quant_econ::{Conley, CustomCovarianceSpec, DistanceMetric, SandwichSpec, sandwich};
 

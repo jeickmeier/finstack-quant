@@ -17,6 +17,7 @@ SOURCE_ROOTS = (
     ROOT / "finstack-quant-py/src",
     ROOT / "finstack-quant-py/finstack_quant",
     ROOT / "finstack-quant-wasm/src",
+    ROOT / "goldens",
     ROOT / "scripts",
 )
 SOURCE_SUFFIXES = {".rs", ".py", ".pyi", ".js", ".mjs", ".ts"}
@@ -24,6 +25,7 @@ CONTRACT_ROOTS = (
     ROOT / "finstack-quant",
     ROOT / "finstack-quant-py",
     ROOT / "finstack-quant-wasm",
+    ROOT / "goldens",
     ROOT / "scripts",
     ROOT / "docs",
 )
@@ -76,7 +78,7 @@ ENUM_NAMING_EXCEPTIONS = {
         "PortfolioMaterializationSchema",
     ): "exact namespaced schema marker",
     ("finstack-quant/scenarios/src/templates/json.rs", "ScenarioTemplateSchema"): "exact namespaced schema marker",
-    ("finstack-quant/test-utils/src/golden/types.rs", "Tolerance"): "contractually fixed tolerance unit tags",
+    ("goldens/rust/src/suite/types.rs", "Tolerance"): "contractually fixed tolerance unit tags",
     (
         "finstack-quant/calibration/src/api/schema/envelope.rs",
         "CalibrationSchema",
@@ -430,7 +432,6 @@ BINDING_FORBIDDEN = (
 
 RETIRED_PATHS = (
     ROOT / "scripts/sync_instrument_schema_overrides.py",
-    ROOT / "scripts/golden/migrate_v1_to_v2.py",
     ROOT / "finstack-quant/calibration/schemas/calibration/2",
     ROOT / "finstack-quant/calibration/schemas/calibration/3",
     ROOT / "finstack-quant/calibration/schemas/calibration/4",

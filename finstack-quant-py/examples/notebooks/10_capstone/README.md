@@ -37,7 +37,7 @@ For the browser check, serve the repository root with
 The installed packages also run the shared case:
 `mise run wasm-consumer-check -- <tarball>` for the packed npm module and
 `python scripts/release/smoke_python_wheel.py` against an installed wheel.
-See the [Econ evidence record](../../../../finstack-quant/econ/tests/golden/EVIDENCE.md)
+See the [Econ evidence record](../../../../finstack-quant/econ/tests/reference/EVIDENCE.md)
 for the cross-host comparison and past replay results.
 
 ## Run the coverage reporter

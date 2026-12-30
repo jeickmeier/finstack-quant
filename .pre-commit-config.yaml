@@ -141,14 +141,14 @@ repos:
         name: Ledgered test data files record their origin (check_fixture_origins.py)
         entry: uv run --no-sync python scripts/checks/check_fixture_origins.py
         language: system
-        files: (?i:\.(csv|in|json|jsonl|tsv|txt|yaml|yml)$)|^scripts/checks/check_fixture_origins\.py$|^scripts/golden/(fixtures\.toml|(quantlib|academic)/)
+        files: (?i:\.(csv|in|json|jsonl|tsv|txt|yaml|yml)$)|\.(rs|py|js|mjs|ts|html|ipynb)$|^goldens/
         pass_filenames: false
 
       - id: schema-residue
         name: JSON/Serde contract residue (check_schema_residue.py)
         entry: uv run --no-sync python scripts/codegen/check_schema_residue.py
         language: system
-        files: ^(finstack-quant/|finstack-quant-py/|finstack-quant-wasm/|scripts/|docs/)
+        files: ^(finstack-quant/|finstack-quant-py/|finstack-quant-wasm/|goldens/|scripts/|docs/)
         pass_filenames: false
 
       - id: python-lint
@@ -169,7 +169,7 @@ repos:
         name: WASM lint and boundary (mise run wasm-lint)
         entry: mise run wasm-lint
         language: system
-        files: ^(finstack-quant-wasm/|scripts/checks/check_wasm_boundary\.py$)
+        files: ^(finstack-quant-wasm/|goldens/wasm/|scripts/checks/check_wasm_boundary\.py$)
         pass_filenames: false
 
   # ============================================

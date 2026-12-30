@@ -1,5 +1,5 @@
 //! Gaussian information design, forecast revisions and incomplete-information equilibria.
-//! See the independent controls and conventions in `tests/golden/information.md`.
+//! See the independent controls and conventions in `tests/reference/information.md`.
 
 mod allocation;
 mod averages;

@@ -27,6 +27,14 @@ Selecting fewer tests never changes how they run. Apply [ADR 0039](../../docs/de
 
 Add `--all-features` to `rust-lint-crate` / `rust-fix-crate` when touching feature-gated code. Add `--lib` to `rust-lint-crate` to skip integration-test binaries. Add `--slow` to test tasks for ignored tests.
 
+## Goldens
+
+`rust-test-crate` does not run the goldens of the crate you changed. They live in `goldens/` and compare public API results with external reference values. After a numerical change, run the domain you touched:
+
+- `mise run goldens --rust --filter core`: one host, one domain or test name.
+- `mise run goldens`: all three hosts, against the existing Python and WASM builds.
+- `mise run goldens --slow`: the slow goldens.
+
 ## Full-workspace tasks (final verification / CI only)
 
 - `mise run rust-lint` — full-workspace fmt check + clippy on lib/bins/tests/examples (skips benches). Run before commit or when the user asks for full lint.
@@ -72,6 +80,7 @@ Add `--all-features` to `rust-lint-crate` / `rust-fix-crate` when touching featu
 | `finstack-quant/portfolio/` | `finstack-quant-portfolio` |
 | `finstack-quant/scenarios/` | `finstack-quant-scenarios` |
 | `finstack-quant/arrow-interchange/` | `finstack-quant-arrow` |
+| `goldens/rust/`, `goldens/data/` | `finstack-quant-goldens` (`mise run goldens` also runs the Python and WASM goldens) |
 | `finstack-quant/` (umbrella) | `finstack-quant` |
 | `finstack-quant-py/` | `finstack-quant-py` |
 | `finstack-quant-wasm/macros/` | `finstack-quant-wasm-macros` |

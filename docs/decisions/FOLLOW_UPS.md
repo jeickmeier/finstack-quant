@@ -484,15 +484,15 @@ resolve the stated scope question explicitly.
   case overrides and reasons for genuinely inapplicable fields. Preserve
   methodology, inputs, output units and tolerance rationale, including when
   fixtures are shared between hosts. The
-  [core golden guide](../../finstack-quant/core/tests/golden/README.md) now
+  [core golden guide](../../goldens/data/core/README.md) now
   ties `certified` promotion and skips to ADR 0014's independent evidence and
   authorization requirements, and records that an independent recomputation
   from the cited formulas reproduced all four realized-variance values. Still
-  open: the [realized-variance fixture](../../finstack-quant/core/tests/golden/data/realized_variance.json)
+  open: the [realized-variance fixture](../../goldens/data/core/realized_variance.json)
   still names the implementation as its generator and carries approximate
   hand-calculation notes, so store the derivation per case; this review
   establishes no numerical defect.
-  The [metadata test](../../finstack-quant/core/tests/golden/variance_tests.rs)
+  The [metadata test](../../goldens/rust/tests/core/variance.rs)
   checks nonempty labels and `certified` status, not independent derivation,
   tolerance rationale or review. Shared host runs do not create additional
   independent references. Preserve protected expectations and tolerances.

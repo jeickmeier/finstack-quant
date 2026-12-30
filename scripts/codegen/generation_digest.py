@@ -30,7 +30,7 @@ DEFAULT_PATHS = (
     Path("finstack-quant-wasm/types/generated"),
     Path("finstack-quant-wasm/wire-type-fields.json"),
     Path("finstack-quant-py/finstack_quant/_wire"),
-    Path("finstack-quant-wasm/tests/facade/schema_parity.golden.json"),
+    Path("finstack-quant-wasm/tests/facade/schema_parity.json"),
 )
 DEFAULT_MANIFEST_PATHS = (
     Path("finstack-quant/valuations/tests/instruments/json_examples"),
@@ -40,7 +40,7 @@ DEFAULT_MANIFEST_PATHS = (
     Path("finstack-quant-wasm/types/generated"),
     Path("finstack-quant-wasm/wire-type-fields.json"),
     Path("finstack-quant-py/finstack_quant/_wire"),
-    Path("finstack-quant-wasm/tests/facade/schema_parity.golden.json"),
+    Path("finstack-quant-wasm/tests/facade/schema_parity.json"),
 )
 DEFAULT_MANIFEST = Path("scripts/codegen/generated-artifacts.txt")
 

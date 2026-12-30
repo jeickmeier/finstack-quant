@@ -1087,25 +1087,25 @@ fn t4_fiscal_period_ltm_expr_dag_financial_model_pipeline() {
 #[test]
 fn t4_market_context_state_contract_limits_and_canonical_sha256_pipeline() {
     let lim = LoadLimits::default();
-    let golden_str = include_str!("../data/canonical/market_context_state.json");
-    let golden_pin = "sha256:2ca35c29dd198cd3897eee2f2e53090409a9466aba056d2fc1c0d949bc274192";
+    let pinned_str = include_str!("../data/canonical/market_context_state.json");
+    let pinned_hash = "sha256:2ca35c29dd198cd3897eee2f2e53090409a9466aba056d2fc1c0d949bc274192";
 
-    check_json_limits(golden_str.as_bytes(), &lim).expect("lim");
-    let parsed = parse_json_value(golden_str.as_bytes(), &lim).expect("parse");
+    check_json_limits(pinned_str.as_bytes(), &lim).expect("lim");
+    let parsed = parse_json_value(pinned_str.as_bytes(), &lim).expect("parse");
     check_json_value_limits(&parsed, &lim).expect("vlim");
     let (g_ctx, g_rep) =
-        MarketContext::from_state_slice(golden_str.as_bytes(), &lim).expect("load");
+        MarketContext::from_state_slice(pinned_str.as_bytes(), &lim).expect("load");
     assert!(!g_rep.has_errors());
-    assert_eq!(content_hash(&g_ctx).expect("pin"), golden_pin);
+    assert_eq!(content_hash(&g_ctx).expect("pin"), pinned_hash);
     assert_eq!(
         to_canonical_bytes(&g_ctx).expect("cb"),
-        golden_str.trim().as_bytes()
+        pinned_str.trim().as_bytes()
     );
 
     // Key-permuted equivalent hashes identically.
     let permuted = r#"{"vol_cubes":[],"surfaces":[],"series":[],"schema_version":1,"prices":{},"inflation_indices":[],"hierarchy":{"roots":[{"node":{"tags":{"region":"us","desk":"rates"}},"name":"Rates"}]},"fx_delta_vol_surfaces":[],"fx":null,"dividends":[],"curves":[],"credit_indices":[]}"#;
     let (p_ctx, _) = MarketContext::from_state_slice(permuted.as_bytes(), &lim).expect("perm");
-    assert_eq!(content_hash(&p_ctx).expect("ph"), golden_pin);
+    assert_eq!(content_hash(&p_ctx).expect("ph"), pinned_hash);
 
     // Multi-curve 16-discount + forward + hazard + hierarchy ingress & tag-order invariance.
     let base = date!(2025 - 01 - 01);

@@ -1,7 +1,7 @@
 //! Smoke tests for Calibration canonical -- exercises the canonical engine on simple USD setups.
 //!
-//! Not a parity test against external references. See `tests/golden/calibration/`
-//! for external-reference goldens.
+//! Not a parity test against external references. The pricing goldens in
+//! `goldens/` calibrate their envelope markets.
 
 use crate::cal_utils;
 use finstack_quant_calibration::api::engine;

@@ -1,6 +1,6 @@
 //! Bounded estimation, checked matrix operations and nonlinear forecasts.
-//! Fixed comparison values are documented under tests/golden/numerics.md
-//! and tests/golden/expectations.md. Keep input construction outside timing.
+//! Fixed comparison values are documented under tests/reference/numerics.md
+//! and tests/reference/expectations.md. Keep input construction outside timing.
 
 use criterion::Criterion;
 use finstack_quant_econ::{
@@ -73,7 +73,7 @@ pub(super) fn studies(c: &mut Criterion) {
         b.iter(|| bounded_regression(black_box(&active)).expect("active face"))
     });
 
-    // Independent indexed NumPy coordinates in tests/golden/generators.md.
+    // Independent indexed NumPy coordinates in tests/reference/generators.md.
     let batch = GeneratorBatchSpec {
         sample: GeneratorSpec {
             design: GeneratorDesign::Hac { rho: 0.5 },

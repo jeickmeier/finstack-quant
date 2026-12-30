@@ -10,7 +10,7 @@ fn close(actual: f64, expected: f64) {
     assert!((actual - expected).abs() < 1e-8, "{actual} != {expected}");
 }
 
-// tests/golden/factors.R uses dense batch conditioning of all latent states.
+// tests/reference/factors.R uses dense batch conditioning of all latent states.
 #[test]
 fn mixed_frequency_em_matches_joint_gaussian_reference() {
     let spec = factor_nowcast_example();
@@ -82,7 +82,7 @@ fn only_published_target_pins_nowcast_and_eliminates_variance() {
 #[test]
 fn quarter_flows_use_all_three_months_and_growth_uses_five() {
     let mut spec = factor_nowcast_example();
-    // Dense Gaussian conditioning as in tests/golden/factors.R, extending
+    // Dense Gaussian conditioning as in tests/reference/factors.R, extending
     // the initial state by two months for the five-term growth rule.
     for (rule, estimate, loading, state) in [
         (
@@ -165,7 +165,7 @@ fn multiple_factor_estimation_is_unchanged_by_pure_forecast_dates() {
     close(base.value, extended.value);
 }
 
-// The dense posterior in golden/factors.R is independent of the Kalman implementation.
+// The dense posterior in reference/factors.R is independent of the Kalman implementation.
 #[test]
 fn quarterly_factor_updates_match_dense_revisions_and_joint_news() {
     let mut example = news_example();

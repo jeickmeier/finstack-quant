@@ -37,7 +37,6 @@ mod bond;
 
 /// Bond future tests - Treasury and government bond futures
 mod bond_future;
-mod vendor_bond;
 
 // Interest Rate Derivatives
 
@@ -103,8 +102,6 @@ mod asset_backed_facility;
 
 /// Term loan tests - Institutional term loans and DDTL facilities
 mod term_loan;
-
-// Golden Test Vectors
 
 // Market Edge Case Tests
 

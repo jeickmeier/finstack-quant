@@ -49,7 +49,7 @@ does not affect it.
 For zero initial conditions, `y[t] = 0.5 y[t−1] + 0.3 x[t] + 0.1 x[t−1]`
 and a permanent unit increase in x, substitution gives 0.3, 0.55, 0.675
 and 0.7375. This checks recursive indexing with supplied coefficients.
-The [R fixture](../../../../finstack-quant/econ/tests/golden/ardl.R) uses
+The [R fixture](../../../../finstack-quant/econ/tests/reference/ardl.R) uses
 lagged regressions with a calendar gap, seasonal indicators and four
 candidate orders. It compares BIC, coefficients and recursion on that design
 at 10⁻¹⁰ absolute plus relative tolerance.

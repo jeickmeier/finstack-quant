@@ -305,7 +305,7 @@ Normal β=0 exact-backbone asymptotic form and explicit normal general-β expans
 compare prepared quotes and physical gradients with high-precision
 references. [Model tests](../../../../finstack-quant/models/src/volatility/sabr/tests.rs)
 cover ATM, signed wings, displacement, exact `beta` and `nu` limits and
-refusal cases. The [mixed golden tests](../../../../finstack-quant/models/tests/models/vol_models_quantlib_tests.rs)
+refusal cases. The [mixed golden tests](../../../../goldens/rust/tests/models/volatility.rs)
 separate exact-CEV references from cases where the QuantLib expansion
 coincides with the selected law.
 

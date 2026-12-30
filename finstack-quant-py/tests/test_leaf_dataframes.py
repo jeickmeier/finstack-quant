@@ -448,7 +448,7 @@ def _hierarchy_period_decomposition() -> PeriodDecomposition:
         "panel_frequency": "monthly",
         "bucket_weighting": "equal",
     }
-    inputs = json.loads((Path(__file__).parent / "data" / "credit_factor_references.json").read_text())["inputs"]
+    inputs = json.loads((Path(__file__).parent / "data" / "credit_factor_inputs.json").read_text())
     # Singletons have no independent history after peeling their own factor.
     inputs["idiosyncratic_overrides"] = {
         "ISSUER-A": 0.001,

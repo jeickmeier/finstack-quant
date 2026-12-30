@@ -631,7 +631,7 @@ impl DefaultedName {
 /// quadrature-node evaluations, so the integrand allocates no
 /// `(N + 1)`-element vector on every call. The buffer is thread-local, so
 /// parallel tranche pricing remains correct and deterministic.
-fn with_conditional_pmf<T>(
+pub(super) fn with_conditional_pmf<T>(
     num_constituents: usize,
     conditional_default_prob: f64,
     f: impl FnOnce(&[f64]) -> T,

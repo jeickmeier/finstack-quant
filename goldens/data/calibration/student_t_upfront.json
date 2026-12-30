@@ -1,0 +1,167 @@
+{
+  "meta": {
+    "source": "generate_student_t_upfront.py in this directory, with QuantLib 1.44.1 FlatForward. TR1 USD 1 notional at 2025-03-20. The quote states the cash due 2025-03-25. Discounting it at 3% continuous ACT/365F gives the mark of the running-only trade.",
+    "units": "USD per contract.",
+    "tolerance": "Absolute 1e-10 for the solver residual."
+  },
+  "inputs": {
+    "envelope": {
+      "schema": "finstack_quant.calibration/1",
+      "plan": {
+        "id": "student-t",
+        "quote_sets": {
+          "q": [
+            "TR1"
+          ]
+        },
+        "steps": [
+          {
+            "id": "T",
+            "quote_set": "q",
+            "kind": "student_t",
+            "tranche_instrument_id": "TR1",
+            "discount_curve_id": "USD-OIS",
+            "initial_df": 32.0,
+            "df_bounds": [
+              16.0,
+              48.0
+            ],
+            "correlation": 0.3,
+            "base_date": "2025-03-20",
+            "notional": 25.0,
+            "date_regime": "standard",
+            "fit_id": "TR1-DF"
+          }
+        ]
+      },
+      "market_data": [
+        {
+          "base_correlation_curve_id": "CDX.NA.IG.42_5Y",
+          "id": "CDX.NA.IG.42",
+          "index_credit_curve_id": "CDX.NA.IG.42",
+          "num_constituents": 2,
+          "recovery_rate": 0.4,
+          "kind": "credit_index"
+        },
+        {
+          "kind": "cds_tranche_quote",
+          "id": "TR1",
+          "index": "CDX.NA.IG.42",
+          "series": 42,
+          "attachment": 0.03,
+          "detachment": 0.07,
+          "maturity": "2025-06-20",
+          "upfront_fraction": 0.19556561676932266,
+          "coupon_bp": 500,
+          "convention": {
+            "currency": "USD",
+            "doc_clause": "isda_na"
+          },
+          "index_version": 1,
+          "settlement_date": "2025-03-25",
+          "upfront_basis": "actual_cash",
+          "fit_tolerance": 0.001,
+          "credit_events": []
+        }
+      ],
+      "prior_market": [
+        {
+          "base": "2025-03-20",
+          "day_count": "act_365f",
+          "id": "CDX.NA.IG.42",
+          "knot_points": [
+            [
+              1,
+              0.5
+            ],
+            [
+              5,
+              0.5
+            ]
+          ],
+          "recovery_rate": 0.4,
+          "kind": "hazard_curve"
+        },
+        {
+          "correlations": [
+            0.3,
+            0.3
+          ],
+          "detachment_points": [
+            3,
+            7
+          ],
+          "id": "CDX.NA.IG.42_5Y",
+          "kind": "base_correlation_curve"
+        },
+        {
+          "base": "2025-03-20",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "id": "USD-OIS",
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0,
+              1.0
+            ],
+            [
+              10,
+              0.7408182206817179
+            ]
+          ],
+          "kind": "discount_curve"
+        }
+      ]
+    },
+    "instrument": {
+      "schema": "finstack_quant.instrument/1",
+      "instrument": {
+        "type": "cds_tranche",
+        "spec": {
+          "id": "restored-TR1",
+          "index_name": "CDX.NA.IG.42",
+          "series": 42,
+          "index_version": 1,
+          "attach_pct": 3.0,
+          "detach_pct": 7.0,
+          "notional": {
+            "amount": "1",
+            "currency": "USD"
+          },
+          "maturity": "2025-06-20",
+          "coupon_bp": 500.0,
+          "frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "day_count": "act_360",
+          "business_day_convention": "following",
+          "calendar_id": "usny",
+          "discount_curve_id": "USD-OIS",
+          "credit_index_id": "CDX.NA.IG.42",
+          "side": "pay",
+          "start_date": "2025-03-20",
+          "credit_events": [],
+          "copula": {
+            "type": "fitted_student_t",
+            "fit_id": "TR1-DF"
+          },
+          "date_regime": "standard",
+          "stub": "short_front",
+          "upfront": [
+            "2025-03-25",
+            {
+              "amount": "0.19556561676932266",
+              "currency": "USD"
+            }
+          ],
+          "attributes": {}
+        }
+      }
+    }
+  },
+  "expected": {
+    "running_pv_usd": 0.19548526384977838
+  }
+}

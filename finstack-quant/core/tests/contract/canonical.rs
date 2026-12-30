@@ -220,7 +220,7 @@ fn market_state_with_tags(tags: &str) -> (Vec<u8>, MarketContextState) {
 }
 
 #[test]
-fn market_context_state_has_golden_canonical_bytes_hash_and_order_invariance() {
+fn market_context_state_has_pinned_canonical_bytes_hash_and_order_invariance() {
     let (_, first) = market_state_with_tags(r#"{"desk":"rates","region":"us"}"#);
     let (_, second) = market_state_with_tags(r#"{"region":"us","desk":"rates"}"#);
 

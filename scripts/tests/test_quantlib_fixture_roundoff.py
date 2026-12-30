@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.golden.quantlib.common import serialize_fixture, write_or_check
+from goldens.generators.quantlib.common import serialize_fixture, write_or_check
 
 
 def fixture() -> dict:

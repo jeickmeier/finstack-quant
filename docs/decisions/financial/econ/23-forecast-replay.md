@@ -69,7 +69,7 @@ For decisions through the scoring day,
 `planned = missing + attempted` and
 `attempted = failed + pending + matched + excluded`.
 
-A [synthetic timeline](../../../../finstack-quant/econ/tests/golden/quarterly_borrower.py)
+A [synthetic timeline](../../../../finstack-quant/econ/tests/data/investment/quarterly_borrower.py)
 gives a hand check. A $10m January budget is visible on 30 September.
 The $8m update of 2 October applies at the 3 October decision. Against
 the $4m first release the two signed errors are +$6m and +$4m. A revision

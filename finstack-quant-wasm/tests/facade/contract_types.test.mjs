@@ -58,7 +58,7 @@ const PARITY_INPUTS = JSON.parse(
   )
 );
 const BARRIER = new URL(
-  '../../../finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_barrier_option/eurusd_up_out_call_3m_quantlib.json',
+  '../../../finstack-quant/valuations/tests/fixtures/fx_barrier_inputs.json',
   import.meta.url
 );
 
@@ -221,8 +221,8 @@ test('server JSON parsed by the codec matches the generated result type', () => 
   // The path of an application that prices in Python and renders in the
   // browser: canonical JSON text (what Python `ValuationResult.to_json()`
   // writes), parsed against the bundled schema with no engine in the page.
-  const golden = JSON.parse(readFileSync(BARRIER, 'utf8'));
-  const envelope = structuredClone(golden.instrument);
+  const inputs = JSON.parse(readFileSync(BARRIER, 'utf8'));
+  const envelope = structuredClone(inputs.instrument);
   Object.assign(envelope.instrument.spec, {
     monitoring: { type: 'discrete', observation_dates: ['2026-05-29', '2026-06-30', '2026-07-30'] },
     monitoring_start_date: '2026-05-29',
@@ -230,7 +230,7 @@ test('server JSON parsed by the codec matches the generated result type', () => 
   });
   const result = valuations.instruments.priceInstrument(
     JSON.stringify(envelope),
-    JSON.stringify(golden.market.data),
+    JSON.stringify(inputs.market),
     '2026-04-30',
     'monte_carlo_gbm',
     []
@@ -642,8 +642,8 @@ test('namespace results match their published result types', () => {
     'fq.LinkedReturn',
     portfolio.twrrLinked(JSON.stringify([0.05, 0.03]), ['2024-01-01', '2024-07-01', '2025-01-01']),
   ]);
-  const golden = JSON.parse(readFileSync(BARRIER, 'utf8'));
-  const barrier = structuredClone(golden.instrument);
+  const inputs = JSON.parse(readFileSync(BARRIER, 'utf8'));
+  const barrier = structuredClone(inputs.instrument);
   Object.assign(barrier.instrument.spec, {
     monitoring: { type: 'discrete', observation_dates: ['2026-05-29', '2026-06-30', '2026-07-30'] },
     monitoring_start_date: '2026-05-29',
@@ -666,7 +666,7 @@ test('namespace results match their published result types', () => {
       },
     ],
   });
-  const barrierMarket = JSON.stringify(golden.market.data);
+  const barrierMarket = JSON.stringify(inputs.market);
   const valuation = portfolio.valuePortfolio(
     portfolio.Portfolio.fromSpec(book),
     core.MarketContext.fromJson(barrierMarket),

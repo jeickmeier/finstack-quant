@@ -1157,7 +1157,7 @@ mod tests {
 
     #[test]
     fn matches_independent_active_set_solutions() {
-        // Base R direct solves in tests/golden/regularization.R.
+        // Base R direct solves in tests/reference/regularization.R.
         let mut s = penalized_example();
         s.splits.origins.clear();
         s.lambdas = vec![0.4];

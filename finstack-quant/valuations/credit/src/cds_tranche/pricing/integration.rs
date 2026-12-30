@@ -298,7 +298,11 @@ fn integrate_interval_with_breakpoints(
     marginals: &[PreparedMarginal],
     correlation: f64,
 ) -> Result<f64> {
-    let eval_scalar = |x: f64| finite_integrand(f(x)?, x);
+    // The core rule rejects a panel lost to underflow. Subnormal samples add
+    // less than 20 * f64::MIN_POSITIVE over the whole axis, so drop them.
+    let eval_scalar = |x: f64| {
+        finite_integrand(f(x)?, x).map(|value| if value.is_subnormal() { 0.0 } else { value })
+    };
     let [result] = integrate_lobatto9_panels::<1, _, _>(
         lower,
         upper,
@@ -393,12 +397,33 @@ impl CdsTranchePricer {
             CopulaSpec::StudentT { .. } => self
                 .integrate_student_t(marginals, correlation, &|state| Ok((f(state)?, 0.0)))
                 .map(|pair| pair.0),
-            CopulaSpec::RandomFactorLoading { .. } | CopulaSpec::TwoFactorGaussian { .. } => {
+            CopulaSpec::RandomFactorLoading { .. } => {
+                let law = self.copula_spec.prepare(correlation)?;
                 integrate_normal(
-                    &|second| integrate_normal(&|z| f(&[z, second]), tolerance / 8.0),
+                    &|shock| {
+                        // A loading clipped at one makes default a step at its
+                        // threshold, exactly as correlation one does.
+                        let realized = if law.condition(&[0.0, shock])?.needs_residual() {
+                            correlation
+                        } else {
+                            1.0
+                        };
+                        integrate_interval_with_breakpoints(
+                            &|z| Ok(f(&[z, shock])? * norm_pdf(z)?),
+                            -NORMAL_LIMIT,
+                            NORMAL_LIMIT,
+                            tolerance / 8.0,
+                            marginals,
+                            realized,
+                        )
+                    },
                     tolerance / 8.0,
                 )
             }
+            CopulaSpec::TwoFactorGaussian { .. } => integrate_normal(
+                &|second| integrate_normal(&|z| f(&[z, second]), tolerance / 8.0),
+                tolerance / 8.0,
+            ),
         }
     }
 

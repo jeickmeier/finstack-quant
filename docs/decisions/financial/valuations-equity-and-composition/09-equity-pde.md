@@ -144,7 +144,7 @@ and the unit price carries the factor `exp(−qT)`. This avoids transporting
 a distant payoff across a fixed number of cells in high-carry cases.
 
 The lower variance edge follows the later
-[2026-11-25 refinement study](../../../../scripts/golden/quantlib/pde.py).
+[2026-11-25 refinement study](../../../../goldens/generators/quantlib/pde.py).
 It solves the degenerate equation there because linear extrapolation lost
 second-order convergence for the Feller-violating reference. The upper
 variance edge remains linear. High-carry call and put regressions compare

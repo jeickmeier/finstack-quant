@@ -832,6 +832,29 @@ pub(super) fn cds_tranche_params() -> Result<Vec<Value>> {
     )
 }
 
+/// Two independent names at a 10% default probability and 40% recovery.
+pub(super) fn pool_loss_distribution() -> Result<Vec<Value>> {
+    example(
+        &crate::instruments::credit_derivatives::cds_tranche::PoolLossDistribution {
+            losses: vec![0.0, 0.3, 0.6],
+            probabilities: vec![0.81, 0.18, 0.01],
+        },
+    )
+}
+
+/// A 125-name pool under a Gaussian copula.
+pub(super) fn pool_loss_params() -> Result<Vec<Value>> {
+    example(
+        &crate::instruments::credit_derivatives::cds_tranche::PoolLossParams {
+            num_constituents: 125,
+            default_probability: 0.01,
+            recovery_rate: 0.4,
+            correlation: 0.3,
+            copula: finstack_quant_models::correlation::CopulaSpec::Gaussian,
+        },
+    )
+}
+
 /// U.S. Treasury T+1 secondary-market settlement with no ex-coupon period.
 pub(super) fn bond_settlement_convention() -> Result<Vec<Value>> {
     example(

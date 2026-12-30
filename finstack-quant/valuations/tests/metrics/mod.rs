@@ -11,6 +11,7 @@
 //! - `edge_cases` - Boundary conditions and degenerate cases
 //! - `invariants` - Property-based tests for metric invariants
 //! - `sign_conventions` - Correct sign conventions for all Greeks
+//! - `theta_horizons` - Theta is finite at every horizon for the pins and registry examples
 //! - `theta_observed_fixings` - Theta records the held spot for fixings inside the roll
 //! - `var_quantile` - Historical-simulation VaR/ES quantile-estimator tests
 //!
@@ -32,6 +33,7 @@ mod edge_cases;
 mod invariants;
 mod option_provider_consolidation;
 mod sign_conventions;
+pub(crate) mod theta_horizons;
 mod theta_observed_fixings;
 mod vanna_volga_pockets;
 mod var_quantile;

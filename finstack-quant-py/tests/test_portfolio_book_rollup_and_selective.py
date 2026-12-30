@@ -1,7 +1,6 @@
 """Book-hierarchy rollup and selective revaluation bindings.
 
-The WASM facade test ``tests/facade/portfolio.test.mjs`` pins the
-same book totals on the same deposit fixture.
+``goldens/python/test_portfolio.py`` checks the values of the same two deposits.
 """
 
 from __future__ import annotations
@@ -22,9 +21,7 @@ from finstack_quant.portfolio import (
     value_portfolio,
 )
 
-FIXTURE = json.loads(
-    (Path(__file__).parents[2] / "finstack-quant/portfolio/tests/fixtures/book_rollup.json").read_text()
-)
+FIXTURE = json.loads((Path(__file__).parent / "data" / "book_rollup_inputs.json").read_text())
 AS_OF = FIXTURE["portfolio"]["as_of"]
 OPENING = FIXTURE["opening"]
 SHIFTED = FIXTURE["shifted"]
@@ -44,12 +41,9 @@ def test_aggregate_by_book_rolls_children_into_parents() -> None:
     totals = aggregate_by_book(valuation, portfolio)
 
     assert list(totals) == ["ROOT", "CHILD"]
-    for position_id, expected in OPENING["positions"].items():
-        assert valuation.position_values[position_id].value_base.amount == pytest.approx(expected, abs=1e-6)
-    for book_id, expected in OPENING["books"].items():
-        assert str(totals[book_id].currency) == "USD"
-        assert totals[book_id].amount == pytest.approx(expected, abs=1e-6)
-    assert valuation.total_value == pytest.approx(OPENING["books"]["ROOT"], abs=1e-6)
+    assert [str(total.currency) for total in totals.values()] == ["USD", "USD"]
+    assert totals["ROOT"].amount == valuation.total_value
+    assert totals["CHILD"].amount == valuation.position_values["POS-1"].value_base.amount
 
 
 def test_aggregate_by_book_rejects_a_valuation_of_another_portfolio() -> None:
@@ -74,13 +68,11 @@ def test_revalue_affected_equals_a_full_revaluation() -> None:
     full = value_portfolio(portfolio, bumped, metrics=[])
 
     assert isinstance(selective, PortfolioValuation)
-    for position_id, expected in SHIFTED["positions"].items():
-        assert selective.position_values[position_id].value_base.amount == pytest.approx(expected, abs=1e-6)
+    for position_id in ("POS-0", "POS-1"):
         assert (
             selective.position_values[position_id].value_base.amount
             == full.position_values[position_id].value_base.amount
         )
-    assert selective.total_value == pytest.approx(SHIFTED["books"]["ROOT"], abs=1e-6)
     assert selective.total_value == full.total_value
     assert selective.position_values["POS-0"].value_base.amount != prior.position_values["POS-0"].value_base.amount
     assert selective.position_values["POS-1"].value_base.amount == prior.position_values["POS-1"].value_base.amount

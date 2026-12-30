@@ -831,9 +831,9 @@ mod tests {
         assert_close(report.sectors[0].portfolio_weight, 0.1);
         assert!(report.sectors[0].portfolio_return.is_some());
     }
-    /// Hand-worked golden fixture: 2 sectors × 2 positions per side,
+    /// Hand-worked fixture: 2 sectors × 2 positions per side,
     /// with coupon income scaled into a 73-day window.
-    fn golden_portfolio() -> Vec<FiPositionSnapshot> {
+    fn hand_worked_portfolio() -> Vec<FiPositionSnapshot> {
         vec![
             snap("CORE", 0.30, 0.0155, 4.0, 5.0, None),
             snap("CORE", 0.20, 0.0190, 4.5, 8.0, None),
@@ -855,7 +855,7 @@ mod tests {
             ),
         ]
     }
-    fn golden_benchmark() -> Vec<FiPositionSnapshot> {
+    fn hand_worked_benchmark() -> Vec<FiPositionSnapshot> {
         vec![
             snap("CORE", 0.45, 0.0155, 3.8, 6.0, None),
             snap("CORE", 0.15, 0.0195, 4.2, 9.0, None),
@@ -912,11 +912,11 @@ mod tests {
         );
     }
     #[test]
-    fn campisi_single_period_matches_hand_worked_golden() {
+    fn campisi_single_period_matches_hand_worked_values() {
         let mut config = config();
         config.sectors.truncate(2);
-        let r = campisi_attribution(&golden_portfolio(), &golden_benchmark(), &config)
-            .expect("valid golden inputs");
+        let r = campisi_attribution(&hand_worked_portfolio(), &hand_worked_benchmark(), &config)
+            .expect("valid hand-worked inputs");
 
         // Headline returns.
         assert_fixture_close(r.portfolio_return, 0.01441, "portfolio_return");

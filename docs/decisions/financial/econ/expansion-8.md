@@ -95,9 +95,9 @@ stability counts, coverage and log scores.
 ## Reproduction
 
 Run the independent R scripts from the repository root with
-`Rscript --vanilla`. [correlation.R](../../../../finstack-quant/econ/tests/golden/correlation.R)
+`Rscript --vanilla`. [correlation.R](../../../../finstack-quant/econ/tests/reference/correlation.R)
 uses simplex optimization and a bivariate density check at absolute
-tolerance 1e−5. [bayesian.R](../../../../finstack-quant/econ/tests/golden/bayesian.R)
+tolerance 1e−5. [bayesian.R](../../../../finstack-quant/econ/tests/reference/bayesian.R)
 uses sequential Student t scores and rank-one updates at 2e−10.
 The Bayesian simulation check compares 2,048 seeded draws with analytical
 posterior moments and first-period interval coverage within five Monte
@@ -105,7 +105,7 @@ Carlo standard errors. Changing holdout values must leave forecasts intact.
 Two more checks repeat simulations of 100,000 paths over 20 (Bayesian VAR)
 and 40 (DCC) seeds and count how many 95% intervals miss the analytic value.
 
-The [GJR reference](../../../../finstack-quant/econ/tests/golden/volatility.py)
+The [GJR reference](../../../../goldens/data/econ/volatility.py)
 uses SciPy SLSQP on 24 decimal returns and checks the old improving
 positive-slope move. The constrained result has log likelihood 89.501180265
 and next variance 0.000050690667, with zero variance lag and negative-shock

@@ -17,6 +17,7 @@
 //! - `daycount`: Day count convention tests
 //! - `schedule`: Schedule generation tests
 //! - `extensions`: DateExt trait tests
+//! - `fx_forward`: Rejected FX forward value-date inputs
 
 mod common;
 
@@ -34,5 +35,7 @@ mod daycount;
 
 // Schedules & Utilities
 mod extensions;
+
+mod fx_forward;
 
 mod schedule;

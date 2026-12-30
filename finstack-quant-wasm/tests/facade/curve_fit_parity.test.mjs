@@ -1,5 +1,5 @@
 /**
- * Cross-host golden for the `curve_fit` namespace.
+ * Cross-host fixture for the `curve_fit` namespace.
  *
  * Wire parity values come from
  * `finstack-quant-py/tests/data/curve_fit_wasm_parity.json`, which holds the
@@ -7,7 +7,7 @@
  * shared term, of that joint fit held to constraints, and of the first fit
  * with each cohort's knots chosen by support, and is asserted by
  * `finstack-quant-py/tests/test_curve_fit_wasm_parity.py`, so each case is a
- * cross-host golden: both hosts call the same Rust entry point.
+ * cross-host fixture: both hosts call the same Rust entry point.
  *
  * Structure, order, strings and error kinds are compared exactly. Numbers
  * are compared at the tolerance the file states. Numerical controls below
@@ -25,14 +25,14 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const GOLDEN = JSON.parse(
+const PARITY = JSON.parse(
   readFileSync(
     new URL('../../../finstack-quant-py/tests/data/curve_fit_wasm_parity.json', import.meta.url),
     'utf8'
   )
 );
-const EXPECTED = GOLDEN.expected;
-const RELATIVE = GOLDEN.tolerance.relative;
+const EXPECTED = PARITY.expected;
+const RELATIVE = PARITY.tolerance.relative;
 // Independent SciPy natural cubic cardinal splines and exact two-point
 // Gauss integration of squared curvature. Use Kish-normalized weights and
 // sector contrasts orthogonal to weighted shares. Freeze weighted MAD after
@@ -60,7 +60,7 @@ const controls = {
 };
 
 function checkLevels(model, reference) {
-  const values = model.predict(GOLDEN.probe);
+  const values = model.predict(PARITY.probe);
   assert.equal(values.length, reference.length);
   values.forEach((value, i) => {
     assert.ok(
@@ -75,7 +75,7 @@ const KINDS = { KeyError: 'not_found', ValueError: 'validation' };
 // A message without the prefix that names its kind.
 const core = (message) => message.replace(/^(Validation error|Requested item not found): /, '');
 
-/** Equal structure, order, strings and flags; numbers within the golden's tolerance. */
+/** Equal structure, order, strings and flags; numbers within the fixture's tolerance. */
 function assertMatches(actual, expected, path = '$') {
   if (Array.isArray(expected)) {
     assert.ok(Array.isArray(actual) || ArrayBuffer.isView(actual), path);
@@ -97,16 +97,16 @@ function assertMatches(actual, expected, path = '$') {
 }
 
 const publish = (spec) => {
-  const model = curve_fit.fit(spec, GOLDEN.data);
+  const model = curve_fit.fit(spec, PARITY.data);
   try {
-    return model.publish(GOLDEN.as_of);
+    return model.publish(PARITY.as_of);
   } finally {
     model.free();
   }
 };
 
 test('getDiagnostics returns the Python diagnostics', () => {
-  const model = curve_fit.fit(GOLDEN.spec, GOLDEN.data);
+  const model = curve_fit.fit(PARITY.spec, PARITY.data);
   try {
     assertMatches(model.getDiagnostics(), EXPECTED.diagnostics);
     assert.deepEqual(
@@ -124,30 +124,30 @@ test('getDiagnostics returns the Python diagnostics', () => {
 });
 
 test('publish returns the Python published curve', () => {
-  const curve = publish(GOLDEN.spec);
+  const curve = publish(PARITY.spec);
   try {
     assertMatches(JSON.parse(curve.toJson()), EXPECTED.published);
     assertMatches(curve.cohorts, EXPECTED.published.cohorts);
-    assert.equal(curve.asOf, GOLDEN.as_of);
-    assert.deepEqual(curve.spec, GOLDEN.spec);
+    assert.equal(curve.asOf, PARITY.as_of);
+    assert.deepEqual(curve.spec, PARITY.spec);
   } finally {
     curve.free();
   }
 });
 
 test('predict returns the Python predictions', () => {
-  const model = curve_fit.fit(GOLDEN.spec, GOLDEN.data);
+  const model = curve_fit.fit(PARITY.spec, PARITY.data);
   try {
-    assertMatches(model.predict(GOLDEN.probe), EXPECTED.predicted);
+    assertMatches(model.predict(PARITY.probe), EXPECTED.predicted);
     checkLevels(model, controls.independent);
-    assertMatches(model.predict(JSON.stringify(GOLDEN.probe)), EXPECTED.predicted);
+    assertMatches(model.predict(JSON.stringify(PARITY.probe)), EXPECTED.predicted);
   } finally {
     model.free();
   }
 });
 
 test('value returns the Python values for every query', () => {
-  const curve = publish(GOLDEN.spec);
+  const curve = publish(PARITY.spec);
   try {
     assert.equal(EXPECTED.queries.length, 110);
     assert.ok(EXPECTED.queries.some(({ query }) => query.levels.sector === 'ENERGY'));
@@ -160,7 +160,7 @@ test('value returns the Python values for every query', () => {
   }
 });
 
-test('the stored golden curve loads and serves its queries', () => {
+test('the stored curve loads and serves its queries', () => {
   for (const input of [EXPECTED.published, JSON.stringify(EXPECTED.published)]) {
     const stored = curve_fit.PublishedCurve.fromJson(input);
     try {
@@ -174,20 +174,20 @@ test('the stored golden curve loads and serves its queries', () => {
 });
 
 test('a joint fit with a shared term returns the Python results', () => {
-  const model = curve_fit.fit(GOLDEN.joint_spec, GOLDEN.data);
+  const model = curve_fit.fit(PARITY.joint_spec, PARITY.data);
   try {
     const diagnostics = model.getDiagnostics();
     assertMatches(diagnostics, EXPECTED.joint.diagnostics);
     assert.equal(typeof diagnostics.shared_degrees_of_freedom, 'number');
-    assertMatches(model.predict(GOLDEN.probe), EXPECTED.joint.predicted);
+    assertMatches(model.predict(PARITY.probe), EXPECTED.joint.predicted);
     checkLevels(model, controls.joint);
-    const curve = model.publish(GOLDEN.as_of);
+    const curve = model.publish(PARITY.as_of);
     try {
       assertMatches(JSON.parse(curve.toJson()), EXPECTED.joint.published);
       // Both fitted cohorts carry the one set of shared effects.
       const [first, second] = curve.cohorts;
       assert.deepEqual(first.curve.effects, second.curve.effects);
-      assert.deepEqual(curve.spec, GOLDEN.joint_spec);
+      assert.deepEqual(curve.spec, PARITY.joint_spec);
     } finally {
       curve.free();
     }
@@ -197,15 +197,15 @@ test('a joint fit with a shared term returns the Python results', () => {
 });
 
 test('a fit on support knots returns the Python results', () => {
-  const model = curve_fit.fit(GOLDEN.support_spec, GOLDEN.data);
+  const model = curve_fit.fit(PARITY.support_spec, PARITY.data);
   try {
     assertMatches(model.getDiagnostics(), EXPECTED.support.diagnostics);
-    assertMatches(model.predict(GOLDEN.probe), EXPECTED.support.predicted);
+    assertMatches(model.predict(PARITY.probe), EXPECTED.support.predicted);
     checkLevels(model, controls.support);
-    const curve = model.publish(GOLDEN.as_of);
+    const curve = model.publish(PARITY.as_of);
     try {
       assertMatches(JSON.parse(curve.toJson()), EXPECTED.support.published);
-      assert.deepEqual(curve.spec, GOLDEN.support_spec);
+      assert.deepEqual(curve.spec, PARITY.support_spec);
       // The two fitted cohorts kept different candidates.
       const [first, second] = curve.cohorts.map((cohort) => cohort.curve?.nodes.length);
       assert.deepEqual([first, second], [9, 6]);
@@ -217,7 +217,7 @@ test('a fit on support knots returns the Python results', () => {
   }
 
   // At a stricter count neither cohort keeps three knots.
-  const sparse = curve_fit.fit(GOLDEN.sparse_spec, GOLDEN.data);
+  const sparse = curve_fit.fit(PARITY.sparse_spec, PARITY.data);
   try {
     assertMatches(sparse.getDiagnostics(), EXPECTED.support.sparse_diagnostics);
     assert.deepEqual(
@@ -235,7 +235,7 @@ test('a fit on support knots returns the Python results', () => {
 });
 
 test('a constrained fit returns the Python results', () => {
-  const model = curve_fit.fit(GOLDEN.constrained_spec, GOLDEN.data);
+  const model = curve_fit.fit(PARITY.constrained_spec, PARITY.data);
   try {
     const diagnostics = model.getDiagnostics();
     assertMatches(diagnostics, EXPECTED.constrained.diagnostics);
@@ -257,12 +257,12 @@ test('a constrained fit returns the Python results', () => {
       [[1.5, 1.6, 2.1, 2.6, 3], [], [], [4]]
     );
     assert.equal(diagnostics.cohorts[0].binding_rows, 6);
-    assertMatches(model.predict(GOLDEN.probe), EXPECTED.constrained.predicted);
+    assertMatches(model.predict(PARITY.probe), EXPECTED.constrained.predicted);
     checkLevels(model, controls.constrained);
-    const curve = model.publish(GOLDEN.as_of);
+    const curve = model.publish(PARITY.as_of);
     try {
       assertMatches(JSON.parse(curve.toJson()), EXPECTED.constrained.published);
-      assert.deepEqual(curve.spec, GOLDEN.constrained_spec);
+      assert.deepEqual(curve.spec, PARITY.constrained_spec);
     } finally {
       curve.free();
     }
@@ -274,7 +274,7 @@ test('a constrained fit returns the Python results', () => {
 test('constraints no fit satisfies are rejected as Python rejects them', () => {
   const { exception, message } = EXPECTED.constrained.infeasible;
   assert.throws(
-    () => curve_fit.fit(GOLDEN.infeasible_spec, GOLDEN.data),
+    () => curve_fit.fit(PARITY.infeasible_spec, PARITY.data),
     (error) =>
       error instanceof Error &&
       error.name === 'FinstackError' &&
@@ -285,8 +285,8 @@ test('constraints no fit satisfies are rejected as Python rejects them', () => {
 
 test('value rejects what Python value rejects, with the matching kind', () => {
   for (const [which, spec] of [
-    ['published', GOLDEN.spec],
-    ['strict', GOLDEN.strict_spec],
+    ['published', PARITY.spec],
+    ['strict', PARITY.strict_spec],
   ]) {
     const curve = publish(spec);
     try {

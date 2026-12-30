@@ -64,7 +64,7 @@ sides makes one weighted moment singular. Tests also mix that indicator
 with another instrument, shift the outcome, and verify that a valid
 translated design retains its slopes, objective and J.
 
-Three [linearmodels 7.0 cases](../../../../finstack-quant/econ/tests/golden/gmm.json)
+Three [linearmodels 7.0 cases](../../../../goldens/data/econ/gmm.json)
 cover identity, two-stage and robust two-step weighting with the same
 sample and moment scaling. The two-step overidentification statistic
 is approximately 4.18107, with an upper-tail probability of 0.040878.

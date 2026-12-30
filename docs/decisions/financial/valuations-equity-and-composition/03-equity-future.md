@@ -127,7 +127,7 @@ There is no stochastic-rate futures/forward convexity adjustment. Analytic delta
 
 ### Evidence
 
-[Hull futures carry](../../../REFERENCES.md#hull-options-futures) and [quanto reference](../../../REFERENCES.md#wystup-fx-options); inline tests in [types.rs](../../../../finstack-quant/valuations/equity/src/equity_future/types.rs) and the [equity-future regression fixture](../../../../finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/equity_future/spx_es_3m.json) locate carry/quote/quanto evidence. The fixture is a regression reference; independent exchange reconciliation and convergence evidence are not established.
+[Hull futures carry](../../../REFERENCES.md#hull-options-futures) and [quanto reference](../../../REFERENCES.md#wystup-fx-options); inline tests in [types.rs](../../../../finstack-quant/valuations/equity/src/equity_future/types.rs) and the [equity-future regression fixture](../../../../finstack-quant/valuations/tests/data/pins/equity_future/spx_es_3m.json) locate carry/quote/quanto evidence. The fixture is a regression reference; independent exchange reconciliation and convergence evidence are not established.
 
 ### Relationship to the accepted cash-dividend source boundary
 

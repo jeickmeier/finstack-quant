@@ -4,7 +4,7 @@
 //!
 //! - **amortization**: Notional and amortization spec validation
 //! - **schedule**: Schedule generation, flow ordering, stub detection, outstanding tracking
-//! - **credit_models**: PSA/SDA prepayment and default model golden values
+//! - **credit_models**: PSA/SDA prepayment and default model published values
 //! - **principal_events**: Principal event date validation
 
 mod amortization;

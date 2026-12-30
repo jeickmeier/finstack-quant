@@ -147,7 +147,7 @@ fn built_registry_snapshot() -> serde_json::Value {
 /// document format or the loader cannot change a host-visible scenario.
 /// Review the snapshot against the authored operations when templates change.
 #[test]
-fn embedded_registry_output_matches_golden() {
+fn embedded_registry_output_matches_snapshot() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/data/templates_built.json"
@@ -155,10 +155,10 @@ fn embedded_registry_output_matches_golden() {
     let rendered = serde_json::to_string_pretty(&built_registry_snapshot())
         .unwrap_or_else(|error| panic!("serialize snapshot: {error}"))
         + "\n";
-    let golden =
+    let snapshot =
         std::fs::read_to_string(path).unwrap_or_else(|error| panic!("read {path}: {error}"));
     assert_eq!(
-        rendered, golden,
+        rendered, snapshot,
         "built-in template output drifted from {path}"
     );
 }

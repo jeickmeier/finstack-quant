@@ -1,4 +1,4 @@
-// First-release controls in econ/tests/golden/vintage_bridge.R and factors.R.
+// First-release controls in econ/tests/reference/vintage_bridge.R and factors.R.
 export function checkVintages(econ) {
   const example = (name) => econ.schema.get(`${name}_spec.schema.json`).examples[0];
   const bridge = example('vintage_bridge');

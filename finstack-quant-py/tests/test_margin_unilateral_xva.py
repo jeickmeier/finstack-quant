@@ -1,6 +1,6 @@
 """Unilateral CVA / DVA / FVA bindings.
 
-Golden values match ``xva::cva::tests::unilateral_legs_match_closed_forms_on_the_host_fixture``
+Values match ``xva::cva::tests::unilateral_legs_match_closed_forms_on_the_host_fixture``
 in Rust and ``tests/facade/margin_xva.test.mjs`` in WASM.
 """
 

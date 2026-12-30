@@ -1,3 +1,4 @@
+// `goldens/wasm/variance_observations.test.mjs` checks the values of the same contracts.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -12,7 +13,7 @@ const root = new URL('../../../finstack-quant/valuations/tests/', import.meta.ur
 
 function fixture(kind) {
   const inputs = JSON.parse(
-    readFileSync(new URL('fixtures/variance_observations_host.json', root))
+    readFileSync(new URL('fixtures/variance_observations_inputs.json', root))
   );
   const contract = JSON.parse(
     readFileSync(new URL(`instruments/json_examples/${kind}.json`, root))
@@ -23,34 +24,22 @@ function fixture(kind) {
 
 for (const kind of ['variance_swap', 'fx_variance_swap']) {
   test(`${kind} settles the released claim without spot, carry or volatility`, () => {
-    const { contract, market, expected } = fixture(kind);
+    const { contract, market } = fixture(kind);
     const result = priceInstrument(contract, market, '2025-01-08', 'discounting', [
-      'variance_expected',
-      'variance_realized',
       'variance_vega',
       'vega',
-      'dv01',
-      'bucketed_dv01',
     ]);
-    assert.ok(Math.abs(Number(result.value.amount) - expected.pv) < 1e-8);
-    assert.ok(Math.abs(result.measures.variance_expected - expected.variance) < 1e-15);
-    assert.ok(Math.abs(result.measures.variance_realized - expected.variance) < 1e-15);
     assert.equal(result.measures.variance_vega, 0);
     assert.equal(result.measures.vega, 0);
-    for (const key of ['dv01', 'bucketed_dv01', 'bucketed_dv01::USD-OIS::1y']) {
-      assert.ok(Math.abs(result.measures[key] - expected.dv01) < 1e-9);
-    }
     const { flows } = instrumentCashflows(contract, market, '2025-01-08', 'discounting');
     assert.equal(flows.length, 1);
     const [row] = flows;
     assert.equal(row.date, '2026-01-08');
     assert.equal(row.kind, 'derivative_settlement');
     assert.equal(row.currency, 'USD');
-    assert.deepEqual(row.settlement_source, expected.source);
-    assert.ok(Math.abs(row.amount - expected.cash) < 1e-8);
-    assert.ok(Math.abs(Number(row.native_pv.amount) - expected.pv) < 1e-8);
+    assert.deepEqual(row.settlement_source.authority, market.series[0].authority);
     const due = priceInstrument(contract, market, '2026-01-08', 'discounting', []);
-    assert.ok(Math.abs(Number(due.value.amount) - expected.cash) < 1e-8);
+    assert.equal(Number(due.value.amount), row.amount);
     assert.throws(
       () => priceInstrument(contract, market, '2026-01-09', 'discounting', []),
       /overdue/
@@ -81,23 +70,15 @@ for (const kind of ['variance_swap', 'fx_variance_swap']) {
   });
 
   test(`${kind} rolls the live mark and preserves official history`, () => {
-    const { contract, market, terms, live, expected } = fixture(kind);
+    const { contract, market, live } = fixture(kind);
     const spec = contract.instrument.spec;
     Object.assign(spec, live.terms);
-    const restored = core.MarketContext.fromJson({ ...market, ...live.market });
-    const result = priceInstrument(contract, restored.toJson(), '2025-01-07', 'discounting', [
-      'variance_expected',
-      'variance_realized',
-      'variance_vega',
-      'theta',
-    ]);
-    assert.ok(Math.abs(Number(result.value.amount) - live.pv) < 1e-6);
-    assert.ok(Math.abs(result.measures.theta - live.theta) < 1e-6);
-    assert.ok(Math.abs(result.measures.variance_realized - live.realized) < 1e-15);
-    assert.ok(Math.abs(result.measures.variance_expected - live.variance) < 1e-12);
-    assert.ok(Math.abs(result.measures.variance_vega - live.variance_vega) < 1e-8);
+    const snapshot = { ...market, ...live.market };
+    const restored = core.MarketContext.fromJson(snapshot);
+    const price = (data) => priceInstrument(contract, data, '2025-01-07', 'discounting', []).value;
+    assert.deepEqual(price(restored.toJson()), price(snapshot));
     const series = restored.getSeries('CLOSE');
-    assert.deepEqual(series.authority, expected.source.authority);
+    assert.deepEqual(series.authority, market.series[0].authority);
     assert.equal(series.getValueExact('2025-01-08'), 1.12);
     assert.throws(
       () => instrumentCashflows(contract, restored.toJson(), '2025-01-07', 'discounting'),
@@ -107,25 +88,15 @@ for (const kind of ['variance_swap', 'fx_variance_swap']) {
       () => priceInstrument(contract, restored.toJson(), '2025-01-08', 'discounting', []),
       /publication/
     );
-    spec.publication = terms.publication;
-    const actual = priceInstrument(contract, restored.toJson(), '2025-01-08', 'discounting', []);
-    assert.ok(Math.abs(Number(actual.value.amount) - expected.cash) < 1e-8);
     series.free();
     restored.free();
   });
 
-  test(`${kind} admits the opening move only after publication`, () => {
+  test(`${kind} requires a resolved opening phase and its close`, () => {
     const { contract, market, live } = fixture(kind);
     const spec = contract.instrument.spec;
     Object.assign(spec, live.terms, { start_date: '2025-01-07' });
     const snapshot = { ...market, ...live.market };
-    for (const [phase, expected] of Object.entries(live.opening_variance)) {
-      spec.publication.phase = phase;
-      const result = priceInstrument(contract, snapshot, '2025-01-07', 'discounting', [
-        'variance_expected',
-      ]);
-      assert.ok(Math.abs(result.measures.variance_expected - expected) < 1e-12);
-    }
     spec.publication.phase = 'unpublished';
     assert.throws(
       () => priceInstrument(contract, snapshot, '2025-01-07', 'discounting', []),

@@ -1,7 +1,7 @@
 # Valuations tests
 
 Integration tests for `finstack-quant-valuations`: cross-family instrument
-pricing, cashflow generation, risk metrics, external-reference golden vectors,
+pricing, cashflow generation, risk metrics, regression pins,
 and the registry, schema, and serde contracts that keep the wire format stable.
 
 Cargo discovers [tests/valuations/main.rs](valuations/main.rs) as the
@@ -42,8 +42,8 @@ Multi-file module trees:
 | `metrics` | Greeks and sensitivities (`tests/metrics/mod.rs`): analytical-vs-FD convergence, determinism, sign conventions, invariants (proptest), cross-family edge cases, vanna-volga. |
 | `cashflows` | `CashflowProvider` contract compliance and the instrument-to-`finstack_quant_cashflows` bridge. |
 | `integration` | End-to-end workflows, metrics strict mode, JSON round-trips, schema parity, TypeScript export. |
-| `golden` | External-reference parity against Bloomberg, QuantLib, and closed-form values. See [`golden/README.md`](golden/README.md). |
-| `sanity_invariants` | Internal consistency checks (par-rate self-consistency, pay/receive symmetry, DV01 magnitude bands, cross-implementation parity) and `test_quantlib_external_parity.rs` against `data/quantlib_parity/`. |
+| `pins` | Recorded engine values, one file per trade. See [`data/pins/README.md`](data/pins/README.md). |
+| `sanity_invariants` | Internal consistency checks (par-rate self-consistency, pay/receive symmetry, DV01 magnitude bands, cross-implementation parity). |
 
 Single-file modules:
 
@@ -81,12 +81,11 @@ tests/
 ├── performance/
 ├── sanity_invariants/
 ├── integration/            # metrics/, schema/, serialization/
-├── golden/                 # runner + schema + data/ (bloomberg, quantlib, regression)
+├── pins/                   # regression pin runner
 ├── fixtures/               # JSON regression fixtures for production audits
 │
 └── data/
     ├── canonical/          # instrument + calibration canonical bytes and SHA-256
-    ├── quantlib_parity/    # T0/T1 fixtures shared with finstack-quant-attribution
     └── registry_snapshot.json
 ```
 
@@ -147,7 +146,7 @@ methodology difference that justifies it.
 
 ## Slow tests
 
-Long-running cases, including the golden pricing walk, carry
+Long-running cases carry
 `#[ignore = "slow: covered by mise run rust-test --slow"]`. Mark a test slow
 when it is a large property run, a multi-scenario loop, a Monte Carlo
 convergence check, a calibration round-trip, or a vendor-parity sweep.
@@ -196,12 +195,11 @@ For an existing domain, declare the new file with `mod name;` in its
 declare it in [tests/valuations/main.rs](valuations/main.rs). A top-level
 `tests/name.rs` creates a separate integration binary.
 
-**New golden fixture** — add JSON under
-`golden/data/pricing/<golden-type>/<instrument>/`
+**New golden** — add JSON under
+[`goldens/data/pricing/<source>/<instrument>/`](../../../goldens/data/pricing/README.md)
 with a full `metadata` block (source, source detail, capture and review fields,
 regen command) and a tolerance with a reason for each expected metric. Screenshot
-evidence is mandatory for `bloomberg-screen` and `intex` sources. See
-[`golden/README.md`](golden/README.md).
+evidence is mandatory for `bloomberg-screen` and `intex` sources.
 
 ## Test-writing conventions
 
@@ -211,7 +209,7 @@ evidence is mandatory for `bloomberg-screen` and `intex` sources. See
 - Build objects through public constructors and builders. An integration test
   that needs a `pub(crate)` item is testing the wrong layer.
 - Every expected number needs documented provenance — an analytical derivation,
-  a mathematical invariant, a round-trip, or a golden fixture. A bare constant
+  a mathematical invariant, a round-trip, or a golden. A bare constant
   with no comment can silently pin a bug.
 - Assert on policy stamps (rounding context, numeric mode, FX policy) where the
   result envelope carries them.
@@ -225,7 +223,7 @@ evidence is mandatory for `bloomberg-screen` and `intex` sources. See
 | ISDA Standard Model | CDS pricing conventions |
 | Closed-form formulas and textbooks | Black-Scholes, Bachelier, Hagan SABR, Hull-White |
 
-New vendor references belong in `golden/`, where the fixture schema forces
+New vendor references belong in [`goldens/`](../../../goldens/README.md), where the fixture schema forces
 provenance metadata; internal-consistency checks belong in `sanity_invariants/`.
-The pre-existing `sanity_invariants/test_quantlib_external_parity.rs` and the
-`quantlib_parity.rs` modules under instrument directories predate that split.
+The `quantlib_parity.rs` modules under instrument directories hold inline cited
+values and predate that split.

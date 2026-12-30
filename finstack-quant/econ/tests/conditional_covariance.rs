@@ -1,6 +1,6 @@
 //! Multivariate volatility tests cover parameter-dependent correlation targets and the
 //! resulting covariance forecasts.
-//! Frozen controls and provenance in golden/conditional_covariance.md.
+//! Frozen controls and provenance in reference/conditional_covariance.md.
 use finstack_quant_econ::{
     BekkModel, BekkParameters, BekkSpec, DccSpec, GarchMidasParameters, GarchMidasSpec, GarchSpec,
     MidasRelease, VarianceDriver, VolatilitySpec, bekk, dcc, garch_midas,
@@ -22,7 +22,7 @@ struct Inputs {
 }
 
 fn inputs() -> Inputs {
-    serde_json::from_str(include_str!("golden/conditional_covariance.json")).unwrap()
+    serde_json::from_str(include_str!("data/conditional_covariance.json")).unwrap()
 }
 
 fn correlation() -> DccSpec {

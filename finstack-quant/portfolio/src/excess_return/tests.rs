@@ -434,7 +434,7 @@ fn lehman_figure_b2_excess_returns_reproduce_exactly() {
 ///
 /// At the small return magnitudes used elsewhere in this test module
 /// (~1e-2), `total - base` and the independent weighted sum agree to
-/// 1e-15 (see the identity assertion in the Figure B-2 golden above), so
+/// 1e-15 (see the identity assertion in the Figure B-2 test above), so
 /// no black-box test at that scale can tell the two computations apart.
 /// This test instead uses total/base returns of order 1e8 that differ by
 /// only ~1e-6 per position — e.g. a large common carry/roll component

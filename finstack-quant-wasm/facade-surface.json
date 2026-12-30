@@ -6792,6 +6792,7 @@
       "coverageRulesCloStandard",
       "coverageRulesValidate",
       "equityMetricsFieldUnits",
+      "expectedPoolLoss",
       "facilityProjectionLenderCashflows",
       "facilityProjectionTotals",
       "futureOptionTerms",
@@ -6816,6 +6817,7 @@
       "pikScheduleStepped",
       "poolAssetFixedRateBond",
       "poolAssetFloatingRateLoan",
+      "poolLossDistribution",
       "poolReport",
       "poolReportFieldUnits",
       "poolReportTable",
@@ -11505,6 +11507,12 @@
     "kind": "function"
   },
   "valuations.instruments.cdsTrancheParamsGaussianMezzanineTranche": {
+    "kind": "function"
+  },
+  "valuations.instruments.expectedPoolLoss": {
+    "kind": "function"
+  },
+  "valuations.instruments.poolLossDistribution": {
     "kind": "function"
   },
   "valuations.instruments.instrumentEnvelopeFromSpec": {

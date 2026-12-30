@@ -1,5 +1,5 @@
 /**
- * Cross-host golden for `valuations.instruments.calendarYearLadderByCurrency`.
+ * Cross-host fixture for `valuations.instruments.calendarYearLadderByCurrency`.
  *
  * The Python twin is `finstack-quant-py/tests/test_currency_ladder_parity.py`:
  * both hosts read the same pinned envelope and compare to the same ladders.

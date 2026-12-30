@@ -621,7 +621,7 @@ mod tests {
         assert!(rng.fill_std_normals(&mut out[..2]).is_err());
     }
 
-    mod golden {
+    mod joe_kuo {
         use super::*;
 
         #[test]

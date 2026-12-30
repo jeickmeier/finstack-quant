@@ -371,7 +371,7 @@ test('cashflows facade builds fixed-to-float and preserves Rust window errors', 
       },
     ],
   });
-  const market = readFileSync(join(__dirname, 'golden', 'parity_market.json'), 'utf8');
+  const market = readFileSync(join(__dirname, 'parity', 'parity_market.json'), 'utf8');
   const built = JSON.parse(buildScheduleJson(fixedToFloat, market, '2025-01-01'));
   const kinds = new Set(built.flows.map((flow) => flow.kind));
   assert.ok(kinds.has('fixed'));
@@ -787,7 +787,7 @@ test('AccrualIndex excludes PIK and recoveryRate rejects zero seasoning', () => 
 });
 
 test('buildCashflowSchedule and buildCashflowScheduleJson accept asOf cutoff override', () => {
-  const marketJson = readFileSync(join(__dirname, 'golden', 'parity_market.json'), 'utf8');
+  const marketJson = readFileSync(join(__dirname, 'parity', 'parity_market.json'), 'utf8');
   const floatingSpec = {
     notional: { initial: { amount: '1000000', currency: 'USD' }, amort: 'none' },
     issue_date: '2025-01-15',

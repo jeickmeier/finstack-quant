@@ -823,46 +823,11 @@ fn rule_nth_weekday_overflow_does_not_spill_into_next_month() {
     assert!(out_neg.is_empty());
 }
 
-#[test]
-fn japan_public_holidays_match_cabinet_office_1970_through_2027() {
-    // Snapshot of the independent Cabinet Office CSV (accessed 2026-09-30):
-    // https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv
-    let expected: std::collections::HashSet<_> = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/dates/fixtures/japan_public_holidays.csv"
-    ))
-    .lines()
-    .skip(1)
-    .map(|line| {
-        let fields: Vec<_> = line.split(',').collect();
-        make_date(
-            fields[0].parse().unwrap(),
-            fields[1].parse().unwrap(),
-            fields[2].parse().unwrap(),
-        )
-    })
-    .collect();
-    for year in 1970..=2027 {
-        for ordinal in 1..=366 {
-            let Ok(date) = Date::from_ordinal_date(year, ordinal) else {
-                continue;
-            };
-            assert_eq!(
-                Rule::JapanPublicHolidays
-                    .applies(date)
-                    .expect("rule evaluation"),
-                expected.contains(&date),
-                "national/citizens/substitute holiday {date}"
-            );
-        }
-    }
-}
-
 /// Snapshot of the admitted dates, business days and holiday labels for every
 /// built-in calendar. Independent annual schedules and venue notices separately
 /// qualify the financial behavior covered by the snapshot.
 #[test]
-fn builtin_holiday_tables_match_the_golden_digest() {
+fn builtin_holiday_tables_match_the_pinned_digest() {
     const EXPECTED: &[(&str, usize, u64)] = &[
         ("asx", 17167, 0xc81a837182f38cd5),
         ("auce", 10958, 0xd99b356fe27372d2),

@@ -59,7 +59,7 @@
 //! Depend on these packages directly when you need them:
 //!
 //! - `finstack-quant-arrow` — Arrow `RecordBatch` export for `TableEnvelope`
-//! - `finstack-quant-test-utils` — workspace golden-test helpers
+//! - `finstack-quant-test-utils` — numerical assertions for the workspace tests
 //! - `finstack-quant-valuations-macros` — `FinancialBuilder` derive used by valuations
 
 pub use finstack_quant_analytics as analytics;

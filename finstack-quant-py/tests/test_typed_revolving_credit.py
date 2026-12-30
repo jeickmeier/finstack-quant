@@ -239,7 +239,7 @@ def test_capture_returns_every_path_and_the_option_cost() -> None:
     assert cost.mean.amount == result["draw_option_cost"] == ordinary["draw_option_cost"]
     assert pv.sampling == cost.sampling == {"type": "antithetic"}
 
-    # Golden values recorded before migration, including paired estimator errors.
+    # Values recorded before migration, including paired estimator errors.
     assert pv.mean.amount == pytest.approx(7830930.357251186, rel=1e-12)
     assert cost.mean.amount == pytest.approx(-951569.5391225326, rel=1e-12)
     assert pv.stderr == pytest.approx(58494.56844087667, rel=1e-12)

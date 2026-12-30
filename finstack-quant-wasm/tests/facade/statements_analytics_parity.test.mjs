@@ -1,5 +1,5 @@
 /**
- * Cross-host goldens and entry-point tests for the `statements_analytics`
+ * Cross-host fixtures and entry-point tests for the `statements_analytics`
  * parity surface.
  *
  * The Python twin is `finstack-quant-py/tests/test_statements_wasm_parity.py`:
@@ -71,7 +71,7 @@ function lbo(commitment, exitMultiple) {
 const valueOf = (model, node, period) =>
   orNull(statements.statementResultGet(evaluate(model), node, period));
 
-test('statements_analytics matches the cross-host golden', () => {
+test('statements_analytics matches the cross-host fixture', () => {
   const result = evaluate(MODEL);
   const capitalStructure = evaluatedCapitalStructure();
   const tracer = new sa.DependencyTracer(MODEL);
@@ -256,7 +256,7 @@ test('statements_analytics matches the cross-host golden', () => {
     forecast_summary: sa.forecastMetricsSummaryText(
       sa.backtestForecast([100.0, 110.0], [98.0, 112.0])
     ),
-    // Execution goldens for the comps statistics, the LBO and the DCF tornado
+    // Execution cases for the comps statistics, the LBO and the DCF tornado
     // (audit finding F240). The empty and one-element samples pin the Rust
     // "no statistic" answers on both hosts.
     comps_stats: {
@@ -273,7 +273,7 @@ test('statements_analytics matches the cross-host golden', () => {
       funded: lbo('320'),
       insolvent: lbo('320', '3'),
       // The LBO model check suite run by the dated request, on a dated variant of the
-      // model the retired evaluator's check golden used.
+      // model the retired evaluator's check fixture used.
       checked: sa.evaluateLbo(INPUTS.lbo_checked_model, INPUTS.lbo_checked_request),
     },
     capital_structure_summary: {
@@ -1057,7 +1057,7 @@ test('computeEcl applies the EclConfig LGD methodology', () => {
   );
 });
 
-test('computeCecl matches the Rust golden and rejects missing evidence', () => {
+test('computeCecl matches the Rust values and rejects missing evidence', () => {
   const scenarios = [
     { id: 'base', weight: '0.75', pd_schedule: HOST_SCHEDULE },
     {

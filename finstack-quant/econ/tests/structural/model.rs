@@ -1,6 +1,6 @@
 //! Structural equation checks cover root selection, residual validation and agreement
 //! across nonlinear solvers.
-//! Closed-form controls and numerical provenance in tests/golden/model.md.
+//! Closed-form controls and numerical provenance in tests/reference/model.md.
 use finstack_quant_econ::{
     ModelAgent, ModelBlock, ModelEquation, ModelGrid, ModelInformation,
     ModelOp::{self, *},

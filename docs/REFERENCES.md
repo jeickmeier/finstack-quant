@@ -597,7 +597,7 @@ and implementation and validation evidence.
   spread distribution, payer–receiver parity and price strikes.
   Section 2.5 specifies upward benchmark and credit moves of 1 bp.
   The
-  [CDX reconciliation](../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
+  [CDX reconciliation](../goldens/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
   lists the inputs still needed to compare models.
 
 <a id="white-cds-options"></a>
@@ -3169,31 +3169,31 @@ each implementation. The sources below describe the underlying methods.
 - Andrews, D. W. K. (1991). [Heteroskedasticity and Autocorrelation
   Consistent Covariance Matrix Estimation](https://personal.utdallas.edu/~d.sul/Econo2/andrews91.pdf).
   Long-run covariance estimators with a lag window. See the
-  [calendar conventions](../finstack-quant/econ/tests/golden/2026-12-29-time-series.md)
+  [calendar conventions](../finstack-quant/econ/tests/reference/2026-12-29-time-series.md)
   for the bandwidth and support of each window.
 
 ### Trend extraction and spectral estimates
 
 - [Hodrick and Prescott](https://business.columbia.edu/faculty/research/postwar-us-business-cycles-empirical-investigation)
   use a second-difference penalty. [Phillips and Shi](https://arxiv.org/abs/1905.00175)
-  describe the iterated smoother. The [HP controls](../finstack-quant/econ/tests/golden/hp.md)
+  describe the iterated smoother. The [HP controls](../finstack-quant/econ/tests/reference/hp.md)
   cover a fixed number of passes on the complete history.
 - [Welch (1967)](https://doi.org/10.1109/TAU.1967.1161901) estimates power
-  by averaging segment periodograms. The [spectral controls](../finstack-quant/econ/tests/golden/spectrum.md)
+  by averaging segment periodograms. The [spectral controls](../finstack-quant/econ/tests/reference/spectrum.md)
   compare tapering and frequency conventions with [R stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/spec.pgram.html).
 
-- The [latent model cases](../finstack-quant/econ/tests/golden/2026-12-29-stage10.md)
+- The [latent model cases](../finstack-quant/econ/tests/reference/2026-12-29-stage10.md)
   cover filtering, volatility, factor estimation and publication-time forecasts.
-  See the [dynamic factor reference](../finstack-quant/econ/tests/golden/vintage_mq.py)
-  for the fixed mixed-frequency update and the [bridge reference](../finstack-quant/econ/tests/golden/vintage_bridge.R)
+  See the [dynamic factor reference](../finstack-quant/econ/tests/reference/vintage_mq.py)
+  for the fixed mixed-frequency update and the [bridge reference](../finstack-quant/econ/tests/reference/vintage_bridge.R)
   for the quarter-end score comparison.
-- The [time-series case map](../finstack-quant/econ/tests/golden/2026-12-29-stage9.md)
+- The [time-series case map](../finstack-quant/econ/tests/reference/2026-12-29-stage9.md)
   links the statistical references and software versions used to check filters,
   root tests, distributed lags, multivariate systems and structural identification.
 - [Hyndman and Koehler](https://p5g.robjhyndman.com/publications/another-look-at-measures-of-forecast-accuracy/)
   motivate scaling by training errors. [Clark and West](https://www.nber.org/papers/t0326)
   derive the adjusted nested-model comparison. The
-  [forecast controls](../finstack-quant/econ/tests/golden/accuracy.md)
+  [forecast controls](../finstack-quant/econ/tests/reference/accuracy.md)
   specify release matching, loss direction and lag depth.
 
 <a id="econ-metric-test"></a>
@@ -3315,13 +3315,13 @@ describe the sample, null and reporting convention for each calculation.
   covers requirements, multipliers, price models and sector linkages.
 - [pymrio account equations](https://pymrio.readthedocs.io/en/latest/math.html)
   distinguish embodied production flows from direct final use. See the
-  [independent physical controls](../finstack-quant/econ/tests/golden/footprint.md).
+  [independent physical controls](../finstack-quant/econ/tests/reference/footprint.md).
 - Koopman, Wang and Wei, [Tracing Value-Added and Double Counting in
-  Gross Exports](https://www.nber.org/papers/w18579). The [nine terms](../finstack-quant/econ/tests/golden/value_chain.md)
+  Gross Exports](https://www.nber.org/papers/w18579). The [nine terms](../finstack-quant/econ/tests/reference/value_chain.md)
   follow the working paper's equation 36.
 - Baqaee and Farhi on [nonlinear aggregation](https://www.nber.org/papers/w23145)
   and [distorted economies](https://www.nber.org/papers/w24007). The
-  [production studies](../finstack-quant/econ/tests/golden/2026-12-29-production.md)
+  [production studies](../finstack-quant/econ/tests/reference/2026-12-29-production.md)
   document normalization, incidence and the efficient benchmark.
 
 <a id="econ-balance"></a>
@@ -3384,25 +3384,25 @@ describe the sample, null and reporting convention for each calculation.
 
 ### Shared econometric workflows
 
-- The [transformation controls](../finstack-quant/econ/tests/golden/preparation.md)
-  and [report controls](../finstack-quant/econ/tests/golden/reporting.md)
+- The [transformation controls](../finstack-quant/econ/tests/reference/preparation.md)
+  and [report controls](../finstack-quant/econ/tests/reference/reporting.md)
   give independent examples of initial levels, dropped dates and confidence
   limits. The [reference catalogue](../finstack-quant/econ/src/citations/catalog.rs)
   associates publications and persistent identifiers with supported methods.
 - Nocedal, J. and S. Wright (2006). [*Numerical Optimization*](https://doi.org/10.1007/978-0-387-40065-5).
-  See [bounded and matrix controls](../finstack-quant/econ/tests/golden/numerics.md)
-  and [conditional moment identities](../finstack-quant/econ/tests/golden/expectations.md)
+  See [bounded and matrix controls](../finstack-quant/econ/tests/reference/numerics.md)
+  and [conditional moment identities](../finstack-quant/econ/tests/reference/expectations.md)
   for stopping tests, conditioning and quadrature.
-- [Generator references](../finstack-quant/econ/tests/golden/generators.md),
-  [dynamic designs](../finstack-quant/econ/tests/golden/generators_time.md) and
-  [multivariate targets](../finstack-quant/econ/tests/golden/generators_vector.md)
+- [Generator references](../finstack-quant/econ/tests/reference/generators.md),
+  [dynamic designs](../finstack-quant/econ/tests/reference/generators_time.md) and
+  [multivariate targets](../finstack-quant/econ/tests/reference/generators_vector.md)
   distinguish fixed innovations from sampled paths. Consult the
-  [provider register](../finstack-quant/econ/tests/golden/datasets.md)
+  [provider register](../finstack-quant/econ/tests/reference/datasets.md)
   for data vintages, source restrictions and byte checks.
 
 ### Structural macroeconomics and policy
 
-The [method and calibration ledger](../finstack-quant/econ/tests/golden/2026-12-30-structural.md)
+The [method and calibration ledger](../finstack-quant/econ/tests/reference/2026-12-30-structural.md)
 links the numerical controls and implementation limits to these methods.
 
 - [Sims](https://collaborate.princeton.edu/en/publications/solving-linear-rational-expectations-models/)

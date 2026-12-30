@@ -1,0 +1,363 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "usd_fra_3x6",
+    "domain": "rates.fra",
+    "description": "Bloomberg SWPM USD 2M x 5M sell/lend FRA at 3.643704% fixed.",
+    "valuation_date": "2026-05-05",
+    "source": "bloomberg-screen",
+    "source_detail": "May 2 curve date. Despite the historical filename the ticket is 2M x 5M. The six-decimal strike and the 490/559 quote reconstruction resolve the small negative payment. See fra/RECONCILIATION.md for market reconstruction and quote and curve risk units.",
+    "captured_by": "jeickmeier",
+    "captured_on": "2026-05-02",
+    "last_reviewed_by": "Codex",
+    "last_reviewed_on": "2026-12-16",
+    "review_interval_months": 6,
+    "regen_command": "uv run --no-sync pytest goldens/python/test_pricing.py -k fra",
+    "screenshots": [
+      {
+        "path": "screenshots/usd_fra_3x6__main.png",
+        "screen": "SWPM",
+        "captured_on": "2026-05-02",
+        "description": "Main SWPM FRA terms and valuation results for the USD 2M x 5M sell/lend FRA"
+      },
+      {
+        "path": "screenshots/usd_fra_3x6__cashflows.png",
+        "screen": "SWPM",
+        "captured_on": "2026-05-02",
+        "description": "Bloomberg cashflow table with reset rate, settlement cashflow, discount factor, and NPV"
+      },
+      {
+        "path": "screenshots/usd_fra_3x6__discount_curve.png",
+        "screen": "SWPM",
+        "captured_on": "2026-05-02",
+        "description": "Curve 490 USD SOFR discount curve screen with visible market rates, zero rates, and discount factors"
+      },
+      {
+        "path": "screenshots/usd_fra_3x6__forward_curve.png",
+        "screen": "SWPM",
+        "captured_on": "2026-05-02",
+        "description": "Curve 559 USD 3M CME Term SOFR projection curve screen with visible zero rates and discount factors"
+      }
+    ]
+  },
+  "kind": "pricing",
+  "model": "discounting",
+  "market": {
+    "kind": "snapshot",
+    "data": {
+      "schema_version": 1,
+      "curves": [
+        {
+          "type": "forward",
+          "id": "USD-3M-CME-TERM-SOFR",
+          "base": "2026-05-02",
+          "day_count": "act_365f",
+          "index_tenor": {
+            "count": 3,
+            "unit": "months"
+          },
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.00821917808219178,
+              0.9996966715046638
+            ],
+            [
+              0.0273972602739726,
+              0.9989889356419835
+            ],
+            [
+              0.04657534246575343,
+              0.9982817721191342
+            ],
+            [
+              0.06575342465753424,
+              0.9975767484880607
+            ],
+            [
+              0.09315068493150686,
+              0.9965621119289175
+            ],
+            [
+              0.1780821917808219,
+              0.9934347364693061
+            ],
+            [
+              0.2602739726027397,
+              0.9904229180421203
+            ],
+            [
+              0.35342465753424657,
+              0.9870433599179003
+            ],
+            [
+              0.4273972602739726,
+              0.9843684056757503
+            ],
+            [
+              0.4301369863013699,
+              0.984269524919101
+            ],
+            [
+              0.5123287671232877,
+              0.9813100954575438
+            ]
+          ],
+          "interp_style": "log_linear",
+          "extrapolation": "error",
+          "short_rate_quotes": {
+            "discount_curve_id": "USD-SOFR",
+            "currency": "USD",
+            "periods": [
+              {
+                "start": "2026-05-05",
+                "end": "2026-05-12",
+                "rate": 0.03634
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-05-19",
+                "rate": 0.036351
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-05-26",
+                "rate": 0.036335
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-06-05",
+                "rate": 0.036432
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-07-06",
+                "rate": 0.0365047
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-08-05",
+                "rate": 0.036544
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-09-08",
+                "rate": 0.036589
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-10-05",
+                "rate": 0.036629
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-11-05",
+                "rate": 0.0366705
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-12-07",
+                "rate": 0.0367315
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2027-01-05",
+                "rate": 0.036836
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2027-02-05",
+                "rate": 0.0369315
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2027-03-05",
+                "rate": 0.037023
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2027-04-05",
+                "rate": 0.0371385
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2027-05-05",
+                "rate": 0.0372495
+              }
+            ],
+            "basis": {
+              "spot": "2026-05-05",
+              "first_end": "2026-08-05",
+              "end": "2026-11-05",
+              "cash_rate": 0.0366395,
+              "spread": 0.0,
+              "overnight_payment_lag": 2,
+              "calendar_id": "weekends_only"
+            }
+          }
+        },
+        {
+          "type": "discount",
+          "id": "USD-SOFR",
+          "base": "2026-05-02",
+          "day_count": "act_365f",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.0273972602739726,
+              0.9989915611890338
+            ],
+            [
+              0.04657534246575343,
+              0.9982862323936529
+            ],
+            [
+              0.06575342465753424,
+              0.9975830409049181
+            ],
+            [
+              0.09315068493150686,
+              0.9965710171311324
+            ],
+            [
+              0.1780821917808219,
+              0.9934517077635855
+            ],
+            [
+              0.2602739726027397,
+              0.9904476471394927
+            ],
+            [
+              0.35342465753424657,
+              0.9870570589703431
+            ],
+            [
+              0.4273972602739726,
+              0.9843733991009175
+            ],
+            [
+              0.5123287671232877,
+              0.9813051516600572
+            ],
+            [
+              0.6,
+              0.9781403229623414
+            ],
+            [
+              0.6794520547945205,
+              0.975248996805655
+            ],
+            [
+              0.7643835616438356,
+              0.9721712569316255
+            ],
+            [
+              0.8410958904109589,
+              0.9693905624342081
+            ],
+            [
+              0.9260273972602739,
+              0.9663025859024906
+            ],
+            [
+              1.0082191780821919,
+              0.9633160432059082
+            ]
+          ],
+          "interp_style": "piecewise_quadratic_forward",
+          "extrapolation": "error"
+        }
+      ],
+      "fx": null,
+      "surfaces": [],
+      "prices": {},
+      "series": [],
+      "inflation_indices": [],
+      "dividends": [],
+      "credit_indices": [],
+      "fx_delta_vol_surfaces": [],
+      "vol_cubes": [],
+      "hierarchy": null
+    }
+  },
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "forward_rate_agreement",
+      "spec": {
+        "id": "USD-FRA-2X5-SWPM-20260502",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "fixing_date": "2026-07-01",
+        "start_date": "2026-07-06",
+        "maturity": "2026-10-06",
+        "fixed_rate": "0.03643704",
+        "day_count": "act_360",
+        "reset_lag_days": 2,
+        "fixing_calendar_id": "sofr",
+        "fixing_business_day_convention": "modified_following",
+        "discount_curve_id": "USD-SOFR",
+        "forward_curve_id": "USD-3M-CME-TERM-SOFR",
+        "side": "receive",
+        "attributes": {
+          "tags": [
+            "golden",
+            "bloomberg",
+            "swpm"
+          ],
+          "meta": {
+            "bloomberg_screen": "SWPM",
+            "bloomberg_side": "Sell (Lend)",
+            "curve_number_discount": "490",
+            "curve_name_discount": "USD SOFR",
+            "curve_number_forward": "559",
+            "curve_name_forward": "USD 3M CME Term SOFR",
+            "fra_type": "2M x 5M",
+            "calendar": "GT"
+          }
+        },
+        "metric_pricing_overrides": {
+          "bump_config": {
+            "rate_bump_bp": 10.0
+          }
+        }
+      }
+    }
+  },
+  "expected": {
+    "npv": -0.01,
+    "par_rate": 0.036437,
+    "pv01": 251.51,
+    "forward_pv01": -250.4799587277,
+    "dv01": 337.37,
+    "gamma": 0.04
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 0.005
+    },
+    "par_rate": {
+      "abs": 5e-08
+    },
+    "pv01": {
+      "abs": 0.005
+    },
+    "forward_pv01": {
+      "abs": 0.00014
+    },
+    "dv01": {
+      "abs": 0.005
+    },
+    "gamma": {
+      "abs": 0.005
+    }
+  }
+}

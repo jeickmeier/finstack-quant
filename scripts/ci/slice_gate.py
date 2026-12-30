@@ -86,6 +86,13 @@ PREFIX_RULES = (
     ("finstack-quant-wasm/", ("lint", "wasm-test", "gen-check", "python-test")),
     # The documentation site; no gate stage builds it (`mise run docs-site-build` does).
     ("docs-site/", ("lint",)),
+    # The goldens harness. `stages_for` sends its prose to lint alone.
+    ("goldens/rust/", ("lint", "rust-test")),
+    ("goldens/python/", ("lint", "python-test")),
+    ("goldens/wasm/", ("lint", "wasm-test")),
+    ("goldens/generators/", ("lint", "python-test")),
+    # Fixtures, the origin ledger and the discrepancy list: every host reads them.
+    ("goldens/", ("lint", "rust-test", "wasm-test", "python-test")),
     # scripts/tests runs in the Python suite; the generators live here too.
     ("scripts/", ("lint", "gen-check", "python-test")),
 )
@@ -113,6 +120,8 @@ def stages_for(path: str) -> tuple[str, ...]:
         and not path.endswith(".json")
     ):
         result = WASM_RUST_TESTS_ONLY if path.endswith(".rs") else WASM_TESTS_ONLY
+    elif path.startswith("goldens/") and path.endswith(".md"):
+        result = ("lint",)
     else:
         for prefix, stages in PREFIX_RULES:
             if path.startswith(prefix):

@@ -31,7 +31,7 @@ def test_corrected_dcc_excludes_the_holdout_from_the_dated_history() -> None:
     assert fit["history"][0]["period"] == 1
     assert fit["history"][-1]["period"] == 21
     assert fit["forecasts"][0]["period"] == 22
-    # Initial second moments and corrected profile in tests/golden/conditional_covariance.R.
+    # Initial second moments and corrected profile in tests/reference/conditional_covariance.R.
     assert fit["history"][0]["covariance"][0] == pytest.approx(0.0007, abs=1e-14)
     assert fit["history"][0]["covariance"][3] == pytest.approx(0.00052380952380952, abs=1e-14)
     assert fit["target"][1] == pytest.approx(0.29182806782554, abs=1e-5)

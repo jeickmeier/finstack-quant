@@ -1,6 +1,6 @@
 //! Diagnostic plots preserve category and observation order and align rolling bands with
 //! their terms.
-//! Stored estimates only. Independent targets in golden/exhibits.md.
+//! Stored estimates only. Independent targets in reference/exhibits.md.
 use super::{models::example, spec};
 use finstack_quant_core::Result;
 use finstack_quant_econ::{

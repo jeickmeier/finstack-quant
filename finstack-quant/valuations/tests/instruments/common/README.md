@@ -86,7 +86,7 @@ assert_parity!(
 
 A widened tolerance must come with a comment naming the convention difference
 that justifies it. Full external-reference fixtures belong in
-[`tests/golden/`](../../golden/README.md), not here.
+[`goldens/`](../../../../../goldens/data/pricing/README.md), not here.
 
 ## Running
 

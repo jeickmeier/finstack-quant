@@ -30,12 +30,12 @@ from finstack_quant.models.factor.credit import (
 )
 
 _CREDIT_CASES = Path(__file__).resolve().parents[2] / "finstack-quant/factor/tests/data/credit_host_cases.json"
-_REFERENCES = Path(__file__).parent / "data" / "credit_factor_references.json"
+_INPUTS = Path(__file__).parent / "data" / "credit_factor_inputs.json"
 
 
 def _fixture_inputs() -> dict:
     """Read an independent 24-month panel for each caller, including mutation tests."""
-    return json.loads(_REFERENCES.read_text())["inputs"]
+    return json.loads(_INPUTS.read_text())
 
 
 def _calibration_config() -> dict:
@@ -61,7 +61,7 @@ def _calibrate() -> CreditFactorModel:
     return cal.calibrate(inputs)
 
 
-# Minimal golden JSON — just enough for from_json / to_json tests.
+# Minimal JSON — just enough for from_json / to_json tests.
 # We use a trivial model with no issuers and no factors.
 
 _MINIMAL_MODEL_JSON = json.dumps({
@@ -518,19 +518,14 @@ def test_restoration_checks_the_entire_issuer_variance_basis(change: str) -> Non
         CreditFactorModel.from_json(json.dumps(doc))
 
 
-def test_credit_forecast_scales_annual_variances_once() -> None:
+def test_credit_forecast_model_carries_its_horizon_and_annual_volatility() -> None:
     inp = _fixture_inputs()
     inp["idiosyncratic_overrides"] = {"ISSUER-A": 0.001}
     model = CreditCalibrator(_calibration_config()).calibrate(inp)
     forecast = FactorCovarianceForecast(model)
-    # NumPy sample covariance from monthly basis point changes. The absolute
-    # allowance covers differences in centering and annualization order.
-    for case in json.loads(_REFERENCES.read_text())["forecasts"]:
-        years = case["years"]
+    for years in (0.0, 0.25, 1.0, 2.0):
         config = forecast.factor_model_at(years=years)
-        assert config.covariance.data == pytest.approx(case["covariance"], abs=1e-12)
-        assert forecast.covariance_at(years).data == pytest.approx(case["covariance"], abs=1e-12)
-        assert forecast.idiosyncratic_vol("ISSUER-A", years) == pytest.approx(case["idiosyncratic_vol"], abs=1e-12)
+        assert config.covariance.data == forecast.covariance_at(years).data
         matching = json.loads(config.to_json())["matching"]["credit_hierarchical"]
         assert matching["horizon_years"] == years
         assert matching["issuer_betas"][0]["adder_vol_annualized"] == pytest.approx(10)

@@ -632,41 +632,15 @@ fn test_all_greeks_computed_together() {
 }
 
 /// The native `OptionGreeksProvider` rho reports currency per 1bp, the same unit as the `rho`
-/// metric, for every exercise style.
-///
-/// Reference: the QuantLib `spx_atm_call_1y` golden (AnalyticEuropeanEngine,
-/// rho rescaled to per 1bp). Both sides use the same Black-Scholes-Merton
-/// closed form, so the golden's own 1e-7 absolute tolerance applies.
+/// metric, for every exercise style. The harness compares the native value with QuantLib.
 #[test]
-fn equity_option_native_rho_is_per_bp() {
+fn equity_option_native_rho_shares_the_metric_unit() {
     use finstack_quant_models::types::ExerciseStyle;
-    use finstack_quant_valuations_equity::equity_option::EquityOption;
 
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../tests/golden/data/pricing/quantlib/equity_option/spx_atm_call_1y_quantlib.json"
-    ))
-    .expect("golden fixture parses");
-    let option: EquityOption =
-        serde_json::from_value(fixture["instrument"]["instrument"]["spec"].clone())
-            .expect("equity option spec");
-    let market: finstack_quant_core::market_data::context::MarketContext =
-        serde_json::from_value(fixture["market"]["data"].clone()).expect("market snapshot");
-    let as_of = date!(2026 - 04 - 30);
-    let quantlib_rho = fixture["expected"]["rho"].as_f64().expect("expected rho");
+    let as_of = date!(2024 - 01 - 01);
+    let option = create_call(as_of, date!(2025 - 01 - 01), 100.0);
+    let market = build_standard_market(as_of, 100.0, 0.25, 0.05, 0.0);
 
-    let rho = crate::support::greeks::direct_equity_greek(
-        &option,
-        &market,
-        as_of,
-        finstack_quant_valuations_core::instruments::OptionGreekKind::Rho,
-    )
-    .expect("native rho");
-    assert!(
-        (rho - quantlib_rho).abs() < 1e-7,
-        "Native rho must be per 1bp: got {rho}, QuantLib {quantlib_rho}"
-    );
-
-    // The native provider and the metric share one unit for every exercise style.
     for style in [ExerciseStyle::European, ExerciseStyle::American] {
         let mut styled = option.clone();
         styled.exercise_style = style;

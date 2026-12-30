@@ -1,0 +1,169 @@
+//! Rejections at the FX barrier and FX touch consumers (record
+//! CORE-CONVENTIONS-020).
+//!
+//! The QuantLib values around the barrier are goldens. The inputs here state no
+//! expected value.
+
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::MarketScalar;
+use finstack_quant_core::money::Money;
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+use finstack_quant_core::types::{
+    Attributes, BarrierDirection, BarrierType, CurveId, InstrumentId, PayoutTiming,
+};
+use finstack_quant_models::types::OptionType;
+use finstack_quant_valuations_core::instruments::{Instrument, Monitoring};
+use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricerKey};
+use finstack_quant_valuations_fx::FX;
+use finstack_quant_valuations_fx::fx_barrier_option::FxBarrierOption;
+use finstack_quant_valuations_fx::fx_touch_option::{FxTouchOption, TouchType};
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
+use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
+use std::sync::Arc;
+use time::macros::date;
+
+const AS_OF: Date = date!(2026 - 04 - 30);
+const EXPIRY: Date = date!(2027 - 04 - 30);
+const SEASONED_START: Date = date!(2026 - 01 - 30);
+const SPOT_ID: &str = "EURUSD-SPOT";
+
+fn market(spot: f64) -> MarketContext {
+    let provider = SimpleFxProvider::new();
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, spot)])
+        .expect("valid FX quote");
+    MarketContext::new()
+        .insert(flat_discount("USD-OIS", AS_OF, 0.04, DayCount::Act365F))
+        .expect("insert USD curve")
+        .insert(flat_discount("EUR-OIS", AS_OF, 0.025, DayCount::Act365F))
+        .expect("insert EUR curve")
+        .insert_surface(flat_vol_surface(
+            "EURUSD-VOL",
+            &[0.25, 0.5, 1.0, 2.0],
+            &[0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4],
+            0.10,
+            None,
+        ))
+        .insert_price(SPOT_ID, MarketScalar::unitless(spot).expect("valid spot"))
+        .insert_fx(FxMatrix::new(Arc::new(provider), None))
+}
+
+fn usd(amount: f64) -> Money {
+    Money::new(amount, Currency::USD).expect("USD amount")
+}
+
+fn barrier_option(barrier_type: BarrierType, monitoring_start: Date) -> FxBarrierOption {
+    FxBarrierOption::builder()
+        .id(InstrumentId::new("FX-BARRIER-CALL"))
+        .strike(1.1)
+        .barrier(1.25)
+        .rebate_opt(Some(usd(10_000.0)))
+        .rebate_timing_opt(Some(PayoutTiming::AtExpiry))
+        .option_type(OptionType::Call)
+        .barrier_type(barrier_type)
+        .expiry(EXPIRY)
+        .monitoring_start_date_opt(Some(monitoring_start))
+        .notional(Money::new(1_000_000.0, Currency::EUR).expect("notional"))
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .day_count(DayCount::Act365F)
+        .monitoring(Monitoring::Continuous)
+        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+        .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+        .fx_spot_id_opt(Some(SPOT_ID.into()))
+        .vol_surface_id(CurveId::new("EURUSD-VOL"))
+        .attributes(Attributes::new())
+        .build()
+        .expect("FX barrier option")
+}
+
+fn touch_option(
+    touch_type: TouchType,
+    barrier: f64,
+    payout_timing: PayoutTiming,
+    monitoring_start: Date,
+) -> finstack_quant_core::Result<FxTouchOption> {
+    FxTouchOption::builder()
+        .id(InstrumentId::new("FX-TOUCH-UP"))
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .barrier(barrier)
+        .touch_type(touch_type)
+        .barrier_direction(BarrierDirection::Up)
+        .payout_amount(usd(100_000.0))
+        .payout_timing(payout_timing)
+        .expiry(EXPIRY)
+        .monitoring_start_date_opt(Some(monitoring_start))
+        .day_count(DayCount::Act365F)
+        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+        .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+        .vol_surface_id(CurveId::new("EURUSD-VOL"))
+        .attributes(Attributes::new())
+        .build()
+}
+
+fn price(model: ModelKey, option: &FxBarrierOption, market: &MarketContext) -> Result<f64, String> {
+    let registry = FX.pricers();
+    let pricer = registry
+        .get_pricer(PricerKey::new(InstrumentType::FxBarrierOption, model))
+        .expect("FX barrier pricer is registered");
+    pricer
+        .price_dyn(option, market, AS_OF)
+        .map(|result| result.value.amount())
+        .map_err(|error| error.to_string())
+}
+
+#[test]
+fn seasoned_window_without_recorded_history_is_rejected() {
+    let barrier = barrier_option(BarrierType::UpAndIn, SEASONED_START);
+    let market = market(1.1);
+    for model in [ModelKey::FxBarrierBSContinuous, ModelKey::MonteCarloGBM] {
+        let error = price(model, &barrier, &market).expect_err("history is required");
+        assert!(
+            error.contains("observed_barrier_breached"),
+            "{model:?}: {error}"
+        );
+    }
+
+    let touch = touch_option(
+        TouchType::OneTouch,
+        1.25,
+        PayoutTiming::AtExpiry,
+        SEASONED_START,
+    )
+    .expect("FX touch option");
+    let error = touch
+        .value(&market, AS_OF)
+        .expect_err("history is required");
+    assert!(
+        error.to_string().contains("observed_barrier_breached"),
+        "{error}"
+    );
+}
+
+#[test]
+fn analytic_fx_barrier_rejects_a_window_that_opens_after_the_valuation_date() {
+    let option = barrier_option(BarrierType::UpAndOut, date!(2026 - 06 - 30));
+    let error = price(ModelKey::FxBarrierBSContinuous, &option, &market(1.3125))
+        .expect_err("a spot beyond the barrier before the window opens is not a hit");
+    assert!(error.contains("monitoring_start_date"), "{error}");
+}
+
+#[test]
+fn no_touch_paid_at_hit_and_nonfinite_barriers_are_owner_validation_errors() {
+    let error = touch_option(TouchType::NoTouch, 1.25, PayoutTiming::AtHit, AS_OF)
+        .expect_err("no-touch cannot pay at the hit");
+    assert!(error.to_string().contains("at_expiry"), "{error}");
+
+    for barrier in [f64::NAN, f64::INFINITY] {
+        assert!(
+            touch_option(TouchType::NoTouch, barrier, PayoutTiming::AtExpiry, AS_OF).is_err(),
+            "touch barrier {barrier}"
+        );
+        let mut option = barrier_option(BarrierType::UpAndOut, AS_OF);
+        option.barrier = barrier;
+        assert!(option.validate_invariants().is_err(), "barrier {barrier}");
+    }
+}

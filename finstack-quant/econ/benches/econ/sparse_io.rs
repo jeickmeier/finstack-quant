@@ -1,6 +1,6 @@
 //! End-to-end demand and price studies. Dense accounts include both inverse
 //! matrices and linkage statistics. Sparse cases return only the named outputs.
-//! Each pair repeats the independent two-sector control in golden/sparse_io.md.
+//! Each pair repeats the independent two-sector control in reference/sparse_io.md.
 
 use criterion::Criterion;
 use finstack_quant_econ::{IoSpec, SparseIoEdge, SparseIoSpec, leontief, sparse_io};

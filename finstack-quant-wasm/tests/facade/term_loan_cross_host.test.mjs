@@ -1,5 +1,5 @@
 /**
- * Cross-host golden for term-loan outputs bound through both hosts.
+ * Cross-host fixture for term-loan outputs bound through both hosts.
  *
  * The Python twin is `finstack-quant-py/tests/test_term_loan_cross_host.py`:
  * both hosts price the shared example term loan on the shared market and compare

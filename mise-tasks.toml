@@ -237,7 +237,7 @@ fi
 run_tests --workspace --exclude finstack-quant-py --tests $ignored --no-fail-fast
 if [ "${usage_coverage:-false}" = "true" ]; then
   mkdir -p coverage/rust
-  exclude='(tests?/|test-support/|target/|\.cargo/|finstack-quant-py/)'
+  exclude='(tests?/|test-support/|goldens/|target/|\.cargo/|finstack-quant-py/)'
   cargo llvm-cov report --remap-path-prefix --ignore-filename-regex "$exclude" --lcov --output-path coverage/rust/lcov.info
   echo "Coverage: coverage/rust/lcov.info"
   # Each report re-reads every instrumented binary (~4.5 min in CI), and CI
@@ -256,7 +256,7 @@ flag "--stage <number>" help="Run one stage from 8 through 13"
 flag "--install" help="Install missing R dependencies under target/econ-r before testing"
 '''
 run = '''
-exec bash finstack-quant/econ/tests/golden/run_r.sh "${usage_stage:-all}" "${usage_install:-false}"
+exec bash goldens/data/econ/run_r.sh "${usage_stage:-all}" "${usage_install:-false}"
 '''
 
 [econ-julia-test]
@@ -266,7 +266,7 @@ flag "--stage <number>" help="Run one stage from 8 through 13 and the API invent
 flag "--list" help="List the selected studies without starting Julia"
 '''
 run = '''
-exec bash finstack-quant/econ/tests/golden/julia/run.sh "${usage_stage:-all}" "${usage_list:-false}"
+exec bash goldens/data/econ/julia/run.sh "${usage_stage:-all}" "${usage_list:-false}"
 '''
 
 [rust-test-crate]
@@ -323,6 +323,77 @@ else
 fi
 profile=""; [ "${usage_release:-false}" = "true" ] && profile="--cargo-profile release"
 cargo nextest run $profile -p "${usage_package?}" "$@" $ignored --no-fail-fast -- "${usage_filter?}"
+'''
+
+[goldens]
+# The gate has no golden stage: rust-test, python-test and wasm-test run these
+# tests with the rest of each suite. This task runs only the goldens.
+description = "Run the goldens in goldens/ against the existing builds (all hosts by default)"
+usage = '''
+flag "--rust" help="Only the Rust goldens"
+flag "--python" help="Only the Python goldens"
+flag "--wasm" help="Only the WASM goldens"
+flag "--slow" help="Run only the slow Rust and Python goldens"
+flag "--filter <text>" help="Domain or test name substring (e.g. core, realized_variance)"
+'''
+run = '''
+set -u
+filter="${usage_filter:-}"
+slow="${usage_slow:-false}"
+all=true
+for host in "${usage_rust:-false}" "${usage_python:-false}" "${usage_wasm:-false}"; do
+  if [ "$host" = "true" ]; then all=false; fi
+done
+status=0
+ran=0
+# record <host> <exit code> <the runner's exit code for "no test matched">
+record() {
+  if [ "$2" -eq 0 ]; then ran=1
+  elif [ "$2" -eq "$3" ]; then echo "goldens: no $1 test matched"
+  else status=1
+  fi
+}
+
+if [ "$all" = "true" ] || [ "${usage_rust:-false}" = "true" ]; then
+  set -- --run-ignored default
+  if [ "$slow" = "true" ]; then set -- --run-ignored only --profile slow; fi
+  if [ -n "$filter" ]; then
+    # nextest rejects a binary() term that names no binary.
+    tests="test(~$filter)"
+    for file in goldens/rust/tests/*"$filter"*.rs; do
+      if [ -e "$file" ]; then tests="$tests + binary($(basename "$file" .rs))"; fi
+    done
+    set -- "$@" -E "$tests"
+  fi
+  cargo nextest run -p finstack-quant-goldens --tests --no-fail-fast "$@" && code=0 || code=$?
+  record Rust "$code" 4
+fi
+
+if [ "$all" = "true" ] || [ "${usage_python:-false}" = "true" ]; then
+  tier="not slow"
+  if [ "$slow" = "true" ]; then tier="slow"; fi
+  set -- -m "$tier"
+  if [ -n "$filter" ]; then set -- "$@" -k "$filter"; fi
+  uv run --no-sync pytest -q -n auto goldens/python "$@" && code=0 || code=$?
+  record Python "$code" 5
+fi
+
+if [ "$slow" != "true" ] && { [ "$all" = "true" ] || [ "${usage_wasm:-false}" = "true" ]; }; then
+  set -- goldens/wasm/*"$filter"*.test.mjs
+  if [ ! -e "$1" ]; then
+    set -- --test-name-pattern "$filter" goldens/wasm/*.test.mjs
+  fi
+  out="$(node --test --test-isolation=none --test-timeout=60000 "$@" 2>&1)" && code=0 || code=$?
+  printf '%s\n' "$out"
+  if [ "$code" -eq 0 ] && printf '%s\n' "$out" | grep -q '^. pass 0$'; then code=5; fi
+  record WASM "$code" 5
+fi
+
+if [ "$status" -eq 0 ] && [ "$ran" -eq 0 ]; then
+  echo "goldens: no test ran" >&2
+  exit 1
+fi
+exit "$status"
 '''
 
 [rust-lint]
@@ -528,7 +599,7 @@ run = "uv run --no-project --with lunar_python==1.5.1 python finstack-quant/core
 # order. Each artifact's check lives where its inputs are built: gen-check
 # (schemas, contract types, reference data, fixtures), rust-test (the registry
 # snapshot) and wasm-test (the facade surface).
-description = "Regenerate every checked-in generated file (schemas, fixtures, TypeScript bindings, facade surface, registry snapshot, schema parity golden)"
+description = "Regenerate every checked-in generated file (schemas, fixtures, TypeScript bindings, facade surface, registry snapshot, schema parity fixture)"
 run = [
   "uv run --no-project python finstack-quant/core/build/generate_reference_data.py",
   "uv run --no-project python scripts/codegen/generate_embedded_defaults.py",

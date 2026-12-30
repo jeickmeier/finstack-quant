@@ -374,7 +374,7 @@ def test_dcc_scores_table_averages_holdout_losses() -> None:
 
 
 def test_quantile_table_pairs_bootstrap_errors_with_terms() -> None:
-    # Independent grouped quantiles and NumPy PCG64 draws in golden/2026-12-30-shared.md.
+    # Independent grouped quantiles and NumPy PCG64 draws in reference/2026-12-30-shared.md.
     fit = econ.quantile(
         [[0.0], [1.0], [0.0], [1.0], [0.0], [1.0], [0.0], [1.0], [0.0], [1.0]],
         [0, 2, 1, 4, 2, 8, 3, 15, 4, 19],

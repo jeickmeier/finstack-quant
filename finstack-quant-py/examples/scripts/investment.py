@@ -19,7 +19,7 @@ import sys
 from finstack_quant import econ
 
 _ROOT = Path(__file__).resolve().parents[3]
-_MANIFEST = _ROOT / "finstack-quant/econ/tests/golden/investment_cases.json"
+_MANIFEST = _ROOT / "finstack-quant/econ/tests/data/investment/investment_cases.json"
 
 
 def _calls():

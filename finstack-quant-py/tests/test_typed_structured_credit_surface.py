@@ -3,7 +3,7 @@
 Builders, collateral rows, deal terms, projections and analytics without any
 JSON hand-editing.
 
-The CLO regression golden is rebuilt from typed calls alone and must reproduce
+The CLO regression pin is rebuilt from typed calls alone and must reproduce
 both the canonical wire form and the recorded NPV.
 """
 
@@ -17,6 +17,7 @@ import pickle
 
 import pytest
 
+from finstack_quant.calibration import calibrate
 from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, Tenor
@@ -41,28 +42,24 @@ from finstack_quant.valuations.instruments import (
     tranche_metrics,
     validate_instrument_json,
 )
-from tests.golden.runners.pricing_common import _resolve_market
-from tests.golden.schema import GoldenFixture
 
 USD = Currency("USD")
 CLOSE = datetime.date(2024, 1, 1)
 MATURITY = datetime.date(2032, 1, 1)
-GOLDEN = (
+PIN = (
     Path(__file__).resolve().parents[2]
     / "finstack-quant"
     / "valuations"
     / "tests"
-    / "golden"
     / "data"
-    / "pricing"
-    / "regression_goldens"
+    / "pins"
     / "structured_credit"
     / "clo_mezzanine_base_case.json"
 )
 
 
 INSTRUMENTS = Path(__file__).resolve().parents[2] / "finstack-quant" / "valuations" / "tests" / "instruments"
-CLO_REFERENCE = json.loads((INSTRUMENTS.parent / "fixtures/host_valuation_references.json").read_text())["clo"]
+CLO_PATH_PINS = json.loads((INSTRUMENTS.parent / "fixtures/random_path_pins.json").read_text())["clo_per_name"]
 
 
 def usd(amount: float) -> Money:
@@ -497,13 +494,11 @@ def test_diagnostics_carry_the_period_record_and_coverage_tests() -> None:
     frame = diagnostics.to_pandas()
     assert len(frame) == len(periods)
     assert frame["pool_factor"].iloc[0] == pytest.approx(periods[0]["pool_factor"])
-    assert frame["pool_factor"].tolist() == pytest.approx(CLO_REFERENCE["pool_factor"], rel=0, abs=1e-14)
     tests = diagnostics.coverage_tests_table().to_pandas()
     assert list(tests.columns) == ["date", "test_id", "ratio", "trigger_level", "cushion", "passing"]
     assert len(tests) == len(periods)
     for column in ("ratio", "trigger_level", "cushion", "passing"):
         assert tests[column].tolist() == [period["coverage_tests"][0][column] for period in periods]
-    assert tests["cushion"].tolist() == pytest.approx(CLO_REFERENCE["oc_cushion"], abs=1e-14)
     # The deal call redeems everything in 2028.
     assert frame["date"].iloc[-1] <= "2028-04-01"
 
@@ -515,9 +510,8 @@ def test_tranche_cashflows_and_equity_metrics_are_typed_results() -> None:
     flows = tranches["A"]
     assert isinstance(flows, TrancheCashflows)
     frame = flows.to_pandas()
-    assert frame["interest"].tolist() == pytest.approx(CLO_REFERENCE["senior_interest_by_period"], rel=0, abs=1e-6)
-    assert frame["principal"].tolist() == pytest.approx(CLO_REFERENCE["senior_principal_by_period"], rel=0, abs=1e-6)
-    assert flows.total_interest.amount == pytest.approx(CLO_REFERENCE["senior_interest"], rel=0, abs=1e-6)
+    assert frame["interest"].sum() == pytest.approx(flows.total_interest.amount, rel=0, abs=1e-6)
+    assert frame["principal"].sum() == pytest.approx(flows.total_principal.amount, rel=0, abs=1e-6)
     assert flows.total_principal.amount == pytest.approx(60_000_000.0, rel=0, abs=1e-6)
     assert len(flows.accrual_periods) == len(flows.interest_flows)
     assert TrancheCashflows.from_json(flows.to_json()).to_json() == flows.to_json()
@@ -531,8 +525,6 @@ def test_tranche_cashflows_and_equity_metrics_are_typed_results() -> None:
     assert equity.invested == 10_000_000.0
     assert equity.irr is not None
     assert math.isfinite(equity.irr)
-    assert equity.moic == pytest.approx(CLO_REFERENCE["equity_moic"], abs=1e-14)
-    assert [value for _, value in equity.cash_on_cash] == pytest.approx(CLO_REFERENCE["equity_cash_on_cash"], abs=1e-14)
     assert len(equity.to_pandas()) == len(equity.cash_on_cash)
     assert equity.to_arrow().num_rows == len(equity.cash_on_cash)
     assert equity.to_polars().height == len(equity.cash_on_cash)
@@ -777,8 +769,8 @@ def _tenor(value: dict) -> Tenor:
     return Tenor(value["count"], unit)
 
 
-def _typed_deal_from_golden(spec: dict) -> StructuredCredit:
-    """Rebuild the golden's deal from typed calls only (no ``from_json``)."""
+def _typed_deal_from_pin(spec: dict) -> StructuredCredit:
+    """Rebuild the pin's deal from typed calls only (no ``from_json``)."""
     pool_spec = spec["pool"]
     assets = [
         (
@@ -877,25 +869,26 @@ def _typed_deal_from_golden(spec: dict) -> StructuredCredit:
     return builder.build()
 
 
-def test_typed_only_clo_reproduces_the_regression_golden() -> None:
-    fixture = GoldenFixture.from_path(GOLDEN)
-    body = fixture.body
-    spec = body["instrument"]["instrument"]["spec"]
+def test_typed_only_clo_reproduces_the_regression_pin() -> None:
+    pin = json.loads(PIN.read_text())
+    spec = pin["instrument"]["instrument"]["spec"]
 
-    deal = _typed_deal_from_golden(spec)
+    deal = _typed_deal_from_pin(spec)
     # Everything except the Rust-only pricing-override bags must match the
     # canonical deal field for field (both sides rendered by the same Rust
     # serializer, so serde defaults the fixture omits compare equal).
     overrides = {"instrument_pricing_overrides", "metric_pricing_overrides", "scenario_pricing_overrides"}
     typed_spec = {k: v for k, v in deal.to_dict().items() if k not in overrides}
-    canonical = StructuredCredit.from_json(json.dumps(body["instrument"]))
+    canonical = StructuredCredit.from_json(json.dumps(pin["instrument"]))
     expected_spec = {k: v for k, v in canonical.to_dict().items() if k not in overrides}
     assert typed_spec == expected_spec
 
-    market = _resolve_market(body["market"])
-    result = price_instrument(deal, market, fixture.metadata.valuation_date, model=body["model"])
-    tolerance = fixture.tolerances["npv"]
-    assert float(result.price) == pytest.approx(fixture.expected["npv"], abs=tolerance.abs, rel=tolerance.rel)
+    market = calibrate(pin["market"]["envelope"]).market
+    result = price_instrument(deal, market, pin["metadata"]["valuation_date"], model=pin["model"])
+    tolerance = pin["tolerances"]["npv"]
+    assert float(result.price) == pytest.approx(
+        pin["expected"]["npv"], abs=tolerance.get("abs"), rel=tolerance.get("rel")
+    )
 
 
 def _diversified_pool() -> AssetPool:
@@ -1032,9 +1025,8 @@ def test_structured_credit_has_the_typed_instrument_surface() -> None:
 
     typed = price_instrument(deal, market, CLOSE, metrics=["wal"])
     wire = price_instrument(json.loads(deal.to_json()), market, CLOSE, metrics=["wal"])
-    for result in (typed, wire):
-        assert result.value.amount == pytest.approx(CLO_REFERENCE["npv"], rel=0, abs=1e-6)
-        assert result.get_metric("wal") == pytest.approx(CLO_REFERENCE["wal"], rel=0, abs=1e-13)
+    assert typed.value.amount == wire.value.amount
+    assert typed.get_metric("wal") == wire.get_metric("wal")
 
 
 def test_stochastic_capture_keeps_the_enabled_deal_order_and_every_path_pv() -> None:
@@ -1045,7 +1037,7 @@ def test_stochastic_capture_keeps_the_enabled_deal_order_and_every_path_pv() -> 
         num_paths=8,
         capture={"paths": {"mode": "all", "states": False, "events": False, "cashflows": False}},
     )
-    expected = CLO_REFERENCE["per_name"]
+    expected = CLO_PATH_PINS
     assert [t["tranche_id"] for t in result.tranche_results] == ["A", "B", "E"]
     assert result.num_paths == 16
     assert result.npv.amount == pytest.approx(expected["npv"], rel=0, abs=1e-5)

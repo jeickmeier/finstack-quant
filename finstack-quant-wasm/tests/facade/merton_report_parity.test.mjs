@@ -1,5 +1,5 @@
 /**
- * Cross-host goldens for `models.credit.mertonReport`.
+ * Cross-host fixtures for `models.credit.mertonReport`.
  *
  * The Python twin is `finstack-quant-py/tests/test_merton_report_parity.py`:
  * both hosts read the same inputs and compare to the same pinned reports.

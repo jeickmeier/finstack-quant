@@ -3,8 +3,6 @@
 
 use finstack_quant_core::Error;
 use finstack_quant_econ::{Covariance, DidSpec, FeSpec, PanelIndex, did, fixed_effects};
-use finstack_quant_test_utils::golden::load_suite_from_str;
-use serde::Deserialize;
 
 fn close(actual: f64, expected: f64) {
     assert!(
@@ -190,91 +188,6 @@ fn staggered_paths_distinguish_simple_dynamic_and_twfe() {
     close(unequal.events[2].effect.estimate, 4.666666666666667);
     close(unequal.cells[1].event_weight, 0.6666666666666666);
     close(unequal.cells[1].simple_weight, 0.25);
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DidReference {
-    y: Vec<f64>,
-    treated: Vec<bool>,
-    spec: DidSpec,
-    labels: [String; 14],
-    estimates: [f64; 14],
-    std_errors: [f64; 14],
-    lower: [f64; 14],
-    upper: [f64; 14],
-    covariance: [[f64; 14]; 14],
-}
-
-#[test]
-fn noisy_study_matches_r_interactions_and_case_weight_inference() {
-    let suite = load_suite_from_str::<DidReference>(include_str!("../golden/did.json"))
-        .expect("R regression reference");
-    assert_eq!(suite.meta.suite_id, "econ_did");
-    assert_eq!(suite.cases.len(), 1);
-    let case = &suite.cases[0];
-    let (y, treated, spec) = study([7, 11, 13], true);
-    assert_eq!(case.y, y);
-    assert_eq!(case.treated, treated);
-    assert_eq!(case.spec, spec);
-    let fit = did(&y, &treated, &spec).expect("noisy panel");
-    assert_eq!(fit.names, case.labels);
-    let observed = fit
-        .cells
-        .iter()
-        .map(|c| &c.effect)
-        .chain(fit.events.iter().map(|e| &e.effect))
-        .chain([&fit.simple]);
-    // The R generator verifies sensitivity to doubling the derivative step.
-    // Permit finite-difference noise in inference, including near-zero entries.
-    let tolerance = suite.meta.extra["abs_tolerance"]
-        .as_f64()
-        .expect("tolerance");
-    assert!(tolerance > 0.0 && tolerance <= 5e-9);
-    let check = |actual: f64, expected: f64| {
-        assert!(
-            (actual - expected).abs() <= tolerance,
-            "{actual} differs from R {expected}"
-        );
-    };
-    for (i, effect) in observed.enumerate() {
-        close(effect.estimate, case.estimates[i]);
-        assert!(effect.unavailable.is_none());
-        check(effect.std_error.unwrap(), case.std_errors[i]);
-        check(effect.lower.unwrap(), case.lower[i]);
-        check(effect.upper.unwrap(), case.upper[i]);
-        for (j, &value) in case.covariance[i].iter().enumerate() {
-            check(fit.covariance[i][j], value);
-        }
-    }
-}
-
-#[test]
-fn noisy_joint_covariance_matches_independent_case_weight_derivatives() {
-    let (y, treated, spec) = study([7, 11, 13], true);
-    let fit = did(&y, &treated, &spec).expect("noisy panel");
-    // Offline derivative reference from tests/golden/did.R, which
-    // perturbs each entity weight in all 14 contrasts at two step sizes.
-    let suite = load_suite_from_str::<DidReference>(include_str!("../golden/did.json")).unwrap();
-    let case = &suite.cases[0];
-    let observed: Vec<_> = fit
-        .cells
-        .iter()
-        .map(|c| &c.effect)
-        .chain(fit.events.iter().map(|e| &e.effect))
-        .chain([&fit.simple])
-        .collect();
-    assert_eq!(observed.len(), case.estimates.len());
-    assert_eq!(fit.covariance.len(), 14);
-    for (i, effect) in observed.iter().enumerate() {
-        close(effect.estimate, case.estimates[i]);
-        close(effect.std_error.unwrap(), case.std_errors[i]);
-        assert_eq!(fit.covariance[i].len(), 14);
-        for (j, &value) in case.covariance[i].iter().enumerate() {
-            close(fit.covariance[i][j], value);
-            assert_eq!(fit.covariance[i][j], fit.covariance[j][i]);
-        }
-    }
 }
 
 #[test]

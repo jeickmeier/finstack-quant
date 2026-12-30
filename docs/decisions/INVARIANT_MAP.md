@@ -612,7 +612,8 @@ Source: [test discipline](../../INVARIANTS.md#6-test-discipline).
 | T04 | Scoped and full checks use shared definitions and the canonical workflow. | [0034] | Accepted |
 | T05 | Golden metadata identifies provenance, methodology/version, valuation date, conventions, inputs, tolerances with rationale and expected units for each case. Explain genuinely inapplicable fields; method, inputs, units and tolerance rationale remain required. | [0048]; [0014] governs independence | Accepted |
 | T06 | Cases may inherit fixture, test-header or golden-suite README metadata, with explicit case overrides and traceable applicability. | [0048] | Accepted |
-| T07 | Rust/Python may share goldens without requiring Rust crate test-directory storage; shared runs, location and metadata completeness do not establish independent reference sources or correctness. | [0048] | Accepted |
+| T07 | Rust, Python and WASM may share goldens; shared runs, location and metadata completeness do not establish independent reference sources or correctness. | [0048] | Accepted |
+| T08 | External-source goldens, their data and their generators live in `goldens/` and use public API only. Unit tests and regression pins stay in their crates and are not called goldens. | [0051] | Accepted; the move is in progress |
 
 ## 7. Public API, bindings, and deprecation
 
@@ -707,3 +708,4 @@ listing a source does not adopt every method or regulatory scope it describes.
 [0047]: architecture/0047-credit-factor-wire-and-validation-contract.md
 [0048]: project/0048-reference-provenance-and-version-pinning.md
 [0049]: standards/0049-explicit-public-error-matching.md
+[0051]: project/0051-goldens-harness.md

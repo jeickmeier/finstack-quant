@@ -136,7 +136,7 @@ class TestStructuredCreditTyped:
 
 class TestStructuredCreditTypedAnalytics:
     def test_typed_metrics_equal_json_metrics_on_fixture(self) -> None:
-        """Golden: typed deal in == JSON deal in, identical TrancheMetrics."""
+        """Typed deal in == JSON deal in, identical TrancheMetrics."""
         from finstack_quant.valuations.instruments import (
             StructuredCredit,
             TrancheMetrics,

@@ -1,6 +1,6 @@
 //! Value chain checks distinguish onward sales from imported content and follow goods that
 //! return to their region of origin.
-//! Frozen equation (36) and independently tagged production paths in golden/value_chain.md.
+//! Frozen equation (36) and independently tagged production paths in reference/value_chain.md.
 
 use finstack_quant_core::{Error, Result};
 use finstack_quant_econ::{

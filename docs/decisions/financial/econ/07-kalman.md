@@ -60,7 +60,7 @@ only, bring a correlation exceeding unit magnitude by at most `8 ε` back
 to the boundary before checking positive semidefiniteness. Pivots on the
 correlation scale must exceed the matrix dimension times ε to supply a density.
 
-The [batch R comparison](../../../../finstack-quant/econ/tests/golden/kalman.R)
+The [batch R comparison](../../../../goldens/data/econ/kalman.R)
 checks ragged and partially exact systems against joint conditioning
 within `1e-12 × (1 + |expected|)`. Separate tests check exact zero
 variances, singular repeats, and positive noise of `1e-40` in scaled units.

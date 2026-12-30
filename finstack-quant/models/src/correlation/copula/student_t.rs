@@ -451,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn test_tail_dependence_golden_values() {
+    fn test_tail_dependence_cited_values() {
         let test_cases = [
             (4.0, 0.5, 0.25316999510032223),
             (5.0, 0.5, 0.20703125),

@@ -30,5 +30,5 @@ corresponding levels.
 [publication.mjs](publication.mjs) uses the local WASM facade to select
 responses to each shock in a two-equation VAR and to fit a paired
 quantile study for a figure and coefficient report. Pipe its JSON into the
-[offline publication example](../../finstack-quant/econ/tests/golden/publication.md)
+[offline publication example](../../finstack-quant/econ/tests/reference/publication.md)
 to export interactive HTML and print figures with the shared Python renderer.

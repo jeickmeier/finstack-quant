@@ -116,14 +116,14 @@ rows also cancels the second slope's cluster scores. Opposite perturbations
 of 10⁻⁶ in two different pairs restore support for the first slope.
 
 The hand HC0 case has slope 1.3 and squared-error sum 1.1. A provisional
-[R fixture](../../../../finstack-quant/econ/tests/golden/linear.json)
-uses [weighted QR refits](../../../../finstack-quant/econ/tests/golden/linear.R)
+[R fixture](../../../../goldens/data/econ/linear.json)
+uses [weighted QR refits](../../../../goldens/data/econ/linear.R)
 to compute the coefficient map independently of Core. The test compares
 all seven covariance choices, coefficients, lower bounds, probabilities,
 leverage and Cook’s distances within `1e-11` absolute error on this small
 example. The robust corrections are written out in R. This checks their
 evaluation on one sample and leaves broader coverage studies open.
 
-The [optional package check](../../../../finstack-quant/econ/tests/golden/panel_check.R)
+The [optional package check](../../../../goldens/data/econ/panel_check.R)
 also compares the six robust covariance matrices with sandwich 3.1-3.
 The largest absolute difference on this fixture was below 1.8 × 10⁻¹⁵.

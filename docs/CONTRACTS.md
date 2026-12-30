@@ -204,7 +204,7 @@ rules and the difference between filtered and retrospective estimates.
 The [time-series registry](../finstack-quant/econ/src/schema/time_series.rs)
 defines the input and result for each call. The following schema names omit
 the `.schema.json` suffix. Both hosts accept one specification and preserve
-snake case in nested fields. See the [case map](../finstack-quant/econ/tests/golden/2026-12-29-stage9.md)
+snake case in nested fields. See the [case map](../finstack-quant/econ/tests/reference/2026-12-29-stage9.md)
 for the independent controls and supported variants.
 
 | Rust and Python | WebAssembly | Input | Result |
@@ -262,7 +262,7 @@ at step one. Resampling takes seeds and declarative restrictions.
 The [latent model registry](../finstack-quant/econ/src/schema/latent.rs)
 publishes the following contracts. Each call accepts one specification.
 The table omits the `.schema.json` suffix. Nested keys use snake case on
-both hosts. The [case index](../finstack-quant/econ/tests/golden/2026-12-29-stage10.md)
+both hosts. The [case index](../finstack-quant/econ/tests/reference/2026-12-29-stage10.md)
 records which options have independent checks.
 
 | Rust and Python | WebAssembly | Input | Result |
@@ -327,7 +327,7 @@ Several options change the information used in a fit or forecast.
 
 #### Regional accounts and production networks
 
-The [production studies](../finstack-quant/econ/tests/golden/2026-12-29-production.md)
+The [production studies](../finstack-quant/econ/tests/reference/2026-12-29-production.md)
 link fixed inputs to the [versioned contracts](../finstack-quant/econ/schemas/econ/1/).
 Each call takes one specification. The schema names omit `.schema.json`.
 
@@ -359,7 +359,7 @@ the adjusted transactions in `table` for validation by the national solver.
 
 #### Shared econometric workflows
 
-The [replication study](../finstack-quant/econ/tests/golden/2026-12-30-shared.md)
+The [replication study](../finstack-quant/econ/tests/reference/2026-12-30-shared.md)
 links the public schema components below to fixed controls. Preserve the
 source row and release axes when preparing a vintage. Use the stored
 anchors to invert a forecast. Each table adapter consumes a validated fit.
@@ -391,7 +391,7 @@ so changing the chunk size preserves both order and draw identity. Retain
 each failed outcome when analyzing the simulations. Pairs bootstrap results expose
 `successful` in draw order, including failed replicates. Percentiles
 require at least two usable draws and at most 5% failures.
-The [archive format](../finstack-quant/econ/tests/golden/archive.md)
+The [archive format](../finstack-quant/econ/tests/reference/archive.md)
 uses a bounded directory and typed records. The host owns storage.
 
 In Python, `econ.report(spec)` returns an immutable `ReportFit`. Pass a saved
@@ -400,11 +400,11 @@ check the full report and supply Core column roles and long-table metadata.
 `print(report)` shows the text summary. `report.plot` reads the stored
 numerical values. Render saved HTML and LaTeX only from trusted sources.
 The Python `ExhibitFit.plot` accessor draws grouped layouts. Rust and
-JavaScript can send the same labelled data to the [publication consumer](../finstack-quant/econ/tests/golden/publication.md).
+JavaScript can send the same labelled data to the [publication consumer](../finstack-quant/econ/tests/reference/publication.md).
 
 #### Structural models
 
-The [monetary study](../finstack-quant/econ/tests/golden/2026-12-30-structural.md)
+The [monetary study](../finstack-quant/econ/tests/reference/2026-12-30-structural.md)
 traces one specification through equilibrium, estimation and policy analysis.
 All hosts use the same declared equation and shock order. Component names
 below omit `.schema.json`. A specification can be saved as data. Compile
@@ -568,7 +568,7 @@ registry snapshot. Every schema generator supports `--write`, `--check`,
 and runs them from `target/debug` through
 `scripts/codegen/check_schema_generation.py` (gen-check reuses the local `rust-test`
 build). The registry snapshot comes from the `gen_registry_snapshot` binary
-(`--write` / `--check`), and the cross-host schema parity golden from the WASM
+(`--write` / `--check`), and the cross-host schema parity fixture from the WASM
 facade test.
 
 `mise run gen-check` is non-mutating. For the schemas it verifies registry inventory,

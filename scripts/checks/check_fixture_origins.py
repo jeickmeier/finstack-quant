@@ -1,7 +1,7 @@
 """Require a recorded, verified origin for every test data file in ledgered directories.
 
 A fixed expectation is only as good as what backs it (ADR 0039, ADR 0014,
-ADR 0048). The ledger ``scripts/golden/fixtures.toml`` records, for every test
+ADR 0048). The ledger ``goldens/fixtures.toml`` records, for every test
 data file it covers, one of six honest provenance tiers (with ``unverified``
 and the retired catch-all ``generator`` table explicitly banned):
 
@@ -17,19 +17,25 @@ and the retired catch-all ``generator`` table explicitly banned):
   hand-coded Python mirrors.
 - ``external_generator.<name>``: an in-tree script named by ``script`` invoking
   an independent third-party library (QuantLib engines, R packages, SciPy /
-  statsmodels) or a declared non-financial schema/registry snapshot generator.
-  Python scripts are AST-checked to never import ``finstack_quant``.
+  statsmodels). A snapshot of this repository's own schemas or registries is a
+  ``regression_pin``. Python scripts are AST-checked to never import ``finstack_quant``.
 - ``cited_formula.<name>``: a short standalone script under
-  ``scripts/golden/academic/`` implementing a simple closed-form formula from
+  ``goldens/generators/academic/`` implementing a simple closed-form formula from
   an explicitly cited paper or textbook. AST-checked to never import
   ``finstack_quant``, never replay RNG streams, and carry a bibliographic
   citation in its module docstring.
 
+External-source files (``vendor``, ``external_generator`` and ``cited_formula``)
+live under ``goldens/data/`` and nothing else does (ADR 0051). Only code under
+``goldens/`` names that directory. ``SOBOL_TABLES`` is the one exception, and an
+entry there that no longer applies is an error.
+
 The check fails when ``[unverified]`` or ``[generator]`` appears, an unknown
 section or table key is present, a listed path is non-canonical or missing, a
-file is listed twice, a script is missing or fails its AST checks, or any file
-with a data suffix exists anywhere inside a covered directory (recursively)
-without being listed.
+file is listed twice, a script is missing or fails its AST checks, an
+external-source file breaks the location rule, code outside ``goldens/`` names
+``goldens/data``, or any file with a data suffix exists anywhere inside a covered
+directory (recursively) without being listed.
 
 The ``fixture-origins`` pre-commit hook runs it.
 """
@@ -37,20 +43,41 @@ The ``fixture-origins`` pre-commit hook runs it.
 from __future__ import annotations
 
 import ast
+import os
 from pathlib import Path, PurePosixPath
 import re
 import sys
 import tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-LEDGER = "scripts/golden/fixtures.toml"
-ACADEMIC_DIR = "scripts/golden/academic/"
+LEDGER = "goldens/fixtures.toml"
+ACADEMIC_DIR = "goldens/generators/academic/"
+DATA_DIR = "goldens/data/"
 DATA_SUFFIXES = frozenset({".csv", ".in", ".json", ".jsonl", ".tsv", ".txt", ".yaml", ".yml"})
 TOP_LEVEL_KEYS = frozenset({"inputs", "vendor", "earlier", "regression_pin", "external_generator", "cited_formula"})
 GENERATOR_NAME_RE = re.compile(r"^[A-Za-z0-9_]+$")
 CITATION_YEAR_RE = re.compile(r"\((?:1[89]\d{2}|20\d{2})\)")
 FORBIDDEN_RNG_RE = re.compile(r"philox|box_muller|pcg_?xsl", re.IGNORECASE)
 SKIP_DIR_NAMES = frozenset({"__pycache__", "node_modules", "target", ".git"})
+CODE_ROOTS = ("finstack-quant", "finstack-quant-py", "finstack-quant-wasm", "scripts")
+CODE_SUFFIXES = frozenset({".html", ".ipynb", ".js", ".mjs", ".py", ".rs", ".ts"})
+SKIP_CODE_DIR_NAMES = SKIP_DIR_NAMES | {"pkg", "pkg-node"}
+# Matches a written path and one joined from parts: "goldens/data", "goldens" / "data".
+GOLDEN_DATA_RE = re.compile(r"""\bgoldens["'`]?\s*[/,]\s*["'`]?data\b""")
+# These name the directory to enforce, schedule or list it. They read no golden.
+READER_EXEMPT = frozenset({
+    "scripts/checks/check_fixture_origins.py",
+    "scripts/ci/slice_gate.py",
+    "scripts/tests/test_check_fixture_origins.py",
+    "scripts/tests/test_econ_julia.py",
+    "scripts/tests/test_slice_gate.py",
+})
+# Published Joe-Kuo tables for a unit test of the private direction table. The
+# public generator returns only normals, so no golden can check them.
+SOBOL_TABLES = frozenset({
+    "finstack-quant/core/tests/data/sobol_directions.csv",
+    "finstack-quant/core/tests/data/sobol_joe_kuo_d2_40.txt",
+})
 
 
 def validate_repo_path(path: str, origin: str) -> str:
@@ -231,7 +258,7 @@ def findings(
                 elif is_cited:
                     found.append(f"{script}: cited_formula script must be a Python file under `{ACADEMIC_DIR}`")
 
-    covered_dirs = sorted({PurePosixPath(path).parent.as_posix() for path in listed})
+    covered_dirs = sorted({PurePosixPath(path).parent.as_posix() for path in listed} | {DATA_DIR.rstrip("/")})
     for directory in covered_dirs:
         folder = root if directory == "." else root / directory
         if not folder.is_dir():
@@ -249,11 +276,62 @@ def findings(
     return sorted(set(found))
 
 
+def is_external(origin: str) -> bool:
+    """Return whether an origin category holds values from outside this repository."""
+    return origin == "vendor" or origin.startswith(("external_generator.", "cited_formula."))
+
+
+def location_findings(
+    pairs: list[tuple[str, str]],
+    *,
+    exceptions: frozenset[str] = SOBOL_TABLES,
+) -> list[str]:
+    """Return one message per file on the wrong side of ``goldens/data/``, sorted.
+
+    Args:
+        pairs: ``(origin, path)`` ledger entries.
+        exceptions: External files that stay outside the harness for good.
+
+    Returns:
+        Messages for misplaced files and for exceptions that no longer apply.
+    """
+    found: list[str] = []
+    outside = {path for origin, path in pairs if is_external(origin) and not path.startswith(DATA_DIR)}
+    found.extend(f"{path}: external-source file must live under `{DATA_DIR}`" for path in outside - exceptions)
+    found.extend(f"{path}: exception no longer applies; remove it from SOBOL_TABLES" for path in exceptions - outside)
+    found.extend(
+        f"{path}: `{origin}` file must live outside `{DATA_DIR}`"
+        for origin, path in pairs
+        if path.startswith(DATA_DIR) and not is_external(origin)
+    )
+    return sorted(found)
+
+
+def reader_findings(root: Path) -> list[str]:
+    """Return one message per code file outside the harness that names ``goldens/data``."""
+    found: list[str] = []
+    for code_root in CODE_ROOTS:
+        for current, dirs, files in os.walk(root / code_root):
+            dirs[:] = [name for name in dirs if name not in SKIP_CODE_DIR_NAMES]
+            for name in files:
+                path = Path(current) / name
+                relative = path.relative_to(root).as_posix()
+                if path.suffix.lower() not in CODE_SUFFIXES or relative in READER_EXEMPT:
+                    continue
+                if GOLDEN_DATA_RE.search(path.read_text(encoding="utf-8", errors="replace")):
+                    found.append(f"{relative}: only code under `goldens/` may read `{DATA_DIR}`")
+    return sorted(found)
+
+
 def main() -> int:
     """Check the repository's ledger and print each defect."""
     ledger = tomllib.loads((REPO_ROOT / LEDGER).read_text(encoding="utf-8"))
     pairs, external_scripts = parse_ledger(ledger)
-    found = findings(REPO_ROOT, pairs, external_scripts=external_scripts)
+    found = [
+        *findings(REPO_ROOT, pairs, external_scripts=external_scripts),
+        *location_findings(pairs),
+        *reader_findings(REPO_ROOT),
+    ]
     for line in found:
         print(line)
     if found:

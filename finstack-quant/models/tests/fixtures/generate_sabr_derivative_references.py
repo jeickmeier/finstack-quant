@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from scripts.golden.academic.sabr_smile_reference import chi, sabr_vol
+from goldens.generators.academic.sabr_smile_reference import chi, sabr_vol
 
 UNIT_PANELS = Path(__file__).resolve().parents[2] / "src/volatility/tests"
 type JsonRow = list[Any]

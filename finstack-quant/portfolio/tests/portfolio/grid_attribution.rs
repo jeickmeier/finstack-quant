@@ -45,7 +45,7 @@ fn close(actual: f64, expected: f64, tol: f64, label: &str) {
 }
 
 #[test]
-fn grid_attribution_matches_hand_derived_golden() {
+fn grid_attribution_matches_hand_derived_values() {
     let portfolio = vec![
         pos("0.0-3.0", "GOVT", "0.20", 0.012),
         pos("0.0-3.0", "CORP", "0.20", 0.025),
@@ -63,7 +63,7 @@ fn grid_attribution_matches_hand_derived_golden() {
         &benchmark,
         &cfg(date!(2025 - 01 - 01), date!(2025 - 04 - 01)),
     )
-    .expect("valid golden inputs");
+    .expect("valid hand-derived inputs");
     let c = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{a} vs {b}");
     c(r.portfolio_return, 0.0293);
     c(r.benchmark_return, 0.0245);
@@ -298,7 +298,7 @@ fn exact_weights_reject_1_0000005_and_preserve_adversarial_reconciliation() {
     );
 }
 
-fn golden_period(start: Date, end: Date) -> GridAttributionResult {
+fn sample_period(start: Date, end: Date) -> GridAttributionResult {
     let portfolio = vec![
         pos("0.0-3.0", "GOVT", "0.20", 0.012),
         pos("0.0-3.0", "CORP", "0.20", 0.025),
@@ -311,12 +311,12 @@ fn golden_period(start: Date, end: Date) -> GridAttributionResult {
         pos("3.0-6.0", "GOVT", "0.25", 0.030),
         pos("3.0-6.0", "CORP", "0.25", 0.040),
     ];
-    grid_attribution(&portfolio, &benchmark, &cfg(start, end)).expect("golden fixture")
+    grid_attribution(&portfolio, &benchmark, &cfg(start, end)).expect("valid sample period")
 }
 
 #[test]
 fn grid_attribution_serde_round_trips_and_rejects_tampering() {
-    let r = golden_period(date!(2025 - 01 - 01), date!(2025 - 04 - 01));
+    let r = sample_period(date!(2025 - 01 - 01), date!(2025 - 04 - 01));
     let json = serde_json::to_string(&r).expect("serializes");
     let round_tripped: GridAttributionResult = serde_json::from_str(&json).expect("deserializes");
     assert_eq!(round_tripped, r);
@@ -327,8 +327,8 @@ fn grid_attribution_serde_round_trips_and_rejects_tampering() {
 
 #[test]
 fn linked_effects_reconstruct_compounded_active_return_and_reject_tampering_or_gaps() {
-    let p1 = golden_period(date!(2025 - 01 - 01), date!(2025 - 04 - 01));
-    let p2 = golden_period(date!(2025 - 04 - 01), date!(2025 - 07 - 01));
+    let p1 = sample_period(date!(2025 - 01 - 01), date!(2025 - 04 - 01));
+    let p2 = sample_period(date!(2025 - 04 - 01), date!(2025 - 07 - 01));
     let linked = grid_carino_link(&[p1.clone(), p2]).expect("two contiguous periods");
     close(linked.portfolio_return_compounded, 0.05945849, 1e-12, "R_p");
     close(linked.benchmark_return_compounded, 0.04960025, 1e-12, "R_b");
@@ -354,7 +354,7 @@ fn linked_effects_reconstruct_compounded_active_return_and_reject_tampering_or_g
     bad_active.active_return += 0.001;
     assert!(grid_carino_link(&[bad_active]).is_err());
 
-    let p_gap = golden_period(date!(2025 - 04 - 02), date!(2025 - 07 - 01));
+    let p_gap = sample_period(date!(2025 - 04 - 02), date!(2025 - 07 - 01));
     assert!(grid_carino_link(&[p1, p_gap]).is_err());
 
     // Reject empty and nonpositive growth.
@@ -375,7 +375,7 @@ fn linked_effects_reconstruct_compounded_active_return_and_reject_tampering_or_g
     )
     .expect("single-cell");
     let mixed = grid_carino_link(&[
-        golden_period(date!(2025 - 01 - 01), date!(2025 - 04 - 01)),
+        sample_period(date!(2025 - 01 - 01), date!(2025 - 04 - 01)),
         small,
     ])
     .expect("mixed grids link cleanly");

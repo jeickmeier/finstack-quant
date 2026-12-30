@@ -680,7 +680,7 @@ mod tests {
     use super::*;
     use crate::schema::series::{ecm_example, vecm_example};
 
-    // Inputs and independently computed values from tests/golden/correction.R.
+    // Inputs and independently computed values from tests/reference/correction.R.
     // Reference vectors and loadings are in the native normalization,
     // largest absolute vector entry equal to positive one.
     fn close(actual: f64, expected: f64) {

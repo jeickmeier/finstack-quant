@@ -50,7 +50,7 @@ from the repository root. The plot examples need the `plots` extra or the develo
 |--------|--------------|
 | `instrument_plots.py` | Price a fixed-rate bond and save its key-rate DV01 and cashflows to `instrument.png` |
 | `performance_plots.py` | Plot returns and drawdown on a shared date axis and save `performance.png` |
-| [`publication.py`](scripts/publication.py) | Render selected Econ responses and intervals to [offline HTML, SVG, PNG and PDF](../../finstack-quant/econ/tests/golden/publication.md) |
+| [`publication.py`](scripts/publication.py) | Render selected Econ responses and intervals to [offline HTML, SVG, PNG and PDF](../../finstack-quant/econ/tests/reference/publication.md) |
 | `statements_test_a.py` | Runs the Test A financial-statements readiness checks: model round-trip, schema validation of `FinancialModelSpec` and `NormalizationConfig`, Rust evaluation, and normalization. Optionally writes a signed Markdown report |
 | `run_all_scripts.py` | Discovers and executes the other scripts, skipping itself and `.ipynb_checkpoints`, and prints a per-script pass/fail line |
 

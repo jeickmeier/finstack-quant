@@ -38,7 +38,7 @@ pub(super) fn scalar(rhs: ModelOp, coefficient: f64) -> PolicySpec {
             )),
     )
 }
-/// Unconstrained QuantFloor reference from tests/golden/julia/structural_check.jl.
+/// Unconstrained QuantFloor reference from the Julia study `structural_check.jl`.
 ///
 /// # Arguments
 ///

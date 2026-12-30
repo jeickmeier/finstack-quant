@@ -1,6 +1,6 @@
 //! Fractional integration checks distinguish conditional and stationary histories,
 //! including the forecast variance and frequency bins used for memory estimation.
-//! Independent dense Gaussian and FFT controls in golden/fractional.R.
+//! Independent dense Gaussian and FFT controls in reference/fractional.R.
 
 use finstack_quant_core::Error;
 use finstack_quant_econ::{

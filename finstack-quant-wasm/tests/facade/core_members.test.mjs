@@ -3,7 +3,7 @@
  * DayCount (`fromName`, `parse`, `nl365`), Tenor, ForwardCurve, VolCube,
  * FxDeltaVolSurface, FxRateResult and the realized-variance estimators.
  *
- * Every value is computed by the Rust crates. The numeric goldens are shared
+ * Every value is computed by the Rust crates. The numeric fixtures are shared
  * with `finstack-quant-py/tests/test_core_members_parity.py`.
  */
 import assert from 'node:assert/strict';

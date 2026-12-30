@@ -1,6 +1,6 @@
 //! Simulation checks track cluster labels, threshold effects and the behavior of invalid
 //! instruments.
-//! Unmodified economic draws compared with independent references in golden/generators.md.
+//! Unmodified economic draws compared with independent references in reference/generators.md.
 #[path = "generators_batch.rs"]
 mod batch;
 #[path = "generators_time.rs"]

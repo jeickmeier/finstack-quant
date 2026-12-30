@@ -703,9 +703,7 @@ mod tests {
     use crate::{GarchModel, volatility_forecast};
 
     fn observations() -> Vec<f64> {
-        let case: serde_json::Value =
-            serde_json::from_str(include_str!("../tests/golden/volatility.json")).unwrap();
-        serde_json::from_value(case["cases"][0]["y"].clone()).unwrap()
+        serde_json::from_str(include_str!("../tests/data/volatility_returns.json")).unwrap()
     }
 
     fn close(actual: f64, reference: f64) {
@@ -715,7 +713,7 @@ mod tests {
         );
     }
 
-    /// The 200-day panel of `tests/golden/correlation.R`.
+    /// The 200-day panel of `tests/reference/correlation.R`.
     fn reference_panel() -> DccSpec {
         let mut spec = dcc_example();
         let y = observations();
@@ -732,7 +730,7 @@ mod tests {
 
     #[test]
     fn dcc_matches_r_simplex_and_bivariate_log_density() -> Result<()> {
-        // Rscript --vanilla finstack-quant/econ/tests/golden/correlation.R
+        // Rscript --vanilla finstack-quant/econ/tests/reference/correlation.R
         let fit = dcc(&reference_panel())?;
         close(fit.alpha, 0.558617701114);
         close(fit.beta, 0.320393710869);
@@ -754,7 +752,7 @@ mod tests {
     fn simulated_variances_are_as_precise_as_independent_paths() -> Result<()> {
         // The second-step variance of each margin is analytic in the
         // univariate forecast. Bands are 1.96 standard errors of 100,000
-        // independent paths from tests/golden/correlation.R. More than 7 of
+        // independent paths from tests/reference/correlation.R. More than 7 of
         // 40 correct intervals miss with probability 7.1e-4.
         let bands = [3.2594889674267e-4, 4.1085821028802e-5];
         let mut spec = reference_panel();

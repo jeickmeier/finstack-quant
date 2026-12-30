@@ -8,8 +8,6 @@ mod cashflows;
 mod core_framework;
 mod default_attribute_consistency;
 mod field_units;
-#[path = "../golden/mod.rs"]
-mod golden;
 #[path = "../instruments/mod.rs"]
 mod instruments;
 #[path = "../integration/mod.rs"]
@@ -20,6 +18,8 @@ mod metrics;
 #[path = "../performance/context_bump.rs"]
 mod performance_context_bump;
 mod phase2_strictness;
+#[path = "../pins/mod.rs"]
+mod pins;
 mod production_audit;
 mod production_barrier_ndf_audit;
 mod production_inflation_audit;

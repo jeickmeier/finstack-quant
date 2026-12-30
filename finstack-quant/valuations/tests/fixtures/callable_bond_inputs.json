@@ -1,0 +1,105 @@
+{
+  "description": "USD 8Y callable bond and its market, priced on the OAS tree. Inputs only, no expected values.",
+  "valuation_date": "2026-04-30",
+  "model": "tree",
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "attributes": {
+          "tags": [],
+          "meta": {}
+        },
+        "call_put": {
+          "calls": [
+            {
+              "end": "2030-04-30",
+              "price_pct_of_par": 100.0,
+              "start": "2030-04-30"
+            }
+          ],
+          "puts": []
+        },
+        "cashflow_spec": {
+          "fixed": {
+            "adjust_accrual_dates": true,
+            "business_day_convention": "following",
+            "calendar_id": "weekends_only",
+            "coupon_type": "cash",
+            "day_count": "30_360",
+            "frequency": {
+              "count": 6,
+              "unit": "months"
+            },
+            "rate": "0.055",
+            "stub": "short_front"
+          }
+        },
+        "credit_curve_id": null,
+        "discount_curve_id": "USD-OIS",
+        "ex_coupon_days": 0,
+        "id": "USD-FIXED-CALLABLE-8Y-OAS-QUANTLIB",
+        "instrument_pricing_overrides": {
+          "market_quotes": {
+            "quoted_clean_price_pct": 98.72972501905866
+          },
+          "model_config": {
+            "hw1f_mean_reversion": 0.03,
+            "hw1f_sigma": 0.01,
+            "oas_quote_compounding": "continuous",
+            "tree_discount_curve_id": "USD-OIS",
+            "tree_steps": 200
+          }
+        },
+        "issue_date": "2026-04-30",
+        "maturity": "2034-04-30",
+        "metric_pricing_overrides": {
+          "bond_risk_basis": "callable_oas"
+        },
+        "notional": {
+          "amount": "100",
+          "currency": "USD"
+        },
+        "quote_compounding": {
+          "periodic": 2
+        },
+        "settlement_days": 2
+      },
+      "type": "bond"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "market": {
+    "credit_indices": [],
+    "curves": [
+      {
+        "base": "2026-04-30",
+        "day_count": "30_360",
+        "extrapolation": "extend",
+        "id": "USD-OIS",
+        "interp_style": "log_linear",
+        "knot_points": [
+          [
+            0.0,
+            1.0
+          ],
+          [
+            30.0,
+            0.30119421191220214
+          ]
+        ],
+        "rate_calibration": null,
+        "type": "discount"
+      }
+    ],
+    "dividends": [],
+    "fx": null,
+    "fx_delta_vol_surfaces": [],
+    "hierarchy": null,
+    "inflation_indices": [],
+    "prices": {},
+    "schema_version": 1,
+    "series": [],
+    "surfaces": [],
+    "vol_cubes": []
+  }
+}

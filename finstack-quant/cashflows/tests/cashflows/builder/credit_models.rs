@@ -1,4 +1,4 @@
-//! Golden value tests for PSA and SDA credit models.
+//! Published value tests for PSA and SDA credit models.
 //!
 //! These tests verify that prepayment (PSA) and default (SDA) model implementations
 //! produce correct values according to industry standards.
@@ -21,7 +21,7 @@ use crate::helpers::{FACTOR_TOLERANCE, RATE_TOLERANCE};
 // the BMA annual survival rates documented above. FACTOR_TOLERANCE permits
 // rounding in the power and subtraction on the unit interval.
 #[test]
-fn psa_smm_golden_values() {
+fn psa_smm_published_values() {
     use finstack_quant_cashflows::builder::PrepaymentModelSpec;
     let model = PrepaymentModelSpec::psa(1.0).expect("valid model");
     assert!(model.smm(0).is_err());
@@ -33,7 +33,7 @@ fn psa_smm_golden_values() {
 }
 
 #[test]
-fn sda_mdr_golden_values() {
+fn sda_mdr_published_values() {
     use finstack_quant_cashflows::builder::DefaultModelSpec;
     let model = DefaultModelSpec::sda(1.0).expect("valid model");
     assert!(model.mdr(0).is_err());

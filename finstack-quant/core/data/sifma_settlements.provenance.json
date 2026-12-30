@@ -10,7 +10,7 @@
       "edition": "workbook modified 2026-01-29 (HTTP Last-Modified 2026-12-09); publishes 2024-01 to 2027-12 for every class",
       "retrieved": "2026-12-28",
       "sha256": "17acc6bdeee26b6d59a4260980ebc2f87302deba1fe4085a7964f298efbec702",
-      "transcription": "finstack-quant/core/tests/golden/data/sifma_settlement_source.json"
+      "transcription": "goldens/data/core/sifma_settlement_source.json"
     }
   ],
   "coverage": {

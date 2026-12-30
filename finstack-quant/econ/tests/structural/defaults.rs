@@ -1,5 +1,5 @@
 //! Default policy tests track debt prices, borrower choices and reentry after default.
-//! Independent controls from tests/golden/defaults.R and analytic decision problems.
+//! Independent controls from tests/reference/defaults.R and analytic decision problems.
 use finstack_quant_core::{Error, Result};
 use finstack_quant_econ::{
     BellmanMethod, BellmanSpec, CollocationImpulse, CollocationSpec, DefaultMethod,

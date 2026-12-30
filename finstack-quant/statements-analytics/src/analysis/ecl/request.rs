@@ -534,7 +534,7 @@ mod tests {
         }
     }
 
-    /// Golden values pinned identically by the Python and WASM host tests.
+    /// Values pinned identically by the Python and WASM host tests.
     #[test]
     fn compute_ecl_applies_the_configured_lgd_methodology() {
         let exposure = host_fixture();
@@ -577,7 +577,7 @@ mod tests {
         assert!(serde_json::from_str::<EclConfig>(r#"{"lgd_type": "point_in_time"}"#).is_err());
     }
 
-    /// Golden values pinned identically by the Python and WASM host tests.
+    /// Values pinned identically by the Python and WASM host tests.
     #[test]
     fn compute_cecl_matches_the_engine_and_rejects_missing_evidence() {
         let exposure = host_fixture();

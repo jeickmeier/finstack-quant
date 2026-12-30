@@ -1,0 +1,77 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "beta_half_smile",
+    "domain": "volatility.sabr",
+    "description": "Rates-standard SABR (beta=0.5) smile across five strikes ITM/ATM/OTM with Obloj (2008) z correction. Guards the mixed normal/lognormal branch that was accidentally correct before Task-1.",
+    "valuation_date": "2026-05-16",
+    "source": "formula",
+    "source_detail": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)",
+    "captured_by": "jeickmeier",
+    "captured_on": "2026-05-16",
+    "last_reviewed_by": "jeickmeier",
+    "last_reviewed_on": "2026-05-16",
+    "review_interval_months": 6,
+    "regen_command": "uv run --no-sync python -m goldens.generators.academic.sabr_smile_reference --write",
+    "screenshots": []
+  },
+  "kind": "sabr_smile",
+  "quote_type": "black_lognormal",
+  "alpha": 0.05,
+  "beta": 0.5,
+  "nu": 0.4,
+  "rho": -0.1,
+  "forward": 0.05,
+  "time_to_expiry": 2.0,
+  "strikes": [
+    {
+      "key": "vol_k0030",
+      "strike": 0.03
+    },
+    {
+      "key": "vol_k0040",
+      "strike": 0.04
+    },
+    {
+      "key": "vol_k0050",
+      "strike": 0.05
+    },
+    {
+      "key": "vol_k0060",
+      "strike": 0.06
+    },
+    {
+      "key": "vol_k0070",
+      "strike": 0.07
+    }
+  ],
+  "expected": {
+    "vol_k0030": 0.2922541233397687,
+    "vol_k0040": 0.2520374450269875,
+    "vol_k0050": 0.22921312671853467,
+    "vol_k0060": 0.2194205765454735,
+    "vol_k0070": 0.21793205727842332
+  },
+  "tolerances": {
+    "vol_k0030": {
+      "abs": 1e-09,
+      "tolerance_reason": "Exact CEV distance with Hagan midpoint correction; numerical precision only"
+    },
+    "vol_k0040": {
+      "abs": 1e-09,
+      "tolerance_reason": "Exact CEV distance with Hagan midpoint correction; numerical precision only"
+    },
+    "vol_k0050": {
+      "abs": 1e-09,
+      "tolerance_reason": "Exact CEV distance with Hagan midpoint correction; numerical precision only"
+    },
+    "vol_k0060": {
+      "abs": 1e-09,
+      "tolerance_reason": "Exact CEV distance with Hagan midpoint correction; numerical precision only"
+    },
+    "vol_k0070": {
+      "abs": 1e-09,
+      "tolerance_reason": "Exact CEV distance with Hagan midpoint correction; numerical precision only"
+    }
+  }
+}

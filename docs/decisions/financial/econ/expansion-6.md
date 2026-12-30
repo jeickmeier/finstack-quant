@@ -103,7 +103,7 @@ different quantity and does not replace that missing evidence.
 
 ## Numerical evidence
 
-The [R 4.6.1 reference](../../../../finstack-quant/econ/tests/golden/factors.R)
+The [R 4.6.1 reference](../../../../finstack-quant/econ/tests/reference/factors.R)
 conditions a stacked Gaussian system by dense matrix solves. The
 [Rust checks](../../../../finstack-quant/econ/src/factors/tests.rs) compare
 against it at absolute tolerance 1e-8. In the 18-month synthetic example,

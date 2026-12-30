@@ -1,0 +1,435 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "usd_5y_term_irs_self_test",
+    "domain": "rates.irs",
+    "description": "Self-test fixture for term-rate IRS pricing with two-step calibration. Receives fixed at 4.25% against 3M-Term-SOFR floating, 5Y to maturity, 10M USD notional. Exercises both the discount calibration step (USD-OIS from SOFR OIS quotes with `ois_compounding = CompoundedWithRateCutoff {cutoff_days: 1}`) and the forward calibration step (USD-SOFR-3M with a 3M index tenor against the calibrated discount curve). The forward curve spans 10Y, the realistic horizon for floating-rate bonds, term loans, and structured products that project floating coupons over multi-year tenors.",
+    "valuation_date": "2026-04-30",
+    "source": "formula",
+    "source_detail": "Synthetic two-curve IRS. Originally captured from the canonical runner, independently checked using a log-linear USD-OIS bootstrap from deposits and SOFR swaps with one-business-day cutoff, followed by a simultaneous eight-quote fit to three-month projection factors. Both curve clocks use ACT/365F. Calibration uses adjusted accrual dates. The trade uses unadjusted accrual dates and adjusted resets. Independently discounted fixed and floating legs are USD 1,895,929.132067575 and USD -1,940,530.4161580415, with unit annuity 4.461009722511941. Par is a decimal rate. Signed USD DV01 uses a linked symmetric one-basis-point market quote shock and rebootstrap of both curves. See the golden suite README for reference conventions.",
+    "captured_by": "claude",
+    "captured_on": "2026-05-09",
+    "last_reviewed_by": "claude",
+    "last_reviewed_on": "2026-07-11",
+    "review_interval_months": 12,
+    "regen_command": "Independently reconstruct the quoted markets and the swap cashflows as documented in source_detail. Verify with mise run rust-test-filter -- finstack-quant-valuations usd_5y_term_irs_self_test --integration valuations.",
+    "screenshots": []
+  },
+  "kind": "pricing",
+  "model": "discounting",
+  "market": {
+    "kind": "envelope",
+    "envelope": {
+      "schema": "finstack_quant.calibration/1",
+      "plan": {
+        "id": "usd_5y_term_irs_self_test_market",
+        "description": "Two-step plan: USD-OIS discount step (12 SOFR OIS quotes with rate_cutoff override) followed by USD-SOFR-3M forward step (8 term-rate IRS quotes against the calibrated discount curve). Sequential dependency exercises the engine's plan-step ordering and the new ois_compounding override plumbing.",
+        "quote_sets": {
+          "sofr_ois": [
+            "USD-SOFR-OIS-DEP-1W",
+            "USD-SOFR-OIS-DEP-2W",
+            "USD-SOFR-OIS-DEP-3W",
+            "USD-SOFR-OIS-SWP-1M",
+            "USD-SOFR-OIS-SWP-3M",
+            "USD-SOFR-OIS-SWP-6M",
+            "USD-SOFR-OIS-SWP-1Y",
+            "USD-SOFR-OIS-SWP-2Y",
+            "USD-SOFR-OIS-SWP-3Y",
+            "USD-SOFR-OIS-SWP-5Y",
+            "USD-SOFR-OIS-SWP-7Y",
+            "USD-SOFR-OIS-SWP-10Y"
+          ],
+          "sofr_3m_term": [
+            "USD-SOFR-3M-IRS-3M",
+            "USD-SOFR-3M-IRS-6M",
+            "USD-SOFR-3M-IRS-1Y",
+            "USD-SOFR-3M-IRS-2Y",
+            "USD-SOFR-3M-IRS-3Y",
+            "USD-SOFR-3M-IRS-5Y",
+            "USD-SOFR-3M-IRS-7Y",
+            "USD-SOFR-3M-IRS-10Y"
+          ]
+        },
+        "steps": [
+          {
+            "id": "USD-OIS",
+            "quote_set": "sofr_ois",
+            "kind": "discount",
+            "curve_id": "USD-OIS",
+            "overnight_projection": {
+              "index_id": "USD-SOFR-OIS",
+              "projection_curve_id": "USD-OIS"
+            },
+            "currency": "USD",
+            "base_date": "2026-04-30",
+            "method": "bootstrap",
+            "interpolation": "log_linear",
+            "extrapolation": "extend",
+            "pricing_forward_id": null,
+            "conventions": {
+              "curve_day_count": "act_365f",
+              "ois_compounding": {
+                "compounded_with_rate_cutoff": {
+                  "cutoff_days": 1
+                }
+              }
+            }
+          },
+          {
+            "id": "USD-SOFR-3M",
+            "quote_set": "sofr_3m_term",
+            "kind": "forward",
+            "curve_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "base_date": "2026-04-30",
+            "index_tenor": {
+              "count": 3,
+              "unit": "months"
+            },
+            "discount_curve_id": "USD-OIS",
+            "interpolation": "log_linear",
+            "conventions": {
+              "curve_day_count": "act_365f"
+            }
+          }
+        ],
+        "settings": {}
+      },
+      "market_data": [
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-OIS-DEP-1W",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 1,
+              "unit": "weeks"
+            }
+          },
+          "rate": 0.04
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-OIS-DEP-2W",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 2,
+              "unit": "weeks"
+            }
+          },
+          "rate": 0.04
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-OIS-DEP-3W",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "weeks"
+            }
+          },
+          "rate": 0.04
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-OIS-SWP-1M",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 1,
+              "unit": "months"
+            }
+          },
+          "rate": 0.04
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-OIS-SWP-3M",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "months"
+            }
+          },
+          "rate": 0.04
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-OIS-SWP-6M",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 6,
+              "unit": "months"
+            }
+          },
+          "rate": 0.04
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-OIS-SWP-1Y",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 1,
+              "unit": "years"
+            }
+          },
+          "rate": 0.04
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-OIS-SWP-2Y",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 2,
+              "unit": "years"
+            }
+          },
+          "rate": 0.041
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-OIS-SWP-3Y",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "years"
+            }
+          },
+          "rate": 0.042
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-OIS-SWP-5Y",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 5,
+              "unit": "years"
+            }
+          },
+          "rate": 0.043
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-OIS-SWP-7Y",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 7,
+              "unit": "years"
+            }
+          },
+          "rate": 0.044
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-OIS-SWP-10Y",
+          "index": "USD-SOFR-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 10,
+              "unit": "years"
+            }
+          },
+          "rate": 0.045
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-3M-IRS-3M",
+          "index": "USD-SOFR-3M",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0405
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-3M-IRS-6M",
+          "index": "USD-SOFR-3M",
+          "pillar": {
+            "tenor": {
+              "count": 6,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0405
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-3M-IRS-1Y",
+          "index": "USD-SOFR-3M",
+          "pillar": {
+            "tenor": {
+              "count": 1,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0405
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-3M-IRS-2Y",
+          "index": "USD-SOFR-3M",
+          "pillar": {
+            "tenor": {
+              "count": 2,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0415
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-3M-IRS-3Y",
+          "index": "USD-SOFR-3M",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0425
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-3M-IRS-5Y",
+          "index": "USD-SOFR-3M",
+          "pillar": {
+            "tenor": {
+              "count": 5,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0435
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-3M-IRS-7Y",
+          "index": "USD-SOFR-3M",
+          "pillar": {
+            "tenor": {
+              "count": 7,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0445
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-3M-IRS-10Y",
+          "index": "USD-SOFR-3M",
+          "pillar": {
+            "tenor": {
+              "count": 10,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0455
+        }
+      ],
+      "prior_market": []
+    }
+  },
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "interest_rate_swap",
+      "spec": {
+        "id": "USD-5Y-TERM-IRS-SELF-TEST",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "side": "receive",
+        "fixed_leg": {
+          "discount_curve_id": "USD-OIS",
+          "rate": "0.0425",
+          "frequency": {
+            "count": 6,
+            "unit": "months"
+          },
+          "day_count": "30_360",
+          "calendar_id": "usny",
+          "stub": "none",
+          "start": "2026-05-04",
+          "end": "2031-05-04",
+          "payment_lag_days": 0
+        },
+        "float_leg": {
+          "discount_curve_id": "USD-OIS",
+          "index_id": "USD-SOFR-3M",
+          "forward_curve_id": "USD-SOFR-3M",
+          "spread_bp": "0",
+          "frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "day_count": "act_360",
+          "calendar_id": "usny",
+          "stub": "none",
+          "reset_lag_days": 2,
+          "payment_lag_days": 0,
+          "fixing_calendar_id": "usny",
+          "start": "2026-05-04",
+          "end": "2031-05-04",
+          "compounding": "simple"
+        },
+        "attributes": {
+          "tags": [
+            "golden",
+            "self_test",
+            "term_rate",
+            "forward_calibration"
+          ],
+          "meta": {}
+        }
+      }
+    }
+  },
+  "expected": {
+    "npv": -44601.284090693574,
+    "par_rate": 0.04349980244081548,
+    "dv01": -4449.472015223582
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 1e-06
+    },
+    "par_rate": {
+      "abs": 1e-12
+    },
+    "dv01": {
+      "abs": 1e-06
+    }
+  }
+}

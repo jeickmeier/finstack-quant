@@ -93,7 +93,7 @@ def test_typed_series_and_builder_round_trip() -> None:
 @pytest.mark.parametrize(("tag", "kind"), [("variance_swap", VarianceSwap), ("fx_variance_swap", FxVarianceSwap)])
 def test_restore_rejects_impossible_variance_terms(tag: str, kind: type[VarianceSwap | FxVarianceSwap]) -> None:
     root = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests"
-    inputs = json.loads((root / "fixtures/variance_observations_host.json").read_text())
+    inputs = json.loads((root / "fixtures/variance_observations_inputs.json").read_text())
     contract = json.loads((root / "instruments/json_examples" / f"{tag}.json").read_text())
     spec = contract["instrument"]["spec"]
     spec.update(inputs["terms"])
@@ -135,7 +135,8 @@ def test_fx_fixing_value_lag_wire_domain() -> None:
 
 def test_authority_restoration_validates_provenance() -> None:
     path = (
-        Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/variance_observations_host.json"
+        Path(__file__).resolve().parents[2]
+        / "finstack-quant/valuations/tests/fixtures/variance_observations_inputs.json"
     )
     series = json.loads(path.read_text())["market"]["series"][0]
     series["authority"] = None

@@ -18,7 +18,7 @@
 //! - The lag and both calendars are stated by the trade; none is inferred
 //!   from the currencies (record CORE-CONVENTIONS-011)
 //!
-//! # Golden File Updates
+//! # Updating the Expected Dates
 //!
 //! If these tests fail after legitimate convention changes:
 //! 1. Review the calendar rules in `finstack-quant/core/data/calendars/`

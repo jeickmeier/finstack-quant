@@ -1,8 +1,8 @@
 /**
- * Theta holds market-held fixings at their as-of projections. The Bloomberg
- * SWPM SOFR OIS golden is valued on its effective date, so a one-day theta
- * crosses the SOFR fixing dated the valuation date. Rust owns the convention;
- * the same case runs in `finstack-quant-py/tests/test_theta_market_fixings.py`.
+ * Theta holds market-held fixings at their as-of projections. The SOFR
+ * swap in `sofr_swap_inputs.json` is valued on its effective date, so a one-day
+ * theta crosses the SOFR fixing dated the valuation date. Rust owns the
+ * convention; the same case runs in `finstack-quant-py/tests/test_theta_market_fixings.py`.
  */
 
 import assert from 'node:assert/strict';
@@ -15,19 +15,19 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const golden = JSON.parse(
+const inputs = JSON.parse(
   readFileSync(
     new URL(
-      '../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/irs/usd_sofr_5y_receive_fixed_swpm.json',
+      '../../../finstack-quant/valuations/tests/fixtures/sofr_swap_inputs.json',
       import.meta.url
     )
   )
 );
 const AS_OF = '2026-05-04';
 const ROLLED = '2026-05-05';
-const INSTRUMENT = JSON.stringify(golden.instrument);
+const INSTRUMENT = JSON.stringify(inputs.instrument);
 const calibrationMarket = core.MarketContext.fromJson(
-  calibration.calibrate(JSON.stringify(golden.market.envelope)).result.final_market
+  calibration.calibrate(JSON.stringify(inputs.envelope)).result.final_market
 );
 const postReleaseMarket = calibrationMarket.withPublishedFixings(AS_OF, ['USD-SOFR']);
 const MARKET = postReleaseMarket.toJson();
@@ -58,7 +58,7 @@ test('OIS theta, opening and closing marks and the crossed fixing match the refe
     MARKET,
     AS_OF,
     undefined,
-    JSON.stringify([golden.instrument])
+    JSON.stringify([inputs.instrument])
   );
   assert.deepEqual(rolled.report.time_roll.failed_instruments, []);
   const fixing = rolled.market.series.find((series) => series.id === 'FIXING:USD-SOFR');

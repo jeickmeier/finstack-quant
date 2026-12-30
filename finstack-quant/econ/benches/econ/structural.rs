@@ -1,4 +1,4 @@
-//! Structural convergence and scaling. See tests/golden/structural_bench.md.
+//! Structural convergence and scaling. See tests/reference/structural_bench.md.
 //! Time the public calls separately. Dynamics includes one policy solve per
 //! history. Diagnostics and all input construction precede measured calls.
 

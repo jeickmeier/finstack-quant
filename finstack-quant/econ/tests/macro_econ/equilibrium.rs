@@ -1,6 +1,6 @@
 //! Network equilibrium tests check benchmark reproduction and the response to log
 //! productivity shocks at unit elasticity.
-//! CES controls from golden/network_equilibrium.R and network_equilibrium.md.
+//! CES controls from reference/network_equilibrium.R and network_equilibrium.md.
 
 use finstack_quant_core::Result;
 use finstack_quant_econ::{

@@ -5,7 +5,7 @@ import pytest
 from finstack_quant.models.rates.dtsm import nelson_siegel_yields
 
 
-def test_nelson_siegel_yields_preserves_numerical_golden() -> None:
+def test_nelson_siegel_yields_preserves_numerical_values() -> None:
     """The moved host API must preserve its existing Nelson-Siegel values."""
     actual = nelson_siegel_yields(0.7308, (0.03, -0.01, 0.005), [1.0, 5.0, 10.0])
     assert actual == pytest.approx(

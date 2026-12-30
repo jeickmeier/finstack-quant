@@ -17,7 +17,7 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const GOLDEN = JSON.parse(
+const PARITY = JSON.parse(
   readFileSync(
     new URL('../../../finstack-quant-py/tests/data/features_wasm_parity.json', import.meta.url),
     'utf8'
@@ -26,7 +26,7 @@ const GOLDEN = JSON.parse(
 const core = (message) => message.replace(/^Validation error: /, '');
 
 test('transformPanel returns the Python transform_panel columns as an object', () => {
-  const result = features.transformPanel(GOLDEN.spec);
+  const result = features.transformPanel(PARITY.spec);
   // Last valid price returns, within-day relative ranks and two-row
   // available-value means. Absolute 1e-12 allows for binary64 rounding.
   const columns = {
@@ -42,17 +42,17 @@ test('transformPanel returns the Python transform_panel columns as an object', (
       else assert.ok(Number.isFinite(actual[i]) && Math.abs(actual[i] - value) < 1e-12);
     });
   }
-  assert.deepEqual(result, GOLDEN.expected);
-  assert.deepEqual(features.transformPanel(JSON.stringify(GOLDEN.spec)), GOLDEN.expected);
-  const text = features.transformPanelJson(GOLDEN.spec);
+  assert.deepEqual(result, PARITY.expected);
+  assert.deepEqual(features.transformPanel(JSON.stringify(PARITY.spec)), PARITY.expected);
+  const text = features.transformPanelJson(PARITY.spec);
   assert.deepEqual(result, JSON.parse(text));
 
-  for (const [name, values] of Object.entries(GOLDEN.columns)) {
+  for (const [name, values] of Object.entries(PARITY.columns)) {
     assert.deepEqual(features.panelTransformResultGetColumn(result, name), values, name);
     assert.deepEqual(features.panelTransformResultGetColumn(text, name), values, name);
   }
   // Python raises KeyError for a missing column.
-  assert.equal(GOLDEN.missing_column_error.exception, 'KeyError');
+  assert.equal(PARITY.missing_column_error.exception, 'KeyError');
   assert.throws(
     () => features.panelTransformResultGetColumn(result, 'nope'),
     (error) => error.kind === 'not_found' && /nope/.test(error.message)
@@ -60,35 +60,35 @@ test('transformPanel returns the Python transform_panel columns as an object', (
 });
 
 test('transformPanel rejects what Python transform_panel rejects', () => {
-  const { reserved_name_error: reserved } = GOLDEN;
+  const { reserved_name_error: reserved } = PARITY;
   assert.equal(reserved.exception, 'ValueError');
   assert.throws(
     () =>
       features.transformPanel({
-        ...GOLDEN.spec,
+        ...PARITY.spec,
         operations: [{ family: 'timeseries', name: 'values', op: 'diff' }],
       }),
     (error) => error.kind === 'validation' && error.message.includes(core(reserved.message))
   );
   assert.throws(
-    () => features.transformPanel({ ...GOLDEN.spec, unknown_field: 1 }),
+    () => features.transformPanel({ ...PARITY.spec, unknown_field: 1 }),
     (error) => error.kind === 'validation'
   );
   assert.throws(() => features.transformPanel(5), TypeError);
 });
 
-for (const [type, golden] of Object.entries(GOLDEN.ops)) {
+for (const [type, parity] of Object.entries(PARITY.ops)) {
   const prefix = type[0].toLowerCase() + type.slice(1);
   test(`${prefix}Values / ${prefix}ParamKeys match Python ${type}`, () => {
-    assert.deepEqual(features[`${prefix}Values`](), golden.values);
-    for (const [op, keys] of Object.entries(golden.param_keys)) {
+    assert.deepEqual(features[`${prefix}Values`](), parity.values);
+    for (const [op, keys] of Object.entries(parity.param_keys)) {
       assert.deepEqual(features[`${prefix}ParamKeys`](op), keys, op);
     }
-    assert.equal(golden.unknown_error.exception, 'ValueError');
+    assert.equal(parity.unknown_error.exception, 'ValueError');
     assert.throws(
       () => features[`${prefix}ParamKeys`]('nope'),
       (error) =>
-        error.kind === 'validation' && error.message.includes(core(golden.unknown_error.message))
+        error.kind === 'validation' && error.message.includes(core(parity.unknown_error.message))
     );
     assert.throws(() => features[`${prefix}ParamKeys`](1), TypeError);
   });

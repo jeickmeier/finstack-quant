@@ -1,0 +1,538 @@
+{
+  "description": "CLO-TYPED: a USD 100 million CLO of ten 8% loans with 60/30/10 tranches, an OC trigger of 1.2 on class A and a deal call in 2028, on a flat 4% curve. Inputs only. See clo in host_valuation_references.json.",
+  "as_of": "2024-01-01",
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "structured_credit",
+      "spec": {
+        "id": "CLO-TYPED",
+        "deal_type": "clo",
+        "pool": {
+          "id": "P",
+          "deal_type": "clo",
+          "currency": "USD",
+          "assets": [
+            {
+              "id": "L0",
+              "asset_type": {
+                "type": "high_yield_bond"
+              },
+              "balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "rate": 0.08,
+              "spread_bp": null,
+              "forward_curve_id": null,
+              "maturity": "2032-01-01",
+              "rating": null,
+              "industry": null,
+              "obligor_id": null,
+              "defaulted": false,
+              "recovery_amount": null,
+              "default_date": null,
+              "purchase_price": null,
+              "acquisition_date": null,
+              "origination_date": null,
+              "day_count": "act_360",
+              "smm_override": null,
+              "mdr_override": null,
+              "recovery_rate": null,
+              "contractual_payment": null
+            },
+            {
+              "id": "L1",
+              "asset_type": {
+                "type": "high_yield_bond"
+              },
+              "balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "rate": 0.08,
+              "spread_bp": null,
+              "forward_curve_id": null,
+              "maturity": "2032-01-01",
+              "rating": null,
+              "industry": null,
+              "obligor_id": null,
+              "defaulted": false,
+              "recovery_amount": null,
+              "default_date": null,
+              "purchase_price": null,
+              "acquisition_date": null,
+              "origination_date": null,
+              "day_count": "act_360",
+              "smm_override": null,
+              "mdr_override": null,
+              "recovery_rate": null,
+              "contractual_payment": null
+            },
+            {
+              "id": "L2",
+              "asset_type": {
+                "type": "high_yield_bond"
+              },
+              "balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "rate": 0.08,
+              "spread_bp": null,
+              "forward_curve_id": null,
+              "maturity": "2032-01-01",
+              "rating": null,
+              "industry": null,
+              "obligor_id": null,
+              "defaulted": false,
+              "recovery_amount": null,
+              "default_date": null,
+              "purchase_price": null,
+              "acquisition_date": null,
+              "origination_date": null,
+              "day_count": "act_360",
+              "smm_override": null,
+              "mdr_override": null,
+              "recovery_rate": null,
+              "contractual_payment": null
+            },
+            {
+              "id": "L3",
+              "asset_type": {
+                "type": "high_yield_bond"
+              },
+              "balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "rate": 0.08,
+              "spread_bp": null,
+              "forward_curve_id": null,
+              "maturity": "2032-01-01",
+              "rating": null,
+              "industry": null,
+              "obligor_id": null,
+              "defaulted": false,
+              "recovery_amount": null,
+              "default_date": null,
+              "purchase_price": null,
+              "acquisition_date": null,
+              "origination_date": null,
+              "day_count": "act_360",
+              "smm_override": null,
+              "mdr_override": null,
+              "recovery_rate": null,
+              "contractual_payment": null
+            },
+            {
+              "id": "L4",
+              "asset_type": {
+                "type": "high_yield_bond"
+              },
+              "balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "rate": 0.08,
+              "spread_bp": null,
+              "forward_curve_id": null,
+              "maturity": "2032-01-01",
+              "rating": null,
+              "industry": null,
+              "obligor_id": null,
+              "defaulted": false,
+              "recovery_amount": null,
+              "default_date": null,
+              "purchase_price": null,
+              "acquisition_date": null,
+              "origination_date": null,
+              "day_count": "act_360",
+              "smm_override": null,
+              "mdr_override": null,
+              "recovery_rate": null,
+              "contractual_payment": null
+            },
+            {
+              "id": "L5",
+              "asset_type": {
+                "type": "high_yield_bond"
+              },
+              "balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "rate": 0.08,
+              "spread_bp": null,
+              "forward_curve_id": null,
+              "maturity": "2032-01-01",
+              "rating": null,
+              "industry": null,
+              "obligor_id": null,
+              "defaulted": false,
+              "recovery_amount": null,
+              "default_date": null,
+              "purchase_price": null,
+              "acquisition_date": null,
+              "origination_date": null,
+              "day_count": "act_360",
+              "smm_override": null,
+              "mdr_override": null,
+              "recovery_rate": null,
+              "contractual_payment": null
+            },
+            {
+              "id": "L6",
+              "asset_type": {
+                "type": "high_yield_bond"
+              },
+              "balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "rate": 0.08,
+              "spread_bp": null,
+              "forward_curve_id": null,
+              "maturity": "2032-01-01",
+              "rating": null,
+              "industry": null,
+              "obligor_id": null,
+              "defaulted": false,
+              "recovery_amount": null,
+              "default_date": null,
+              "purchase_price": null,
+              "acquisition_date": null,
+              "origination_date": null,
+              "day_count": "act_360",
+              "smm_override": null,
+              "mdr_override": null,
+              "recovery_rate": null,
+              "contractual_payment": null
+            },
+            {
+              "id": "L7",
+              "asset_type": {
+                "type": "high_yield_bond"
+              },
+              "balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "rate": 0.08,
+              "spread_bp": null,
+              "forward_curve_id": null,
+              "maturity": "2032-01-01",
+              "rating": null,
+              "industry": null,
+              "obligor_id": null,
+              "defaulted": false,
+              "recovery_amount": null,
+              "default_date": null,
+              "purchase_price": null,
+              "acquisition_date": null,
+              "origination_date": null,
+              "day_count": "act_360",
+              "smm_override": null,
+              "mdr_override": null,
+              "recovery_rate": null,
+              "contractual_payment": null
+            },
+            {
+              "id": "L8",
+              "asset_type": {
+                "type": "high_yield_bond"
+              },
+              "balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "rate": 0.08,
+              "spread_bp": null,
+              "forward_curve_id": null,
+              "maturity": "2032-01-01",
+              "rating": null,
+              "industry": null,
+              "obligor_id": null,
+              "defaulted": false,
+              "recovery_amount": null,
+              "default_date": null,
+              "purchase_price": null,
+              "acquisition_date": null,
+              "origination_date": null,
+              "day_count": "act_360",
+              "smm_override": null,
+              "mdr_override": null,
+              "recovery_rate": null,
+              "contractual_payment": null
+            },
+            {
+              "id": "L9",
+              "asset_type": {
+                "type": "high_yield_bond"
+              },
+              "balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "rate": 0.08,
+              "spread_bp": null,
+              "forward_curve_id": null,
+              "maturity": "2032-01-01",
+              "rating": null,
+              "industry": null,
+              "obligor_id": null,
+              "defaulted": false,
+              "recovery_amount": null,
+              "default_date": null,
+              "purchase_price": null,
+              "acquisition_date": null,
+              "origination_date": null,
+              "day_count": "act_360",
+              "smm_override": null,
+              "mdr_override": null,
+              "recovery_rate": null,
+              "contractual_payment": null
+            }
+          ],
+          "cumulative_defaults": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "cumulative_recoveries": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "cumulative_prepayments": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "cumulative_scheduled_amortization": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "reinvestment_period": null,
+          "collection_account": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "reserve_account": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "excess_spread_account": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "rep_lines": null
+        },
+        "tranches": {
+          "tranches": [
+            {
+              "id": "A",
+              "attach_pct": 40.0,
+              "detach_pct": 100.0,
+              "seniority": "senior",
+              "rating": null,
+              "original_balance": {
+                "amount": "60000000",
+                "currency": "USD"
+              },
+              "current_balance": {
+                "amount": "60000000",
+                "currency": "USD"
+              },
+              "coupon": {
+                "fixed": {
+                  "rate": 0.05
+                }
+              },
+              "oc_trigger": null,
+              "ic_trigger": null,
+              "frequency": {
+                "count": 3,
+                "unit": "months"
+              },
+              "day_count": "act_360",
+              "deferred_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "pik_enabled": false,
+              "maturity": "2032-01-01",
+              "attributes": {}
+            },
+            {
+              "id": "B",
+              "attach_pct": 10.0,
+              "detach_pct": 40.0,
+              "seniority": "mezzanine",
+              "rating": null,
+              "original_balance": {
+                "amount": "30000000",
+                "currency": "USD"
+              },
+              "current_balance": {
+                "amount": "30000000",
+                "currency": "USD"
+              },
+              "coupon": {
+                "fixed": {
+                  "rate": 0.07
+                }
+              },
+              "oc_trigger": null,
+              "ic_trigger": null,
+              "frequency": {
+                "count": 3,
+                "unit": "months"
+              },
+              "day_count": "act_360",
+              "deferred_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "pik_enabled": false,
+              "maturity": "2032-01-01",
+              "attributes": {}
+            },
+            {
+              "id": "E",
+              "attach_pct": 0.0,
+              "detach_pct": 10.0,
+              "seniority": "equity",
+              "rating": null,
+              "original_balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "current_balance": {
+                "amount": "10000000",
+                "currency": "USD"
+              },
+              "coupon": {
+                "fixed": {
+                  "rate": 0.0
+                }
+              },
+              "oc_trigger": null,
+              "ic_trigger": null,
+              "frequency": {
+                "count": 3,
+                "unit": "months"
+              },
+              "day_count": "act_360",
+              "deferred_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "pik_enabled": false,
+              "maturity": "2032-01-01",
+              "attributes": {}
+            }
+          ]
+        },
+        "closing_date": "2024-01-01",
+        "first_payment_date": "2024-04-01",
+        "maturity": "2032-01-01",
+        "quote_compounding": {
+          "periodic": 2
+        },
+        "frequency": {
+          "count": 3,
+          "unit": "months"
+        },
+        "calendar_id": "nyse",
+        "discount_curve_id": "USD-OIS",
+        "attributes": {
+          "meta": {
+            "desk": "abs"
+          }
+        },
+        "prepayment_spec": {
+          "curve": "constant",
+          "cpr": 0.1
+        },
+        "default_spec": {
+          "curve": "constant",
+          "cdr": 0.02
+        },
+        "recovery_spec": {
+          "rate": 0.4,
+          "recovery_lag": 12
+        },
+        "deal_metadata": {
+          "manager_id": null,
+          "servicer_id": null,
+          "master_servicer_id": null,
+          "special_servicer_id": null,
+          "trustee_id": null
+        },
+        "hedge_swaps": [],
+        "coverage_triggers": [
+          {
+            "id": "OC_A",
+            "tranche_id": "A",
+            "kind": "oc",
+            "trigger_level": 1.2,
+            "action": "pay_down_senior"
+          }
+        ],
+        "cleanup_call_decimal": 0.1,
+        "call_assumption": {
+          "date": "2028-01-01",
+          "price_pct": 100.0,
+          "scope": "deal"
+        },
+        "liquidation_price_pct": 99.0,
+        "loss_allocation": "par_preserving",
+        "principal_covers_senior_interest": true,
+        "coverage_rules": {
+          "rating_haircuts": {},
+          "defaulted_valuation": "recovery",
+          "ccc_bucket": {
+            "threshold_pct": 7.5,
+            "carry_at_market_value": true
+          },
+          "discount_obligation": {
+            "price_threshold_pct": 80.0
+          }
+        }
+      }
+    }
+  },
+  "market": {
+    "schema_version": 1,
+    "curves": [
+      {
+        "type": "discount",
+        "id": "USD-OIS",
+        "base": "2024-01-01",
+        "day_count": "act_365f",
+        "knot_points": [
+          [
+            0.0,
+            1.0
+          ],
+          [
+            1.0,
+            0.9607894391523232
+          ]
+        ],
+        "interp_style": "log_linear",
+        "extrapolation": "extend",
+        "rate_calibration": null,
+        "fx_policy": null
+      }
+    ],
+    "fx": null,
+    "surfaces": [],
+    "prices": {},
+    "series": [],
+    "inflation_indices": [],
+    "dividends": [],
+    "credit_indices": [],
+    "fx_delta_vol_surfaces": [],
+    "vol_cubes": [],
+    "hierarchy": null
+  }
+}

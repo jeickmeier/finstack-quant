@@ -335,7 +335,7 @@ fn expired_option() {
     assert!(otm_call.abs() < 1e-10, "Expired OTM call: {otm_call}");
 }
 
-// Black-Scholes limit golden values (σ → 0, B1/M7 regression)
+// Black-Scholes limit values (σ → 0, B1/M7 regression)
 
 /// With vanishing vol-of-vol and v₀ = θ the variance is deterministic at
 /// θ, so the model degenerates to Black-Scholes at vol √θ. This is a

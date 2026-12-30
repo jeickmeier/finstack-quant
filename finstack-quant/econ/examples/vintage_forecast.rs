@@ -26,18 +26,6 @@ struct Study {
     kalman: KalmanSpec,
     system: VarSpec,
     ar: ArimaSpec,
-    expected: Reference,
-}
-
-// Independent R calculations in tests/golden/vintages.R.
-#[derive(Deserialize)]
-struct Reference {
-    nowcasts: [f64; 3],
-    variances: [f64; 3],
-    bic_lags: usize,
-    var_forecast: [f64; 2],
-    ar_forecast: f64,
-    irf: [f64; 8],
 }
 
 fn close(a: f64, b: f64) {
@@ -131,18 +119,16 @@ fn score(
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let study: Study = serde_json::from_str(include_str!("../tests/golden/vintages.json"))?;
+    let study: Study = serde_json::from_str(include_str!("vintage_forecast.json"))?;
     assert_eq!(study.months.len(), 36);
     assert_eq!(study.history.len(), 35);
     assert!(study.releases.is_sorted() && study.months.is_sorted());
     let target = &study.months[35];
-    let reference = &study.expected;
 
     // Lock the estimation date. Each candidate order is scored on the
     // same rows, then the chosen order is refitted on all available rows.
     let history = study.history.as_flattened();
     let selection = select_lags(history, &study.system)?;
-    assert_eq!(selection.bic, reference.bic_lags);
     let system = var(
         history,
         &VarSpec {
@@ -152,18 +138,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let output: Vec<_> = study.history.iter().map(|row| row[0]).collect();
     let baseline = arima(&output, &study.ar)?;
-    close(baseline.forecasts[0], reference.ar_forecast);
-    assert_eq!(system.forecasts.len(), reference.var_forecast.len());
-    assert_eq!(system.irf.len(), reference.irf.len());
-    for (&estimate, expected) in system.forecasts.iter().zip(reference.var_forecast) {
-        close(estimate, expected);
-    }
 
     // The recursive order is output, then survey. Sum both shock histories
     // and the initial and deterministic components to recover observations.
-    for (&estimate, expected) in system.irf.iter().zip(reference.irf) {
-        close(estimate, expected);
-    }
     for (i, &observed) in history[2 * selection.bic..].iter().enumerate() {
         let shocks = system.history[2 * i] + system.history[2 * i + 1];
         close(
@@ -179,6 +156,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let last = inputs.len();
     inputs.extend([None, None]);
     let mut estimates = [0.0; 3];
+    let mut variances = [0.0; 3];
     for (date, estimate) in estimates.iter_mut().enumerate() {
         if date == 1 {
             inputs[last - 2] = Some(study.revised_output);
@@ -190,8 +168,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(fit.observed, last + usize::from(date == 2));
         *estimate = fit.filtered_mean[35];
         let variance = fit.filtered_covariance[35];
-        close(*estimate, reference.nowcasts[date]);
-        close(variance, reference.variances[date]);
+        variances[date] = variance;
         println!(
             "{}   {target} growth {estimate:.4}%   state SD {:.4} pp",
             study.releases[date],
@@ -200,7 +177,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let revision = estimates[1] - estimates[0];
     let news = estimates[2] - estimates[1];
-    let prior = reference.variances[1];
+    let prior = variances[1];
     let gain = prior / (prior + study.kalman.measurement_covariance[3]);
     close(news, gain * (study.survey - estimates[1]));
     println!("Prior-month revision {revision:+.4} pp   new survey {news:+.4} pp");

@@ -4,9 +4,9 @@
  * constructors, `ConventionRegistry`, the schema accessors and the
  * `ValuationResult` functions.
  *
- * Expected values come from `valuations_parity.golden.json`, which
+ * Expected values come from `valuations_parity.json`, which
  * `finstack-quant-py/tests/test_valuations_wasm_parity.py` generates and
- * asserts through the Python binding, so each case is a cross-host golden.
+ * asserts through the Python binding, so each case is a cross-host fixture.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
@@ -20,18 +20,18 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const referenceValues = JSON.parse(
+const pathPins = JSON.parse(
   readFileSync(
     new URL(
-      '../../../finstack-quant/valuations/tests/fixtures/host_valuation_references.json',
+      '../../../finstack-quant/valuations/tests/fixtures/random_path_pins.json',
       import.meta.url
     ),
     'utf8'
   )
 );
 
-const golden = JSON.parse(
-  readFileSync(new URL('./valuations_parity.golden.json', import.meta.url), 'utf8')
+const parity = JSON.parse(
+  readFileSync(new URL('./valuations_parity.json', import.meta.url), 'utf8')
 );
 const { instruments, composite, market: conventions, schema } = valuations;
 
@@ -130,13 +130,13 @@ function sameAsSpec(value, expected, label) {
 test('typed instrument examples are byte-identical to the Python envelopes', () => {
   for (const [name, cls] of Object.entries(CLASSES)) {
     const instrument = cls.example();
-    assert.equal(instrument.toJson(), golden.examples[name], `${name}.toJson`);
-    assert.equal(cls.fromJson(golden.examples[name]).toJson(), golden.examples[name]);
-    same(plain(instrument.toDict()), golden.to_dict[name], `${name}.toDict`);
-    same(plain(instrument.marketDependencies()), golden.market_dependencies[name], `${name}.deps`);
-    assert.equal(instrument.defaultModel, golden.default_model[name], `${name}.defaultModel`);
-    if (name in golden.expiry) {
-      assert.equal(instrument.expiry, golden.expiry[name], `${name}.expiry`);
+    assert.equal(instrument.toJson(), parity.examples[name], `${name}.toJson`);
+    assert.equal(cls.fromJson(parity.examples[name]).toJson(), parity.examples[name]);
+    same(plain(instrument.toDict()), parity.to_dict[name], `${name}.toDict`);
+    same(plain(instrument.marketDependencies()), parity.market_dependencies[name], `${name}.deps`);
+    assert.equal(instrument.defaultModel, parity.default_model[name], `${name}.defaultModel`);
+    if (name in parity.expiry) {
+      assert.equal(instrument.expiry, parity.expiry[name], `${name}.expiry`);
     }
     instrument.free();
   }
@@ -197,7 +197,7 @@ test('each builder rebuilds its example from the example getters', () => {
     rebuild(name, cls, example);
     example.free();
   }
-  const deal = instruments.StructuredCredit.fromJson(golden.structured.deal);
+  const deal = instruments.StructuredCredit.fromJson(parity.structured.deal);
   rebuild('StructuredCredit', instruments.StructuredCredit, deal);
 });
 
@@ -290,7 +290,7 @@ test('builder setters check their argument types and report missing fields', () 
 });
 
 test('interest-rate swap pricing and ValuationResult functions match Python', () => {
-  const rates = golden.rates;
+  const rates = parity.rates;
   const swap = instruments.InterestRateSwap.fromJson(rates.swap);
   const result = swap.price(rates.market, '2024-01-15', null, ['dv01']);
   close(Number(result.value.amount), rates.price, TIGHT, 'price');
@@ -326,7 +326,7 @@ test('interest-rate swap pricing and ValuationResult functions match Python', ()
 });
 
 test('credit instruments match Python', () => {
-  const credit = golden.credit;
+  const credit = parity.credit;
   const asOf = '2024-06-20';
   const cds = instruments.CreditDefaultSwap.example();
   assert.equal(cds.protectionLeg.settlement_delay, 0);
@@ -389,7 +389,7 @@ test('credit instruments match Python', () => {
   );
   const paramFields = plain(params);
   paramFields.notional.amount = Number(paramFields.notional.amount);
-  same(paramFields, golden.data.cds_tranche_params, 'CdsTrancheParams', LOOSE);
+  same(paramFields, parity.data.cds_tranche_params, 'CdsTrancheParams', LOOSE);
   const tranche = instruments.CdsTranche.standard(
     'CDX-42-3X7',
     params,
@@ -398,7 +398,7 @@ test('credit instruments match Python', () => {
     'pay'
   );
   assert.equal(tranche.toJson(), credit.tranche);
-  same(plain(instruments.cdsIndexParamsCdxNaHy(42, 1, 500)), golden.data.cds_index_params, 'hy');
+  same(plain(instruments.cdsIndexParamsCdxNaHy(42, 1, 500)), parity.data.cds_index_params, 'hy');
   const equityParams = instruments.cdsTrancheParamsGaussianEquityTranche(
     'CDX.NA.IG',
     42,
@@ -408,20 +408,20 @@ test('credit instruments match Python', () => {
   );
   assert.deepEqual(
     [equityParams.attach_pct, equityParams.detach_pct],
-    golden.data.equity_tranche_attachment
+    parity.data.equity_tranche_attachment
   );
   assert.equal(
     instruments.cdsIndexParamsItraxxEurope(40, 1, 100).index_name,
-    golden.data.itraxx_index_name
+    parity.data.itraxx_index_name
   );
   // Without the credit index data both loss metrics are lookup misses, as in Python.
   const example = instruments.CdsTranche.example();
   assert.throws(
-    () => metricOf(example, golden.equity.market, '2024-06-20', 'expected_loss'),
+    () => metricOf(example, parity.equity.market, '2024-06-20', 'expected_loss'),
     (e) => e.kind === 'not_found'
   );
   assert.throws(
-    () => metricOf(example, golden.equity.market, '2024-06-20', 'jump_to_default'),
+    () => metricOf(example, parity.equity.market, '2024-06-20', 'jump_to_default'),
     (e) => e.kind === 'not_found'
   );
 });
@@ -474,7 +474,7 @@ test('CDS tranche parameter constructor validates its wire fields', () => {
 });
 
 test('equity option and convertible analytics match Python', () => {
-  const equity = golden.equity;
+  const equity = parity.equity;
   const option = instruments.EquityOption.example();
   const price = Number(option.price(equity.market, '2024-01-15').value.amount);
   // QuantLib 1.43 BlackCalculator, 158 ACT/365F days, 4% discount and 1% yield.
@@ -518,7 +518,7 @@ test('equity option and convertible analytics match Python', () => {
   assert.equal(european.toJson(), equity.european);
 
   const convertible = instruments.ConvertibleBond.example();
-  const data = golden.convertible;
+  const data = parity.convertible;
   close(convertible.parity(data.market), data.parity, TIGHT, 'parity');
   close(
     convertible.conversionPremium(data.market, 1_100_000),
@@ -531,7 +531,7 @@ test('equity option and convertible analytics match Python', () => {
 });
 
 test('structured-credit period detail says who was paid', () => {
-  const sc = golden.structured;
+  const sc = parity.structured;
   const deal = instruments.StructuredCredit.fromJson(sc.deal);
   const { periods } = deal.runSimulation(sc.market, sc.as_of).diagnostics;
   const coupon = periods[0].waterfall.payment_records.find(
@@ -548,7 +548,7 @@ test('structured-credit period detail says who was paid', () => {
 });
 
 test('structured-credit first breaches and credit enhancement come from runSimulation', () => {
-  const sc = golden.structured;
+  const sc = parity.structured;
   const { diagnostics } = instruments.StructuredCredit.fromJson(sc.deal).runSimulation(
     sc.market,
     sc.as_of
@@ -571,18 +571,12 @@ test('structured-credit first breaches and credit enhancement come from runSimul
 });
 
 test('structured-credit deal analytics match Python', () => {
-  const sc = golden.structured;
+  const sc = parity.structured;
   const deal = instruments.StructuredCredit.fromJson(sc.deal);
   assert.equal(deal.toJson(), sc.deal);
   same(plain(deal.toDict()), sc.to_dict, 'toDict');
   const equity = plain(deal.equityMetrics(sc.market, sc.as_of));
   same(equity, sc.equity_metrics, 'equity', LOOSE);
-  close(equity.moic, referenceValues.clo.equity_moic, TIGHT, 'equity MOIC');
-  same(
-    equity.cash_on_cash.map(([, amount]) => amount),
-    referenceValues.clo.equity_cash_on_cash,
-    'cash on cash'
-  );
   const simulation = deal.runSimulation(sc.market, sc.as_of);
   same(plain(simulation.tranches.A), sc.tranche_cashflows, 'simulation flows', LOOSE);
   const table = plain(instruments.trancheCashflowsTable(simulation.tranches.A));
@@ -590,14 +584,7 @@ test('structured-credit deal analytics match Python', () => {
     table.columns.map((column) => [column.name, column.data.values])
   );
   same(columns, sc.tranche_cashflows_table, 'tranche cashflow table', LOOSE);
-  same(columns.interest, referenceValues.clo.senior_interest_by_period, 'senior interest');
-  same(columns.principal, referenceValues.clo.senior_principal_by_period, 'senior principal');
   same(plain(simulation.diagnostics), sc.diagnostics, 'diag', LOOSE);
-  same(
-    simulation.diagnostics.periods.map((period) => period.coverage_tests[0].cushion),
-    referenceValues.clo.oc_cushion,
-    'OC cushion'
-  );
   const waterfall = deal.createWaterfall();
   same(plain(waterfall), sc.create_waterfall, 'waterfall');
   same(plain(instruments.waterfallCoverageTests(waterfall)), sc.coverage_tests, 'coverage tests');
@@ -640,7 +627,7 @@ test('structured-credit deal analytics match Python', () => {
   assert.ok(outcomes.every((path) => path.draw_option_cost === null));
   assert.ok(outcomes.every((path) => path.outcomes.collateral_draws === 0));
   assert.equal(Number(observed.draw_option_cost.amount), 0);
-  const expected = referenceValues.clo.per_name;
+  const expected = pathPins.clo_per_name;
   const distribution = observed.capture.paths.distribution;
   assert.equal(distribution.count, 16);
   assert.ok(Math.abs(distribution.min - expected.minimum) <= 1e-5);
@@ -658,8 +645,6 @@ test('structured-credit deal analytics match Python', () => {
   close(Number(result.value.amount), sc.price, LOOSE, 'price');
   const wal = metricOf(deal, sc.market, sc.as_of, 'wal');
   close(wal, sc.wal, LOOSE, 'wal');
-  assert.ok(Math.abs(Number(result.value.amount) - referenceValues.clo.npv) <= 1e-6);
-  assert.ok(Math.abs(wal - referenceValues.clo.wal) <= 1e-13);
   assert.equal(deal.effectiveLossAllocation, sc.effective.loss_allocation);
   assert.equal(deal.effectiveLossRecognition, sc.effective.loss_recognition);
   assert.equal(
@@ -687,7 +672,7 @@ test('structured-credit deal analytics match Python', () => {
     'performing balance'
   );
   close(instruments.assetPoolWac(pool), analytics.wac, TIGHT, 'wac');
-  // The example pool is all fixed-rate: Rust's None, undefined here and null in the golden.
+  // The example pool is all fixed-rate: Rust's None, undefined here and null in the fixture.
   assert.equal(analytics.weighted_avg_spread_bp, null);
   assert.equal(instruments.assetPoolWeightedAvgSpreadBp(pool), undefined);
   close(
@@ -723,7 +708,7 @@ test('structured-credit deal analytics match Python', () => {
 });
 
 test('structured-credit wire loading rejects invalid tranche terms', () => {
-  const deal = JSON.parse(golden.structured.deal);
+  const deal = JSON.parse(parity.structured.deal);
   const tranche = deal.instrument.spec.tranches.tranches[0];
   const original = tranche.original_balance;
   for (const amount of ['0', '-100']) {
@@ -742,7 +727,7 @@ test('structured-credit wire loading rejects invalid tranche terms', () => {
 });
 
 test('Merton bond pricing matches independent PCG64 paths and PIK cashflows', () => {
-  const merton = golden.merton;
+  const merton = parity.merton;
   const config = new instruments.MertonMcConfig(merton.model, 0.4)
     .pikSchedule({ uniform: 'pik' })
     .barrierCrossing('discrete')
@@ -805,7 +790,7 @@ test('Merton bond pricing matches independent PCG64 paths and PIK cashflows', ()
   );
   // The seeded sample selects three surviving PIK paths. Check the contractual
   // redemption, discount factor and path PV independently in their native units.
-  const pik = referenceValues.merton;
+  const pik = pathPins.merton;
   for (const path of paths.paths) {
     assert.equal(path.dates[0], '2024-01-15');
     assert.equal(path.cashflows.length, 1);
@@ -879,7 +864,7 @@ test('PIK terms reject malformed alternatives and unordered steps before pricing
 });
 
 test('instrument data-type constructors match Python', () => {
-  const data = golden.data;
+  const data = parity.data;
   const usd = (amount) => ({ amount: String(amount), currency: 'USD' });
   same(['discrete', 'brownian_bridge'], data.barrier_crossing, 'BarrierCrossing');
   same(
@@ -1065,7 +1050,7 @@ test('composite weighting and rebalance constructors match Python', () => {
       composite.weightingMethodDurationWeighted('LEG-A', 3.0),
       composite.weightingMethodVolatilityWeighted('LEG-A', 1.0, 60, 20, 252.0),
     ]),
-    golden.composite.weighting,
+    parity.composite.weighting,
     'WeightingMethod'
   );
   same(
@@ -1080,12 +1065,12 @@ test('composite weighting and rebalance constructors match Python', () => {
         '2025-01-31'
       ),
     ]),
-    golden.composite.rebalance,
+    parity.composite.rebalance,
     'RebalanceRule'
   );
   same(
-    plain(composite.compositeLegSpecInstrumentDict(golden.composite.leg)),
-    golden.composite.leg_instrument_dict,
+    plain(composite.compositeLegSpecInstrumentDict(parity.composite.leg)),
+    parity.composite.leg_instrument_dict,
     'leg instrument'
   );
   assert.throws(
@@ -1100,7 +1085,7 @@ test('composite weighting and rebalance constructors match Python', () => {
 
 test('convention registry lookups match Python', () => {
   const registry = new conventions.ConventionRegistry();
-  const expected = golden.conventions;
+  const expected = parity.conventions;
   same(plain(registry.requireRateIndex('USD-SOFR-OIS')), expected.rate_index, 'rate index');
   same(plain(registry.resolveCds('USD', 'isda_na')), expected.cds, 'cds');
   assert.equal(registry.primaryCdsFamily('EUR'), expected.primary_cds_family);
@@ -1126,7 +1111,7 @@ test('schema accessors return the Python schema documents', () => {
     keys: Object.keys(document).sort(),
     definitions: Object.keys(document.$defs ?? {}).sort(),
   });
-  const expected = golden.schema;
+  const expected = parity.schema;
   assert.deepEqual(schema.instrumentTypes(), expected.instrument_types);
   assert.deepEqual(summary(schema.get('instrument.schema.json')), expected.instrument_envelope);
   assert.deepEqual(summary(schema.get('bond.schema.json')), expected.bond);
@@ -1138,7 +1123,7 @@ test('schema accessors return the Python schema documents', () => {
 });
 
 test('instrument JSON helpers validate the envelope type', () => {
-  const envelope = golden.examples.Bond;
+  const envelope = parity.examples.Bond;
   assert.equal(instruments.validateInstrumentJson(envelope, undefined, 'bond'), envelope);
   assert.throws(
     () => instruments.validateInstrumentJson(envelope, undefined, 'term_loan'),
@@ -1286,7 +1271,7 @@ test('bondFutureBasis and ustConversionFactor match Python', () => {
     bond: bondJson,
     delivery_month: month,
     conversion_factors: factors,
-  } = golden.bond_future_basis;
+  } = parity.bond_future_basis;
   for (const { future: futureJson, market, as_of: asOf, basis } of cases) {
     const future = instruments.BondFuture.fromJson(futureJson);
     try {
@@ -1309,7 +1294,7 @@ test('bondFutureBasis and ustConversionFactor match Python', () => {
 });
 
 test('bondWorkoutLadder matches Python, a null yield included', () => {
-  const { market, as_of: asOf, cases } = golden.bond_workout_ladder;
+  const { market, as_of: asOf, cases } = parity.bond_workout_ladder;
   for (const { bond: bondJson, ladder } of cases) {
     const bond = instruments.Bond.fromJson(bondJson);
     try {
@@ -1342,7 +1327,7 @@ test('g_spread by metric id matches Python and errors with no government curve n
     own_curve_bond: ownCurve,
     plain_bond: plainBond,
     ...expected
-  } = golden.g_spread;
+  } = parity.g_spread;
   const metric = (json, id) => {
     const instrument = instruments.Bond.fromJson(json);
     try {
@@ -1364,7 +1349,7 @@ test('g_spread by metric id matches Python and errors with no government curve n
 });
 
 test('recovery01 and jump_to_default match Python and error off a hazard curve', () => {
-  const { market, as_of: asOf, cases, not_hazard_priced: plainBond } = golden.default_risk;
+  const { market, as_of: asOf, cases, not_hazard_priced: plainBond } = parity.default_risk;
   for (const [name, expected] of Object.entries(cases)) {
     const instrument = instruments[name].fromJson(expected.json);
     try {
@@ -1469,7 +1454,7 @@ test('a CDS index keys its default metrics by constituent', () => {
 });
 
 test('computeQuotes matches Python, a null field included, and rejects a kind the bond lacks', () => {
-  const { market, as_of: asOf, cases, rejected } = golden.compute_quotes;
+  const { market, as_of: asOf, cases, rejected } = parity.compute_quotes;
   for (const { bond: bondJson, quote_input: quoteInput, quotes } of cases) {
     const bond = instruments.Bond.fromJson(bondJson);
     try {
@@ -1518,7 +1503,7 @@ test('convertibleSpotLadder matches Python, the default grid included', () => {
     spots,
     supplied,
     default: grid,
-  } = golden.convertible_spot_ladder;
+  } = parity.convertible_spot_ladder;
   const bond = instruments.ConvertibleBond.fromJson(bondJson);
   try {
     const ladder = instruments.convertibleSpotLadder(bond, market, asOf, spots);
@@ -1564,7 +1549,7 @@ test('500 bp asset swap matches the independent quote under both projection cloc
   // Offline Decimal per 100 face: 34.67735615286060 coupon PV, 0.01167582417582418
   // accrued, 41.61058065291316 PV of the 500 bp ACT/360 quarterly leg.
   const clean = 93.05509967577161;
-  const fixture = golden.compute_quotes;
+  const fixture = parity.compute_quotes;
   const bondJson = JSON.parse(fixture.cases[0].bond);
   const spec = bondJson.instrument.spec;
   spec.instrument_pricing_overrides ??= {};

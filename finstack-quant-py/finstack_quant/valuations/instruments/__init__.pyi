@@ -146,6 +146,9 @@ from finstack_quant.valuations.instruments._credit.cds_tranche import (
     CdsTranche as CdsTranche,
     CdsTrancheBuilder as CdsTrancheBuilder,
     CdsTrancheParams as CdsTrancheParams,
+    PoolLossDistribution as PoolLossDistribution,
+    expected_pool_loss as expected_pool_loss,
+    pool_loss_distribution as pool_loss_distribution,
 )
 from finstack_quant.valuations.instruments._convertible import (
     CallPutSchedule as CallPutSchedule,
@@ -499,6 +502,7 @@ __all__ = [
     "EquityFutureOptionBuilder",
     "FxFutureOption",
     "FxFutureOptionBuilder",
+    "PoolLossDistribution",
     "RiskFactorShift",
     "RiskFactorType",
     "VolatilityIndexFutureOption",
@@ -717,6 +721,7 @@ __all__ = [
     "list_standard_metrics_grouped",
     "metric_metadata",
     "metrics_for_instrument",
+    "pool_loss_distribution",
     "pool_report",
     "pool_report_field_units",
     "standard_deal_families",
@@ -724,6 +729,7 @@ __all__ = [
     "scenario_table_field_units",
     "simulation_field_units",
     "equity_metrics_field_units",
+    "expected_pool_loss",
     "price_driver_fields",
     "price_instrument",
     "risk_ladder",

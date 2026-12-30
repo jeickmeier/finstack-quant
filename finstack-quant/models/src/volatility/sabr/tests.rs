@@ -1,7 +1,7 @@
 //! SABR model, smile, parameter, and calibration support.
 //!
 //! Fixed quote panels use independent 80–100-digit Decimal evaluation of
-//! MODELS-ANALYTIC-13 (see scripts/golden/academic/sabr_smile_reference.py).
+//! MODELS-ANALYTIC-13 (see goldens/generators/academic/sabr_smile_reference.py).
 //! Calibration tests use explicit per-quote budgets.
 //! ATM-delta strikes use the independent NormalDist inverse CDF.
 #![allow(clippy::expect_used, clippy::panic)]
@@ -732,7 +732,7 @@ fn test_sabr_accepts_boundary_values() {
 
 #[test]
 fn test_normal_inverse_cdf_precision() {
-    // These golden values are from high-precision statistical tables.
+    // These values are from high-precision statistical tables.
 
     // Standard values
     assert!(

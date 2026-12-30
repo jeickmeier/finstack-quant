@@ -1,6 +1,6 @@
 //! Report rendering checks cover inference, sample diagnostics and prediction labels under
 //! per-call settings.
-//! Fixed R report controls and export contracts in tests/golden/report_presentation.md.
+//! Fixed R report controls and export contracts in tests/reference/report_presentation.md.
 
 use super::{close, regression, request, system};
 use finstack_quant_core::table::TableColumnRole as Role;

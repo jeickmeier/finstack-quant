@@ -18,7 +18,7 @@ finstack-quant-py/finstack_quant/_wire/statements_analytics.pyi
 finstack-quant-py/finstack_quant/_wire/valuations.pyi
 finstack-quant-wasm/facade-surface.json
 finstack-quant-wasm/index.d.ts
-finstack-quant-wasm/tests/facade/schema_parity.golden.json
+finstack-quant-wasm/tests/facade/schema_parity.json
 finstack-quant-wasm/types/generated/_common.ts
 finstack-quant-wasm/types/generated/_common/part-0.ts
 finstack-quant-wasm/types/generated/_common/part-1.ts

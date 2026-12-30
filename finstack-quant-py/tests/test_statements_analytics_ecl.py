@@ -455,7 +455,7 @@ def _host_fixture() -> Exposure:
 
 
 def test_compute_ecl_config_selects_the_lgd_methodology() -> None:
-    """Golden values match ``request::tests::compute_ecl_applies_the_configured_lgd_methodology``."""
+    """Values match ``request::tests::compute_ecl_applies_the_configured_lgd_methodology``."""
     from finstack_quant.models.credit.lgd import DownturnLgd
     from finstack_quant.statements_analytics import EclConfig, EclScenario, compute_ecl, compute_ecl_weighted
 

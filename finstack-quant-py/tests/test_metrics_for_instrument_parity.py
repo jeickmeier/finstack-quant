@@ -1,4 +1,4 @@
-"""Cross-host golden for the ungrouped ids of ``metrics_for_instrument``.
+"""Cross-host fixture for the ungrouped ids of ``metrics_for_instrument``.
 
 The WASM twin is ``finstack-quant-wasm/tests/facade/metrics_for_instrument_parity.test.mjs``:
 both hosts compare to the same pinned ids.

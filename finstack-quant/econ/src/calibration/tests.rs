@@ -1,5 +1,5 @@
 //! Compare matched-sample tests and recalibration against fixed references
-//! from `tests/golden/calibration.R` and `tests/golden/calibration.py`.
+//! from `tests/reference/calibration.R` and `tests/reference/calibration.py`.
 //! Exercise partial results separately from malformed archives.
 
 use super::*;
@@ -125,7 +125,7 @@ fn resolved_small_gaps_keep_the_same_elimination_sequence() -> Result<()> {
         p.value = p.value.map(|v| v * 1e-20);
     }
     let fit = model_confidence_set(&s)?;
-    // The independent resampling controls from golden/calibration.py are dimensionless.
+    // The independent resampling controls from reference/calibration.py are dimensionless.
     assert_eq!(fit.groups.len(), 1);
     let group = &fit.groups[0];
     assert_eq!(group.retained, ["analyst", "trend"]);

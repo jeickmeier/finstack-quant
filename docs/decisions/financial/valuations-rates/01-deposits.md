@@ -179,7 +179,7 @@ These are bounded checks of dates, cash, lifecycle and algebra. The
 existing same-day trade and holder pricing tests, inverse tests and
 QuantLib-based host fixture remain production reconciliation evidence
 to qualify on the accepted basis. [Existing par tests](../../../../finstack-quant/valuations/rates/tests/deposit/metrics/par_rate.rs),
-[fixture generator](../../../../scripts/golden/quantlib/deposits.py),
+[fixture generator](../../../../goldens/generators/quantlib/deposits.py),
 [discount calibration adapter](../../../../finstack-quant/calibration/src/build/prepared.rs).
 
 ## Follow-up tracking

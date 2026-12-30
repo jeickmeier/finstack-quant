@@ -62,7 +62,7 @@ def test_ownership_reports_a_missing_artifact(tmp_path: Path) -> None:
 
 def test_ownership_ignores_unowned_json(tmp_path: Path) -> None:
     """JSON outside the owned roots, such as golden data, is not the generators' business."""
-    _write(tmp_path, _SCHEMA, Path("finstack-quant/valuations/tests/golden/case.json"))
+    _write(tmp_path, _SCHEMA, Path("finstack-quant/valuations/tests/data/case.json"))
     assert _MODULE.ownership_mismatch({_SCHEMA}, tmp_path) is None
 
 

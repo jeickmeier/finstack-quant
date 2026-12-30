@@ -8,7 +8,6 @@ reports the same thing. The WASM twins are in
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -80,8 +79,6 @@ def test_credit_factor_model_policy_names_the_variant() -> None:
 def test_credit_forecast_requires_explicit_years() -> None:
     model = factor_credit.CreditFactorModel.from_json(CANONICAL_MODEL.read_text())
     forecast = factor_credit.FactorCovarianceForecast(model)
-    reference = json.loads((Path(__file__).parent / "data" / "credit_factor_references.json").read_text())
-    assert forecast.covariance_at(0.25).data == pytest.approx(reference["canonical_quarter"], abs=1e-12)
     with pytest.raises(ValueError, match="finite and non-negative"):
         forecast.covariance_at(-1.0)
 

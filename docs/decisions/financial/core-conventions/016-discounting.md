@@ -26,7 +26,7 @@ Qualified against QuantLib 1.44.1, a 60-digit Decimal reference and exact binary
   - same-day cash included and excluded;
   - duplicate dates that are not netted;
   - a negative-rate curve with factors above 1.
-  [Fixture](../../../../finstack-quant/core/tests/golden/data/npv_quantlib.json) · [Generator](../../../../finstack-quant/core/tests/golden/generate_cashflow_quantlib.py) · [Test](../../../../finstack-quant/core/tests/golden/cashflow_quantlib_tests.rs)
+  [Fixture](../../../../goldens/data/core/npv_quantlib.json) · [Generator](../../../../goldens/data/core/generate_cashflow_quantlib.py) · [Test](../../../../goldens/rust/tests/core/cashflow.rs)
 - **Flat continuous factor (#9).** Twelve cases are checked against `exp(-r t)` evaluated with 60-digit Decimal arithmetic at the exact binary64 product (Hull 2018). The tolerance is 4 ulp for normal results, 2 subnormal quanta for the subnormal result and exact for the identities. The cases are:
   - ordinary, fractional, negative-rate and long horizons;
   - a tiny exponent rounding to 1;
@@ -34,7 +34,7 @@ Qualified against QuantLib 1.44.1, a 60-digit Decimal reference and exact binary
   - a positive subnormal result;
   - the zero-rate and zero-horizon identities;
   - the overflow and underflow errors.
-  [Fixture](../../../../finstack-quant/core/tests/golden/data/flat_discount_factor.json) · [Reference](../../../../scripts/golden/academic/flat_discount_reference.py)
+  [Fixture](../../../../goldens/data/core/flat_discount_factor.json) · [Reference](../../../../goldens/generators/academic/flat_discount_reference.py)
 - **Boundary rows (#6, #7).** The rows use exactly representable inputs:
   - Factor 0.75 at valuation and 0.375 at payment give PV exactly 50 for Money and for scalars.
   - Same-date rows −100, 102 and 100 accumulate to 76.5 without netting.

@@ -208,7 +208,7 @@ pub(super) fn entry(key: DatasetKey) -> DatasetEntry {
     } else {
         "Use only within independently established source permissions. No redistribution permission inferred."
     };
-    // Reproduction instructions for the canonical LF exports in tests/golden/datasets.md.
+    // Reproduction instructions for the canonical LF exports in tests/reference/datasets.md.
     let sha256 = match key {
         Nile => Some("f4ce13193a3a7d6b0a5b63fea0e95d1be43e4d4493d8911190a62fbbe56de907"),
         Stackloss => Some("4507425f635b9c9ec520e9afd81eda616a7c9fbfcf0a82598a3282b41097c9cf"),

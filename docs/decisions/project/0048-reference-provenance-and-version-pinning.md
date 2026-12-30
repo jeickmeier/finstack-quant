@@ -29,10 +29,10 @@ clause-level correspondence.
    genuinely inapplicable; do not invent a valuation date for a calculation
    that has none. This does not remove the need to identify the method,
    inputs, units, assumptions, and justified comparison used by that case.
-2. Rust and Python golden suites may share fixtures. A fixture need not live
-   directly under a Rust `<crate>/tests/` directory. Its location does not
-   establish the independence or validity of its expected result. Multiple host
-   runs against one fixture do not create independent reference calculations.
+2. Rust, Python and WASM golden suites may share fixtures. A fixture's location
+   follows [ADR 0051](0051-goldens-harness.md) and does not establish the
+   independence or validity of its expected result. Multiple host runs against
+   one fixture do not create independent reference calculations.
 3. Model-specific modules and golden fixtures cite the exact **edition,
    calibration, convention, and benchmark** used. SIMM code and goldens pin
    their implemented methodology version and calibration tag rather than
@@ -79,11 +79,12 @@ calculation difference from different assumptions or calibrations. Keeping
 the provenance near its case supports review without requiring one physical
 fixture layout across host languages.
 
-A single central fixture directory would simplify location rules but require
-unnecessary moves and would not establish independent expectations. A bare
+This record first rejected a central fixture directory, because moving files
+does not establish independent expectations. ADR 0051 supersedes that rejection:
+one location makes provenance and the public-API boundary checkable. A bare
 bibliography or an unversioned “current” label is insufficient to identify
-which calculation produced a golden value. The decision retains flexible
-storage while requiring specific evidence.
+which calculation produced a golden value. The decision requires specific
+evidence.
 
 ## Verification criteria and coverage
 

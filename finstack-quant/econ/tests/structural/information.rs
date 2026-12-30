@@ -1,6 +1,6 @@
 //! Information allocation tests cover a scalar Gaussian channel, its shadow price and
 //! capacity boundaries.
-//! Fixed analytic and independent R controls in golden/information.md.
+//! Fixed analytic and independent R controls in reference/information.md.
 use finstack_quant_econ::{
     AttentionSpec, InformationBudget as Budget, InformationCohort, InformationFit as Fit,
     InformationHousehold, InformationRegime, InformationSpec as Spec, information, kalman,

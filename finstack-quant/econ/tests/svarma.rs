@@ -1,6 +1,6 @@
 //! Structural VARMA tests compare reciprocal roots with the same covariance structure and
 //! check two-sided filtering.
-//! Reference controls in golden/svarma.R and golden/svarma.md.
+//! Reference controls in reference/svarma.R and reference/svarma.md.
 use finstack_quant_econ::{
     FundamentalnessSpec, SvarmaClass, SvarmaMethod, SvarmaSpec, fundamentalness, svarma,
 };

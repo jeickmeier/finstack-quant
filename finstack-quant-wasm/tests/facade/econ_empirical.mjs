@@ -1,7 +1,7 @@
 import { latentCases } from './econ_latent.mjs';
 import { structuralCases } from './econ_structural.mjs';
 // Independent numerical controls and input data are documented by family in
-// finstack-quant/econ/tests/golden. The same calls run in Node and the browser.
+// finstack-quant/econ/tests/reference. The same calls run in Node and the browser.
 export const empiricalCallbacks = {
   nonlinearGmm: (p) => [p, p, p],
   smm: ({ parameters: p }) => [p, p, p],

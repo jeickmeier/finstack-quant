@@ -412,12 +412,12 @@ fn assert_quarterly(schedule: &CashFlowSchedule, expected: [(f64, f64); 4]) {
     }
 }
 
-/// Golden value: SOFR + 200bp, quarterly, Act/360, $1M notional.
+/// Expected value: SOFR + 200bp, quarterly, Act/360, $1M notional.
 /// Flat forward curve at 4.5%.
 /// All-in rate = 4.5% + 2.0% = 6.5%
 /// Each quarterly coupon ~ $1M x 0.065 x (days/360)
 #[test]
-fn test_floating_rate_golden_sofr_200bp() {
+fn test_floating_rate_value_sofr_200bp() {
     let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
     let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let notional = 1_000_000.0;
@@ -431,7 +431,7 @@ fn test_floating_rate_golden_sofr_200bp() {
 
     let schedule = b
         .build(Some(&market), Some(issue))
-        .expect("Golden SOFR+200bp build should succeed with flat curve");
+        .expect("SOFR+200bp build should succeed with flat curve");
 
     assert_quarterly(
         &schedule,
@@ -444,9 +444,9 @@ fn test_floating_rate_golden_sofr_200bp() {
     );
 }
 
-/// Golden value: SOFR + 0bp. Rate should equal index rate (4.5%).
+/// Expected value: SOFR + 0bp. Rate should equal index rate (4.5%).
 #[test]
-fn test_floating_rate_golden_zero_spread() {
+fn test_floating_rate_value_zero_spread() {
     let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
     let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let notional = 1_000_000.0;
@@ -460,7 +460,7 @@ fn test_floating_rate_golden_zero_spread() {
 
     let schedule = b
         .build(Some(&market), Some(issue))
-        .expect("Golden zero-spread build should succeed with flat curve");
+        .expect("zero-spread build should succeed with flat curve");
 
     assert_quarterly(
         &schedule,
@@ -473,10 +473,10 @@ fn test_floating_rate_golden_zero_spread() {
     );
 }
 
-/// Golden value: gearing=1.5 on 4.5% SOFR + 200bp.
+/// Expected value: gearing=1.5 on 4.5% SOFR + 200bp.
 /// With gearing_includes_spread=true: rate = 1.5 * (4.5% + 2.0%) = 9.75%
 #[test]
-fn test_floating_rate_golden_gearing_includes_spread() {
+fn test_floating_rate_value_gearing_includes_spread() {
     let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
     let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let notional = 1_000_000.0;
@@ -493,7 +493,7 @@ fn test_floating_rate_golden_gearing_includes_spread() {
 
     let schedule = b
         .build(Some(&market), Some(issue))
-        .expect("Golden gearing (includes spread) build should succeed");
+        .expect("gearing (includes spread) build should succeed");
 
     assert_quarterly(
         &schedule,
@@ -506,10 +506,10 @@ fn test_floating_rate_golden_gearing_includes_spread() {
     );
 }
 
-/// Golden value: gearing=1.5 on 4.5% SOFR + 200bp.
+/// Expected value: gearing=1.5 on 4.5% SOFR + 200bp.
 /// With gearing_includes_spread=false: rate = (1.5 * 4.5%) + 2.0% = 6.75% + 2.0% = 8.75%
 #[test]
-fn test_floating_rate_golden_gearing_excludes_spread() {
+fn test_floating_rate_value_gearing_excludes_spread() {
     let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
     let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let notional = 1_000_000.0;
@@ -526,7 +526,7 @@ fn test_floating_rate_golden_gearing_excludes_spread() {
 
     let schedule = b
         .build(Some(&market), Some(issue))
-        .expect("Golden gearing (excludes spread) build should succeed");
+        .expect("gearing (excludes spread) build should succeed");
 
     assert_quarterly(
         &schedule,
@@ -1667,7 +1667,7 @@ fn build_single_overnight_coupon(
 
 /// Partially seasoned compounded-in-arrears coupon: the curve is based
 /// mid-accrual-period and the realized stretch resolves from the
-/// `FIXING:USD-SOFR-3M` series. Golden value mixes hand-compounded realized
+/// `FIXING:USD-SOFR-3M` series. The expected value mixes hand-compounded realized
 /// fixings (distinct from the curve rate so mixing errors are detectable)
 /// with curve-projected forwards under identical `(rate, days)` weighting.
 #[test]

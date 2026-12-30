@@ -1,6 +1,6 @@
 //! State report tests retain masked dates on the time axis while excluding their values
 //! from the likelihood.
-//! Independent scalar, matrix, SVD and statsmodels controls in golden/reporting_states.md.
+//! Independent scalar, matrix, SVD and statsmodels controls in reference/reporting_states.md.
 use super::close;
 use finstack_quant_econ::{
     KalmanSpec, LinearStateSpec, PcaSpec, RegimeSpec, ReportBand, ReportModel, ReportOptions,

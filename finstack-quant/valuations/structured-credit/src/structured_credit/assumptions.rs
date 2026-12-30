@@ -598,13 +598,13 @@ fn not_found(kind: &str, id: &str) -> Error {
 #[cfg(test)]
 mod tests {
 
-    /// M2.14 golden values: the canonical SDA shape at 100% SDA with the
+    /// M2.14 values: the canonical SDA shape at 100% SDA with the
     /// standard registry curve (peak 0.60% at month 30, plateau through 60,
     /// decline to 0.03% by 120, flat after). Historical re-implementations
     /// omitted the plateau and ended the decline at month 60, giving 0.315%
     /// at month 45 and 0.03% at month 90.
     #[test]
-    fn sda_curve_golden_values() {
+    fn sda_curve_published_values() {
         let spec =
             finstack_quant_cashflows::builder::DefaultModelSpec::sda(1.0).expect("valid model");
         assert!(spec.mdr(0).is_err());

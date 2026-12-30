@@ -546,7 +546,7 @@ mod tests {
         assert_eq!(future, recovered);
     }
 
-    /// Convention golden: on a FLAT vol-index curve the fair future equals the
+    /// On a FLAT vol-index curve the fair future equals the
     /// quoted forward level EXACTLY (the curve IS the futures strip — no
     /// convexity term is added or removed; see the module docs on
     /// `PriceCurve` for why variance-derived inputs are forbidden),

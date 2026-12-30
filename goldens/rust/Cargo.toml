@@ -1,0 +1,34 @@
+[package]
+name = "finstack-quant-goldens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Public API results of the Finstack Quant crates compared with external reference values"
+publish = false
+
+[dependencies]
+finstack-quant-calibration = { path = "../../finstack-quant/calibration", version = "0.11.0" }
+finstack-quant-core = { path = "../../finstack-quant/core", version = "0.11.0" }
+finstack-quant-valuations = { path = "../../finstack-quant/valuations", version = "0.11.0" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+finstack-quant-attribution = { path = "../../finstack-quant/attribution", version = "0.11.0" }
+finstack-quant-cashflows = { path = "../../finstack-quant/cashflows", version = "0.11.0" }
+finstack-quant-curve_fit = { path = "../../finstack-quant/curve_fit", version = "0.11.0" }
+finstack-quant-econ = { path = "../../finstack-quant/econ", version = "0.11.0" }
+finstack-quant-models = { path = "../../finstack-quant/models", version = "0.11.0" }
+finstack-quant-test-utils = { path = "../../finstack-quant/test-utils", version = "0.11.0" }
+finstack-quant-valuations-core = { path = "../../finstack-quant/valuations/core", version = "0.11.0" }
+finstack-quant-valuations-test-support = { path = "../../finstack-quant/valuations/test-support", version = "0.11.0" }
+indexmap = { workspace = true }
+rust_decimal = { workspace = true }
+time = { workspace = true, features = ["macros"] }
+
+[lints]
+workspace = true

@@ -1,5 +1,5 @@
 /**
- * Shared loader and comparison for the statements cross-host goldens.
+ * Shared loader and comparison for the statements cross-host fixtures.
  *
  * Both hosts read the same immutable wire documents. The numerical cases
  * additionally check values from the independent schedules in each suite.

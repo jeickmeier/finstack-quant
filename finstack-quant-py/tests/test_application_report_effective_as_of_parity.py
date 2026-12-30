@@ -1,4 +1,4 @@
-"""Cross-host golden for ``ApplicationReport.effective_as_of``.
+"""Cross-host fixture for ``ApplicationReport.effective_as_of``.
 
 The WASM twin is
 ``finstack-quant-wasm/tests/facade/application_report_effective_as_of_parity.test.mjs``:

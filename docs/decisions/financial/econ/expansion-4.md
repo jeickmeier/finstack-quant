@@ -41,7 +41,7 @@ fixed. Rating transitions use the same d independently of earlier loan exits.
 Thus an open loan and its borrower have equal first-quarter default risk.
 Thereafter the loan's cumulative incidence cannot exceed borrower default.
 
-The [independent R calculation](../../../../finstack-quant/econ/tests/golden/facility.R)
+The [independent R calculation](../../../../finstack-quant/econ/tests/reference/facility.R)
 includes the archived BoxCo contradiction and a matrix-product check.
 Separate marginal hazard fits remain useful for standalone research but
 do not establish a coherent joint path.
@@ -128,11 +128,11 @@ before averaging rows. Its CR1 uncertainty clusters repeated decisions by
 issuer. Downgrade discrimination includes defaults. Both evaluations count
 ties as half concordant.
 
-The [survival reference](../../../../finstack-quant/econ/tests/golden/survival.R)
+The [survival reference](../../../../finstack-quant/econ/tests/reference/survival.R)
 uses R survival 3.8.6 and nnet 7.3.20. Two-quarter default and refinancing
 incidence each equal 7/18 in the competing-exit example. With default alone,
 10% and 20% hazards imply 28% cumulative default. The
-[migration reference](../../../../finstack-quant/econ/tests/golden/migration.R)
+[migration reference](../../../../finstack-quant/econ/tests/reference/migration.R)
 uses MASS 7.3.65 and independent matrix products. Rust compares fitted
 slopes to R within 2e−6 and hand-computed probabilities within 1e−12.
 These synthetic checks cover numerical behavior. Business use requires

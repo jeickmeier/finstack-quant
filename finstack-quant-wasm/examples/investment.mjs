@@ -10,7 +10,7 @@ import init, { econ } from 'finstack-quant-wasm';
 import { check } from './investment-check.mjs';
 
 const root = new URL('../../', import.meta.url);
-const manifest = new URL('finstack-quant/econ/tests/golden/investment_cases.json', root);
+const manifest = new URL('finstack-quant/econ/tests/data/investment/investment_cases.json', root);
 function readCalls() {
   if (process.argv[2]) return JSON.parse(readFileSync(process.argv[2], 'utf8'));
   return JSON.parse(

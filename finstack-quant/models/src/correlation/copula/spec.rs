@@ -289,7 +289,12 @@ impl PreparedCopula {
 }
 
 impl ConditionalDefault {
-    pub(crate) fn needs_residual(&self) -> bool {
+    /// Whether an obligor keeps an idiosyncratic part under this realization.
+    ///
+    /// Without one, at correlation one or at a random loading clipped to one,
+    /// default is a step at the marginal's threshold. An integral over the
+    /// market factor has to split there.
+    pub fn needs_residual(&self) -> bool {
         self.residual != 0.0
     }
 

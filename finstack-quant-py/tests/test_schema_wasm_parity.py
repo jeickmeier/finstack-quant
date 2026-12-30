@@ -1,15 +1,15 @@
-"""Cross-host goldens for the ``*.schema`` namespaces bound to WASM by slice PX1.
+"""Cross-host fixtures for the ``*.schema`` namespaces bound to WASM by slice PX1.
 
 Every case is computed here by the Python binding and compared with
-``finstack-quant-wasm/tests/facade/schema_parity.golden.json``. The facade test
+``finstack-quant-wasm/tests/facade/schema_parity.json``. The facade test
 ``finstack-quant-wasm/tests/facade/schema_parity.test.mjs`` computes the same
 cases through the WASM binding and asserts the same values, so both hosts are
 pinned to one Rust result. Python returns JSON text where WASM returns plain
 objects; the cases compare the parsed documents.
 
-The golden is derived from the published schemas; ``mise run gen-write``
+The fixture is derived from the published schemas; ``mise run gen-write``
 regenerates it separately from both test runners. The instrument payload is the
-golden's JSON text (the WASM serialization of the bond schema example), so both
+fixture's JSON text (the WASM serialization of the bond schema example), so both
 hosts validate the same bytes.
 """
 
@@ -38,7 +38,7 @@ from finstack_quant import (
 )
 from finstack_quant.models import factor
 
-GOLDEN = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/schema_parity.golden.json"
+PARITY = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/schema_parity.json"
 
 # Facade namespace path -> (Python schema module, selector of the artifact exercised).
 REGISTRIES: dict[str, tuple[Any, str]] = {
@@ -106,15 +106,15 @@ def _cases(instrument_json: str) -> dict[str, Any]:
     }
 
 
-def test_python_matches_the_cross_host_golden() -> None:
-    golden = json.loads(GOLDEN.read_text())
-    instrument_json = golden["instrument"]["json"]
+def test_python_matches_the_cross_host_fixture() -> None:
+    parity = json.loads(PARITY.read_text())
+    instrument_json = parity["instrument"]["json"]
     bond = json.loads(valuations.schema.get("bond.schema.json"))["examples"][0]
     assert json.loads(instrument_json) == bond
     actual = _cases(instrument_json)
     for path, case in actual["registries"].items():
         assert case["report"], f"{path} accepted the invalid payload"
-    assert actual == golden
+    assert actual == parity
 
 
 def test_domains_come_from_the_rust_registry() -> None:

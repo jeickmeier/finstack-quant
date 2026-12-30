@@ -484,7 +484,7 @@ fn fixed_rate_margin_step_up_changes_coupon_from_effective_period() {
 }
 
 #[test]
-fn term_loan_golden_pv_and_metrics() {
+fn term_loan_pv_and_metrics_are_plausible() {
     use finstack_quant_core::dates::BusinessDayConvention;
     use finstack_quant_core::dates::StubKind;
     use finstack_quant_valuations::instruments::Instrument;
@@ -493,9 +493,9 @@ fn term_loan_golden_pv_and_metrics() {
     let issue = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2028, time::Month::January, 1).unwrap();
 
-    // Simple fixed-rate bullet term loan for golden test
+    // Simple fixed-rate bullet term loan for this test
     let loan = TermLoan::builder()
-        .id("TL-GOLDEN".into())
+        .id("TL-BULLET".into())
         .currency(Currency::USD)
         .notional_limit(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
@@ -522,10 +522,10 @@ fn term_loan_golden_pv_and_metrics() {
     let market = mc();
     let as_of = issue;
 
-    // Golden PV
+    // PV
     let pv = loan.value(&market, as_of).unwrap();
     // Expected PV for a 3-year 5% coupon bullet loan with discount factors [1.0, 0.97, 0.85]
-    // This is a rough golden value; precise computation requires exact schedule and discounting
+    // This is a rough value; precise computation requires exact schedule and discounting
     assert!(
         pv.amount() > 900_000.0 && pv.amount() < 1_100_000.0,
         "PV sanity check: {}",

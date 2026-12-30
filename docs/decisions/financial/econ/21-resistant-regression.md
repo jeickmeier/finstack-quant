@@ -12,7 +12,7 @@ solves the sparse dual with bounds τ − 1 and τ and zero design moments.
 Check the solver status, primal and dual objectives and feasibility. A
 nonunique optimum can have different coefficients across solvers. Compare
 objectives and optimality in those cases, and compare coefficients for the
-[unique R reference fits](../../../../finstack-quant/econ/tests/golden/quantile.R).
+[unique R reference fits](../../../../goldens/data/econ/quantile.R).
 
 Return predictions in quantile-major order. An adjacent inversion counts as
 a crossing above a numerical tie threshold based on the middle fitted
@@ -29,7 +29,7 @@ relative tolerance (default 10⁻⁸) times the previous scale. Report final
 weights and iterations. Reject zero scale, rank loss and nonconvergence
 after the requested limit (default 100). Huber weights limit the influence
 of large response residuals. High-leverage predictors can still dominate.
-The [MASS comparison](../../../../finstack-quant/econ/tests/golden/robust.R)
+The [MASS comparison](../../../../goldens/data/econ/robust.R)
 aligns the [scale conventions](../../../REFERENCES.md#econ-robust).
 
 ## Uncertainty

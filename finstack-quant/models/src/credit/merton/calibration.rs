@@ -1078,7 +1078,7 @@ mod tests {
         assert!(model.implied_equity(1.0).is_err());
     }
 
-    /// Golden pin for the CreditGrades survival formula (Finger et al. 2002).
+    /// Reference value for the CreditGrades survival formula (Finger et al. 2002).
     ///
     /// Every other CreditGrades test asserts only structural properties
     /// (monotonicity, sensitivity), so a subtle regression — e.g. dropping

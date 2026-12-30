@@ -162,7 +162,7 @@ def test_bvar_means_need_finite_moments(seed: int) -> None:
 def test_rotation_targets_october_with_known_market_closes(
     rows: int, last_period: int, depth: int, target_mean: list[float]
 ) -> None:
-    """Compare Juniper's four-market forecasts with the analytic means in golden/bayesian.R."""
+    """Compare Juniper's four-market forecasts with the analytic means in reference/bayesian.R."""
     panel = Path(__file__).resolve().parents[2] / "finstack-quant/econ/examples/investment.json"
     # 2025-09-30 includes September's close at row 189, the preceding
     # cutoff through August only. These input ranges are fixed in advance.

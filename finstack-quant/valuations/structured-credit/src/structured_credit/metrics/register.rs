@@ -23,7 +23,7 @@ use finstack_quant_core::market_data::traits::Discounting;
 ///   * A duration quoted "in years" conventionally means Act/365-style years.
 ///
 /// Aligning duration to the majority also leaves nine of eleven call sites
-/// untouched, so pinned golden values move only where they were inconsistent.
+/// untouched, so pinned values move only where they were inconsistent.
 ///
 /// Use this constant rather than naming a convention inline, so the metrics
 /// cannot drift apart again.

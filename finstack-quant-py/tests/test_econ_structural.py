@@ -158,7 +158,7 @@ def test_missing_release_likelihood_and_smoothed_levels() -> None:
 
 
 def test_adaptive_tempering_of_a_continuous_persistence_prior() -> None:
-    """Quadrature controls and Monte Carlo tolerances from econ/tests/golden/estimation.md."""
+    """Quadrature controls and Monte Carlo tolerances from econ/tests/reference/estimation.md."""
     request = _example("estimation")
     request["tempering"] = {
         "particles": 512,
@@ -222,7 +222,7 @@ def test_unanchored_forecast_does_not_restart_at_observed_capital() -> None:
 
 
 def test_bank_deposits_and_monetary_rule_experiments() -> None:
-    """The independent NumPy bisection and invariant distribution are documented in tests/golden/hank.md."""
+    """The independent NumPy bisection and invariant distribution are documented in tests/reference/hank.md."""
     fit = econ.hank(_example("hank"))
     assert fit["steady_output"] == pytest.approx(1.30873861339823, abs=1e-8)
     assert fit["steady_deposits"] == pytest.approx(0.4369306699115098, abs=1e-8)

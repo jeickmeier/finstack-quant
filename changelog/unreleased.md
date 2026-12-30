@@ -2,6 +2,28 @@
 
 ## Itemized changes
 
+### Credit: loss of a finite pool without a tranche
+
+- **New:** `expected_pool_loss(params, cap)` and `pool_loss_distribution(params)`
+  (WASM `expectedPoolLoss` and `poolLossDistribution`) give the expected capped
+  loss of a homogeneous credit pool, and the probability of every loss level.
+  `PoolLossParams` takes the number of names, default probability, recovery,
+  correlation and copula. All are required.
+- **Differs from a tranche price:** the correlation is used as given. Tranche
+  pricing smooths a correlation near 1% and 99%.
+- **Limits:** a Student-t copula with few degrees of freedom often fails to
+  converge. The distribution of an index-sized pool takes tens of seconds with a
+  random factor loading or two-factor copula.
+
+### CDS tranches with random factor loadings price again
+
+- **Fixed:** a CDS tranche with a `random_factor_loading` copula failed with a
+  solver convergence error unless its loading volatility was very small. The
+  integrator now splits at the default threshold when a loading is clipped at
+  one. Other copulas, and loadings that never reach one, give the same results
+  as before.
+- **New (Rust):** `ConditionalDefault::needs_residual` is public.
+
 ### Credit: scorecards with judgement and a matrix
 
 - **Changed:** `CreditScorecardExtension(config)` runs a versioned
@@ -274,7 +296,21 @@
   money, periods, cashflows, NPV, IRR, ratings and barrier consumers gained
   independent reference fixtures from QuantLib, ISDA, the Japanese Cabinet
   Office, the Hong Kong Government Gazette, SIFMA and other cited sources.
-  They are registered in `scripts/golden/fixtures.toml`.
+  They are registered in `goldens/fixtures.toml`.
+
+### One harness for comparisons with external values
+
+- **New home:** every test that compares public results with values from outside
+  this repository (QuantLib, Bloomberg, R, SciPy or a cited formula) is in
+  [`goldens/`](../goldens/README.md), with its data, generator and Rust, Python
+  and WASM tests. `mise run goldens` runs them alone.
+- **Same checks:** the moved tests keep their tolerances. Expected values differ
+  only in the last digits, where a new generator reproduced them.
+- **Not goldens:** tests that record engine output, or only borrow a market or an
+  instrument, stay with their crate and are no longer called golden.
+- **Removed (Rust, test support):** `finstack_quant_test_utils::golden` and
+  `finstack_quant_test_utils::Error`. The fixture loader is now in the unpublished
+  `finstack-quant-goldens` crate. The `assert` helpers are unchanged.
 
 ### Toolchain and dependency upgrades
 

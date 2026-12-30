@@ -633,96 +633,79 @@ pub(super) fn summarize(
 mod tests {
     use super::*;
 
-    // Exercise the numerical kernels independently of eligibility. In particular
-    // depth one cannot occur in the pre-close forward reporting workflow.
     #[test]
-    fn pure_loss_and_calibration_kernels_match_all_r_reference_depths() {
-        #[derive(serde::Deserialize)]
-        struct ComparisonRef {
-            first: String,
-            second: String,
-            mean_difference: f64,
-            relative_improvement: Option<f64>,
-            statistic: Option<f64>,
-            p_value: Option<f64>,
-        }
-        #[derive(serde::Deserialize)]
-        struct Reference {
-            horizon: usize,
-            origins: Vec<i64>,
-            actual: Vec<f64>,
-            loss: ForecastLoss,
-            predictions: BTreeMap<String, Vec<f64>>,
-            adjustment: ForecastAdjustment,
-            lag_pairs: Vec<usize>,
-            calibration: BTreeMap<String, ForecastCalibration>,
-            comparisons: Vec<ComparisonRef>,
-        }
-        let suite = finstack_quant_test_utils::golden::load_suite_from_str::<Reference>(
-            include_str!("../../tests/golden/forecast_inference.json"),
-        )
-        .unwrap();
-        let close = |a: Option<f64>, b: Option<f64>| {
-            let (a, b) = (a.unwrap(), b.unwrap());
+    fn depth_one_loss_and_calibration_match_r() {
+        // forecast::dm.test 9.1.0 and sandwich::NeweyWest 3.1.3 at lag zero, from
+        // the forecast_inference.R worksheet of the econ goldens. No eligible
+        // forward schedule has depth one, so the public API cannot reach it.
+        let origins: Vec<i64> = (11..=22).collect();
+        let actual = [3.1, 2.5, 4.3, 3.9, 2.6, 3.7, 3.9, 5.2, 4.7, 4.8, 5.1, 4.5];
+        let trend = [2.7, 3.0, 3.6, 3.4, 3.2, 3.0, 3.8, 4.3, 4.8, 4.7, 5.0, 4.9];
+        let analyst = [3.9, 3.1, 3.8, 4.2, 3.5, 4.4, 4.2, 4.8, 4.1, 4.3, 5.5, 4.2];
+        let close = |a: Option<f64>, b: f64| {
+            let a = a.unwrap();
             assert!((a - b).abs() <= 1e-10 + 1e-8 * b.abs(), "{a} vs {b}");
         };
-        for case in suite.cases {
-            let depth = case.horizon;
-            assert_eq!(lag_counts(&case.origins, depth), case.lag_pairs);
-            for (name, expected) in case.calibration {
-                let points: Vec<_> = case.predictions[&name]
-                    .iter()
-                    .map(|&value| ForecastPoint {
-                        value: Some(value),
-                        ..Default::default()
-                    })
-                    .collect();
-                let mut column = Losses::default();
-                for (point, &y) in points.iter().zip(&case.actual) {
-                    column.push(point, y).unwrap();
-                }
-                let cal = column
-                    .score(&case.origins, &case.actual, depth, None)
-                    .unwrap()
-                    .calibration;
-                close(cal.intercept, expected.intercept);
-                close(cal.slope, expected.slope);
-                close(cal.statistic, expected.statistic);
-                close(cal.p_value, expected.p_value);
+        assert_eq!(lag_counts(&origins, 1), [12]);
+        for (forecasts, [intercept, slope, statistic, p_value]) in [
+            (
+                trend,
+                [
+                    0.45268166089965567,
+                    0.9238754325259512,
+                    1.361662063546025,
+                    0.5061961524380811,
+                ],
+            ),
+            (
+                analyst,
+                [
+                    -1.010008237232288,
+                    1.208401976935749,
+                    1.6211497493252518,
+                    0.4446024020866628,
+                ],
+            ),
+        ] {
+            let points = forecasts.map(|value| ForecastPoint {
+                value: Some(value),
+                ..Default::default()
+            });
+            let mut column = Losses::default();
+            for (point, y) in points.iter().zip(actual) {
+                column.push(point, y).unwrap();
             }
-            for expected in case.comparisons {
-                let differences: Vec<_> = case
-                    .actual
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &y)| {
-                        Variation::new()
-                            .loss(
-                                case.loss,
-                                case.predictions[&expected.first][i],
-                                case.predictions[&expected.second][i],
-                                y,
-                            )
-                            .unwrap()
-                    })
-                    .collect();
-                let mean_difference = average(&differences).unwrap();
-                close(Some(mean_difference), Some(expected.mean_difference));
-                let mut pair = ForecastComparison {
-                    first: expected.first,
-                    second: expected.second,
-                    mean_difference,
-                    relative_improvement: expected.relative_improvement,
-                    statistic: None,
-                    p_value: None,
-                    adjustment: case.adjustment,
-                    unavailable: None,
-                };
-                pair.test(&case.origins, depth, &differences).unwrap();
-                close(pair.statistic, expected.statistic);
-                close(pair.p_value, expected.p_value);
-            }
+            let cal = column
+                .score(&origins, &actual, 1, None)
+                .unwrap()
+                .calibration;
+            close(cal.intercept, intercept);
+            close(cal.slope, slope);
+            close(cal.statistic, statistic);
+            close(cal.p_value, p_value);
         }
+        let differences: Vec<_> = (0..actual.len())
+            .map(|i| {
+                Variation::new()
+                    .loss(ForecastLoss::Absolute, trend[i], analyst[i], actual[i])
+                    .unwrap()
+            })
+            .collect();
+        let mean_difference = average(&differences).unwrap();
+        close(Some(mean_difference), -0.10000000000000017);
+        let mut pair = ForecastComparison {
+            first: "trend".into(),
+            second: "analyst".into(),
+            mean_difference,
+            relative_improvement: None,
+            statistic: None,
+            p_value: None,
+            adjustment: ForecastAdjustment::Hln,
+            unavailable: None,
+        };
+        pair.test(&origins, 1, &differences).unwrap();
+        close(pair.statistic, -1.1375929179890436);
+        close(pair.p_value, 0.2794629419100108);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-"""Quarterly New Keynesian controls from econ/tests/golden/policy.md and julia/structural.md."""
+"""Quarterly New Keynesian controls from econ/tests/reference/policy.md and julia/structural.md."""
 
 from __future__ import annotations
 
@@ -138,7 +138,7 @@ def test_natural_and_policy_rates_reveal_both_structural_shocks() -> None:
 
 
 def test_floor_binds_only_on_impact_of_negative_demand() -> None:
-    """The one-period binding regime and slack continuation are derived in golden/constraints.md."""
+    """The one-period binding regime and slack continuation are derived in reference/constraints.md."""
     request: wire.TransitionSpec = {
         "model": _model(),
         "method": "occ_bin",
@@ -176,7 +176,7 @@ def test_floor_binds_only_on_impact_of_negative_demand() -> None:
 
 
 def test_policy_rule_likelihood_and_identification_from_three_quarters() -> None:
-    """Use the joint six-dimensional Gaussian density in golden/julia/structural.md."""
+    """Use the joint six-dimensional Gaussian density of the Julia structural study."""
     request: wire.EstimationSpec = {
         "model": _model(),
         "observables": [

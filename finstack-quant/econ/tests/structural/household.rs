@@ -1,4 +1,4 @@
-//! Independent savings, distribution, market and matching controls in golden/household.md.
+//! Independent savings, distribution, market and matching controls in reference/household.md.
 use finstack_quant_econ::{
     HouseholdChoiceSpec, HouseholdFirm, HouseholdInput, HouseholdMarket, HouseholdMatching,
     HouseholdSearch, HouseholdShock, HouseholdSpec, Participation, household, household_choices,

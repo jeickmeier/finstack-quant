@@ -1,6 +1,6 @@
 //! OECD and WIOD import tests follow producer and purchaser labels through vintage
 //! selection, regional aggregation and accounting checks.
-//! Synthetic independently balanced tables, controls and provenance in golden/providers.md.
+//! Synthetic independently balanced tables, controls and provenance in reference/providers.md.
 
 use finstack_quant_core::Error;
 use finstack_quant_econ::{

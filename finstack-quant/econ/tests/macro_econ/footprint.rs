@@ -1,6 +1,6 @@
 //! Footprint tests keep producer, product and consumer accounts separate and check
 //! recomputation after aggregation.
-//! Physical accounts checked against the independent R controls in golden/footprint.md.
+//! Physical accounts checked against the independent R controls in reference/footprint.md.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{
     FinalUse, FootprintFactor, FootprintPeriod, FootprintSpec, IoMetadata, IoSector, RegionalTable,

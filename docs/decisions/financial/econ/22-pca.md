@@ -28,6 +28,6 @@ residuals are observed minus reconstructed levels. Holdout rows must
 never enter the training transform.
 
 Compare projections and reconstructions to [R prcomp](../../../REFERENCES.md#econ-pca)
-on [four reference designs](../../../../finstack-quant/econ/tests/golden/pca.R).
+on [four reference designs](../../../../goldens/data/econ/pca.R).
 Use subspaces for ties. Test the rank-one spectrum, wide and tall matrices,
 out-of-sample projection and malformed stored results.

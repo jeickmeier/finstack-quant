@@ -717,7 +717,7 @@ mod tests {
     }
 
     #[test]
-    fn warm_constant_ead_golden() {
+    fn warm_constant_ead_value() {
         // WARM = rate × Σ EAD(t_mid) × Δt.
         // Constant EAD 1,000,000 over 5.0y with 0.25y buckets:
         //   Σ EAD × Δt = 1,000,000 × 5.0 = 5,000,000 exposure-years.
@@ -736,7 +736,7 @@ mod tests {
     }
 
     #[test]
-    fn warm_amortizing_ead_golden() {
+    fn warm_amortizing_ead_value() {
         // Linear amortization 1,000,000 → 0 over 5y. Midpoint-rule sum is exact
         // for a linear profile: ∫₀⁵ EAD(t) dt = 1,000,000 × 5 / 2 = 2,500,000.
         // rate 0.005 → ECL = 12,500.

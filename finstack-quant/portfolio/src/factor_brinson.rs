@@ -957,7 +957,7 @@ mod tests {
     /// Negative (short) weights must be supported on the *benchmark* side
     /// too, not just the portfolio side (every other fixture in this module
     /// has an all-positive `benchmark_weights`). Energy = {B}, Healthcare =
-    /// {A, C} as in the binary golden, but the benchmark is short 20% of B:
+    /// {A, C} as in the binary case, but the benchmark is short 20% of B:
     /// `benchmark_weights = (0.9, -0.2, 0.3)`. Values hand-derived
     /// independently (not back-computed from the code under test):
     ///

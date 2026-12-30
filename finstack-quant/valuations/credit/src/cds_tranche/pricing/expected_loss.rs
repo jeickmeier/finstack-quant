@@ -668,6 +668,31 @@ mod production_credit_audit {
             assert!((capped - expected).abs() < INTEGRATION_TOLERANCE);
         }
     }
+
+    #[test]
+    fn random_loading_splits_the_step_at_a_loading_of_one() {
+        // Independent composite Gauss-Legendre over the loading and the market
+        // factor, with SciPy 1.18.1 normals and exact binomial coefficients.
+        // The clipped masses at loadings zero and one enter in closed form, and
+        // 16- and 24-point rules agree to 2e-18.
+        for (sigma, count, pd, rho, cap, expected) in [
+            (0.15, 20, 0.05, 0.3, 0.03, 0.013_496_950_171_498_257),
+            (0.5, 20, 0.05, 0.3, 0.03, 0.013_786_853_556_461_32),
+            (0.3, 5, 0.02, 0.6, 0.15, 0.007_810_885_889_345_17),
+        ] {
+            let pricer = CdsTranchePricer::with_copula(CopulaSpec::RandomFactorLoading {
+                loading_volatility: sigma,
+            })
+            .expect("random loading pricer");
+            let capped = pricer
+                .homogeneous_capped_expectation(cap, count, pd, 0.40, rho, PoolExposure::Loss)
+                .expect("a loading clipped at one must not exhaust the integrator");
+            assert!(
+                (capped - expected).abs() < INTEGRATION_TOLERANCE,
+                "volatility {sigma}: {capped}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

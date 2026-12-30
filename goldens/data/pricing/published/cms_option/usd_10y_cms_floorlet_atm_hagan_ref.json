@@ -1,0 +1,294 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "usd_10y_cms_floorlet_atm_hagan_ref",
+    "domain": "rates.cms_option",
+    "description": "Single-period ATM CMS-10Y floorlet priced by static replication against an independent replication integral. Locks the replication's put branch (the Task-8 sign fix) at the JSON-framework level.",
+    "valuation_date": "2026-05-16",
+    "source": "formula",
+    "source_detail": "Replication integral of Hagan's (2003) standard annuity mapping, h(s) = (1+s/2)^(-2*delay)/A(s), normalized by E[h(S)], over a lognormal 10Y swap rate (flat 20% vol, flat 4% continuous Act/365F curve, forward rebuilt on the adjusted semiannual Act/365F schedule from 2027-05-20), by 400-point Gauss-Legendre quadrature split at the strike; DV01 by a central +/-1bp parallel move of the rate, vol fixed. Cross-check: QuantLib 1.43 NumericHaganPricer, which normalizes by h(F), gives 2970.9845. The former reference, 3076.90 from a hand-derived first-order formula, used a 0.52bp convexity adjustment where this contract's is 3.2bp.",
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-12-05",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-12-05",
+    "review_interval_months": 6,
+    "regen_command": "uv run --no-sync python goldens/generators/academic/cms_floorlet_reference.py --write",
+    "screenshots": []
+  },
+  "kind": "pricing",
+  "model": "static_replication",
+  "market": {
+    "kind": "envelope",
+    "envelope": {
+      "schema": "finstack_quant.calibration/1",
+      "plan": {
+        "id": "cms_floorlet_flat_4pct_20pct_vol",
+        "description": "Flat 4% continuous OIS discount curve (Act365F log-linear) and flat 20% lognormal vol surface carried verbatim in prior_market. Empty plan.steps: no calibration, market snapshot used directly. Single-curve setup: discount_curve_id = forward_curve_id = USD-FLAT-4PCT so that the forward swap rate equals the par rate of the flat-curve swap exactly (no multi-curve basis).",
+        "quote_sets": {},
+        "steps": [],
+        "settings": {
+          "fx": {
+            "pivot_currency": "USD",
+            "cache_capacity": 256
+          }
+        }
+      },
+      "market_data": [],
+      "prior_market": [
+        {
+          "kind": "discount_curve",
+          "id": "USD-FLAT-4PCT",
+          "base": "2026-05-16",
+          "day_count": "act_365f",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.25,
+              0.9900498337
+            ],
+            [
+              0.5,
+              0.9801986733
+            ],
+            [
+              1.0,
+              0.9607894392
+            ],
+            [
+              2.0,
+              0.9231163464
+            ],
+            [
+              3.0,
+              0.8869204367
+            ],
+            [
+              5.0,
+              0.8187307531
+            ],
+            [
+              7.0,
+              0.7557837415
+            ],
+            [
+              10.0,
+              0.670320046
+            ],
+            [
+              12.0,
+              0.6187833918
+            ],
+            [
+              15.0,
+              0.5488116361
+            ],
+            [
+              20.0,
+              0.4493289641
+            ],
+            [
+              30.0,
+              0.3011942119
+            ]
+          ],
+          "interp_style": "log_linear",
+          "extrapolation": "extend",
+          "rate_calibration": null,
+          "fx_policy": null
+        },
+        {
+          "kind": "vol_surface",
+          "id": "USD-CMS10Y-FLAT-20PCT",
+          "expiries": [
+            0.25,
+            0.5,
+            1.0,
+            1.1,
+            2.0,
+            3.0,
+            5.0,
+            10.0,
+            20.0
+          ],
+          "secondary_values": [
+            0.001,
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.08,
+            0.1,
+            0.15,
+            0.2
+          ],
+          "secondary_axis": "strike",
+          "quote_type": "black_lognormal",
+          "interpolation_mode": "vol",
+          "vols_row_major": [
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2
+          ]
+        }
+      ]
+    }
+  },
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "cms_option",
+      "spec": {
+        "id": "USD-CMS10Y-FLOORLET-ATM-20260516",
+        "index_id": "USD-LIBOR-3M",
+        "strike": "0.0404026801",
+        "cms_tenor": {
+          "count": 10,
+          "unit": "years"
+        },
+        "fixing_dates": [
+          "2027-05-18"
+        ],
+        "payment_dates": [
+          "2027-05-18"
+        ],
+        "accrual_fractions": [
+          1.0
+        ],
+        "option_type": "put",
+        "notional": {
+          "amount": "1000000",
+          "currency": "USD"
+        },
+        "day_count": "act_365f",
+        "swap_fixed_frequency": {
+          "count": 6,
+          "unit": "months"
+        },
+        "swap_float_frequency": {
+          "count": 3,
+          "unit": "months"
+        },
+        "swap_fixed_day_count": "act_365f",
+        "swap_float_day_count": "act_365f",
+        "discount_curve_id": "USD-FLAT-4PCT",
+        "forward_curve_id": "USD-FLAT-4PCT",
+        "vol_surface_id": "USD-CMS10Y-FLAT-20PCT"
+      }
+    }
+  },
+  "expected": {
+    "dv01": -44.47952165147376,
+    "npv": 2969.691860183299
+  },
+  "tolerances": {
+    "dv01": {
+      "rel": 1e-07,
+      "tolerance_reason": "Same model computed independently: Gauss-Legendre quadrature of the replication integral against the pricer's adaptive Simpson in log strike, with the forward rebuilt in closed form. The band covers both integration budgets."
+    },
+    "npv": {
+      "rel": 1e-07,
+      "tolerance_reason": "Same model computed independently: Gauss-Legendre quadrature of the replication integral against the pricer's adaptive Simpson in log strike, with the forward rebuilt in closed form. The band covers both integration budgets."
+    }
+  }
+}

@@ -1,6 +1,6 @@
 //! FX barrier option test suite.
 
-mod boundary_qualification;
+mod boundary_rejections;
 mod greek_sources;
 mod lifecycle;
 mod vanna_convention;

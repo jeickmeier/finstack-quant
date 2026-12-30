@@ -254,7 +254,7 @@ fn ttc_lgd_replaces_exposure_lgd() {
 }
 
 #[test]
-fn downturn_regulatory_floor_golden() {
+fn downturn_regulatory_floor_value() {
     // base LGD 0.45, add_on 0.08, floor 0.25:
     //   LGD_eff = max(0.45 + 0.08, 0.25) = 0.53
     //   ECL = 0.02 × 0.53 × 100,000 = 1,060.
@@ -278,7 +278,7 @@ fn downturn_regulatory_floor_golden() {
 }
 
 #[test]
-fn downturn_stressed_golden() {
+fn downturn_stressed_value() {
     // stressed(rho=0.15, sensitivity=0.4, q=0.999), base 0.45:
     //   Φ⁻¹(0.999) = 3.090232...
     //   add-on = 0.4 × √0.15 × 3.090232 × √(0.45 × 0.55)
@@ -318,7 +318,7 @@ fn downturn_stress_applies_on_top_of_scenario_lgd_override() {
     //
     // If the override were ignored and exposure.lgd (0.45) were used as
     // the base instead, LGD_eff would be max(0.45 + 0.08, 0.10) = 0.53
-    // and ECL = 1,060 (see downturn_regulatory_floor_golden) -- a
+    // and ECL = 1,060 (see downturn_regulatory_floor_value) -- a
     // different number, so this assertion also pins the precedence.
     let adjuster =
         finstack_quant_models::credit::lgd::DownturnLgd::regulatory_floor(0.08, 0.10).unwrap();

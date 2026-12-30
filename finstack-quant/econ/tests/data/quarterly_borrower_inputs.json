@@ -1,5 +1,5 @@
 {
-  "_source": "Juniper Packaging Sep 30, 2025. First releases in econ/examples/quarterly_borrower.json as of day 20360. Fiscal quarter, output growth, cost growth and rate in decimals. FCF in USD. Independent NumPy least squares on months one and two (bridge.R conventions), 49 expanding errors, VAR(1) with intercept and ML covariance, dense Gaussian conditioning through 8104 (conditional.R conventions). Drivers to 8103. Innovations dated 8041-8101.",
+  "_source": "Inputs only; the independent reference is goldens/data/econ/quarterly_borrower.py. Juniper Packaging Sep 30, 2025. First releases in econ/examples/quarterly_borrower.json as of day 20360. Fiscal quarter, output growth, cost growth and rate in decimals. FCF in USD. Independent NumPy least squares on months one and two (bridge.R conventions), 49 expanding errors, VAR(1) with intercept and ML covariance, dense Gaussian conditioning through 8104 (conditional.R conventions). Drivers to 8103. Innovations dated 8041-8101.",
   "history": [
     [8040, [-0.0171007623, -0.0039406622, 0.0460948918]],
     [8041, [-0.0240474482, -0.0159813345, 0.04383821]],

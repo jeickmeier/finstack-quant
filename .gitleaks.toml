@@ -11,7 +11,7 @@ id = "generic-api-key"
 [[rules.allowlists]]
 description = "AxisKeys and oneAPI weak-dependency UUIDs verified against Julia General"
 condition = "AND"
-paths = ['''^finstack-quant/econ/tests/golden/julia/Manifest\.toml$''']
+paths = ['''^goldens/data/econ/julia/Manifest\.toml$''']
 regexTarget = "line"
 # Gitleaks 8.24 includes the preceding newline in non-first-line findings.
 regexes = [

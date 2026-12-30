@@ -93,7 +93,7 @@ exclude_lines = [
 
 [tool.pytest.ini_options]
 # scripts/tests covers the repository checkers; they run with the Python suite.
-testpaths = ["finstack-quant-py/tests", "scripts/tests"]
+testpaths = ["finstack-quant-py/tests", "goldens/python", "scripts/tests"]
 python_files = ["test_*.py", "*_test.py"]
 python_functions = ["test_*"]
 python_classes = ["Test*"]
@@ -311,14 +311,16 @@ ignore = [
 "**/*.pyi" = ["ALL"]
 "**/test_*.py" = ["S101"]
 "finstack-quant-py/tests/**/*.py" = ["S101", "S102", "C901", "PLR0915", "D100", "D101", "D102", "D103", "RUF001"]
+"goldens/python/**/*.py" = ["S101", "S102", "C901", "PLR0915", "D100", "D101", "D102", "D103", "RUF001"]
 "finstack-quant-py/benchmarks/**/*.py" = ["D102", "ANN", "S101"]
 "scripts/**/*.py" = ["T201", "C901", "PLR0915", "PERF401", "ANN", "BLE001", "S112"]
+"goldens/generators/**/*.py" = ["T201", "C901", "PLR0915", "PERF401", "ANN", "BLE001", "S112"]
 # Documentation CLIs execute reviewed repository code using argument arrays, never a shell.
 "docs-site/gen/**/*.py" = ["T201", "S603"]
 "docs-site/tests/**/*.py" = ["D103"]
 # Golden-fixture generation tooling (committed for provenance/regeneration, not library code).
 # N813: `import QuantLib as ql` is the universal QuantLib idiom.
-"finstack-quant/models/tests/golden/data/*.py" = ["T201", "ANN", "D103", "S101", "ERA001", "E402", "EXE001", "N813", "RUF046", "C408"]
+"goldens/data/models/*.py" = ["T201", "ANN", "D103", "S101", "ERA001", "E402", "EXE001", "N813", "RUF046", "C408"]
 
 # Configuration for pydocstyle (D rules)
 [tool.ruff.lint.pydocstyle]

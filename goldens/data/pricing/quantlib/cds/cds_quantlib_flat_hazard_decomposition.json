@@ -1,0 +1,170 @@
+{
+  "expected": {
+    "dv01": 52.99810024019098,
+    "npv": -198586.76210266817,
+    "par_spread": 58.19641516560695,
+    "premium_leg_pv": 475047.2068110411,
+    "protection_leg_pv": 276460.44470837293,
+    "risky_annuity": 4.744408070298757,
+    "risky_pv01": 4744.408070298757
+  },
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "attributes": {
+          "meta": {
+            "calendar": "WeekendsOnly",
+            "discount_rate_continuous": "0.02",
+            "flat_hazard_rate": "0.01",
+            "quantlib_engine": "IsdaCdsEngine",
+            "quantlib_version": "1.43",
+            "schedule_generation": "DateGeneration.CDS"
+          },
+          "tags": [
+            "golden",
+            "quantlib",
+            "cds",
+            "flat-hazard",
+            "decomposition"
+          ]
+        },
+        "convention": "isda_na",
+        "doc_clause": "xr14",
+        "id": "QL-FLAT-HAZARD-CDS-5Y-20260105",
+        "include_valuation_date_cashflows": false,
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "premium_leg": {
+          "calendar_id": "weekends_only",
+          "coupon_bp": "100.0",
+          "date_regime": "standard",
+          "day_count": "act_360",
+          "discount_curve_id": "USD-FLAT-2PCT",
+          "end": "2030-12-20",
+          "frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "start": "2025-09-22"
+        },
+        "protection_effective_date": "2026-01-05",
+        "protection_leg": {
+          "credit_curve_id": "QL-FLAT-HAZARD",
+          "recovery_rate": 0.4,
+          "settlement_delay": 0
+        },
+        "side": "pay",
+        "valuation_convention": "quant_lib_isda_parity"
+      },
+      "type": "credit_default_swap"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "kind": "pricing",
+  "market": {
+    "envelope": {
+      "market_data": [],
+      "plan": {
+        "description": "Pre-built deterministic flat curves; no calibration steps required.",
+        "id": "cds_quantlib_flat_hazard_decomposition_tier_a_wrap",
+        "quote_sets": {},
+        "settings": {
+          "fx": {
+            "cache_capacity": 256,
+            "pivot_currency": "USD"
+          }
+        },
+        "steps": []
+      },
+      "prior_market": [
+        {
+          "base": "2026-01-05",
+          "currency": null,
+          "day_count": "act_365f",
+          "id": "QL-FLAT-HAZARD",
+          "issuer": null,
+          "kind": "hazard_curve",
+          "knot_points": [
+            [
+              10.0,
+              0.01
+            ]
+          ],
+          "recovery_rate": 0.4,
+          "seniority": null
+        },
+        {
+          "base": "2026-01-05",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "fx_policy": null,
+          "id": "USD-FLAT-2PCT",
+          "interp_style": "log_linear",
+          "kind": "discount_curve",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              10.0,
+              0.8187307530779818
+            ]
+          ],
+          "rate_calibration": null
+        }
+      ],
+      "schema": "finstack_quant.calibration/1"
+    },
+    "kind": "envelope"
+  },
+  "metadata": {
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-07-11",
+    "description": "QuantLib IsdaCdsEngine flat hazard/flat discount CDS decomposition benchmark.",
+    "domain": "credit.cds",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-07-11",
+    "name": "cds_quantlib_flat_hazard_decomposition",
+    "regen_command": "uv run python -m goldens.generators.quantlib.generate --product single_name_cds",
+    "review_interval_months": 6,
+    "screenshots": [],
+    "source": "quantlib",
+    "source_detail": "QuantLib 1.43; IsdaCdsEngine(Taylor, HalfDayBias, Piecewise), flat 1% Actual/365F hazard and flat 2% continuous Actual/365F discount curve.",
+    "valuation_date": "2026-01-05"
+  },
+  "model": "hazard_rate",
+  "schema": "finstack_quant.golden/1",
+  "tolerances": {
+    "dv01": {
+      "abs": 0.1,
+      "tolerance_reason": "QuantLib central finite difference under a 1bp parallel continuous-rate bump."
+    },
+    "npv": {
+      "abs": 1.0,
+      "tolerance_reason": "Strict executable QuantLib IsdaCdsEngine decomposition benchmark."
+    },
+    "par_spread": {
+      "abs": 0.01,
+      "tolerance_reason": "Strict executable QuantLib IsdaCdsEngine decomposition benchmark."
+    },
+    "premium_leg_pv": {
+      "abs": 1.0,
+      "tolerance_reason": "Strict executable QuantLib IsdaCdsEngine decomposition benchmark."
+    },
+    "protection_leg_pv": {
+      "abs": 1.0,
+      "tolerance_reason": "Strict executable QuantLib IsdaCdsEngine decomposition benchmark."
+    },
+    "risky_annuity": {
+      "abs": 0.0001,
+      "tolerance_reason": "Sum of QuantLib coupon accruals discounted and survival-weighted at each payment date on QuantLib's flat curves, excluding the accrual-on-default contribution included in QuantLib couponLegNPV."
+    },
+    "risky_pv01": {
+      "abs": 0.1,
+      "tolerance_reason": "Sum of QuantLib coupon accruals discounted and survival-weighted at each payment date on QuantLib's flat curves, excluding the accrual-on-default contribution included in QuantLib couponLegNPV."
+    }
+  }
+}

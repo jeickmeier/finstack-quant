@@ -1,0 +1,464 @@
+{
+  "closed_form.forward_greeks": {
+    "source": "QuantLib BlackCalculator and Bachelier closed forms, undiscounted forward derivatives. Binary64 CDF allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      {
+        "delta": 0.3977299462722689,
+        "gamma": 36.3698722507861,
+        "vega": 0.016366442512853754
+      },
+      {
+        "delta": -0.6022700537277311,
+        "gamma": 36.3698722507861,
+        "vega": 0.016366442512853754
+      },
+      {
+        "delta": 0.3186759441169684,
+        "gamma": 33.65726809971053,
+        "vega": 0.504859021495658
+      },
+      {
+        "delta": -0.6113512946052393,
+        "gamma": 36.13782623682877,
+        "vega": 0.5420673935524316
+      },
+      0.0157912173747243
+    ]
+  },
+  "closed_form.barrier_option_price": {
+    "source": "QuantLib continuous monitoring, analytic single barrier with zero rebate, 365 days. CDF rounding.",
+    "abs_tol": 1e-12,
+    "expected": [
+      8.6708398441921,
+      1.155457938547031,
+      0.4846005101163764,
+      9.341697272622755
+    ]
+  },
+  "closed_form.asian": {
+    "source": "Monthly exact geometric and two-moment lognormal arithmetic averages. NumPy covariance matrix and QuantLib pricing. CDF and reduction allowance.",
+    "abs_tol": 1e-11,
+    "expected": [
+      6.174171148981108,
+      3.6517341759096515,
+      10.45058357218557
+    ]
+  },
+  "closed_form.quanto": {
+    "source": "QuantLib Black, foreign carry corrected for FX covariance then domestic discounting, 18 months. Binary64 CDF allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      9.364094323598222,
+      14.42541734037321
+    ]
+  },
+  "fourier.heston": {
+    "source": "QuantLib AnalyticHestonEngine with 192 Gauss-Laguerre nodes. Integration error below 1e-8 currency units.",
+    "abs_tol": 1e-08,
+    "expected": [
+      10.394218565150169,
+      10.0655760922529
+    ]
+  },
+  "fourier.cos": {
+    "source": "Independent QuantLib Black mixtures. 400-point Legendre integration of the variance-gamma clock and 30 Poisson jump counts. COS absolute convergence budget.",
+    "abs_tol": 1e-08,
+    "expected": [
+      10.608436380654606,
+      3.9760210521415065,
+      11.661674787503713,
+      4.876183253160557
+    ]
+  },
+  "hull_white.params": {
+    "source": "Constant 1% Gaussian OU segment through year two, analytic variance, covariance and zero bond volatility. Binary64 allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      0.012,
+      0.00018126924692201814,
+      9.05214480756562e-05,
+      0.03536610521116691,
+      0.00018126924692201814
+    ]
+  },
+  "hull_white.functions": {
+    "source": "Analytic Hull-White OU integrals and QuantLib Black on the accrual factor. Three 3M periods discounted at 3%, projected at 3 or 3.5%. Binary64 allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      7.077071381153274e-05,
+      0.03536610521116691,
+      0.007424854040681853,
+      0.009694414737133924,
+      0.00203606566357003,
+      0.0006706489888743173
+    ]
+  },
+  "dtsm.yield_panel": {
+    "source": "Eight observations in decimal yield units. First differences in tenor order, binary64 rounding.",
+    "abs_tol": 1e-16,
+    "expected": [
+      8,
+      4,
+      [
+        [
+          0.0010000000000000009,
+          0.0010000000000000009,
+          0.0,
+          0.0010000000000000009
+        ],
+        [
+          -0.0019999999999999983,
+          -0.0020000000000000018,
+          -0.000999999999999994,
+          -0.0020000000000000018
+        ],
+        [
+          0.002999999999999999,
+          0.0030000000000000027,
+          0.0029999999999999957,
+          0.0020000000000000018
+        ],
+        [
+          0.0010000000000000009,
+          0.0,
+          -0.0010000000000000009,
+          0.0010000000000000009
+        ],
+        [
+          -0.0020000000000000018,
+          -0.0020000000000000018,
+          -0.0010000000000000009,
+          -0.0020000000000000018
+        ],
+        [
+          -0.0010000000000000009,
+          0.0010000000000000009,
+          0.0010000000000000009,
+          0.0010000000000000009
+        ],
+        [
+          0.0040000000000000036,
+          0.0020000000000000018,
+          0.0020000000000000018,
+          0.001999999999999995
+        ]
+      ]
+    ]
+  },
+  "dtsm.diebold_li": {
+    "source": "NumPy least squares, Nelson-Siegel loadings at lambda 0.7308 and unrestricted VAR with intercept. Allow solver rounding.",
+    "abs_tol": 1e-10,
+    "expected": [
+      [
+        0.031807268950045195,
+        0.03186462355176062,
+        0.03616454621532872,
+        0.04058363291580634
+      ],
+      [
+        [
+          1.0,
+          0.7094641255228621,
+          0.22794050845496966
+        ],
+        [
+          1.0,
+          0.52554392871227,
+          0.2936789349181237
+        ],
+        [
+          1.0,
+          0.2665880208221924,
+          0.24070064890648354
+        ],
+        [
+          1.0,
+          0.13674464203274464,
+          0.1360744860080424
+        ]
+      ],
+      [
+        [
+          0.7302912192452526,
+          -0.007378660154068331,
+          0.2953119483902084
+        ],
+        [
+          1.34003903206096,
+          0.34812633993060094,
+          0.44225700545472946
+        ],
+        [
+          -5.145854921158194,
+          -1.321298662970002,
+          -1.4490184443607734
+        ]
+      ],
+      [
+        0.04496765484938848,
+        -0.013225866461223557,
+        -0.018528274265438932
+      ],
+      0.9353313828824742,
+      0.9353313828824742,
+      [
+        0.028805614685420856,
+        0.03088592256474265,
+        0.03556013738294549,
+        0.038839914019013495
+      ]
+    ]
+  },
+  "dtsm.yield_pca": {
+    "source": "NumPy symmetric eigendecomposition of the sample covariance. Largest magnitude loading positive. Allow solver rounding.",
+    "abs_tol": 1e-12,
+    "expected": [
+      [
+        0.8926795658459448,
+        0.06836191410160292,
+        0.03707141322452668,
+        0.0018871068279256412
+      ],
+      [
+        1.32201592846709e-05,
+        1.0124073945523101e-06,
+        5.490099768013238e-07,
+        2.794715349927974e-08
+      ],
+      2,
+      [
+        0.0022512768573979946,
+        0.0018552373132927496,
+        0.0014262876977989504,
+        0.0016357596738178816
+      ],
+      [
+        0.03191025932855121,
+        0.03402923004651282,
+        0.03775244993252608,
+        0.041623365357309004
+      ],
+      [
+        1.3220159284670896e-05,
+        1.0124073945523086e-06
+      ],
+      [
+        0.002251276857397994,
+        0.0018552373132927475,
+        0.0014262876977989517,
+        0.0016357596738178807
+      ],
+      [
+        0.8926795658459448,
+        0.9610414799475475,
+        0.9981128931720742,
+        1.0
+      ]
+    ]
+  },
+  "volatility.svi": {
+    "source": "Exact raw SVI derivatives at log moneyness 0.1, Durrleman density and one-year vol. Binary64 allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      0.1134427190999916,
+      1.6981552016915895,
+      0.3368125875022957
+    ]
+  },
+  "volatility.calibrate_svi": {
+    "source": "Authored raw SVI parameters underlying the five external quotes. Nonlinear solver convergence tolerance.",
+    "abs_tol": 1e-09,
+    "expected": {
+      "a": 0.04,
+      "b": 0.4,
+      "rho": -0.4,
+      "m": 0.0,
+      "sigma": 0.2
+    }
+  },
+  "volatility.convert_atm": {
+    "source": "QuantLib ATM normal and Black prices inverted by the unit-normal density and inverse CDF. Allow numerical inversion error.",
+    "abs_tol": 1e-12,
+    "expected": [
+      0.005980059857420179,
+      0.2006713740400151,
+      0.009966766429033633
+    ]
+  },
+  "volatility.cube_slices": {
+    "source": "sabr_smile_reference.sabr_vol evaluated with 80-digit Decimal at each knot in its requested native Black or Normal quote. Bilinear interpolation and boundary clamping of the materialized volatilities. Binary64 rounding.",
+    "abs_tol": 1e-12,
+    "expected": [
+      [
+        0.16520091094051756,
+        0.11679998268683797,
+        0.11594390952992603,
+        0.21443837871852114,
+        0.17333456854090334,
+        0.1569666579371678
+      ],
+      [
+        0.004071614855078641,
+        0.0035020749797078404,
+        0.0040283624046972425,
+        0.005731761677754257,
+        0.005609412711056049,
+        0.005865901649779355
+      ],
+      [
+        0.16520091094051756,
+        0.11679998268683797,
+        0.11594390952992603
+      ],
+      [
+        0.004071614855078641,
+        0.0035020749797078404,
+        0.0040283624046972425
+      ],
+      0.167443460221695,
+      0.1569666579371678
+    ]
+  },
+  "volatility.cube_expiry_slice": {
+    "source": "sabr_smile_reference.sabr_vol evaluated with 80-digit Decimal for the unshifted Black knots. Direct volatility interpolation and boundary clamping of these knots and of the authored GRID quotes. Binary64 rounding.",
+    "abs_tol": 1e-12,
+    "expected": [
+      {
+        "vols_row_major": [
+          0.16520091094051756,
+          0.11679998268683797,
+          0.11594390952992603
+        ]
+      },
+      0.14100044681367777,
+      0.11594390952992603,
+      0.27,
+      0.3,
+      0.25
+    ]
+  },
+  "volatility.fx_delta_surface": {
+    "source": "Forward delta wings and delta-neutral ATM strikes with NormalDist inverse CDF and linear strike interpolation. Binary64 allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      0.097,
+      0.097,
+      0.1,
+      0.1011397197236187,
+      0.10700000000000001,
+      0.10700000000000001,
+      0.107,
+      0.10770582619455905,
+      0.10963477053823134,
+      0.11,
+      0.11465198684633292,
+      0.11900000000000001
+    ]
+  },
+  "volatility.local_vol": {
+    "source": "NumPy log-strike quadratic fit and time gradient at fixed moneyness. Flat wings and optional Gaussian smoothing, width 10. Allow differentiation noise.",
+    "abs_tol": 1e-11,
+    "expected": [
+      {
+        "local_vols": [
+          0.283111940212691,
+          0.24123433844055572,
+          0.19556819146001436,
+          0.18035362231369942,
+          0.17711215427836743,
+          0.28659290992154285,
+          0.2438338748713489,
+          0.19198419667492708,
+          0.1785304301723761,
+          0.17497330394348087,
+          0.2912731227799237,
+          0.24725592463936838,
+          0.18469163107465383,
+          0.17468980048786986,
+          0.17107830176331978,
+          0.3069694821051357,
+          0.2591971016076946,
+          0.17300560145784588,
+          0.16819412079949794,
+          0.16362465041555227
+        ]
+      },
+      0.21694140681507454,
+      0.3069694821051357,
+      {
+        "local_vols": [
+          0.2510275428562667,
+          0.2328942675375889,
+          0.20207404319125516,
+          0.18300754104983868,
+          0.18009031207847712,
+          0.2544223120547554,
+          0.2362056793816982,
+          0.20128146825520787,
+          0.18093526837723273,
+          0.17766797316833827,
+          0.26019362378101846,
+          0.24173515978996504,
+          0.19880812837670606,
+          0.176640016412484,
+          0.17326347031593012,
+          0.27610732448195113,
+          0.2577165497578811,
+          0.19574943085426694,
+          0.16936076814612144,
+          0.1649604475870019
+        ]
+      }
+    ]
+  },
+  "heston_params.satisfies_feller": {
+    "source": "Feller test with 2*kappa*theta equal to 0.16 and 0.04, respectively, against vol-of-vol squares 0.09 and 0.25.",
+    "abs_tol": 0,
+    "expected": [
+      true,
+      false
+    ]
+  },
+  "models.bs_greeks_is_valid": {
+    "source": "Finite Black-Scholes derivatives for the specified positive forward, strike and volatility.",
+    "abs_tol": 0,
+    "expected": true
+  },
+  "volatility.sabr_smile": {
+    "source": "Input forward 100 and time to expiry 1.5 years.",
+    "abs_tol": 0,
+    "expected": [
+      100,
+      1.5
+    ]
+  },
+  "volatility.arbitrage": {
+    "source": "Two slices of five strikes give six interior strike tests, five calendar pairs and ten Dupire nodes per check. Both quoted Black smiles have increasing total variance in expiry and convex call prices.",
+    "abs_tol": 0,
+    "expected": {
+      "coverage": [
+        {
+          "breaches": 0,
+          "evaluated": 6,
+          "required": 6
+        },
+        {
+          "breaches": 0,
+          "evaluated": 5,
+          "required": 5
+        },
+        {
+          "breaches": 0,
+          "evaluated": 10,
+          "required": 10
+        },
+        {
+          "breaches": 0,
+          "evaluated": 10,
+          "required": 10
+        }
+      ]
+    }
+  }
+}

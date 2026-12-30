@@ -9433,6 +9433,14 @@
   ],
   "PoolConcentrationEntry": ["asset_count", "balance", "balance_pct", "key"],
   "PoolGranularity": [],
+  "PoolLossDistribution": ["losses", "probabilities"],
+  "PoolLossParams": [
+    "copula",
+    "correlation",
+    "default_probability",
+    "num_constituents",
+    "recovery_rate"
+  ],
   "PoolReport": ["by_industry", "by_obligor", "by_rating", "stats", "total_balance", "warf"],
   "PoolReportFieldUnits": ["concentration", "stats", "total_balance", "warf"],
   "PoolStats": [

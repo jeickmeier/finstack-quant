@@ -8,5 +8,7 @@
 //! # Test Organization
 //!
 //! - `rates`: Rate type tests (Rate, Bps)
+//! - `rating_scales`: Rating scale and registry validation
 
 mod rates;
+mod rating_scales;

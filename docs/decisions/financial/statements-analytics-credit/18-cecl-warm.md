@@ -48,7 +48,7 @@ Exact trapezoidal integration of piecewise-linear EAD with knot splitting remove
 
 ## Evidence
 
-[cecl.rs](../../../../finstack-quant/statements-analytics/src/analysis/ecl/cecl.rs) owns WARM and dispatch. Inline `warm_constant_ead_golden`, `warm_amortizing_ead_golden`, loss-rate validation and retired-vintage-wire tests are located; the golden cases provide hand-formula evidence for simple schedules. [ASC 326 reference](../../../REFERENCES.md#asc-326-cecl) supplies framework context, not approval of every exposure/method combination.
+[cecl.rs](../../../../finstack-quant/statements-analytics/src/analysis/ecl/cecl.rs) owns WARM and dispatch. Inline `warm_constant_ead_value`, `warm_amortizing_ead_value`, loss-rate validation and retired-vintage-wire tests are located; the golden cases provide hand-formula evidence for simple schedules. [ASC 326 reference](../../../REFERENCES.md#asc-326-cecl) supplies framework context, not approval of every exposure/method combination.
 
 ## Follow-up tracking
 

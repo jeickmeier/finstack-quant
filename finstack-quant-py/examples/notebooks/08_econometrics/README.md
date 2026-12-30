@@ -143,4 +143,4 @@ mise run python-examples
 
 Coverage here counts public functions. Individual options, estimator variants and
 economic assumptions have their own [method records](../../../../docs/decisions/financial/econ/README.md)
-and [numerical checks](../../../../finstack-quant/econ/tests/golden/EVIDENCE.md).
+and [numerical checks](../../../../finstack-quant/econ/tests/reference/EVIDENCE.md).

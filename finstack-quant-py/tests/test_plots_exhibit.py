@@ -75,7 +75,7 @@ def test_offline_publication_controls_and_exports(tmp_path: Path) -> None:
     assert len(single.axes) == 1
     assert len(single.axes[0].lines) == 1
     np.testing.assert_allclose(single.axes[0].lines[0].get_ydata(), [1, 0.5, 0.25], atol=1e-11, rtol=0)
-    # Paired group differences and percentile limits in golden/2026-12-30-shared.md.
+    # Paired group differences and percentile limits in reference/2026-12-30-shared.md.
     series = differences.panels[0]["series"][0]
     assert series["x"] == [0.25, 0.75]
     np.testing.assert_allclose(series["y"], [3, 12], atol=1e-10, rtol=0)

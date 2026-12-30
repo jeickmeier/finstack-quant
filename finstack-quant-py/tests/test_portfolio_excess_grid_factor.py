@@ -4,7 +4,7 @@ Covers ``finstack_quant.portfolio.{cell_returns_from_reference,
 cell_returns_from_curves, excess_returns, grid_attribution, grid_carino_link,
 factor_brinson_attribution}`` and ``finstack_quant.analytics.constrained_least_squares``.
 
-Every function gets: one golden re-pin against a value independently verified
+Every function gets: one check against a value independently verified
 in the Rust test suite, one keyword-argument call using the exact
 ``text_signature`` names, one JSON-text -> ``TypeError`` case (where the
 function takes records), one domain error -> ``PortfolioError``/``AnalyticsError``
@@ -100,7 +100,7 @@ def _gpos(cell: str, sector: str, weight: str, total_return: float) -> dict[str,
     return {"cell": cell, "sector": sector, "weight": weight, "total_return": total_return}
 
 
-def _grid_golden_portfolio() -> list[dict[str, float | str]]:
+def _grid_portfolio() -> list[dict[str, float | str]]:
     return [
         _gpos("0.0-3.0", "GOVT", "0.20", 0.012),
         _gpos("0.0-3.0", "CORP", "0.20", 0.025),
@@ -109,7 +109,7 @@ def _grid_golden_portfolio() -> list[dict[str, float | str]]:
     ]
 
 
-def _grid_golden_benchmark() -> list[dict[str, float | str]]:
+def _grid_benchmark() -> list[dict[str, float | str]]:
     return [
         _gpos("0.0-3.0", "GOVT", "0.30", 0.010),
         _gpos("0.0-3.0", "CORP", "0.20", 0.020),
@@ -134,8 +134,8 @@ def _factor_brinson_binary_input() -> dict[str, object]:
 # cell_returns_from_reference tests
 
 
-def test_cell_returns_from_reference_matches_rust_interpolation_golden() -> None:
-    """Re-pins the Rust `cell_table_interpolates_interior_and_extrapolates_ends` golden."""
+def test_cell_returns_from_reference_matches_rust_interpolation_values() -> None:
+    """Re-pins the Rust `cell_table_interpolates_interior_and_extrapolates_ends` fixture."""
     reference = [_ref(0.25, 0.01), _ref(2.25, 0.05)]
     table = json.loads(cell_returns_from_reference(reference, "UST", {"width": 0.5}).to_json())
 
@@ -218,8 +218,8 @@ def _flat_ust_curve() -> DiscountCurve:
     )
 
 
-def test_cell_returns_from_curves_matches_rust_flat_curve_golden() -> None:
-    """Re-pins the Rust `flat_curve_cell_returns_equal_pure_carry` golden."""
+def test_cell_returns_from_curves_matches_rust_flat_curve_values() -> None:
+    """Re-pins the Rust `flat_curve_cell_returns_equal_pure_carry` fixture."""
     curve = _flat_ust_curve()
     table = json.loads(cell_returns_from_curves(curve, curve, 0.25, 2.0, "UST", {"width": 1.0}).to_json())
 
@@ -231,9 +231,9 @@ def test_cell_returns_from_curves_matches_rust_flat_curve_golden() -> None:
 
 
 def test_cell_returns_from_curves_distinguishes_start_and_end_curves() -> None:
-    """`start` and `end` are not interchangeable: re-pins the Rust `rising_rates_hurt_the_longer_cell_more` golden.
+    """`start` and `end` are not interchangeable: re-pins the Rust `rising_rates_hurt_the_longer_cell_more` fixture.
 
-    Uses genuinely different start/end curves (unlike the flat-curve golden
+    Uses genuinely different start/end curves (unlike the flat-curve case
     above, where ``start == end`` and a ``start``/``end`` argument swap would
     be invisible). Start 4% flat, end 5% flat.
     """
@@ -302,7 +302,7 @@ def test_cell_returns_from_curves_denies_unknown_config_fields() -> None:
 # excess_returns tests
 
 
-def test_excess_returns_matches_lehman_figure_b2_golden() -> None:
+def test_excess_returns_matches_lehman_figure_b2_values() -> None:
     """Reproduces Dynkin, Hyman & Vankudre (1998), Figure B-2 exactly."""
     table = _lehman_b1_table()
     positions = [
@@ -396,9 +396,9 @@ def test_excess_returns_denies_unknown_position_fields() -> None:
 # grid_attribution tests
 
 
-def test_grid_attribution_matches_hand_derived_golden() -> None:
-    """Re-pins the Rust `grid_attribution_matches_hand_derived_golden` fixture."""
-    result = json.loads(grid_attribution(_grid_golden_portfolio(), _grid_golden_benchmark(), _grid_config()).to_json())
+def test_grid_attribution_matches_hand_derived_values() -> None:
+    """Re-pins the Rust `grid_attribution_matches_hand_derived_values` fixture."""
+    result = json.loads(grid_attribution(_grid_portfolio(), _grid_benchmark(), _grid_config()).to_json())
 
     assert result["portfolio_return"] == pytest.approx(0.0293, abs=1e-12)
     assert result["benchmark_return"] == pytest.approx(0.0245, abs=1e-12)
@@ -414,8 +414,8 @@ def test_grid_attribution_accepts_keyword_arguments() -> None:
     """The advertised ``text_signature`` names are the real keyword names."""
     result = json.loads(
         grid_attribution(
-            portfolio=_grid_golden_portfolio(),
-            benchmark=_grid_golden_benchmark(),
+            portfolio=_grid_portfolio(),
+            benchmark=_grid_benchmark(),
             config=_grid_config(),
         ).to_json()
     )
@@ -426,9 +426,9 @@ def test_grid_attribution_rejects_malformed_json() -> None:
     """Text in either argument is refused with ``TypeError``; it is never parsed."""
     cfg = _grid_config()
     with pytest.raises(TypeError, match="portfolio must be a list, a dict or a DataFrame, not a string"):
-        grid_attribution("not json", _grid_golden_benchmark(), cfg).to_json()
+        grid_attribution("not json", _grid_benchmark(), cfg).to_json()
     with pytest.raises(TypeError, match="benchmark must be a list, a dict or a DataFrame, not a string"):
-        grid_attribution(_grid_golden_portfolio(), "not json", cfg).to_json()
+        grid_attribution(_grid_portfolio(), "not json", cfg).to_json()
 
 
 def test_grid_attribution_rejects_zero_net_weight_bucket() -> None:
@@ -483,22 +483,22 @@ def test_grid_attribution_rejects_approximate_weights() -> None:
 
 def test_grid_attribution_denies_unknown_position_fields() -> None:
     """An unknown field on a ``GridPosition`` entry fails closed."""
-    bad_portfolio = [{**_grid_golden_portfolio()[0], "surprise": 1.0}]
+    bad_portfolio = [{**_grid_portfolio()[0], "surprise": 1.0}]
     with pytest.raises(ValueError, match=r"^invalid portfolio: unknown field `surprise`"):
-        grid_attribution(bad_portfolio, _grid_golden_benchmark(), _grid_config())
+        grid_attribution(bad_portfolio, _grid_benchmark(), _grid_config())
 
 
 # grid_carino_link tests
 
 
-def _grid_golden_period_json(start: str = "2025-01-01", end: str = "2025-04-01") -> str:
-    return grid_attribution(_grid_golden_portfolio(), _grid_golden_benchmark(), _grid_config(start, end)).to_json()
+def _grid_period_json(start: str = "2025-01-01", end: str = "2025-04-01") -> str:
+    return grid_attribution(_grid_portfolio(), _grid_benchmark(), _grid_config(start, end)).to_json()
 
 
 def test_grid_carino_link_reconstructs_compounded_active_return() -> None:
     """Re-pins the Rust `linked_effects_reconstruct_compounded_active_return` fixture."""
-    p1 = json.loads(_grid_golden_period_json("2025-01-01", "2025-04-01"))
-    p2 = json.loads(_grid_golden_period_json("2025-04-01", "2025-07-01"))
+    p1 = json.loads(_grid_period_json("2025-01-01", "2025-04-01"))
+    p2 = json.loads(_grid_period_json("2025-04-01", "2025-07-01"))
     linked = json.loads(grid_carino_link([p1, p2]).to_json())
 
     assert linked["portfolio_return_compounded"] == pytest.approx(0.05945849, abs=1e-8)
@@ -528,8 +528,8 @@ def test_grid_carino_link_reconstructs_compounded_active_return() -> None:
 
 def test_grid_carino_link_accepts_keyword_arguments() -> None:
     """The advertised ``text_signature`` name is the real keyword name."""
-    p1 = json.loads(_grid_golden_period_json("2025-01-01", "2025-04-01"))
-    p2 = json.loads(_grid_golden_period_json("2025-04-01", "2025-07-01"))
+    p1 = json.loads(_grid_period_json("2025-01-01", "2025-04-01"))
+    p2 = json.loads(_grid_period_json("2025-04-01", "2025-07-01"))
     linked = json.loads(grid_carino_link(periods=[p1, p2]).to_json())
     assert len(linked["periods"]) == 2
 
@@ -548,7 +548,7 @@ def test_grid_carino_link_rejects_empty_periods() -> None:
 
 def test_grid_carino_link_rejects_inconsistent_period_contract() -> None:
     """Finite but tampered returns/effects fail before Carino scaling."""
-    period = json.loads(_grid_golden_period_json())
+    period = json.loads(_grid_period_json())
 
     bad_active = {**period, "active_return": period["active_return"] + 0.001}
     with pytest.raises(ValueError, match="disagrees with its source observations"):
@@ -561,7 +561,7 @@ def test_grid_carino_link_rejects_inconsistent_period_contract() -> None:
 
 def test_grid_carino_link_denies_unknown_period_fields() -> None:
     """An unknown top-level field on a ``GridAttributionResult`` period fails closed."""
-    period = json.loads(_grid_golden_period_json())
+    period = json.loads(_grid_period_json())
     bad_period = {**period, "surprise": 1.0}
     with pytest.raises(ValueError, match=r"^invalid periods: unknown field `surprise`"):
         grid_carino_link([bad_period])
@@ -570,8 +570,8 @@ def test_grid_carino_link_denies_unknown_period_fields() -> None:
 # factor_brinson_attribution tests
 
 
-def test_factor_brinson_attribution_matches_binary_golden() -> None:
-    """Re-pins the Rust `binary_factors_reproduce_brinson_fachler_exactly` golden."""
+def test_factor_brinson_attribution_matches_binary_values() -> None:
+    """Re-pins the Rust `binary_factors_reproduce_brinson_fachler_exactly` fixture."""
     input_data = _factor_brinson_binary_input()
     f_b = [0.02, 0.31 / 7.0]
     result = json.loads(factor_brinson_attribution(input_data, f_b).to_json())
@@ -619,8 +619,8 @@ def test_factor_brinson_attribution_denies_unknown_input_fields() -> None:
 # analytics constrained_least_squares tests
 
 
-def test_constrained_least_squares_matches_binary_golden() -> None:
-    """Re-pins the Rust `binary_factor_case_matches_hand_closed_form` golden."""
+def test_constrained_least_squares_matches_binary_values() -> None:
+    """Re-pins the Rust `binary_factor_case_matches_hand_closed_form` fixture."""
     exposures = [0.0, 1.0, 1.0, 0.0, 0.0, 1.0]
     f = constrained_least_squares(exposures, 2, [0.05, 0.02, 0.01], [0.6, 0.3, 0.1])
 

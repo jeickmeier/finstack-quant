@@ -91,11 +91,11 @@ long-run variance of paired losses. Inspect the per-test reason.
 
 ## Validation
 
-The [R cases](../../../../finstack-quant/econ/tests/golden/forecast_inference.R)
+The [R cases](../../../../goldens/data/econ/forecast_inference.R)
 use the [published reference conventions](../../../REFERENCES.md#econ-forecast-tests)
 for consecutive origins and a separate dense calendar kernel for gapped dates.
 Direct numerical tests preserve the depth-one reference independently of
-issue-time eligibility. [Dated comparisons](../../../../finstack-quant/econ/tests/forecast/forecast_inference.rs)
+issue-time eligibility. [Dated comparisons](../../../../goldens/rust/tests/econ/forecast_inference.rs)
 use next-day releases with depth two or three. The
 [monthly simulation](../../../../finstack-quant/econ/tests/applied_coverage.rs)
 checks equal expected loss and calibration with overlapping innovations.

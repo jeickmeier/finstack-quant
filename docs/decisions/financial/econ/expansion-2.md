@@ -33,7 +33,7 @@ windows and 48 distinct benchmark calculations.
 ### Calendar inference for overlapping returns
 
 A Bartlett window ending at h−1 gives the smallest weights to the longest
-overlapping lags. The [seed-7 audit](../../../../finstack-quant/econ/tests/golden/signal_audit.py)
+overlapping lags. The [seed-7 audit](../../../../finstack-quant/econ/tests/reference/signal_audit.py)
 simulates four assets with independent 1% monthly Gaussian returns, fixed
 ranks, two buckets, 240 decisions and a zero benchmark. At a nominal 5%,
 the h−1 rule rejected 26 and 76 of 512 null spreads over 1 and 12 months.
@@ -64,7 +64,7 @@ normal reference with the same window-count and bandwidth support checks.
 Samples can differ by horizon, control availability and delay. Account for
 multiple comparisons separately before interpreting the strongest signal.
 
-The [independent R checks](../../../../finstack-quant/econ/tests/golden/signal_evaluation.R)
+The [independent R checks](../../../../finstack-quant/econ/tests/reference/signal_evaluation.R)
 use 240 dates and verify the mean, standard error and Student probability
 against dense matrix calculations. Run the script with `--slow` for 2,000
 trials per design, seeds 75001–75005. Across 64 null checks (four horizons,
@@ -120,6 +120,6 @@ averaging. For benchmark residual e with absolute error bound d, propagate
 d(2|e| + d) to the squared loss. A perfect or numerically unresolved
 benchmark leaves the ratio undefined. Preserve the dated forecasts.
 
-The [independent return checks](../../../../finstack-quant/econ/tests/golden/returns.R)
+The [independent return checks](../../../../finstack-quant/econ/tests/reference/returns.R)
 use [ivx 2.0.0](https://kvasilopoulos.r-universe.dev/ivx/doc/ivx.html)
 at horizons 1, 3, 6 and 12 and base R for the event and forecasting examples.

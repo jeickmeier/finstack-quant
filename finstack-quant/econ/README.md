@@ -18,9 +18,9 @@ follow the [installation and replay guide](examples/README.md).
 For a dated forecast, follow the [replication notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/replication.ipynb).
 It keeps repaired cells, initial levels, source observations and reporting
 choices alongside the fit. The [workflow contracts](../../docs/CONTRACTS.md#shared-econometric-workflows)
-and [replay evidence](tests/golden/2026-12-30-replay.md) describe the supported
+and [replay evidence](tests/reference/2026-12-30-replay.md) describe the supported
 archive members and how to check a study in another host.
-The [stages 8–10 comparisons](tests/golden/2026-12-29-stage8-10.md)
+The [stages 8–10 comparisons](tests/reference/2026-12-29-stage8-10.md)
 give the R and Julia commands, host replay results and known differences.
 The [Econ notebook guide](../../finstack-quant-py/examples/notebooks/08_econometrics/README.md)
 maps every public operation to a runnable Jupyter example. Start with
@@ -30,7 +30,7 @@ for loan exits and rating changes or
 for investable returns.
 For a quarterly comparison of recursive and direct forecasts, see
 [time series and structural shocks](../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/time_series.ipynb).
-The [case map](tests/golden/2026-12-29-stage9.md) gives independent checks,
+The [case map](tests/reference/2026-12-29-stage9.md) gives independent checks,
 sample restrictions and interpretation by family. See the
 [contract table](../../docs/CONTRACTS.md#time-series-structural-shocks-and-forecast-accuracy)
 for the corresponding Python, Rust and WASM calls.
@@ -38,7 +38,7 @@ To explain quarterly growth revisions, follow the
 [latent states notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/macro_strategists/latent_states.ipynb).
 Use `vintage_bridge` to see which indicators were carried forward, `grouped_news`
 to attribute revisions and new releases, and `forecast_accuracy` to score frozen
-forecasts. The [latent model evidence](tests/golden/2026-12-29-stage10.md)
+forecasts. The [latent model evidence](tests/reference/2026-12-29-stage10.md)
 and [API table](../../docs/CONTRACTS.md#latent-states-volatility-and-nowcasting)
 cover the supported estimation, simulation and nowcasting options.
 
@@ -142,9 +142,9 @@ including gaps. Check the measurement count separately. Its fitted signal
 uses the full sample for smoothing and can change when later observations
 arrive. For a historical decision, use the information available on that date.
 
-See [report families and reuse](tests/golden/reporting_contract.md) for the
-available diagnostics, [exhibits](tests/golden/exhibits.md) for grouped views
-and [publication examples](tests/golden/publication.md) for offline HTML and
+See [report families and reuse](tests/reference/reporting_contract.md) for the
+available diagnostics, [exhibits](tests/reference/exhibits.md) for grouped views
+and [publication examples](tests/reference/publication.md) for offline HTML and
 image exports.
 
 ## Test a performance metric
@@ -287,7 +287,7 @@ follows the same issuers through rating changes, facility exits and market
 returns. Run `cargo run -p finstack-quant-econ --example investment` from the
 workspace root for the compact study. The guide covers the 240-issuer
 variant and replay in Python and WebAssembly. The
-[verification record](tests/golden/INVESTMENT.md) lists numerical references,
+[verification record](tests/reference/INVESTMENT.md) lists numerical references,
 unsupported cases, host checks and measured costs.
 
 The September 30, 2025 review freezes every input on September 29.
@@ -661,7 +661,7 @@ Pass flat observation-major `controls`, `treatments` and excluded
 stage. Set `method` to `{"fixed": {"kappa": 1}}` for 2SLS, use zero
 for OLS, or choose `"liml"` or `{"fuller": {"alpha": 1}}`. Inspect
 the joint first-stage rank and each partial R². Under classical errors
-the [Cragg–Donald and Sargan diagnostics](tests/golden/instruments.md)
+the [Cragg–Donald and Sargan diagnostics](tests/reference/instruments.md)
 address weak identification and overidentification respectively.
 Use design-specific critical values for the Cragg–Donald statistic.
 
@@ -709,7 +709,7 @@ The score counts cover only the models included in the comparison. In the
 short run there are 51 scheduled targets and 408 attempts, of which 357
 belong to the seven scored models. JSON cash flows are in USD.
 
-The [generator](tests/golden/quarterly_borrower.py)
+The [generator](tests/data/investment/quarterly_borrower.py)
 supplies 12 issuers, monthly indicators, dated guidance and staggered
 releases. A shorter schedule can change the history available for
 combination weights.
@@ -859,7 +859,7 @@ productivity, substitution and markups.
 
 In this example an extra 7.8 million of final demand increases production
 by 10 million and 2 million in the two sectors. Direct household emissions
-stay fixed. The [independent calculations](tests/golden/2026-12-29-production.md)
+stay fixed. The [independent calculations](tests/reference/2026-12-29-production.md)
 explain the 1.4-unit emissions increase and a separate productivity shock.
 For selected requirements on large sparse systems use `sparse_io`.
 When a file includes inventory drawdowns or rounding differences, start with
@@ -867,7 +867,7 @@ When a file includes inventory drawdowns or rounding differences, start with
 what to repair. With fixed margins, `balance` returns the adjusted table in
 addition to the iteration diagnostics. Signed repairs still need review
 before a nonnegative demand model can use them.
-The [import guide](tests/golden/providers.md) lists supported layouts and
+The [import guide](tests/reference/providers.md) lists supported layouts and
 size limits for caller-supplied files.
 
 ## Estimate a monetary policy rule
@@ -882,17 +882,17 @@ use `transition_path` and inspect the binding dates.
 
 The [structural methods notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/macro_strategists/structural_methods.ipynb)
 covers additional solvers from perturbation and sovereign borrowing through
-generations and information choice. The [evidence ledger](tests/golden/2026-12-30-structural.md)
+generations and information choice. The [evidence ledger](tests/reference/2026-12-30-structural.md)
 records the independent controls and model restrictions for each method.
 
 ## Implemented scope
 
-The [external comparisons](tests/golden/julia/README.md) show where results
+The [external comparisons](../../goldens/data/econ/julia/README.md) show where results
 agree with the pinned MacroEconometricModels.jl v2.1.0 on tested inputs and
-where conventions differ. The [coverage inventory](tests/golden/INVENTORY.md)
+where conventions differ. The [coverage inventory](tests/reference/INVENTORY.md)
 tracks the evidence for each family. The [empirical methods notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/empirical_methods.ipynb)
 walks through the estimation choices using the installed schema examples.
-The [empirical checks](tests/golden/2026-12-29-empirical.md) link each
+The [empirical checks](tests/reference/2026-12-29-empirical.md) link each
 method to independent controls, applicable options and known limitations.
 
 | Area | Available in Rust, Python and WebAssembly | Scope and limits |
@@ -909,7 +909,7 @@ method to independent controls, applicable options and known limitations.
 | Panels | `sample` with dated revisions and exact lags; `fixed_effects` with entity and optional time effects, singleton pruning, two-way clustering and residual dependence checks | Unweighted fixed-effect fits, no leverage correction after absorption |
 | Instruments and moments | `iv`, `k_class` with multiple endogenous columns, `anderson_rubin`, `anderson_rubin_set` and `gmm` for linear moments | Anderson–Rubin inversion takes one treatment. Robust and panel inversion requires a grid. Linear GMM assumes independent observations |
 | Policy and cutoffs | `did` with group-time, event and treated-cell estimates and joint covariance; `rd` with sharp and fuzzy local-linear estimates and bias correction | DiD uses balanced absorbing adoption, never-treated comparisons and a common pre-adoption baseline per cohort. For RD, supply both bandwidths. |
-| [Trend and spectrum](tests/golden/2026-12-29-time-series.md) | `hp` for ordinary or fixed-pass boosted smoothing, `spectrum` for tapered periodograms, Welch segments, Daniell smoothing and cross spectra | Both require consecutive rows. HP uses the full history. Power is per frequency bin. |
+| [Trend and spectrum](tests/reference/2026-12-29-time-series.md) | `hp` for ordinary or fixed-pass boosted smoothing, `spectrum` for tapered periodograms, Welch segments, Daniell smoothing and cross spectra | Both require consecutive rows. HP uses the full history. Power is per frequency bin. |
 | Series | `correlogram`, VAR order selection, forecasts, recursive shocks, variance shares and Granger tests; Kalman filtering and smoothing with missing measurements, nonseasonal ARIMA by conditional sums of squares, static PCA and seven series transformations | `var` orders recursive Cholesky shocks by series name position. `kalman` takes a specified system. |
 | Structural identification | [`identify`](src/identification/estimate.rs) with [long-run, system, rotation, proxy and maximum-share methods](src/identification/types.rs) | Only the target column is identified for proxy and maximum-share fits. Other columns complete the factor for variance accounting. |
 | Dated samples | [`prepare_sample`](src/preparation/prepare.rs), [`prepared_table`](src/preparation/views.rs) and `releases_as_of` | The table includes rows excluded from estimation. `available` dates a source observation. Prepare the as-of vintage and check transformed cells against `usable`, `uses_future` and the row mask `retained`. |
@@ -918,7 +918,7 @@ method to independent controls, applicable options and known limitations.
 | Borrower forecasting | `nowcast`, `conditional_var`, `ardl`, `predict_ardl`, `simulate_ardl`, `combine_forecasts` and `explain_forecast` | Compose over dated releases, fiscal calendars and scheduled decisions |
 | Evaluation | `evaluate_forecasts` on common dated support and `evaluate_events` for binary probabilities and review capacity | Forecast comparison requires at least two named models; event scoring requires known outcomes |
 | Economic systems | `leontief` sector accounts and shocks, `balance` by RAS or GRAS, `decompose` across two periods, `equilibrium` and `bellman` | Supplied backward-looking systems and finite discounted decisions |
-| [Structural models](#estimate-a-monetary-policy-rule) | Declared forward-looking equations, estimation, household distributions, information and policy analysis | [Method-specific assumptions and limits](tests/golden/2026-12-30-structural.md) |
+| [Structural models](#estimate-a-monetary-policy-rule) | Declared forward-looking equations, estimation, household distributions, information and policy analysis | [Method-specific assumptions and limits](tests/reference/2026-12-30-structural.md) |
 
 ### Source map
 
@@ -940,10 +940,10 @@ publishes the request and result schemas.
 | Latent states and mixed frequencies | [`linear_states/`](src/linear_states/), [`mixed_frequency/`](src/mixed_frequency/), [`factor_models/`](src/factor_models/) | [State tests](tests/linear_states.rs), [mixed-frequency tests](tests/mixed_frequency.rs), [factors](tests/factor_models.rs) | Filtering, smoothing, monthly mapping and factor estimation |
 | Pairs and baskets | [`baskets/`](src/baskets/), [`fractional/`](src/fractional/), [`regimes/`](src/regimes/) | [Relative value](tests/relative_value.rs), [fractional models](tests/fractional.rs), [regimes](tests/regimes.rs) | Spread formation, persistence, switching and target signals |
 | Forecasting and nowcasting | [`forecast/`](src/forecast/) (incl. [`nowcast/tests.rs`](src/forecast/nowcast/tests.rs)), [`factors/`](src/factors/), [`projection.rs`](src/projection.rs), [`bayesian.rs`](src/bayesian.rs) | [Forecast tests](tests/forecast/), inline unit tests | ARDL, scenarios, simulation, attribution, combination, bridge/factor nowcasts, DFM EM/news, local projections, and BVAR |
-| Evaluation and calibration | [`evaluation/`](src/evaluation/) (incl. [`types.rs`](src/evaluation/types.rs), [`tests.rs`](src/evaluation/tests.rs)), [`calibration/`](src/calibration/), [`regularization.rs`](src/regularization.rs), [`selection.rs`](src/selection.rs), [`joint.rs`](src/joint.rs), [`signal_evaluation.rs`](src/signal_evaluation.rs) | [Forecast scoring](tests/forecast/forecast_inference.rs), [event scoring](tests/regression/logit.rs), [selection](tests/selection.rs), [joint](tests/joint.rs), [applied coverage](tests/applied_coverage.rs) | Forecast alignment/scoring/cohorts/events, recalibration, MCS, encompassing, elastic net, RC/SPA/DSR, joint bootstrap, and signal evaluation |
+| Evaluation and calibration | [`evaluation/`](src/evaluation/) (incl. [`types.rs`](src/evaluation/types.rs), [`tests.rs`](src/evaluation/tests.rs)), [`calibration/`](src/calibration/), [`regularization.rs`](src/regularization.rs), [`selection.rs`](src/selection.rs), [`joint.rs`](src/joint.rs), [`signal_evaluation.rs`](src/signal_evaluation.rs) | [Forecast scoring](../../goldens/rust/tests/econ/forecast_inference.rs), [event scoring](tests/regression/logit.rs), [selection](tests/selection.rs), [joint](tests/joint.rs), [applied coverage](tests/applied_coverage.rs) | Forecast alignment/scoring/cohorts/events, recalibration, MCS, encompassing, elastic net, RC/SPA/DSR, joint bootstrap, and signal evaluation |
 | Finance, volatility and credit | [`signals/`](src/signals/), [`returns/`](src/returns/), [`risk/`](src/risk/), [`fit/`](src/fit/), [`volatility.rs`](src/volatility.rs), [`correlation.rs`](src/correlation.rs), [`switching/`](src/switching/), [`migration/`](src/migration/), [`survival/`](src/survival/) | [Signals](tests/signals.rs), [risk](tests/risk.rs), [fit](tests/fit.rs), [volatility](tests/volatility.rs), [qualification](tests/qualification.rs) | Forward returns, signal/event studies, predictive regression, VaR backtest/replay, ARCH/distribution/regime fits, GARCH/EGARCH/GJR, DCC, switching/TAR, rating migration, and competing-risks survival |
 | Economic systems | [`macro_econ/`](src/macro_econ/) | [Economic systems tests](tests/macro_econ/) | National and regional accounts, balancing, decomposition, value chains, emissions, CES networks, incidence, linear equilibrium and Bellman DP |
-| Structural models | [`structural/`](src/structural/) | [Equation, solver and policy tests](tests/structural/) | [Model register](tests/golden/structural_presets.md) and [numerical controls](tests/golden/2026-12-30-structural.md) |
+| Structural models | [`structural/`](src/structural/) | [Equation, solver and policy tests](tests/structural/) | [Model register](tests/reference/structural_presets.md) and [numerical controls](tests/reference/2026-12-30-structural.md) |
 | Schemas and wire examples | [`schema/`](src/schema/) and [registry](src/schema/registry.rs) | [Schema registry tests](src/schema/finance.rs) | Published JSON schemas and canonical wire examples |
 
 ### Finding the method behind a result
@@ -953,7 +953,7 @@ then check its input and fit types for the conventions used here. For example,
 the [matrix diagnostics](src/numerics/diagnostics.rs) cite Penrose's inverse
 identities and explain how the rank cutoff changes the matrix being checked.
 The [method decisions](../../docs/decisions/financial/econ/README.md) explain
-estimator choices and the [reference cases](tests/golden/EVIDENCE.md) describe
+estimator choices and the [reference cases](tests/reference/EVIDENCE.md) describe
 the numerical comparisons.
 
 For the families listed in [CitationMethod](src/citations/types.rs),
@@ -985,7 +985,7 @@ must justify those assumptions for their own data.
 
 Run `cargo run -p finstack-quant-econ --example vintage_forecast`.
 The [Rust example](examples/vintage_forecast.rs) uses 35 months of
-[synthetic monthly data](tests/golden/vintages.json) to forecast December
+[synthetic monthly data](examples/vintage_forecast.json) to forecast December
 growth. It selects the VAR order by BIC, reconstructs the observed history
 from shocks and compares the initial forecast with AR(1) and Kalman estimates.
 
@@ -1006,13 +1006,14 @@ uncertainty about the next release.
 ## Reproducing the numerical checks
 
 From the workspace root, run `mise run rust-test-crate -- finstack-quant-econ`.
-The tests use checked-in [numerical fixtures](tests/golden/) and require
-no additional statistics runtime. Fixture metadata record sources,
-options, generation commands or tolerances. The repository contains R
-and Python generators alongside the fixtures. The
-[evidence record](tests/golden/EVIDENCE.md) maps methods to their reference
-cases and documents the normalized baseline convention for DiD. Cargo
-packages include the JSON data and omit the external reference generators.
+`mise run goldens --filter econ` compares the public API with
+[external references](../../goldens/data/econ/). Neither command requires an
+additional statistics runtime. Fixture metadata record sources, options,
+generation commands or tolerances, and the R and Python generators sit beside
+the fixtures. The [evidence record](tests/reference/EVIDENCE.md) maps methods to
+their reference cases and documents the normalized baseline convention for DiD.
+Cargo packages include the [test inputs](tests/data/) and omit the reference
+scripts.
 
 To see the [simulation](tests/coverage.rs) output, run
 `NEXTEST_SUCCESS_OUTPUT=immediate mise run rust-test-filter -- finstack-quant-econ causal_intervals`.

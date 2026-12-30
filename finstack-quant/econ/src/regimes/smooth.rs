@@ -610,7 +610,7 @@ mod tests {
 
     #[test]
     fn profile_gradient_matches_independent_qr_stencils() -> Result<()> {
-        // Base R lm, five-point derivatives at h=0.0001 in golden/regimes.R.
+        // Base R lm, five-point derivatives at h=0.0001 in reference/regimes.R.
         let cases: [(TransitionFamily, &[f64], &[f64]); 3] = [
             (
                 TransitionFamily::Lstr1,

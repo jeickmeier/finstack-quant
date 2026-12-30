@@ -131,7 +131,7 @@ fn cpi_2019_index() -> finstack_quant_core::market_data::scalars::InflationIndex
 }
 
 #[test]
-fn test_ref_cpi_mid_month_matches_treasury_golden() {
+fn test_ref_cpi_mid_month_matches_treasury_value() {
     // Official TIPS formula for settlement 2019-04-15 with 3-month lag:
     // RefCPI = CPI(Jan) + (15−1)/30 × [CPI(Feb) − CPI(Jan)]
     //        = 251.712 + 14/30 × 1.064 = 252.20853 (Treasury-published value).
@@ -141,7 +141,7 @@ fn test_ref_cpi_mid_month_matches_treasury_golden() {
     relative_eq(ref_cpi, expected, 1e-12, "mid-month RefCPI");
     assert!(
         (ref_cpi - 252.20853).abs() < 5e-6,
-        "Treasury golden: {ref_cpi}"
+        "Treasury value: {ref_cpi}"
     );
 
     // index_ratio routes through the same formula for TIPS-style bonds.

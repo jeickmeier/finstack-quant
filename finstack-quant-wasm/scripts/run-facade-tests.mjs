@@ -8,7 +8,10 @@ import { stripVTControlCharacters } from 'node:util';
 import { byCodeUnit } from './order.mjs';
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const FACADE_DIR = path.join(PACKAGE_DIR, 'tests', 'facade');
+const TEST_DIRS = [
+  path.join(PACKAGE_DIR, 'tests', 'facade'),
+  path.join(PACKAGE_DIR, '..', 'goldens', 'wasm'),
+];
 const METRIC_LINE_RE =
   /^\u2139 (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) ([0-9.]+)\r?$/;
 const SIGNAL_EXIT_CODES = {
@@ -158,7 +161,7 @@ function installSignalHandlers() {
 }
 
 /**
- * Recursively discover every `.test.mjs` file under `tests/facade/`.
+ * Recursively discover every `.test.mjs` file under one test directory.
  *
  * @param {string} dir
  * @param {Array<{ rel: string, size: number }>} found
@@ -329,10 +332,14 @@ async function main() {
   const removeSignalHandlers = installSignalHandlers();
   try {
     const startedAt = performance.now();
-    const discovered = discoverFacadeTests(FACADE_DIR);
-    if (discovered.length === 0) {
-      console.error(`No facade test files found under ${FACADE_DIR}`);
-      process.exit(1);
+    const discovered = [];
+    for (const dir of TEST_DIRS) {
+      const found = discoverFacadeTests(dir);
+      if (found.length === 0) {
+        console.error(`No facade test files found under ${dir}`);
+        process.exit(1);
+      }
+      discovered.push(...found);
     }
 
     const shardCount = resolveShardCount(discovered.length);

@@ -12,7 +12,7 @@ use crate::schema::credit::{
 use finstack_quant_core::Result;
 
 // MASS 7.3-65 polr estimates, independent compound probabilities
-// and cluster moments generated in tests/golden/migration.R.
+// and cluster moments generated in tests/reference/migration.R.
 #[test]
 fn matches_polr_and_compounds_survivors() -> Result<()> {
     let mut s = migration_example();
@@ -200,7 +200,7 @@ fn training_reconciles_released_grades_without_using_future_endpoints() -> Resul
     }
     spec.rows[8].end = Some(1);
     spec.rows[0].start = 1;
-    // Phi^-1(1/2) - Phi^-1(2/5), from golden/migration.R.
+    // Phi^-1(1/2) - Phi^-1(2/5), from reference/migration.R.
     spec.rows.reverse();
     let corrected = migration(&spec)?;
     assert!((corrected.coefficients[0] - 0.2533471031358).abs() < 1e-6);

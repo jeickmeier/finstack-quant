@@ -1,4 +1,4 @@
-"""End-to-end controls from econ/tests/golden/dated_systems.R."""
+"""End-to-end controls from econ/tests/reference/dated_systems.R."""
 
 from typing import Any
 

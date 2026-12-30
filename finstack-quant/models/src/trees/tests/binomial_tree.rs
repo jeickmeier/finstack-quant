@@ -734,9 +734,9 @@ fn raw_bermudan_events_must_be_exact_nodes() {
     }
 }
 
-/// Golden test: LR odd-step tree achieves better convergence
+/// LR odd-step tree achieves better convergence
 #[test]
-fn test_golden_lr_odd_converges_faster() {
+fn test_lr_odd_converges_faster() {
     let market_params = OptionMarketParams {
         spot: 100.0,
         strike: 100.0,

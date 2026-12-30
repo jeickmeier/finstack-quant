@@ -72,7 +72,7 @@ withholds the family band.
 
 ## Evidence
 
-The [base R 4.6.1 reference](../../../../finstack-quant/econ/tests/golden/projection.R)
+The [base R 4.6.1 reference](../../../../finstack-quant/econ/tests/reference/projection.R)
 uses QR, explicit issuer dummies and a dense calendar kernel. At impact,
 the single-series slope is −0.48601187 with HAC standard error 0.28839892.
 With two issuers the slope is −0.36833225 with standard error 0.29348979.

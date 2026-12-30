@@ -316,6 +316,15 @@
       "type_name": "PoolAccounts"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/common/1/pool_loss_params.schema.json",
+      "bytes": 4849,
+      "kind": "input",
+      "path": "schemas/common/1/pool_loss_params.schema.json",
+      "summary": "Size, default probability, recovery, correlation and copula of a finite homogeneous credit pool.",
+      "title": "PoolLossParams",
+      "type_name": "PoolLossParams"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
       "bytes": 33334,
       "kind": "input",
@@ -1297,6 +1306,15 @@
       "type_name": "OasResult"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/results/1/pool_loss_distribution.schema.json",
+      "bytes": 1043,
+      "kind": "output",
+      "path": "schemas/results/1/pool_loss_distribution.schema.json",
+      "summary": "Loss levels of a finite homogeneous credit pool and their probabilities.",
+      "title": "PoolLossDistribution",
+      "type_name": "PoolLossDistribution"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/results/1/pool_report.schema.json",
       "bytes": 7640,
       "kind": "output",
@@ -1415,7 +1433,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
-      "bytes": 196303,
+      "bytes": 196302,
       "kind": "output",
       "path": "schemas/results/1/valuation_result.schema.json",
       "summary": "PV plus requested measures, with rounding and FX policy stamps.",

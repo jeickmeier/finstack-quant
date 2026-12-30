@@ -33,23 +33,23 @@ you need.
 For a dated forecast, follow the [replication notebook](../../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/replication.ipynb).
 Save the original inputs and model options. A [study](study.rs) accepts a
 `StudyArchiveSpec` on standard input and emits its result as JSON. Use
-the [exchange driver](../tests/golden/archive_exchange.py) to reproduce
+the [exchange driver](../tests/reference/archive_exchange.py) to reproduce
 a fifteen-member study in another host. The [regression exchange](regression_exchange.rs)
-uses a [shared byte vector](../tests/golden/julia/shared.md) at `/quant/fqs1`.
+uses a [shared byte vector](../../../goldens/data/econ/julia/shared.md) at `/quant/fqs1`.
 On native Rust, `StudyContainer::encode` packages a checked FQS1 archive
 in HDF5 and `StudyContainer::decode` extracts it from HDF5 or JLD2.
 Keep the inner archive within 16 MiB and the outer file within 32 MiB.
 Julia owns its separate fitted objects. Save those separately if you need
 to retain them when writing a fresh Quant container.
-See the [release notes and commands](../tests/golden/2026-12-30-replay.md)
+See the [release notes and commands](../tests/reference/2026-12-30-replay.md)
 for supported model families and limitations.
 
-Use the [publication example](../tests/golden/publication.md) to select shock
+Use the [publication example](../tests/reference/publication.md) to select shock
 responses, compare two conditional quantiles and export offline HTML, SVG,
 PNG and PDF from Rust, Python or Node.
 
 See the [policy studies](policy_studies.rs) for three causal examples.
-The [comparison notes](../tests/golden/julia/README.md) explain which
+The [comparison notes](../../../goldens/data/econ/julia/README.md) explain which
 settings to align before comparing to a Julia result.
 
 ## Compose the forecasting kernels
@@ -298,7 +298,7 @@ cargo run -q -p finstack-quant-econ --example io_fetch -- "$work/replay.json" "$
 ```
 
 A transfer is limited to 1,000,000,000 bytes and 600 seconds. The
-[provider catalogue](../tests/golden/providers.md) lists acquisition-only
+[provider catalogue](../tests/reference/providers.md) lists acquisition-only
 EXIOBASE and GLORIA editions. Acquisition verifies bytes and provenance.
 The three demonstration bytes above contain no accounting data.
 
@@ -307,7 +307,7 @@ The three demonstration bytes above contain no accounting data.
 Run [io_import](io_import.rs) with `REQUEST.json FILE_OR_DIRECTORY [--inspect]`.
 Supply an `IoReadSpec` with empty `bytes` and the expected SHA-256 of the file
 or outer ZIP. The second operand may be a verified object in the private cache.
-Directory selection is for annual OECD CSV files. The [reader](../tests/golden/io_reader.md)
+Directory selection is for annual OECD CSV files. The [reader](../tests/reference/io_reader.md)
 limits the original file to 128 MiB and applies separate decoding limits.
 
 This [two-economy control](../tests/macro_econ/io_reader.rs) uses a generic

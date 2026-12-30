@@ -12,20 +12,20 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const golden = JSON.parse(
+const inputs = JSON.parse(
   readFileSync(
     new URL(
-      '../../../finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_barrier_option/eurusd_up_out_call_3m_quantlib.json',
+      '../../../finstack-quant/valuations/tests/fixtures/fx_barrier_inputs.json',
       import.meta.url
     )
   )
 );
 const AS_OF = '2026-04-30';
-const MARKET = JSON.stringify(golden.market.data);
+const MARKET = JSON.stringify(inputs.market);
 
 /** Discretely monitored barrier: its default model is Monte Carlo GBM. */
 function discreteBarrier() {
-  const envelope = structuredClone(golden.instrument);
+  const envelope = structuredClone(inputs.instrument);
   Object.assign(envelope.instrument.spec, {
     monitoring: {
       type: 'discrete',

@@ -1,13 +1,13 @@
 /**
  * Typed cashflows surface: every entry point bound for Python parity, with
- * cross-host goldens.
+ * cross-host fixtures.
  *
  * Each case below computes one JSON value from fixed inputs. The values are
- * pinned in `golden/cashflows_parity.json`, and
+ * pinned in `parity/cashflows_parity.json`, and
  * `finstack-quant-py/tests/test_cashflows_wasm_parity.py` asserts the Python
  * twins against the same file, so both hosts are held to one set of numbers.
- * This read-only file checks the wire format. Independently calculated
- * references below check the actual contractual amounts.
+ * This read-only file checks the wire format. `goldens/wasm/cashflows.test.mjs`
+ * checks the contractual amounts against independent references.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -35,11 +35,8 @@ const BOND_SCHEDULE = {
   business_day_convention: 'following',
   calendar_id: 'usny',
 };
-const GOLDEN = new URL('./golden/cashflows_parity.json', import.meta.url);
-const references = JSON.parse(
-  readFileSync(new URL('./golden/cashflows_independent.json', import.meta.url), 'utf8')
-);
-const MARKET_JSON = readFileSync(new URL('./golden/parity_market.json', import.meta.url), 'utf8');
+const PARITY = new URL('./parity/cashflows_parity.json', import.meta.url);
+const MARKET_JSON = readFileSync(new URL('./parity/parity_market.json', import.meta.url), 'utf8');
 
 const usd = (amount) => ({ amount, currency: 'USD' });
 const fixedSpec = {
@@ -573,27 +570,17 @@ const cases = {
     ),
 };
 
-const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
+const parity = JSON.parse(readFileSync(PARITY, 'utf8'));
 
 for (const [name, compute] of Object.entries(cases)) {
-  test(`cashflows parity golden: ${name}`, () => {
+  test(`cashflows parity: ${name}`, () => {
     // Round-trip through JSON so `undefined` and key order compare as on the wire.
     const actual = JSON.parse(JSON.stringify(compute()));
-    assert.deepEqual(actual, golden[name]);
+    assert.deepEqual(actual, parity[name]);
   });
 }
 
-test('cashflows with fixed, stepped and capitalizing coupons match signed USD schedules', () => {
-  // The cash ledger and independent assumptions are in cashflows_independent.json.
-  for (const [key, amounts] of Object.entries(references.amounts)) {
-    assert.deepEqual(
-      cases[key]().flows.map((flow) => flow.amount.amount),
-      amounts,
-      key
-    );
-  }
-  assert.deepEqual(cases['builder.prepayment_events'](), references.prepayments);
-  assert.deepEqual(cases['schedule.calendar_year_ladder'](), references.ladder);
+test('balances, fixings and aggregation totals of the fixed bond', () => {
   assert.deepEqual(cases['schedule.outstanding_by_date'](), [
     { date: ISSUE, amount: usd('1000000') },
     { date: MATURITY, amount: usd('0') },
@@ -629,7 +616,7 @@ test('accrual index uses contractual 30/360 day counts and seven-day ex-coupon p
     assert.equal(rows.length, amounts.length);
     for (const [index, expected] of amounts.entries()) {
       assert.equal(rows[index].currency, 'USD');
-      assert.ok(Math.abs(Number(rows[index].amount) - expected) < references.usd_abs_tol);
+      assert.ok(Math.abs(Number(rows[index].amount) - expected) < 1e-8);
     }
   }
   assert.equal(result.ex_date_calendar_days, '2025-07-08');
@@ -672,32 +659,13 @@ test('projected coupons match independent USD-SOFR-3M amounts through both build
     );
     assert.equal(coupons.length, expected.length);
     for (const [i, amount] of expected.entries()) {
-      assert.ok(Math.abs(Number(coupons[i].amount.amount) - amount) < references.usd_abs_tol);
+      assert.ok(Math.abs(Number(coupons[i].amount.amount) - amount) < 1e-8);
     }
   }
 });
 
-test('monthly default, prepayment and recovery curves match independent tables', () => {
-  for (const [actual, expected] of [
-    [cases['specs.default_model']().mdr, references.mdr],
-    [cases['specs.prepayment_model']().smm, references.smm],
-    [cases['specs.recovery_model']().recovery_rate, references.recovery_rate],
-  ]) {
-    assert.equal(actual.length, expected.length);
-    for (const [i, row] of expected.entries()) {
-      assert.equal(actual[i].length, row.length);
-      for (const [j, value] of row.entries()) {
-        assert.ok(
-          Math.abs(actual[i][j] - value) < references.rate_abs_tol,
-          `row ${i}, column ${j}`
-        );
-      }
-    }
-  }
-});
-
-test('cashflows parity golden: file is complete', () => {
-  assert.deepEqual(Object.keys(golden).sort(), Object.keys(cases).sort());
+test('cashflows parity: file is complete', () => {
+  assert.deepEqual(Object.keys(parity).sort(), Object.keys(cases).sort());
 });
 
 const kind = (expected, pattern) => (error) => {

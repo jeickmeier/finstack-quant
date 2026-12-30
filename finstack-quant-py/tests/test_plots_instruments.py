@@ -110,7 +110,7 @@ def test_cashflow_profile_requires_native_currency_and_preserves_payment_dates()
 
 @pytest.mark.parametrize("case", ["capitalizing", "tied"])
 def test_schedule_and_sculpting_use_distinct_economic_dates(case: str) -> None:
-    requests = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/golden/sculpting_requests.json"
+    requests = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/parity/sculpting_requests.json"
     result = sculpt_debt(json.loads(requests.read_text())[case])
     data = result.to_arrow().to_dict()
     fig = Figure(figsize=(12, 7))

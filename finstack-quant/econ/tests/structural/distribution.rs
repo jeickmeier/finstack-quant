@@ -1,4 +1,4 @@
-//! Bounded densities, mass projections and recursive forecasts in golden/distribution.md.
+//! Bounded densities, mass projections and recursive forecasts in reference/distribution.md.
 use finstack_quant_econ::{
     AggregateLawFit, AggregateLawSpec, HouseholdFirm, HouseholdMarket, HouseholdSpec, aggregate_law,
 };

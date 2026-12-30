@@ -1,6 +1,6 @@
 //! Posterior state simulation tests check joint paths, conditional Gaussian moments and
 //! reported Monte Carlo uncertainty.
-//! Fixed controls from golden/posterior.md and its offline base-R calculations.
+//! Fixed controls from reference/posterior.md and its offline base-R calculations.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{
     KalmanSpec, LinearStateSpec, SamplingSpec, SimulationSmootherSpec, StateInitialization,

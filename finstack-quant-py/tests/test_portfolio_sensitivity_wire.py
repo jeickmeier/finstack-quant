@@ -3,7 +3,7 @@
 ``SensitivityMatrix.to_json`` / ``from_json`` use the Rust
 ``SensitivityMatrixJson`` shape (``{base_currency, position_ids, factor_ids,
 data}`` with nested rows), which is also what WASM ``computeFactorSensitivities``
-returns and ``models.factor.risk.decomposeFactors`` accepts. The golden below is asserted
+returns and ``models.factor.risk.decomposeFactors`` accepts. The fixture below is asserted
 identically by ``finstack-quant-wasm/tests/facade/portfolio.test.mjs``.
 """
 

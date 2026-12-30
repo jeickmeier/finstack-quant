@@ -1,0 +1,625 @@
+//! QuantLib parity for **attribution decomposition** (not base valuation).
+//!
+//! Base-valuation parity (value and DV01) is in `quantlib_parity.rs`.
+//! This file consumes the same shared fixtures and asserts that
+//! `attribute_pnl_metrics_based`'s factor decomposition agrees with the
+//! QuantLib-derived expected attribution:
+//!
+//! - `attribution.carry`            ≈  fixture `expected_attribution.carry_pnl`
+//! - `attribution.rates_curves_pnl` ≈  fixture `expected_attribution.rates_pnl_first_order`
+//! - sum of all factor P&Ls + residual ≡ `actual_pnl`
+//!
+//! ## Convention alignment
+//!
+//! The bond fixture is generated with 30/360 BondBasis, semi-annual, 2
+//! settlement days — matching `Bond::fixed`'s defaults. The shared discount
+//! curve is flat continuously-compounded; same on both sides.
+//!
+//! IRS and FX-forward attribution parity tests exercise the same metric-driven
+//! attribution path against instrument-specific fixtures.
+
+use serde::Deserialize;
+use std::sync::Arc;
+
+use super::quantlib_parity::{load_fixture, parse_iso_date, payer_swap};
+use finstack_quant_attribution::attribute_pnl_metrics_based;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::math::interp::InterpStyle;
+use finstack_quant_core::money::Money;
+use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations::metrics::MetricId;
+
+fn flat_discount_curve(id: &str, base: Date, rate: f64) -> DiscountCurve {
+    let mut knots: Vec<(f64, f64)> = vec![(0.0_f64, 1.0_f64)];
+    for &t in &[
+        0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0, 40.0,
+    ] {
+        knots.push((
+            t,
+            finstack_quant_core::cashflow::flat_discount_factor(rate, t)
+                .expect("valid continuous zero quote"),
+        ));
+    }
+    DiscountCurve::builder(id)
+        .base_date(base)
+        .day_count(DayCount::Thirty360)
+        .knots(knots)
+        .interp(InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("flat discount curve construction")
+}
+
+// Bond fixture shape (subset — base valuation fields are exercised by the
+// valuations-side test; here we only need spec + scenario + expected_attribution)
+
+#[derive(Debug, Deserialize)]
+struct BondFixture {
+    instrument: String,
+    currency: String,
+    spec: BondSpec,
+    scenario: BondScenario,
+    expected_attribution: BondExpectedAttribution,
+}
+
+#[derive(Debug, Deserialize)]
+struct BondSpec {
+    issue_date: String,
+    maturity_date: String,
+    face_amount: f64,
+    coupon_rate: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct BondScenario {
+    t0: String,
+    t1: String,
+    rate_t0: f64,
+    rate_t1: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct BondExpectedAttribution {
+    actual_pnl: f64,
+    carry_pnl: f64,
+    rates_pnl_first_order: f64,
+    /// QL's first-order residual is mostly second-order convexity. The bond
+    /// test bounds finstack-quant's residual by it: the metrics path includes the
+    /// convexity term, so its residual must not exceed QL's FIRST-order
+    /// residual (plus tolerance) — a convexity-handling regression that
+    /// inflates the residual while carry/rates stay in tolerance fails here.
+    residual_first_order: f64,
+}
+
+/// Absolute tolerance on per-factor attribution components (USD per $100 face).
+/// Wide enough to absorb minor differences in finstack-quant's metric calculator
+/// vs QL's analytical sensitivities; tight enough to catch real attribution
+/// regressions.
+const ATTR_FACTOR_TOLERANCE: f64 = 0.005;
+
+#[test]
+fn quantlib_parity_metrics_based_bond_attribution() {
+    let fixture: BondFixture = load_fixture("bond_5pct_10y_usd.json");
+    assert_eq!(fixture.instrument, "FixedRateBond");
+    assert_eq!(fixture.currency, "USD");
+
+    let t0 = parse_iso_date(&fixture.scenario.t0);
+    let t1 = parse_iso_date(&fixture.scenario.t1);
+    let issue = parse_iso_date(&fixture.spec.issue_date);
+    let maturity = parse_iso_date(&fixture.spec.maturity_date);
+
+    // Build the bond + flat-curve markets matching the fixture. `Bond::fixed`
+    // defaults match the QL fixture's conventions; see the valuations-side
+    // base-valuation parity test for confirmation that NPV agrees.
+    let bond = Bond::fixed(
+        "QL-PARITY-BOND",
+        Money::new(fixture.spec.face_amount, Currency::USD).expect("valid money fixture"),
+        finstack_quant_core::types::Rate::from_decimal(fixture.spec.coupon_rate)
+            .expect("valid rate fixture"),
+        issue,
+        maturity,
+        finstack_quant_core::dates::StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .expect("Bond::fixed");
+    let instrument: Arc<dyn Instrument> = Arc::new(bond);
+
+    let market_t0 = MarketContext::new()
+        .insert(flat_discount_curve("USD-OIS", t0, fixture.scenario.rate_t0))
+        .expect("insert market curve");
+    let market_t1 = MarketContext::new()
+        .insert(flat_discount_curve("USD-OIS", t1, fixture.scenario.rate_t1))
+        .expect("insert market curve");
+
+    // Compute T0 and T1 valuations with the metrics `attribute_pnl_metrics_based`
+    // consumes (Theta, DV01, BucketedDv01, Convexity). The bond's pricer
+    // populates these and the attribution function decomposes against them.
+    let metrics = [
+        MetricId::Theta,
+        MetricId::Dv01,
+        MetricId::BucketedDv01,
+        MetricId::Convexity,
+    ];
+    let val_t0 = instrument
+        .price_with_metrics(&market_t0, t0, &metrics, PricingOptions::default())
+        .expect("price_with_metrics t0");
+    let val_t1 = instrument
+        .price_with_metrics(&market_t1, t1, &metrics, PricingOptions::default())
+        .expect("price_with_metrics t1");
+
+    let attribution = attribute_pnl_metrics_based(
+        &instrument,
+        &market_t0,
+        &market_t1,
+        &val_t0,
+        &val_t1,
+        t0,
+        t1,
+    )
+    .expect("metrics-based attribution");
+
+    // ─── Parity assertions (the point of this test) ───────────────────────
+    let exp = &fixture.expected_attribution;
+
+    // Carry parity: finstack-quant's `Theta × days` vs QL's 1-day theta.
+    let carry_diff = (attribution.carry.amount() - exp.carry_pnl).abs();
+    assert!(
+        carry_diff < ATTR_FACTOR_TOLERANCE,
+        "carry parity: finstack={}, ql_expected={}, diff={} > tol {}",
+        attribution.carry.amount(),
+        exp.carry_pnl,
+        carry_diff,
+        ATTR_FACTOR_TOLERANCE
+    );
+
+    // Rates parity: finstack-quant's `DV01 × Δr_bp` (or key-rate sum) vs QL's
+    // `dv01 × Δrate_bp`.
+    let rates_diff = (attribution.rates_curves_pnl.amount() - exp.rates_pnl_first_order).abs();
+    assert!(
+        rates_diff < ATTR_FACTOR_TOLERANCE,
+        "rates parity: finstack={}, ql_expected={}, diff={} > tol {}",
+        attribution.rates_curves_pnl.amount(),
+        exp.rates_pnl_first_order,
+        rates_diff,
+        ATTR_FACTOR_TOLERANCE
+    );
+
+    // NOTE: no "Σ factors + residual ≡ total" re-summation here — the library
+    // computes `residual := total − Σ factors` (`compute_residual`), so that
+    // check is tautological. The real explanatory-power check is a tight bound
+    // on the residual itself, with carry/rates independently pinned to the
+    // QL fixture above.
+    //
+    // USD 0.002 covers a fifth of a cent of coupon calendar, carry and
+    // first-order truncation effects. Both independent factors exceed it.
+    assert!(
+        attribution.residual.amount().abs() <= 0.002,
+        "bond residual ({}) must stay tiny (on total {}); \
+         QL first-order residual = {}",
+        attribution.residual.amount(),
+        attribution.total_pnl.amount(),
+        exp.residual_first_order
+    );
+
+    // Sanity: finstack-quant's total_pnl matches QL's actual_pnl within the
+    // base-valuation tolerance pinned by the valuations test (which compares
+    // npv to ~1e-2). Reassert here so attribution regressions that change
+    // total_pnl computation are caught at this layer too.
+    let total_diff = (attribution.total_pnl.amount() - exp.actual_pnl).abs();
+    assert!(
+        total_diff < 0.05,
+        "total_pnl parity: finstack={}, ql_actual_pnl={}, diff={}",
+        attribution.total_pnl.amount(),
+        exp.actual_pnl,
+        total_diff
+    );
+}
+
+// IRS attribution parity
+
+#[derive(Debug, Deserialize)]
+struct IrsFixture {
+    instrument: String,
+    currency: String,
+    spec: IrsSpec,
+    scenario: IrsScenario,
+    expected_attribution: IrsExpectedAttribution,
+}
+
+#[derive(Debug, Deserialize)]
+struct IrsSpec {
+    settlement_date: String,
+    maturity_date: String,
+    notional: f64,
+    fixed_rate: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct IrsScenario {
+    t0: String,
+    t1: String,
+    rate_t0: f64,
+    rate_t1: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct IrsExpectedAttribution {
+    actual_pnl: f64,
+    carry_pnl: f64,
+    rates_pnl_first_order: f64,
+}
+
+fn flat_forward_curve(
+    id: &str,
+    base: Date,
+    rate: f64,
+) -> finstack_quant_core::market_data::term_structures::ForwardCurve {
+    finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
+        id,
+        base,
+        rate,
+        DayCount::Thirty360,
+    )
+    .expect("flat forward curve construction")
+}
+
+fn irs_market(as_of: Date, rate: f64) -> MarketContext {
+    MarketContext::new()
+        .insert(flat_discount_curve("USD-OIS", as_of, rate))
+        .expect("insert market curve")
+        .insert(flat_forward_curve("USD-SOFR-3M", as_of, rate))
+        .expect("insert market curve")
+}
+
+/// First-order QuantLib comparison. Keep the existing component budgets
+/// for day-count and holiday differences. Carry has no monetary floor,
+/// and the rates budget permits up to USD 250 on this five-year leg.
+fn irs_carry_tolerance(expected: f64) -> f64 {
+    0.15 * expected.abs()
+}
+fn irs_rates_tolerance(expected: f64) -> f64 {
+    (0.05 * expected.abs()).max(250.0)
+}
+
+#[test]
+fn quantlib_parity_metrics_based_irs_attribution() {
+    let fixture: IrsFixture = load_fixture("irs_5y_usd.json");
+    assert_eq!(fixture.instrument, "VanillaSwap");
+    assert_eq!(fixture.currency, "USD");
+
+    let t0 = parse_iso_date(&fixture.scenario.t0);
+    let t1 = parse_iso_date(&fixture.scenario.t1);
+    let settlement = parse_iso_date(&fixture.spec.settlement_date);
+    let end = parse_iso_date(&fixture.spec.maturity_date);
+
+    let swap = payer_swap(
+        fixture.spec.notional,
+        fixture.spec.fixed_rate,
+        settlement,
+        end,
+    );
+    let instrument: Arc<dyn Instrument> = Arc::new(swap);
+
+    let market_t0 = irs_market(t0, fixture.scenario.rate_t0);
+    let market_t1 = irs_market(t1, fixture.scenario.rate_t1);
+
+    // `convexity` has no calculator for `interest_rate_swap`; it was silently
+    // dropped before the requested-metric contract became strict, so nothing
+    // here ever read it.
+    let metrics = [MetricId::Theta, MetricId::Dv01, MetricId::BucketedDv01];
+    let val_t0 = instrument
+        .price_with_metrics(&market_t0, t0, &metrics, PricingOptions::default())
+        .expect("price_with_metrics t0");
+    let val_t1 = instrument
+        .price_with_metrics(&market_t1, t1, &metrics, PricingOptions::default())
+        .expect("price_with_metrics t1");
+
+    let attribution = attribute_pnl_metrics_based(
+        &instrument,
+        &market_t0,
+        &market_t1,
+        &val_t0,
+        &val_t1,
+        t0,
+        t1,
+    )
+    .expect("metrics-based attribution");
+
+    let exp = &fixture.expected_attribution;
+
+    let carry_tol = irs_carry_tolerance(exp.carry_pnl);
+    let carry_diff = (attribution.carry.amount() - exp.carry_pnl).abs();
+    assert!(
+        carry_diff < carry_tol,
+        "IRS carry parity: finstack={}, ql_expected={}, diff={} > tol {}",
+        attribution.carry.amount(),
+        exp.carry_pnl,
+        carry_diff,
+        carry_tol
+    );
+
+    let rates_tol = irs_rates_tolerance(exp.rates_pnl_first_order);
+    let rates_diff = (attribution.rates_curves_pnl.amount() - exp.rates_pnl_first_order).abs();
+    assert!(
+        rates_diff < rates_tol,
+        "IRS rates parity: finstack={}, ql_expected={}, diff={} > tol {}",
+        attribution.rates_curves_pnl.amount(),
+        exp.rates_pnl_first_order,
+        rates_diff,
+        rates_tol
+    );
+
+    // Total pinned RELATIVE to QL's actual P&L. The old absolute tolerance
+    // max($1k, 0.05% notional) = $5k exceeded the whole $4,266 expected move,
+    // so total = 0 passed. Measured 2026-08-12: diff = $161.4 vs QL's
+    // $4,266.3 (3.8%, tracking the rates-factor drift above); 10% relative
+    // (= $426.6) gives ~2.6× margin while total = 0 (diff = 100%) fails.
+    let total_diff = (attribution.total_pnl.amount() - exp.actual_pnl).abs();
+    let total_tol = 0.10 * exp.actual_pnl.abs();
+    assert!(
+        total_diff < total_tol,
+        "IRS total_pnl parity: finstack={}, ql_actual_pnl={}, diff={} > tol {}",
+        attribution.total_pnl.amount(),
+        exp.actual_pnl,
+        total_diff,
+        total_tol
+    );
+
+    // One basis point on 5-year cashflows has a second-order
+    // contribution well below USD 10. This leaves room for calendar
+    // differences without absorbing the independent USD 68 carry.
+    assert!(
+        attribution.residual.amount().abs() < 10.0,
+        "IRS residual must stay small, got {}",
+        attribution.residual.amount()
+    );
+}
+
+// FX-forward attribution parity
+
+#[derive(Debug, Deserialize)]
+struct FxForwardFixture {
+    instrument: String,
+    currency: String,
+    spec: FxForwardSpec,
+    scenario: FxForwardScenario,
+    expected_attribution: FxForwardExpectedAttribution,
+}
+
+#[derive(Debug, Deserialize)]
+struct FxForwardSpec {
+    base_currency: String,
+    quote_currency: String,
+    notional_base_currency: f64,
+    maturity_date: String,
+    strike: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct FxForwardScenario {
+    t0: String,
+    t1: String,
+    spot_t0: f64,
+    spot_t1: f64,
+    r_usd_t0: f64,
+    r_usd_t1: f64,
+    r_eur_t0: f64,
+    r_eur_t1: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct FxForwardExpectedAttribution {
+    actual_pnl: f64,
+    carry_pnl: f64,
+    usd_rate_pnl_first_order: f64,
+    eur_rate_pnl_first_order: f64,
+    fx_pnl_first_order: f64,
+}
+
+fn flat_discount_curve_act365f_loglinear(id: &str, base: Date, rate: f64) -> DiscountCurve {
+    let mut knots: Vec<(f64, f64)> = vec![(0.0_f64, 1.0_f64)];
+    for &t in &[
+        0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0, 40.0,
+    ] {
+        knots.push((
+            t,
+            finstack_quant_core::cashflow::flat_discount_factor(rate, t)
+                .expect("valid continuous zero quote"),
+        ));
+    }
+    DiscountCurve::builder(id)
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .knots(knots)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("flat discount curve construction")
+}
+
+fn fx_market(as_of: Date, usd_rate: f64, eur_rate: f64, spot_eur_usd: f64) -> MarketContext {
+    use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+    // Quote-backed so FX shocks can freeze it (record CORE-CONVENTIONS-013 #11).
+    let provider = SimpleFxProvider::new();
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, spot_eur_usd)])
+        .expect("valid EUR/USD quote");
+    let fx_matrix = FxMatrix::new(Arc::new(provider), None);
+    MarketContext::new()
+        .insert(flat_discount_curve_act365f_loglinear(
+            "USD-OIS", as_of, usd_rate,
+        ))
+        .expect("insert market curve")
+        .insert(flat_discount_curve_act365f_loglinear(
+            "EUR-OIS", as_of, eur_rate,
+        ))
+        .expect("insert market curve")
+        .insert_fx(fx_matrix)
+}
+
+/// Total-P&L tolerance for the FX-forward parity (USD on $1.1M EUR notional).
+/// FxForward uses the same CIRP formula as the QL fixture so the base PV is
+/// essentially exact.
+const FX_FWD_TOTAL_TOLERANCE_USD: f64 = 5.0;
+/// Per-factor tolerance on linear FX-attribution components. The fixture's
+/// `residual_first_order` is ~−$0.24 on a $533 total move (a 1-day FX
+/// forward is nearly linear), so per-factor agreement is asserted tightly:
+/// carry within $1, rate factors within $2, and the spot-dominated FX bucket
+/// within 1% + $5 (routing between fx_pnl and market_scalars_pnl varies with
+/// the metric the pricer reported).
+const FX_FWD_FACTOR_TOLERANCE_USD: f64 = 5.0;
+
+#[test]
+fn quantlib_parity_metrics_based_fx_forward_attribution() {
+    use finstack_quant_core::types::Attributes;
+    use finstack_quant_valuations::instruments::fx::fx_forward::FxForward;
+
+    let fixture: FxForwardFixture = load_fixture("fx_forward_1y_eurusd.json");
+    assert_eq!(fixture.instrument, "FxForward");
+    assert_eq!(fixture.currency, "USD");
+    assert_eq!(fixture.spec.base_currency, "EUR");
+    assert_eq!(fixture.spec.quote_currency, "USD");
+
+    let t0 = parse_iso_date(&fixture.scenario.t0);
+    let t1 = parse_iso_date(&fixture.scenario.t1);
+    let maturity = parse_iso_date(&fixture.spec.maturity_date);
+
+    let forward = FxForward::builder()
+        .spot_basis(finstack_quant_valuations::instruments::fx::FxSpotBasis::Cash)
+        .id(finstack_quant_core::types::InstrumentId::new(
+            "QL-PARITY-EURUSD",
+        ))
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .maturity(maturity)
+        .notional(
+            Money::new(fixture.spec.notional_base_currency, Currency::EUR)
+                .expect("valid money fixture"),
+        )
+        .domestic_discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+        .foreign_discount_curve_id(finstack_quant_core::types::CurveId::new("EUR-OIS"))
+        .contract_rate_opt(Some(fixture.spec.strike))
+        .attributes(Attributes::new())
+        .build()
+        .expect("FxForward::builder");
+    let instrument: Arc<dyn Instrument> = Arc::new(forward);
+
+    let market_t0 = fx_market(
+        t0,
+        fixture.scenario.r_usd_t0,
+        fixture.scenario.r_eur_t0,
+        fixture.scenario.spot_t0,
+    );
+    let market_t1 = fx_market(
+        t1,
+        fixture.scenario.r_usd_t1,
+        fixture.scenario.r_eur_t1,
+        fixture.scenario.spot_t1,
+    );
+
+    // BucketedDv01 is required for correct multi-curve attribution: the
+    // aggregate Dv01 for an FX forward is a JOINT both-curves bump (≈ 0 by
+    // construction, USD and EUR DV01s cancel), so the aggregate fallback
+    // cannot attribute a single-curve move — the per-curve key-rate series
+    // pairs each curve's DV01 with its own realized shift.
+    // `delta` has no calculator for `fx_forward`; it was silently dropped
+    // before the requested-metric contract became strict.
+    let metrics = [
+        MetricId::Theta,
+        MetricId::Dv01,
+        MetricId::BucketedDv01,
+        MetricId::Fx01,
+    ];
+    let val_t0 = instrument
+        .price_with_metrics(&market_t0, t0, &metrics, PricingOptions::default())
+        .expect("price_with_metrics t0");
+    let val_t1 = instrument
+        .price_with_metrics(&market_t1, t1, &metrics, PricingOptions::default())
+        .expect("price_with_metrics t1");
+
+    let attribution = attribute_pnl_metrics_based(
+        &instrument,
+        &market_t0,
+        &market_t1,
+        &val_t0,
+        &val_t1,
+        t0,
+        t1,
+    )
+    .expect("metrics-based attribution");
+
+    let exp = &fixture.expected_attribution;
+
+    // Total_pnl parity: the FX forward's PV is closed-form and should agree
+    // tightly with QL.
+    let total_diff = (attribution.total_pnl.amount() - exp.actual_pnl).abs();
+    assert!(
+        total_diff < FX_FWD_TOTAL_TOLERANCE_USD,
+        "FxForward total_pnl: finstack={}, ql={}, diff={}",
+        attribution.total_pnl.amount(),
+        exp.actual_pnl,
+        total_diff
+    );
+
+    // One-day spot/discount cross terms and first-order truncation
+    // share a USD 5 budget, less than a tenth of the carry component.
+    assert!(
+        attribution.residual.amount().abs() < 5.0,
+        "FxForward residual must stay small, got {}",
+        attribution.residual.amount()
+    );
+
+    // Per-factor parity (these assertions were previously
+    // discarded with `let _ = (...)`, and the fixture itself carried a
+    // sign-flipped rate P&L rationalized as a "structural second-order
+    // residual" — false for a 1-day FX forward, whose true first-order
+    // residual is −$0.24).
+    //
+    // Carry: theta × 1 day, closed-form on both sides.
+    let carry_diff = (attribution.carry.amount() - exp.carry_pnl).abs();
+    assert!(
+        carry_diff < 1.0,
+        "FxForward carry parity: finstack={}, ql={}, diff={}",
+        attribution.carry.amount(),
+        exp.carry_pnl,
+        carry_diff
+    );
+
+    // Rates: both curves feed the rates bucket; the fixture moves only USD
+    // (+1bp) so the rates factor must match usd + eur (= usd + 0) tightly.
+    assert_eq!(exp.eur_rate_pnl_first_order, 0.0);
+    let rates_expected = exp.usd_rate_pnl_first_order;
+    let rates_diff = (attribution.rates_curves_pnl.amount() - rates_expected).abs();
+    assert!(
+        rates_diff < 2.0,
+        "FxForward rates parity: finstack={}, ql(usd+eur)={}, diff={}",
+        attribution.rates_curves_pnl.amount(),
+        rates_expected,
+        rates_diff
+    );
+
+    // The EUR/USD forward declares FX exposure, with no scalar price.
+    assert_eq!(attribution.market_scalars_pnl.amount(), 0.0);
+    let fx_total = attribution.fx_pnl.amount();
+    let fx_total_diff = (fx_total - exp.fx_pnl_first_order).abs();
+    let fx_tol = exp.fx_pnl_first_order.abs() * 0.01 + FX_FWD_FACTOR_TOLERANCE_USD;
+    assert!(
+        fx_total_diff < fx_tol,
+        "FxForward FX-component parity: finstack(FX)={}, ql_fx_first_order={}, diff={} > tol {}",
+        fx_total,
+        exp.fx_pnl_first_order,
+        fx_total_diff,
+        fx_tol
+    );
+
+    // QuantLib 1.43 cash-settled first-order residual is USD -0.2433.
+    let residual = attribution.residual.amount();
+    assert!(
+        (residual + 0.2433049605654105).abs() < 0.05,
+        "FxForward residual mismatch: got {residual}, expected -0.2433049605654105"
+    );
+}

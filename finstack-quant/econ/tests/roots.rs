@@ -1,6 +1,6 @@
 //! Unit root tests separate the ADF and KPSS null hypotheses and compare lag orders over a
 //! common effective sample.
-//! Fixed arch, R and independent Monte Carlo references in golden/roots.md.
+//! Fixed arch, R and independent Monte Carlo references in reference/roots.md.
 
 use finstack_quant_econ::{
     AdfRegression, RootLagSearch, RootMethod, RootNull, RootShift, RootSpec, RootTail, unit_root,
@@ -360,7 +360,7 @@ fn calibrated_rejection_counts_stay_in_predeclared_binomial_intervals() {
     // Each row is a fixed seed and three complete independent-reference
     // samples. Only production code computes and decides the tests.
     let mut counts = [0usize; 5];
-    let data = include_str!("golden/roots.csv");
+    let data = include_str!("data/roots.csv");
     assert_eq!(data.lines().count(), 100);
     for line in data.lines() {
         let mut fields = line.split(',');

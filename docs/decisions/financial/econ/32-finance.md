@@ -5,7 +5,7 @@
 **Implementation** — The [Econ API](../../../../finstack-quant/econ/src/lib.rs)
 owns both estimators and dated studies. The [worked examples](../../../../finstack-quant/econ/README.md#investment-research)
 combine the results with other domains. See the [references](../../../REFERENCES.md#econ-finance)
-and the [qualification designs](../../../../finstack-quant/econ/tests/golden/finance.md)
+and the [qualification designs](../../../../goldens/data/econ/finance.md)
 for assumptions and reproducible numerical checks.
 
 ## Strategy evaluation

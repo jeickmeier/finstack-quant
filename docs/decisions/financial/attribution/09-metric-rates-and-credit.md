@@ -42,7 +42,7 @@ Buckets retain first-order nonparallel exposure; the scalar curvature terms are 
 
 ## Source and evidence
 
-- [QuantLib attribution parity](../../../../finstack-quant/attribution/tests/attribution/quantlib_parity.rs) — existing stored external-reference expectations for bond/IRS/FX-forward cases, with per-component and residual bounds; test source sampled but not executed or fixture-regenerated. This evidence has a different role from same-library analytical consistency tests and does not qualify all curve shapes or products.
+- [QuantLib attribution parity](../../../../goldens/rust/tests/valuations/attribution.rs) — existing stored external-reference expectations for bond/IRS/FX-forward cases, with per-component and residual bounds; test source sampled but not executed or fixture-regenerated. This evidence has a different role from same-library analytical consistency tests and does not qualify all curve shapes or products.
 - [metrics_based/rates.rs](../../../../finstack-quant/attribution/src/metrics_based/rates.rs) — owning implementation.
 - [metrics_based/credit.rs](../../../../finstack-quant/attribution/src/metrics_based/credit.rs) — owning implementation.
 - [metrics_based/shifts.rs](../../../../finstack-quant/attribution/src/metrics_based/shifts.rs) — owning implementation.

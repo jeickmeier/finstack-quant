@@ -30,7 +30,7 @@ These standards apply to all Rust crates in the Finstack Quant workspace (`finst
   - Where a result carries `ResultsMeta`, assert its stamps: `numeric_mode` (always `"f64"` today), `rounding`, `parallel`, and `fx_policy_applied` where relevant.
 - **Golden/parity tests**
   - Validate against market‑standard sources (e.g., Bloomberg, QuantLib, FinancePy) and standards bodies (e.g., ISDA) when legally and practically feasible.
-  - Store canonical inputs plus expected outputs (CSV/JSON/Arrow) in the crate's `tests/data/` or `tests/golden/` directory, or in a fixture shared with the Python/WASM suites. Each case records provenance, methodology and version, valuation date, conventions, units, and tolerance rationale ([ADR 0048](../../../docs/decisions/project/0048-reference-provenance-and-version-pinning.md)).
+  - A golden calls public API. It lives in `goldens/`, not in the crate, and reads one fixture under `goldens/data/` that the Rust, Python and WASM suites share ([ADR 0051](../../../docs/decisions/project/0051-goldens-harness.md)). Each case records provenance, methodology and version, valuation date, conventions, units, and tolerance rationale ([ADR 0048](../../../docs/decisions/project/0048-reference-provenance-and-version-pinning.md)).
   - Assert values within documented tolerances; Decimal paths should match exactly unless rounding policy dictates otherwise.
 - **Doc tests**
   - Include only when they provide a useful, copy‑pasteable working example of a public API and ensure it compiles.
@@ -57,7 +57,7 @@ These standards apply to all Rust crates in the Finstack Quant workspace (`finst
 
 ### Test data and fixtures
 
-- Place small fixtures under the crate's `tests/data/` or `tests/golden/` directory, or share one fixture between host suites (location does not establish independence of the expected values). Prefer CSV/JSON/Arrow for tabular/time‑series data.
+- Place small fixtures without external expected values under the crate's `tests/data/` directory. External reference data goes in `goldens/data/` ([goldens README](../../../goldens/README.md)). Location does not establish independence of the expected values. Prefer CSV/JSON/Arrow for tabular/time‑series data.
 - Document fixture provenance, units, currencies, calendars, and rounding assumptions in a short README alongside data when non‑obvious.
 - Keep fixtures minimal but representative; avoid embedding large blobs in source.
 
@@ -65,7 +65,7 @@ These standards apply to all Rust crates in the Finstack Quant workspace (`finst
 
 - **Unit tests**: a `#[cfg(test)] mod tests`, inline, in the sibling file `tests.rs` or in a file under `tests/`; no other sibling name (enforced by `scripts/checks/check_lint_suppressions.py`). Name tests descriptively (behavior‑oriented, not ticket IDs). Integration tests live under the crate's `tests/`.
 - **Integration tests**: Use the existing Cargo target at `tests/<name>.rs` or `tests/<name>/main.rs`. Register one module per scenario or cohesive feature area.
-- **Golden tests**: suffix files or directories with the source (e.g., `*_bloomberg.rs`, `*_quantlib.rs`) and include data provenance notes.
+- **Golden tests**: one test target per domain in `goldens/rust/tests/`, with the same domain name in `goldens/python/`, `goldens/wasm/` and `goldens/data/`.
 - **Helpers**: Common test helpers live in `tests/common/` or `tests/support/`. Cargo treats a top-level `tests/common.rs` as a separate test binary. Keep shared helpers independent of private internals.
 
 ### Performance and benchmarks

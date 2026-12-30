@@ -1,8 +1,8 @@
 //! Shared test utilities for finstack-quant workspace crates.
 //!
-//! This crate keeps golden-test loading and comparison helpers out of
-//! `finstack-quant-core`'s production library surface while preserving a common
-//! framework for workspace test suites.
+//! The [`mod@assert`] module compares observed numbers with expected ones. Golden
+//! suites, which compare with external reference values, are loaded by the
+//! unpublished `finstack-quant-goldens` crate.
 
 #![forbid(unsafe_code)]
 #![warn(clippy::float_cmp)]
@@ -13,13 +13,3 @@
 #![doc(test(attr(allow(clippy::expect_used))))]
 
 pub mod assert;
-pub mod golden;
-
-/// Error type for shared test utility failures.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
-pub enum Error {
-    /// Input data, fixture shape, or assertion validation failed.
-    #[error("{0}")]
-    Validation(String),
-}

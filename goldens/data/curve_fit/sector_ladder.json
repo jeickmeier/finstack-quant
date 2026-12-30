@@ -1,0 +1,2070 @@
+{
+ "meta": {
+  "source": "generate_sector_ladder.py in this directory, with SciPy 1.18.1. Natural cubic cardinal basis and integrated curvature by two-point Gauss quadrature. Effective weights normalized within each cohort, sector ridge in an orthonormal basis of the weighted zero-mean space. Huber gates frozen after five weighted MAD updates, then an SLSQP minimization with linear inequalities and a KKT solve on the optimal quadratic pieces. Nonnegative dual feasibility verified by NNLS. The rating ladder has dependent binding rows, so individual ladder multipliers are not unique. Degrees of freedom are block traces of the final weighted smoother.",
+  "units": "Spreads and gates in basis points. Cohorts and probes follow input order. Nodes include every spline knot and each sample endpoint. Published queries clamp to cohort support.",
+  "tolerance": "The 1e-8 relative IRLS stopping rule on 200 bp levels allows several micro-bp of movement on the last steps. Use 1e-5 bp against the independently minimized objective. For the fixed burn-in solves, allow 1e-10 bp for linear algebra roundoff. Allow 1e-7 in the trace for the accumulated stopping error across columns."
+ },
+ "inputs": {
+  "as_of": "2026-06-30",
+  "data": {
+   "row_count": 87,
+   "columns": [
+    {
+     "name": "rating",
+     "data": {
+      "type": "string",
+      "values": [
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "A",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BBB",
+       "BB",
+       "BB",
+       "BB"
+      ]
+     }
+    },
+    {
+     "name": "duration",
+     "data": {
+      "type": "float64",
+      "values": [
+       0.6,
+       0.8298,
+       1.0596,
+       1.2894,
+       1.5191,
+       1.7489,
+       1.9787,
+       2.2085,
+       2.4383,
+       2.6681,
+       2.8979,
+       3.1277,
+       3.3574,
+       3.5872,
+       3.817,
+       4.0468,
+       4.2766,
+       4.5064,
+       4.7362,
+       4.966,
+       5.1957,
+       5.4255,
+       5.6553,
+       5.8851,
+       6.1149,
+       6.3447,
+       6.5745,
+       6.8043,
+       7.034,
+       7.2638,
+       7.4936,
+       7.7234,
+       7.9532,
+       8.183,
+       8.4128,
+       8.6426,
+       8.8723,
+       9.1021,
+       9.3319,
+       9.5617,
+       9.7915,
+       10.0213,
+       10.2511,
+       10.4809,
+       10.7106,
+       10.9404,
+       11.1702,
+       11.4,
+       1.5,
+       1.7,
+       1.9,
+       2.1,
+       2.3,
+       2.5,
+       2.7,
+       2.9,
+       3.1,
+       3.3,
+       3.5,
+       3.7,
+       3.9,
+       4.1,
+       4.3,
+       4.5,
+       4.7,
+       4.9,
+       5.1,
+       5.3,
+       5.5,
+       5.7,
+       5.9,
+       6.1,
+       6.3,
+       6.5,
+       6.7,
+       6.9,
+       7.1,
+       7.3,
+       7.5,
+       7.7,
+       7.9,
+       8.1,
+       8.3,
+       8.5,
+       4.0,
+       4.0,
+       4.0
+      ]
+     }
+    },
+    {
+     "name": "sector",
+     "data": {
+      "type": "string",
+      "values": [
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "FIN",
+       "TECH",
+       "UTIL"
+      ]
+     }
+    },
+    {
+     "name": "spread",
+     "data": {
+      "type": "float64",
+      "values": [
+       89.1601,
+       84.0363,
+       89.7398,
+       100.0598,
+       92.2036,
+       98.0004,
+       107.9772,
+       98.0694,
+       104.9275,
+       113.8326,
+       102.8229,
+       170.9459,
+       118.1491,
+       107.1538,
+       116.0795,
+       121.4114,
+       111.3977,
+       120.2439,
+       124.1144,
+       115.5923,
+       123.4206,
+       126.703,
+       119.564,
+       125.7505,
+       129.4782,
+       123.0527,
+       127.5298,
+       132.5285,
+       125.8431,
+       129.1363,
+       195.7286,
+       127.8741,
+       130.9149,
+       138.8074,
+       129.2779,
+       133.0656,
+       141.4617,
+       130.3466,
+       135.584,
+       143.4823,
+       131.436,
+       138.2735,
+       144.8379,
+       132.8419,
+       140.8242,
+       145.6955,
+       134.6982,
+       142.935,
+       171.6331,
+       158.8386,
+       174.3784,
+       166.0691,
+       183.8653,
+       169.5703,
+       185.8464,
+       177.2161,
+       192.9178,
+       178.2018,
+       195.5332,
+       186.018,
+       199.9563,
+       185.7277,
+       203.9184,
+       192.9803,
+       205.7683,
+       192.6517,
+       211.1434,
+       198.4927,
+       210.934,
+       199.1642,
+       217.2297,
+       202.9424,
+       215.856,
+       205.2474,
+       222.2077,
+       206.7288,
+       220.7563,
+       210.7695,
+       226.1873,
+       210.229,
+       225.6798,
+       215.5744,
+       229.3788,
+       213.7442,
+       300.0,
+       305.0,
+       310.0
+      ]
+     }
+    },
+    {
+     "name": "weight",
+     "data": {
+      "type": "float64",
+      "values": [
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       0.5,
+       1.25,
+       2.0,
+       2.75,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.5,
+       2.0,
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    }
+   ]
+  },
+  "probe": {
+   "row_count": 6,
+   "columns": [
+    {
+     "name": "rating",
+     "data": {
+      "type": "string",
+      "values": [
+       "A",
+       "A",
+       "A",
+       "BBB",
+       "BBB",
+       "BBB"
+      ]
+     }
+    },
+    {
+     "name": "duration",
+     "data": {
+      "type": "float64",
+      "values": [
+       0.0,
+       4.25,
+       15.0,
+       1.0,
+       6.5,
+       9.75
+      ]
+     }
+    },
+    {
+     "name": "sector",
+     "data": {
+      "type": "string",
+      "values": [
+       "FIN",
+       "TECH",
+       "UTIL",
+       "FIN",
+       "TECH",
+       "UTIL"
+      ]
+     }
+    }
+   ]
+  },
+  "specs": {
+   "separate": {
+    "schema": "finstack_quant.curve_fit_spec/1",
+    "cohort": {
+     "mode": "independent",
+     "column": "rating",
+     "levels": [
+      "A",
+      "BBB",
+      "BB",
+      "B"
+     ]
+    },
+    "response": {
+     "column": "spread",
+     "transform": "identity",
+     "unit": "bp"
+    },
+    "weights": {
+     "kind": "effective_sample_size",
+     "column": "weight"
+    },
+    "terms": [
+     {
+      "kind": "spline",
+      "name": "base",
+      "x": "duration",
+      "basis": "natural_cubic",
+      "knots": {
+       "kind": "fixed",
+       "values": [
+        1.0,
+        3.0,
+        5.0,
+        7.0,
+        10.0
+       ]
+      },
+      "scope": "per_cohort",
+      "penalties": [
+       {
+        "kind": "curvature",
+        "weight": "lambda_s"
+       }
+      ]
+     },
+     {
+      "kind": "categorical",
+      "name": "sector",
+      "column": "sector",
+      "unseen": "zero",
+      "scope": "per_cohort",
+      "penalties": [
+       {
+        "kind": "ridge",
+        "weight": "lambda_a"
+       }
+      ]
+     }
+    ],
+    "loss": {
+     "kind": "huber",
+     "multiple": 1.345,
+     "floor": 0.5,
+     "burn_in": 5
+    },
+    "search": {
+     "kind": "fixed",
+     "values": {
+      "lambda_a": {
+       "scalar": 0.5
+      },
+      "lambda_s": {
+       "per_cohort": {
+        "A": 2.0,
+        "B": 1.0,
+        "BB": 1.0,
+        "BBB": 1.0
+       }
+      }
+     }
+    },
+    "control": {
+     "tolerance": 1e-08,
+     "max_iterations": 400,
+     "min_pivot": 1e-10,
+     "feasibility_tolerance": 1e-09
+    },
+    "constraints": []
+   },
+   "support": {
+    "schema": "finstack_quant.curve_fit_spec/1",
+    "cohort": {
+     "mode": "independent",
+     "column": "rating",
+     "levels": [
+      "A",
+      "BBB",
+      "BB",
+      "B"
+     ]
+    },
+    "response": {
+     "column": "spread",
+     "transform": "identity",
+     "unit": "bp"
+    },
+    "weights": {
+     "kind": "effective_sample_size",
+     "column": "weight"
+    },
+    "terms": [
+     {
+      "kind": "spline",
+      "name": "base",
+      "x": "duration",
+      "basis": "natural_cubic",
+      "knots": {
+       "kind": "support",
+       "candidates": [
+        1.0,
+        2.0,
+        3.0,
+        5.0,
+        7.0,
+        9.0,
+        11.0
+       ],
+       "min_count": 4
+      },
+      "scope": "per_cohort",
+      "penalties": [
+       {
+        "kind": "curvature",
+        "weight": "lambda_s"
+       }
+      ]
+     },
+     {
+      "kind": "categorical",
+      "name": "sector",
+      "column": "sector",
+      "unseen": "zero",
+      "scope": "per_cohort",
+      "penalties": [
+       {
+        "kind": "ridge",
+        "weight": "lambda_a"
+       }
+      ]
+     }
+    ],
+    "loss": {
+     "kind": "huber",
+     "multiple": 1.345,
+     "floor": 0.5,
+     "burn_in": 5
+    },
+    "search": {
+     "kind": "fixed",
+     "values": {
+      "lambda_a": {
+       "scalar": 0.5
+      },
+      "lambda_s": {
+       "per_cohort": {
+        "A": 2.0,
+        "B": 1.0,
+        "BB": 1.0,
+        "BBB": 1.0
+       }
+      }
+     }
+    },
+    "control": {
+     "tolerance": 1e-08,
+     "max_iterations": 400,
+     "min_pivot": 1e-10,
+     "feasibility_tolerance": 1e-09
+    },
+    "constraints": []
+   },
+   "joint": {
+    "schema": "finstack_quant.curve_fit_spec/1",
+    "cohort": {
+     "mode": "joint",
+     "column": "rating",
+     "levels": [
+      "A",
+      "BBB",
+      "BB",
+      "B"
+     ]
+    },
+    "response": {
+     "column": "spread",
+     "transform": "identity",
+     "unit": "bp"
+    },
+    "weights": {
+     "kind": "effective_sample_size",
+     "column": "weight"
+    },
+    "terms": [
+     {
+      "kind": "spline",
+      "name": "base",
+      "x": "duration",
+      "basis": "natural_cubic",
+      "knots": {
+       "kind": "fixed",
+       "values": [
+        1.0,
+        3.0,
+        5.0,
+        7.0,
+        10.0
+       ]
+      },
+      "scope": "per_cohort",
+      "penalties": [
+       {
+        "kind": "curvature",
+        "weight": "lambda_s"
+       }
+      ]
+     },
+     {
+      "kind": "categorical",
+      "name": "sector",
+      "column": "sector",
+      "unseen": "error",
+      "scope": "shared",
+      "penalties": [
+       {
+        "kind": "ridge",
+        "weight": "lambda_a"
+       }
+      ]
+     }
+    ],
+    "loss": {
+     "kind": "huber",
+     "multiple": 1.345,
+     "floor": 0.5,
+     "burn_in": 5
+    },
+    "search": {
+     "kind": "fixed",
+     "values": {
+      "lambda_a": {
+       "scalar": 0.5
+      },
+      "lambda_s": {
+       "per_cohort": {
+        "A": 2.0,
+        "B": 1.0,
+        "BB": 1.0,
+        "BBB": 1.0
+       }
+      }
+     }
+    },
+    "control": {
+     "tolerance": 1e-08,
+     "max_iterations": 400,
+     "min_pivot": 1e-10,
+     "feasibility_tolerance": 1e-09
+    },
+    "constraints": []
+   },
+   "constrained": {
+    "schema": "finstack_quant.curve_fit_spec/1",
+    "cohort": {
+     "mode": "joint",
+     "column": "rating",
+     "levels": [
+      "A",
+      "BBB",
+      "BB",
+      "B"
+     ]
+    },
+    "response": {
+     "column": "spread",
+     "transform": "identity",
+     "unit": "bp"
+    },
+    "weights": {
+     "kind": "effective_sample_size",
+     "column": "weight"
+    },
+    "terms": [
+     {
+      "kind": "spline",
+      "name": "base",
+      "x": "duration",
+      "basis": "natural_cubic",
+      "knots": {
+       "kind": "fixed",
+       "values": [
+        1.0,
+        3.0,
+        5.0,
+        7.0,
+        10.0
+       ]
+      },
+      "scope": "per_cohort",
+      "penalties": [
+       {
+        "kind": "curvature",
+        "weight": "lambda_s"
+       }
+      ]
+     },
+     {
+      "kind": "categorical",
+      "name": "sector",
+      "column": "sector",
+      "unseen": "error",
+      "scope": "shared",
+      "penalties": [
+       {
+        "kind": "ridge",
+        "weight": "lambda_a"
+       }
+      ]
+     }
+    ],
+    "loss": {
+     "kind": "huber",
+     "multiple": 1.345,
+     "floor": 0.5,
+     "burn_in": 5
+    },
+    "search": {
+     "kind": "fixed",
+     "values": {
+      "lambda_a": {
+       "scalar": 0.5
+      },
+      "lambda_s": {
+       "per_cohort": {
+        "A": 2.0,
+        "B": 1.0,
+        "BB": 1.0,
+        "BBB": 1.0
+       }
+      }
+     }
+    },
+    "control": {
+     "tolerance": 1e-08,
+     "max_iterations": 400,
+     "min_pivot": 1e-10,
+     "feasibility_tolerance": 1e-09
+    },
+    "constraints": [
+     {
+      "kind": "ordered_ladder",
+      "name": "rating_order",
+      "across": [
+       "A",
+       "BBB",
+       "BB"
+      ],
+      "within": null,
+      "others": [
+       {
+        "kind": "level",
+        "term": "sector",
+        "level": "FIN"
+       }
+      ],
+      "grid": {
+       "column": "duration",
+       "points": {
+        "kind": "stepped",
+        "over": "union",
+        "step": 0.5
+       },
+       "pairing": "same"
+      },
+      "gap": 80.0
+     },
+     {
+      "kind": "compare",
+      "name": "a_rises",
+      "high": {
+       "kind": "row",
+       "cohort": "A",
+       "effects": [
+        {
+         "kind": "level",
+         "term": "sector",
+         "level": "FIN"
+        }
+       ]
+      },
+      "low": {
+       "kind": "row",
+       "cohort": "A",
+       "effects": [
+        {
+         "kind": "level",
+         "term": "sector",
+         "level": "FIN"
+        }
+       ]
+      },
+      "grid": {
+       "column": "duration",
+       "points": {
+        "kind": "stepped",
+        "over": "union",
+        "step": 0.5
+       },
+       "pairing": "consecutive"
+      },
+      "relation": "ge",
+      "gap": 0.0
+     },
+     {
+      "kind": "compare",
+      "name": "utility_premium",
+      "high": {
+       "kind": "row",
+       "cohort": "A",
+       "effects": [
+        {
+         "kind": "level",
+         "term": "sector",
+         "level": "UTIL"
+        }
+       ]
+      },
+      "low": {
+       "kind": "row",
+       "cohort": "A",
+       "effects": [
+        {
+         "kind": "level",
+         "term": "sector",
+         "level": "TECH"
+        }
+       ]
+      },
+      "grid": {
+       "column": "duration",
+       "points": {
+        "kind": "fixed",
+        "values": [
+         4.0
+        ]
+       },
+       "pairing": "same"
+      },
+      "relation": "ge",
+      "gap": 8.0
+     }
+    ]
+   }
+  },
+  "queries": [
+   {
+    "cohort": "A",
+    "x": -1.0,
+    "levels": {}
+   },
+   {
+    "cohort": "A",
+    "x": -1.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": -1.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": -1.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": -1.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 0.6,
+    "levels": {}
+   },
+   {
+    "cohort": "A",
+    "x": 0.6,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 0.6,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 0.6,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 0.6,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 1.0,
+    "levels": {}
+   },
+   {
+    "cohort": "A",
+    "x": 1.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 1.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 1.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 1.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 2.2,
+    "levels": {}
+   },
+   {
+    "cohort": "A",
+    "x": 2.2,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 2.2,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 2.2,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 2.2,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 4.0,
+    "levels": {}
+   },
+   {
+    "cohort": "A",
+    "x": 4.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 4.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 4.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 4.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 5.0,
+    "levels": {}
+   },
+   {
+    "cohort": "A",
+    "x": 5.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 5.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 5.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 5.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 7.75,
+    "levels": {}
+   },
+   {
+    "cohort": "A",
+    "x": 7.75,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 7.75,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 7.75,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 7.75,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 8.5,
+    "levels": {}
+   },
+   {
+    "cohort": "A",
+    "x": 8.5,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 8.5,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 8.5,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 8.5,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 10.0,
+    "levels": {}
+   },
+   {
+    "cohort": "A",
+    "x": 10.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 10.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 10.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 10.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 11.4,
+    "levels": {}
+   },
+   {
+    "cohort": "A",
+    "x": 11.4,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 11.4,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 11.4,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 11.4,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 20.0,
+    "levels": {}
+   },
+   {
+    "cohort": "A",
+    "x": 20.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 20.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 20.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "A",
+    "x": 20.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": -1.0,
+    "levels": {}
+   },
+   {
+    "cohort": "BBB",
+    "x": -1.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": -1.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": -1.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": -1.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 0.6,
+    "levels": {}
+   },
+   {
+    "cohort": "BBB",
+    "x": 0.6,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 0.6,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 0.6,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 0.6,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 1.0,
+    "levels": {}
+   },
+   {
+    "cohort": "BBB",
+    "x": 1.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 1.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 1.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 1.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 2.2,
+    "levels": {}
+   },
+   {
+    "cohort": "BBB",
+    "x": 2.2,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 2.2,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 2.2,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 2.2,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 4.0,
+    "levels": {}
+   },
+   {
+    "cohort": "BBB",
+    "x": 4.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 4.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 4.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 4.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 5.0,
+    "levels": {}
+   },
+   {
+    "cohort": "BBB",
+    "x": 5.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 5.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 5.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 5.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 7.75,
+    "levels": {}
+   },
+   {
+    "cohort": "BBB",
+    "x": 7.75,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 7.75,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 7.75,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 7.75,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 8.5,
+    "levels": {}
+   },
+   {
+    "cohort": "BBB",
+    "x": 8.5,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 8.5,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 8.5,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 8.5,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 10.0,
+    "levels": {}
+   },
+   {
+    "cohort": "BBB",
+    "x": 10.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 10.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 10.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 10.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 11.4,
+    "levels": {}
+   },
+   {
+    "cohort": "BBB",
+    "x": 11.4,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 11.4,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 11.4,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 11.4,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 20.0,
+    "levels": {}
+   },
+   {
+    "cohort": "BBB",
+    "x": 20.0,
+    "levels": {
+     "sector": "FIN"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 20.0,
+    "levels": {
+     "sector": "TECH"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 20.0,
+    "levels": {
+     "sector": "UTIL"
+    }
+   },
+   {
+    "cohort": "BBB",
+    "x": 20.0,
+    "levels": {
+     "sector": "ENERGY"
+    }
+   }
+  ]
+ },
+ "expected": {
+  "separate": {
+   "predictions": [
+    93.02976142233243,
+    112.39198507773715,
+    141.79713033051866,
+    171.00433463602175,
+    205.35498201100228,
+    222.1857928685049
+   ],
+   "scales": [
+    1.5227553759512078,
+    2.23080481711033
+   ],
+   "thresholds": [
+    2.0481059806543747,
+    3.000432479013394
+   ],
+   "nodes": [
+    [
+     87.83666556535928,
+     91.72837945627015,
+     109.6976108017764,
+     121.32428890843897,
+     129.51462844772644,
+     138.1758571947759,
+     141.79125683329235
+    ],
+    [
+     157.23135122835296,
+     164.17754967897378,
+     183.43639149926818,
+     202.0644261178361,
+     215.00670451966081,
+     222.1857928685049,
+     228.26161040260504
+    ]
+   ],
+   "effects": [
+    [
+     5.1930958569731365,
+     -5.198969354199434,
+     0.00587349722629793
+    ],
+    [
+     6.826784957047986,
+     -6.8267849570479875
+    ]
+   ],
+   "df": [
+    6.186640325771354,
+    5.091898203540202
+   ],
+   "shared_df": null,
+   "queries": [
+    87.8366655653593,
+    93.02976142233243,
+    82.63769621115986,
+    87.84253906258559,
+    87.8366655653593,
+    87.8366655653593,
+    93.02976142233243,
+    82.63769621115986,
+    87.84253906258559,
+    87.8366655653593,
+    91.72837945627015,
+    96.92147531324328,
+    86.52941010207071,
+    91.73425295349645,
+    91.72837945627015,
+    103.08182409744833,
+    108.27491995442146,
+    97.8828547432489,
+    103.08769759467464,
+    103.08182409744833,
+    116.21390194699507,
+    121.4069978039682,
+    111.01493259279562,
+    116.21977544422136,
+    116.21390194699507,
+    121.32428890843897,
+    126.5173847654121,
+    116.12531955423954,
+    121.33016240566528,
+    121.32428890843897,
+    131.97982344628252,
+    137.17291930325564,
+    126.78085409208309,
+    131.9856969435088,
+    131.97982344628252,
+    134.1879717490154,
+    139.3810676059885,
+    128.98900239481594,
+    134.1938452462417,
+    134.1879717490154,
+    138.1758571947759,
+    143.36895305174903,
+    132.97688784057647,
+    138.1817306920022,
+    138.1758571947759,
+    141.79125683329238,
+    146.9843526902655,
+    136.59228747909293,
+    141.79713033051866,
+    141.79125683329238,
+    141.79125683329238,
+    146.9843526902655,
+    136.59228747909293,
+    141.79713033051866,
+    141.79125683329238,
+    164.17754967897378,
+    171.00433463602175,
+    157.35076472192577,
+    164.17754967897378,
+    164.17754967897378,
+    164.17754967897378,
+    171.00433463602175,
+    157.35076472192577,
+    164.17754967897378,
+    164.17754967897378,
+    164.17754967897378,
+    171.00433463602175,
+    157.35076472192577,
+    164.17754967897378,
+    164.17754967897378,
+    173.60144243743233,
+    180.4282273944803,
+    166.77465748038435,
+    173.60144243743233,
+    173.60144243743233,
+    193.69608169030087,
+    200.52286664734885,
+    186.8692967332529,
+    193.69608169030087,
+    193.69608169030087,
+    202.0644261178361,
+    208.89121107488407,
+    195.23764116078812,
+    202.0644261178361,
+    202.0644261178361,
+    218.80311197184736,
+    225.62989692889533,
+    211.97632701479938,
+    218.80311197184736,
+    218.80311197184736,
+    222.1857928685049,
+    229.0125778255529,
+    215.35900791145696,
+    222.1857928685049,
+    222.1857928685049,
+    222.1857928685049,
+    229.0125778255529,
+    215.35900791145696,
+    222.1857928685049,
+    222.1857928685049,
+    222.1857928685049,
+    229.0125778255529,
+    215.35900791145696,
+    222.1857928685049,
+    222.1857928685049,
+    222.1857928685049,
+    229.0125778255529,
+    215.35900791145696,
+    222.1857928685049,
+    222.1857928685049
+   ]
+  },
+  "support": {
+   "predictions": [
+    92.84299743348414,
+    112.37741562082772,
+    141.78937099375798,
+    171.22603623698825,
+    204.95680616592398,
+    222.88040863147233
+   ],
+   "scales": [
+    1.5948976461045627,
+    2.034749073432185
+   ],
+   "thresholds": [
+    2.145137334010637,
+    2.736737503766289
+   ],
+   "nodes": [
+    [
+     87.64659098101482,
+     91.62181636331043,
+     101.31783216051048,
+     109.6939533238934,
+     121.3364625775714,
+     129.5318923926498,
+     135.54822681937344,
+     140.7615047279745,
+     141.78498270377196
+    ],
+    [
+     164.3878966830422,
+     170.8576192642678,
+     183.3863114412381,
+     202.27812755380137,
+     214.580802062016,
+     222.88040863147233
+    ]
+   ],
+   "effects": [
+    [
+     5.196406452469335,
+     -5.200794742455374,
+     0.004388289986039018
+    ],
+    [
+     6.838139553946042,
+     -6.838139553946043
+    ]
+   ],
+   "df": [
+    6.7906353807547255,
+    4.5811585928189995
+   ],
+   "shared_df": null
+  },
+  "joint": {
+   "predictions": [
+    94.03211983883392,
+    111.48570311760153,
+    141.69606695814986,
+    170.56087878363286,
+    205.9030979497503,
+    221.90690567819766
+   ],
+   "scales": [
+    1.5018963656864417,
+    2.2506763232018834
+   ],
+   "thresholds": [
+    2.020050611848264,
+    3.027159654706533
+   ],
+   "nodes": [
+    [
+     87.70547098788671,
+     91.61721443673173,
+     109.71726997770952,
+     121.5511321364716,
+     129.77834300690398,
+     138.30831464739106,
+     141.84607460603328
+    ],
+    [
+     157.32591871523812,
+     164.23422993268568,
+     183.4063790073257,
+     202.03043657240846,
+     214.98073705252443,
+     222.0569133260811,
+     227.9641593280684
+    ]
+   ],
+   "effects": [
+    [
+     6.3266488509471985,
+     -6.262165791433844,
+     -0.15000764788341292
+    ],
+    [
+     6.3266488509471985,
+     -6.262165791433844,
+     -0.15000764788341292
+    ]
+   ],
+   "df": [
+    4.2581332201684505,
+    4.121357629133003
+   ],
+   "shared_df": 1.9350745323266465
+  },
+  "constrained": {
+   "predictions": [
+    90.21006039590016,
+    109.37795522875697,
+    142.9654176032596,
+    178.48239489918794,
+    205.77184222814128,
+    223.73411998877623
+   ],
+   "scales": [
+    1.5018963656864417,
+    2.2506763232018834
+   ],
+   "thresholds": [
+    2.020050611848264,
+    3.027159654706533
+   ],
+   "nodes": [
+    [
+     84.16085920760189,
+     87.83992400312788,
+     105.87932563544324,
+     120.99911423995674,
+     129.5036441030585,
+     137.94923985346537,
+     141.60109396990157
+    ],
+    [
+     167.83992400312806,
+     172.43319371088967,
+     185.87932563544288,
+     202.07279568015989,
+     215.33088742408873,
+     222.36979635541817,
+     227.90600825470008
+    ]
+   ],
+   "effects": [
+    [
+     6.0492011882982695,
+     -6.635676366641654,
+     1.3643236333579942
+    ],
+    [
+     6.0492011882982695,
+     -6.635676366641654,
+     1.3643236333579942
+    ]
+   ],
+   "df": [
+    4.174606252939067,
+    4.032038507600902
+   ],
+   "shared_df": 1.9295946115444786,
+   "active": [
+    1.5,
+    1.6,
+    2.1,
+    2.6,
+    3.0
+   ],
+   "premium_mu": 4.0833011583536996
+  }
+ }
+}

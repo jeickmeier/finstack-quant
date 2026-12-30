@@ -1,6 +1,6 @@
 //! Time-series filter checks cover target dating, endpoint loss and the distinction between
 //! filtered and smoothed states.
-//! Independent offline references, conditioning and tolerances in golden/filters.md.
+//! Independent offline references, conditioning and tolerances in reference/filters.md.
 
 use finstack_quant_core::Error;
 use finstack_quant_econ::{

@@ -1,4 +1,4 @@
-//! Publication records and external calibration controls in golden/citations.md.
+//! Publication records and external calibration controls in reference/citations.md.
 use finstack_quant_econ::{
     AdfRegression, AdfSpec, CitationFormat as Format, CitationMethod as Method,
     CitationSource as Source, CitationSpec as Spec, Covariance, HacKernel, IdentificationMethod,

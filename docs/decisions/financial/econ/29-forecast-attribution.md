@@ -20,7 +20,7 @@ mean squared error of the blend over nonnegative weights that sum to
 one. This variant has no intercept. The unit sum allows fitting directly
 to the paired component errors. A zero error matrix gives equal weights.
 Multiple solutions can attain the same objective with collinear errors.
-The [independent controls](../../../../finstack-quant/econ/tests/golden/accuracy.md)
+The [independent controls](../../../../finstack-quant/econ/tests/reference/accuracy.md)
 include an interior optimum and a binding nonnegativity constraint.
 
 Combination matching groups

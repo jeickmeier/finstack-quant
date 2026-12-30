@@ -1,4 +1,4 @@
-"""Cross-host goldens for the scenarios members that WASM binds as free functions.
+"""Cross-host fixtures for the scenarios members that WASM binds as free functions.
 
 ``tests/data/scenarios_wasm_parity.json`` holds the Python outputs for a fixed
 set of inputs. This module pins Python to that file and
@@ -31,7 +31,7 @@ from finstack_quant.scenarios import (
     parallel_bp_many,
 )
 
-GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "scenarios_wasm_parity.json").read_text())
+PARITY: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "scenarios_wasm_parity.json").read_text())
 ENUMS = {"CurveKind": CurveKind, "TenorMatchMode": TenorMatchMode, "TimeRollMode": TimeRollMode}
 
 
@@ -74,8 +74,8 @@ def wire(value: Any) -> Any:
     return json.loads(value.to_json())
 
 
-@pytest.mark.parametrize("case", GOLDEN["constructors"], ids=lambda case: case["py"])
-def test_operation_constructors_match_the_shared_golden(case: dict[str, Any]) -> None:
+@pytest.mark.parametrize("case", PARITY["constructors"], ids=lambda case: case["py"])
+def test_operation_constructors_match_the_shared_fixture(case: dict[str, Any]) -> None:
     factory = parallel_bp_many if case["py"] == "parallel_bp_many" else getattr(OperationSpec, case["py"])
     built = factory(*python_args(case["py"], case["args"]), **python_kwargs(case.get("kwargs", {})))
     assert wire(built) == case["expected"]
@@ -85,21 +85,21 @@ def test_operation_constructors_match_the_shared_golden(case: dict[str, Any]) ->
         assert built.validate() is None
 
 
-def test_every_operation_constructor_has_a_golden_case() -> None:
+def test_every_operation_constructor_has_a_shared_case() -> None:
     predicates = {"from_json", "to_json", "validate", "requires_instruments", "mutates_instruments"}
     constructors = {name for name in dir(OperationSpec) if not name.startswith("_")} - predicates - {"kind"}
-    assert constructors == {case["py"] for case in GOLDEN["constructors"]} - {"parallel_bp_many"}
+    assert constructors == {case["py"] for case in PARITY["constructors"]} - {"parallel_bp_many"}
 
 
-@pytest.mark.parametrize("case", GOLDEN["invalid_operations"], ids=lambda case: case["operation"]["kind"])
-def test_operation_validate_errors_match_the_shared_golden(case: dict[str, Any]) -> None:
+@pytest.mark.parametrize("case", PARITY["invalid_operations"], ids=lambda case: case["operation"]["kind"])
+def test_operation_validate_errors_match_the_shared_fixture(case: dict[str, Any]) -> None:
     operation = OperationSpec.from_json(json.dumps(case["operation"]))
     with pytest.raises(ValueError, match=exact(case["error"]["message"])):
         operation.validate()
 
 
 def test_enum_classmethods_match_the_shared_wire_values() -> None:
-    for type_name, variants in GOLDEN["enums"].items():
+    for type_name, variants in PARITY["enums"].items():
         for variant, expected in variants.items():
             if type_name == "Compounding":
                 binding = RateBindingSpec(
@@ -113,31 +113,31 @@ def test_enum_classmethods_match_the_shared_wire_values() -> None:
                 assert str(getattr(ENUMS[type_name], variant.upper())) == expected
 
 
-@pytest.mark.parametrize("case", GOLDEN["invalid_bindings"], ids=lambda case: case["binding"]["tenor"])
-def test_rate_binding_validate_errors_match_the_shared_golden(case: dict[str, Any]) -> None:
+@pytest.mark.parametrize("case", PARITY["invalid_bindings"], ids=lambda case: case["binding"]["tenor"])
+def test_rate_binding_validate_errors_match_the_shared_fixture(case: dict[str, Any]) -> None:
     binding = RateBindingSpec.from_json(json.dumps(case["binding"]))
     with pytest.raises(ValueError, match=exact(case["error"]["message"])):
         binding.validate()
 
 
-def test_scenario_spec_predicates_match_the_shared_golden() -> None:
-    golden = GOLDEN["scenario_spec"]
-    for case in golden["cases"]:
+def test_scenario_spec_predicates_match_the_shared_fixture() -> None:
+    parity = PARITY["scenario_spec"]
+    for case in parity["cases"]:
         spec = ScenarioSpec.from_json(json.dumps(case["spec"]))
         assert spec.requires_instruments() is case["requires_instruments"]
         assert spec.mutates_instruments() is case["mutates_instruments"]
 
 
-def test_horizon_explain_and_factor_contribution_match_the_shared_golden() -> None:
-    golden = GOLDEN["horizon"]
+def test_horizon_explain_and_factor_contribution_match_the_shared_fixture() -> None:
+    parity = PARITY["horizon"]
     result = compute_horizon_return(
-        golden["instrument"],
-        MarketContext.from_json(json.dumps(golden["market"])),
-        golden["as_of"],
-        ScenarioSpec.from_json(json.dumps(golden["scenario"])),
+        parity["instrument"],
+        MarketContext.from_json(json.dumps(parity["market"])),
+        parity["as_of"],
+        ScenarioSpec.from_json(json.dumps(parity["scenario"])),
     )
-    assert result.explain() == golden["explain"]
-    for factor, expected in golden["factor_contribution"].items():
+    assert result.explain() == parity["explain"]
+    for factor, expected in parity["factor_contribution"].items():
         assert result.factor_contribution(factor) == pytest.approx(expected, abs=1e-12)
-    with pytest.raises(ValueError, match=exact(golden["bad_factor_error"]["message"])):
+    with pytest.raises(ValueError, match=exact(parity["bad_factor_error"]["message"])):
         result.factor_contribution("nope")

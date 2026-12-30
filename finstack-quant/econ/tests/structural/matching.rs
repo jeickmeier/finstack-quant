@@ -1,6 +1,6 @@
 //! Structural target tests check impulse responses, stationary autocovariances and the
 //! ordering of recursive VAR shocks.
-//! Independent controls and units are recorded in tests/golden/matching.md.
+//! Independent controls and units are recorded in tests/reference/matching.md.
 use finstack_quant_econ::{
     DsgeVarPoint, DsgeVarSpec, MatchSpec, MatchTarget, ModelEquation, ModelOp::*, ModelParameter,
     ModelSpec, ModelVariable, VarSpec, dsge_var, match_model, var,
