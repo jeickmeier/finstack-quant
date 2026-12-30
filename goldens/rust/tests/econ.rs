@@ -48,6 +48,8 @@ mod pca;
 mod projections;
 #[path = "econ/quantile.rs"]
 mod quantile;
+#[path = "econ/quarterly_borrower.rs"]
+mod quarterly_borrower;
 #[path = "econ/rd.rs"]
 mod rd;
 #[path = "econ/reduced.rs"]

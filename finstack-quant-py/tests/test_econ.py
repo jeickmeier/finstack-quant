@@ -198,7 +198,6 @@ def test_forecasting_kernels_compose_and_validate_schemas() -> None:
         abs=1e-12,
     )
     assert base_path["n_obs"] == 61
-    assert base_path["innovations"] == pytest.approx([x for _, row in controls["innovations"] for x in row], abs=1e-12)
     # Seasonal ARDL(1,0), estimated with NumPy on 61 quarters. Compare
     # directly in USD to a cent, well beyond the precision of the input data.
     assert pred_base["mean"] == pytest.approx([11924861.101634694, 6164987.4789035935], abs=0.01)

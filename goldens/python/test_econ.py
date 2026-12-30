@@ -180,3 +180,26 @@ def test_household_multipliers_and_signed_balancing_match_independent_r_controls
         assert result["method"] == case["spec"]["method"]
         np.testing.assert_allclose(result["transactions"], case["transactions"], atol=1e-12, rtol=1e-12)
         assert result["max_error"] <= case["spec"]["tolerance"]
+
+
+def test_quarterly_borrower_nowcast_and_guided_path_match_numpy() -> None:
+    """The September bridge moments and both macro paths match NumPy least squares."""
+    suite = load("econ/quarterly_borrower.json")
+    assert len(suite["cases"]) == 1
+    case = suite["cases"][0]
+    expected = case["expected"]
+    bridge = econ.nowcast(case["nowcast"])
+    assert bridge["errors"] == expected["errors"]
+    assert bridge["means"] == pytest.approx(expected["bridge_mean"], abs=1e-12, rel=0)
+    assert bridge["covariance"] == pytest.approx(expected["bridge_covariance"], abs=1e-14, rel=0)
+    fit = econ.conditional_var({
+        **case["conditional_var"],
+        "initial": {"mean": bridge["means"], "covariance": bridge["covariance"]},
+    })
+    assert fit["warnings"] == []
+    base, downside = fit["paths"]
+    assert (base["name"], downside["name"]) == ("base", "downside")
+    assert base["lags"] == expected["lags"]
+    assert base["innovations"] == pytest.approx(expected["innovations"], abs=1e-12, rel=0)
+    assert base["mean"] == pytest.approx(expected["base_mean"], abs=1e-12, rel=0)
+    assert downside["mean"] == pytest.approx(expected["downside_mean"], abs=1e-12, rel=0)

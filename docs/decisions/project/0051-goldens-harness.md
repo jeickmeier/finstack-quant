@@ -110,6 +110,16 @@ integration mesh, which
 [the CDS leg decision](../financial/models-and-valuations-credit/12-cds-legs.md)
 retires.
 
+**Econ files added after the audit:** `2026-12-30-coverage.csv`, `bubbles.json`,
+`factor_var.json`, `julia/shared-cases.tsv`, `projections.json` and
+`reduced.json` hold values from external programs and moved with the other econ
+goldens. `conditional_covariance.json` and `conditional_variance_returns.txt`
+hold no expected values and became `inputs`. So did
+`quarterly_borrower_inputs.json`: its values are reproduced in
+`goldens/data/econ/quarterly_borrower.json`, and the crate copy only feeds other
+tests. `ardl.json` was removed because its remaining cases check private code,
+and those unit tests keep their R constants inline.
+
 ## Verification
 
 [check_fixture_origins.py](../../../scripts/checks/check_fixture_origins.py)

@@ -1,0 +1,7346 @@
+{
+ "meta": {
+  "suite_id": "econ_quarterly_borrower",
+  "description": "Juniper bridge moments, quarterly VAR and downside path at the September 2025 cutoff",
+  "reference_source": {
+   "name": "NumPy",
+   "version": "2.5.5"
+  },
+  "generated": {
+   "at": "2026-12-30",
+   "by": "quarterly_borrower.py",
+   "command": "uv run --no-project --script goldens/data/econ/quarterly_borrower.py"
+  },
+  "status": "provisional",
+  "schema_version": 1,
+  "extra": {
+   "python": "3.14.9",
+   "generator_sha256": "59e82a7434dc3066d0c52977dd130f34c94650c31d95edc6a073470cf8466f81",
+   "study": "finstack-quant/econ/examples/quarterly_borrower.json",
+   "study_sha256": "ac29e7a9d9fe4535d69b78fd57d25efbc31e820c31f99fb0e203db427891c655",
+   "method": "Least squares by SVD, 49 expanding forecast errors, dense Gaussian conditioning",
+   "axes": "quarter then driver. Output and cost growth and the rate are decimals",
+   "abs_tolerance": 1e-12,
+   "covariance_abs_tolerance": 1e-14
+  }
+ },
+ "cases": [
+  {
+   "nowcast": {
+    "entity": "macro",
+    "targets": [
+     "output",
+     "cost",
+     "rate"
+    ],
+    "releases": [
+     {
+      "id": "q0.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8040,
+      "period_end": 14699,
+      "available": 14722,
+      "value": -0.0171007623
+     },
+     {
+      "id": "q0.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8040,
+      "period_end": 14699,
+      "available": 14722,
+      "value": -0.0039406622
+     },
+     {
+      "id": "q0.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8040,
+      "period_end": 14699,
+      "available": 14722,
+      "value": 0.0460948918
+     },
+     {
+      "id": "q1.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8041,
+      "period_end": 14790,
+      "available": 14813,
+      "value": -0.0240474482
+     },
+     {
+      "id": "q1.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8041,
+      "period_end": 14790,
+      "available": 14813,
+      "value": -0.0159813345
+     },
+     {
+      "id": "q1.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8041,
+      "period_end": 14790,
+      "available": 14813,
+      "value": 0.04383821
+     },
+     {
+      "id": "q2.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8042,
+      "period_end": 14882,
+      "available": 14905,
+      "value": -0.024957026
+     },
+     {
+      "id": "q2.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8042,
+      "period_end": 14882,
+      "available": 14905,
+      "value": 0.0089754548
+     },
+     {
+      "id": "q2.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8042,
+      "period_end": 14882,
+      "available": 14905,
+      "value": 0.0514709296
+     },
+     {
+      "id": "q3.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8043,
+      "period_end": 14974,
+      "available": 14997,
+      "value": -0.0113646856
+     },
+     {
+      "id": "q3.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8043,
+      "period_end": 14974,
+      "available": 14997,
+      "value": 0.0222820367
+     },
+     {
+      "id": "q3.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8043,
+      "period_end": 14974,
+      "available": 14997,
+      "value": 0.0496613942
+     },
+     {
+      "id": "q4.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8044,
+      "period_end": 15064,
+      "available": 15087,
+      "value": -0.0152836426
+     },
+     {
+      "id": "q4.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8044,
+      "period_end": 15064,
+      "available": 15087,
+      "value": 0.0133418148
+     },
+     {
+      "id": "q4.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8044,
+      "period_end": 15064,
+      "available": 15087,
+      "value": 0.0439258129
+     },
+     {
+      "id": "q5.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8045,
+      "period_end": 15155,
+      "available": 15178,
+      "value": -0.01146719
+     },
+     {
+      "id": "q5.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8045,
+      "period_end": 15155,
+      "available": 15178,
+      "value": -0.0071594395
+     },
+     {
+      "id": "q5.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8045,
+      "period_end": 15155,
+      "available": 15178,
+      "value": 0.037915194
+     },
+     {
+      "id": "q6.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8046,
+      "period_end": 15247,
+      "available": 15270,
+      "value": -0.0047197491
+     },
+     {
+      "id": "q6.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8046,
+      "period_end": 15247,
+      "available": 15270,
+      "value": -0.0137000337
+     },
+     {
+      "id": "q6.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8046,
+      "period_end": 15247,
+      "available": 15270,
+      "value": 0.0277536955
+     },
+     {
+      "id": "q7.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8047,
+      "period_end": 15339,
+      "available": 15362,
+      "value": 0.0077542325
+     },
+     {
+      "id": "q7.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8047,
+      "period_end": 15339,
+      "available": 15362,
+      "value": 0.0152197065
+     },
+     {
+      "id": "q7.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8047,
+      "period_end": 15339,
+      "available": 15362,
+      "value": 0.0257409177
+     },
+     {
+      "id": "q8.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8048,
+      "period_end": 15430,
+      "available": 15453,
+      "value": 0.026240701
+     },
+     {
+      "id": "q8.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8048,
+      "period_end": 15430,
+      "available": 15453,
+      "value": 0.0233958855
+     },
+     {
+      "id": "q8.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8048,
+      "period_end": 15430,
+      "available": 15453,
+      "value": 0.0357686662
+     },
+     {
+      "id": "q9.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8049,
+      "period_end": 15521,
+      "available": 15544,
+      "value": 0.034428632
+     },
+     {
+      "id": "q9.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8049,
+      "period_end": 15521,
+      "available": 15544,
+      "value": 0.0068114314
+     },
+     {
+      "id": "q9.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8049,
+      "period_end": 15521,
+      "available": 15544,
+      "value": 0.0361251802
+     },
+     {
+      "id": "q10.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8050,
+      "period_end": 15613,
+      "available": 15636,
+      "value": 0.0186427451
+     },
+     {
+      "id": "q10.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8050,
+      "period_end": 15613,
+      "available": 15636,
+      "value": 0.0066920706
+     },
+     {
+      "id": "q10.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8050,
+      "period_end": 15613,
+      "available": 15636,
+      "value": 0.0439368615
+     },
+     {
+      "id": "q11.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8051,
+      "period_end": 15705,
+      "available": 15728,
+      "value": 0.018179719
+     },
+     {
+      "id": "q11.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8051,
+      "period_end": 15705,
+      "available": 15728,
+      "value": 0.0162137733
+     },
+     {
+      "id": "q11.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8051,
+      "period_end": 15705,
+      "available": 15728,
+      "value": 0.0469463127
+     },
+     {
+      "id": "q12.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8052,
+      "period_end": 15795,
+      "available": 15818,
+      "value": 0.0250272356
+     },
+     {
+      "id": "q12.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8052,
+      "period_end": 15795,
+      "available": 15818,
+      "value": 0.0275721739
+     },
+     {
+      "id": "q12.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8052,
+      "period_end": 15795,
+      "available": 15818,
+      "value": 0.0443004204
+     },
+     {
+      "id": "q13.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8053,
+      "period_end": 15886,
+      "available": 15909,
+      "value": 0.0082999902
+     },
+     {
+      "id": "q13.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8053,
+      "period_end": 15886,
+      "available": 15909,
+      "value": -0.0077400887
+     },
+     {
+      "id": "q13.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8053,
+      "period_end": 15886,
+      "available": 15909,
+      "value": 0.0431183508
+     },
+     {
+      "id": "q14.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8054,
+      "period_end": 15978,
+      "available": 16001,
+      "value": 0.0083455735
+     },
+     {
+      "id": "q14.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8054,
+      "period_end": 15978,
+      "available": 16001,
+      "value": 0.0111020529
+     },
+     {
+      "id": "q14.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8054,
+      "period_end": 15978,
+      "available": 16001,
+      "value": 0.0345965884
+     },
+     {
+      "id": "q15.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8055,
+      "period_end": 16070,
+      "available": 16093,
+      "value": -0.0146643295
+     },
+     {
+      "id": "q15.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8055,
+      "period_end": 16070,
+      "available": 16093,
+      "value": 0.0093696811
+     },
+     {
+      "id": "q15.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8055,
+      "period_end": 16070,
+      "available": 16093,
+      "value": 0.0371226655
+     },
+     {
+      "id": "q16.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8056,
+      "period_end": 16160,
+      "available": 16183,
+      "value": -0.0020478758
+     },
+     {
+      "id": "q16.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8056,
+      "period_end": 16160,
+      "available": 16183,
+      "value": 0.0090682482
+     },
+     {
+      "id": "q16.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8056,
+      "period_end": 16160,
+      "available": 16183,
+      "value": 0.0322953714
+     },
+     {
+      "id": "q17.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8057,
+      "period_end": 16251,
+      "available": 16274,
+      "value": -0.0081777016
+     },
+     {
+      "id": "q17.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8057,
+      "period_end": 16251,
+      "available": 16274,
+      "value": -0.0123070202
+     },
+     {
+      "id": "q17.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8057,
+      "period_end": 16251,
+      "available": 16274,
+      "value": 0.02526131
+     },
+     {
+      "id": "q18.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8058,
+      "period_end": 16343,
+      "available": 16366,
+      "value": -0.0219265953
+     },
+     {
+      "id": "q18.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8058,
+      "period_end": 16343,
+      "available": 16366,
+      "value": 0.0076734962
+     },
+     {
+      "id": "q18.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8058,
+      "period_end": 16343,
+      "available": 16366,
+      "value": 0.0259672176
+     },
+     {
+      "id": "q19.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8059,
+      "period_end": 16435,
+      "available": 16458,
+      "value": 0.0046153989
+     },
+     {
+      "id": "q19.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8059,
+      "period_end": 16435,
+      "available": 16458,
+      "value": -0.014039242
+     },
+     {
+      "id": "q19.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8059,
+      "period_end": 16435,
+      "available": 16458,
+      "value": 0.021914744
+     },
+     {
+      "id": "q20.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8060,
+      "period_end": 16525,
+      "available": 16548,
+      "value": 0.0225324568
+     },
+     {
+      "id": "q20.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8060,
+      "period_end": 16525,
+      "available": 16548,
+      "value": 0.0046630555
+     },
+     {
+      "id": "q20.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8060,
+      "period_end": 16525,
+      "available": 16548,
+      "value": 0.0331095705
+     },
+     {
+      "id": "q21.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8061,
+      "period_end": 16616,
+      "available": 16639,
+      "value": -0.0066792588
+     },
+     {
+      "id": "q21.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8061,
+      "period_end": 16616,
+      "available": 16639,
+      "value": -0.0107591816
+     },
+     {
+      "id": "q21.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8061,
+      "period_end": 16616,
+      "available": 16639,
+      "value": 0.0314124464
+     },
+     {
+      "id": "q22.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8062,
+      "period_end": 16708,
+      "available": 16731,
+      "value": 0.0137094709
+     },
+     {
+      "id": "q22.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8062,
+      "period_end": 16708,
+      "available": 16731,
+      "value": 0.0075993461
+     },
+     {
+      "id": "q22.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8062,
+      "period_end": 16708,
+      "available": 16731,
+      "value": 0.026219081
+     },
+     {
+      "id": "q23.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8063,
+      "period_end": 16800,
+      "available": 16823,
+      "value": -0.0151362262
+     },
+     {
+      "id": "q23.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8063,
+      "period_end": 16800,
+      "available": 16823,
+      "value": -0.0096414185
+     },
+     {
+      "id": "q23.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8063,
+      "period_end": 16800,
+      "available": 16823,
+      "value": 0.0257159566
+     },
+     {
+      "id": "q24.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8064,
+      "period_end": 16891,
+      "available": 16914,
+      "value": -0.0022785432
+     },
+     {
+      "id": "q24.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8064,
+      "period_end": 16891,
+      "available": 16914,
+      "value": 0.0081697303
+     },
+     {
+      "id": "q24.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8064,
+      "period_end": 16891,
+      "available": 16914,
+      "value": 0.0362173501
+     },
+     {
+      "id": "q25.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8065,
+      "period_end": 16982,
+      "available": 17005,
+      "value": -0.0200146229
+     },
+     {
+      "id": "q25.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8065,
+      "period_end": 16982,
+      "available": 17005,
+      "value": 0.0118446006
+     },
+     {
+      "id": "q25.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8065,
+      "period_end": 16982,
+      "available": 17005,
+      "value": 0.0393001958
+     },
+     {
+      "id": "q26.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8066,
+      "period_end": 17074,
+      "available": 17097,
+      "value": -0.0115144075
+     },
+     {
+      "id": "q26.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8066,
+      "period_end": 17074,
+      "available": 17097,
+      "value": -0.0055729253
+     },
+     {
+      "id": "q26.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8066,
+      "period_end": 17074,
+      "available": 17097,
+      "value": 0.0374078987
+     },
+     {
+      "id": "q27.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8067,
+      "period_end": 17166,
+      "available": 17189,
+      "value": -0.0192519906
+     },
+     {
+      "id": "q27.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8067,
+      "period_end": 17166,
+      "available": 17189,
+      "value": -0.0144736629
+     },
+     {
+      "id": "q27.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8067,
+      "period_end": 17166,
+      "available": 17189,
+      "value": 0.0361225111
+     },
+     {
+      "id": "q28.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8068,
+      "period_end": 17256,
+      "available": 17279,
+      "value": -0.009590976
+     },
+     {
+      "id": "q28.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8068,
+      "period_end": 17256,
+      "available": 17279,
+      "value": -0.0145844397
+     },
+     {
+      "id": "q28.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8068,
+      "period_end": 17256,
+      "available": 17279,
+      "value": 0.0412170655
+     },
+     {
+      "id": "q29.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8069,
+      "period_end": 17347,
+      "available": 17370,
+      "value": 0.0072104051
+     },
+     {
+      "id": "q29.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8069,
+      "period_end": 17347,
+      "available": 17370,
+      "value": -0.015492205
+     },
+     {
+      "id": "q29.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8069,
+      "period_end": 17347,
+      "available": 17370,
+      "value": 0.0461368402
+     },
+     {
+      "id": "q30.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8070,
+      "period_end": 17439,
+      "available": 17462,
+      "value": -0.0119777925
+     },
+     {
+      "id": "q30.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8070,
+      "period_end": 17439,
+      "available": 17462,
+      "value": 0.0045311222
+     },
+     {
+      "id": "q30.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8070,
+      "period_end": 17439,
+      "available": 17462,
+      "value": 0.0465465907
+     },
+     {
+      "id": "q31.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8071,
+      "period_end": 17531,
+      "available": 17554,
+      "value": 0.0121980569
+     },
+     {
+      "id": "q31.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8071,
+      "period_end": 17531,
+      "available": 17554,
+      "value": 0.0144690784
+     },
+     {
+      "id": "q31.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8071,
+      "period_end": 17531,
+      "available": 17554,
+      "value": 0.0391541361
+     },
+     {
+      "id": "q32.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8072,
+      "period_end": 17621,
+      "available": 17644,
+      "value": -0.0094379408
+     },
+     {
+      "id": "q32.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8072,
+      "period_end": 17621,
+      "available": 17644,
+      "value": -0.0015675534
+     },
+     {
+      "id": "q32.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8072,
+      "period_end": 17621,
+      "available": 17644,
+      "value": 0.0449363532
+     },
+     {
+      "id": "q33.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8073,
+      "period_end": 17712,
+      "available": 17735,
+      "value": -0.0202868934
+     },
+     {
+      "id": "q33.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8073,
+      "period_end": 17712,
+      "available": 17735,
+      "value": -0.009797241
+     },
+     {
+      "id": "q33.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8073,
+      "period_end": 17712,
+      "available": 17735,
+      "value": 0.0464060626
+     },
+     {
+      "id": "q34.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8074,
+      "period_end": 17804,
+      "available": 17827,
+      "value": -0.0184685572
+     },
+     {
+      "id": "q34.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8074,
+      "period_end": 17804,
+      "available": 17827,
+      "value": 0.0060916118
+     },
+     {
+      "id": "q34.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8074,
+      "period_end": 17804,
+      "available": 17827,
+      "value": 0.0416240431
+     },
+     {
+      "id": "q35.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8075,
+      "period_end": 17896,
+      "available": 17919,
+      "value": 0.0234156057
+     },
+     {
+      "id": "q35.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8075,
+      "period_end": 17896,
+      "available": 17919,
+      "value": -0.0004396251
+     },
+     {
+      "id": "q35.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8075,
+      "period_end": 17896,
+      "available": 17919,
+      "value": 0.0472720255
+     },
+     {
+      "id": "q36.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8076,
+      "period_end": 17986,
+      "available": 18009,
+      "value": 0.0156452797
+     },
+     {
+      "id": "q36.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8076,
+      "period_end": 17986,
+      "available": 18009,
+      "value": -0.0053627825
+     },
+     {
+      "id": "q36.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8076,
+      "period_end": 17986,
+      "available": 18009,
+      "value": 0.035554017
+     },
+     {
+      "id": "q37.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8077,
+      "period_end": 18077,
+      "available": 18100,
+      "value": -0.0115495181
+     },
+     {
+      "id": "q37.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8077,
+      "period_end": 18077,
+      "available": 18100,
+      "value": -0.0143771811
+     },
+     {
+      "id": "q37.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8077,
+      "period_end": 18077,
+      "available": 18100,
+      "value": 0.0308145018
+     },
+     {
+      "id": "q38.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8078,
+      "period_end": 18169,
+      "available": 18192,
+      "value": -0.0024093278
+     },
+     {
+      "id": "q38.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8078,
+      "period_end": 18169,
+      "available": 18192,
+      "value": 0.0221398692
+     },
+     {
+      "id": "q38.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8078,
+      "period_end": 18169,
+      "available": 18192,
+      "value": 0.0362844862
+     },
+     {
+      "id": "q39.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8079,
+      "period_end": 18261,
+      "available": 18284,
+      "value": 0.0198163233
+     },
+     {
+      "id": "q39.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8079,
+      "period_end": 18261,
+      "available": 18284,
+      "value": 0.0067097327
+     },
+     {
+      "id": "q39.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8079,
+      "period_end": 18261,
+      "available": 18284,
+      "value": 0.0409633683
+     },
+     {
+      "id": "q40.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8080,
+      "period_end": 18352,
+      "available": 18375,
+      "value": 0.0211315635
+     },
+     {
+      "id": "q40.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8080,
+      "period_end": 18352,
+      "available": 18375,
+      "value": 0.0006719847
+     },
+     {
+      "id": "q40.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8080,
+      "period_end": 18352,
+      "available": 18375,
+      "value": 0.0465457525
+     },
+     {
+      "id": "q41.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8081,
+      "period_end": 18443,
+      "available": 18466,
+      "value": -0.0079284217
+     },
+     {
+      "id": "q41.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8081,
+      "period_end": 18443,
+      "available": 18466,
+      "value": -0.0146850873
+     },
+     {
+      "id": "q41.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8081,
+      "period_end": 18443,
+      "available": 18466,
+      "value": 0.0335102557
+     },
+     {
+      "id": "q42.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8082,
+      "period_end": 18535,
+      "available": 18558,
+      "value": -0.0071702631
+     },
+     {
+      "id": "q42.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8082,
+      "period_end": 18535,
+      "available": 18558,
+      "value": -0.0008819507
+     },
+     {
+      "id": "q42.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8082,
+      "period_end": 18535,
+      "available": 18558,
+      "value": 0.0397131954
+     },
+     {
+      "id": "q43.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8083,
+      "period_end": 18627,
+      "available": 18650,
+      "value": -0.0058143644
+     },
+     {
+      "id": "q43.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8083,
+      "period_end": 18627,
+      "available": 18650,
+      "value": 0.0025166547
+     },
+     {
+      "id": "q43.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8083,
+      "period_end": 18627,
+      "available": 18650,
+      "value": 0.0350548099
+     },
+     {
+      "id": "q44.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8084,
+      "period_end": 18717,
+      "available": 18740,
+      "value": -0.0215830272
+     },
+     {
+      "id": "q44.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8084,
+      "period_end": 18717,
+      "available": 18740,
+      "value": 0.0081040863
+     },
+     {
+      "id": "q44.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8084,
+      "period_end": 18717,
+      "available": 18740,
+      "value": 0.0316082854
+     },
+     {
+      "id": "q45.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8085,
+      "period_end": 18808,
+      "available": 18831,
+      "value": 0.0166212036
+     },
+     {
+      "id": "q45.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8085,
+      "period_end": 18808,
+      "available": 18831,
+      "value": -0.0090758138
+     },
+     {
+      "id": "q45.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8085,
+      "period_end": 18808,
+      "available": 18831,
+      "value": 0.0286632234
+     },
+     {
+      "id": "q46.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8086,
+      "period_end": 18900,
+      "available": 18923,
+      "value": 0.0118318428
+     },
+     {
+      "id": "q46.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8086,
+      "period_end": 18900,
+      "available": 18923,
+      "value": 0.0114154638
+     },
+     {
+      "id": "q46.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8086,
+      "period_end": 18900,
+      "available": 18923,
+      "value": 0.0418987492
+     },
+     {
+      "id": "q47.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8087,
+      "period_end": 18992,
+      "available": 19015,
+      "value": -0.0001779318
+     },
+     {
+      "id": "q47.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8087,
+      "period_end": 18992,
+      "available": 19015,
+      "value": 0.0215056838
+     },
+     {
+      "id": "q47.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8087,
+      "period_end": 18992,
+      "available": 19015,
+      "value": 0.0434423597
+     },
+     {
+      "id": "q48.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8088,
+      "period_end": 19082,
+      "available": 19105,
+      "value": 0.0007686147
+     },
+     {
+      "id": "q48.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8088,
+      "period_end": 19082,
+      "available": 19105,
+      "value": -0.0007382454
+     },
+     {
+      "id": "q48.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8088,
+      "period_end": 19082,
+      "available": 19105,
+      "value": 0.0400997083
+     },
+     {
+      "id": "q49.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8089,
+      "period_end": 19173,
+      "available": 19196,
+      "value": -0.0066869683
+     },
+     {
+      "id": "q49.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8089,
+      "period_end": 19173,
+      "available": 19196,
+      "value": 0.0131397244
+     },
+     {
+      "id": "q49.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8089,
+      "period_end": 19173,
+      "available": 19196,
+      "value": 0.0410714726
+     },
+     {
+      "id": "q50.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8090,
+      "period_end": 19265,
+      "available": 19288,
+      "value": 0.0134563917
+     },
+     {
+      "id": "q50.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8090,
+      "period_end": 19265,
+      "available": 19288,
+      "value": -0.0045783748
+     },
+     {
+      "id": "q50.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8090,
+      "period_end": 19265,
+      "available": 19288,
+      "value": 0.0341845633
+     },
+     {
+      "id": "q51.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8091,
+      "period_end": 19357,
+      "available": 19380,
+      "value": 0.0070097774
+     },
+     {
+      "id": "q51.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8091,
+      "period_end": 19357,
+      "available": 19380,
+      "value": 0.0178499783
+     },
+     {
+      "id": "q51.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8091,
+      "period_end": 19357,
+      "available": 19380,
+      "value": 0.0378484557
+     },
+     {
+      "id": "q52.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8092,
+      "period_end": 19447,
+      "available": 19470,
+      "value": 0.0039051073
+     },
+     {
+      "id": "q52.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8092,
+      "period_end": 19447,
+      "available": 19470,
+      "value": 0.0102712452
+     },
+     {
+      "id": "q52.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8092,
+      "period_end": 19447,
+      "available": 19470,
+      "value": 0.0390646799
+     },
+     {
+      "id": "q53.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8093,
+      "period_end": 19538,
+      "available": 19561,
+      "value": 0.0311426063
+     },
+     {
+      "id": "q53.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8093,
+      "period_end": 19538,
+      "available": 19561,
+      "value": 0.0081125723
+     },
+     {
+      "id": "q53.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8093,
+      "period_end": 19538,
+      "available": 19561,
+      "value": 0.0408267387
+     },
+     {
+      "id": "q54.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8094,
+      "period_end": 19630,
+      "available": 19653,
+      "value": 0.0087741925
+     },
+     {
+      "id": "q54.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8094,
+      "period_end": 19630,
+      "available": 19653,
+      "value": 0.021552132
+     },
+     {
+      "id": "q54.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8094,
+      "period_end": 19630,
+      "available": 19653,
+      "value": 0.0479716606
+     },
+     {
+      "id": "q55.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8095,
+      "period_end": 19722,
+      "available": 19745,
+      "value": -0.0162486025
+     },
+     {
+      "id": "q55.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8095,
+      "period_end": 19722,
+      "available": 19745,
+      "value": -0.0136926978
+     },
+     {
+      "id": "q55.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8095,
+      "period_end": 19722,
+      "available": 19745,
+      "value": 0.0511069136
+     },
+     {
+      "id": "q56.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8096,
+      "period_end": 19813,
+      "available": 19836,
+      "value": 0.0211753641
+     },
+     {
+      "id": "q56.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8096,
+      "period_end": 19813,
+      "available": 19836,
+      "value": -0.0114009513
+     },
+     {
+      "id": "q56.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8096,
+      "period_end": 19813,
+      "available": 19836,
+      "value": 0.0539944471
+     },
+     {
+      "id": "q57.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8097,
+      "period_end": 19904,
+      "available": 19927,
+      "value": -0.0076265938
+     },
+     {
+      "id": "q57.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8097,
+      "period_end": 19904,
+      "available": 19927,
+      "value": 0.0112345763
+     },
+     {
+      "id": "q57.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8097,
+      "period_end": 19904,
+      "available": 19927,
+      "value": 0.0559766868
+     },
+     {
+      "id": "q58.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8098,
+      "period_end": 19996,
+      "available": 20019,
+      "value": -0.0242283684
+     },
+     {
+      "id": "q58.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8098,
+      "period_end": 19996,
+      "available": 20019,
+      "value": 0.0169676824
+     },
+     {
+      "id": "q58.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8098,
+      "period_end": 19996,
+      "available": 20019,
+      "value": 0.046868282
+     },
+     {
+      "id": "q59.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8099,
+      "period_end": 20088,
+      "available": 20111,
+      "value": 0.0087483117
+     },
+     {
+      "id": "q59.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8099,
+      "period_end": 20088,
+      "available": 20111,
+      "value": 0.0094289578
+     },
+     {
+      "id": "q59.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8099,
+      "period_end": 20088,
+      "available": 20111,
+      "value": 0.0520639266
+     },
+     {
+      "id": "q60.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8100,
+      "period_end": 20178,
+      "available": 20201,
+      "value": 0.0048355909
+     },
+     {
+      "id": "q60.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8100,
+      "period_end": 20178,
+      "available": 20201,
+      "value": 0.0181769864
+     },
+     {
+      "id": "q60.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8100,
+      "period_end": 20178,
+      "available": 20201,
+      "value": 0.0438137585
+     },
+     {
+      "id": "q61.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8101,
+      "period_end": 20269,
+      "available": 20292,
+      "value": 0.0244749454
+     },
+     {
+      "id": "q61.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8101,
+      "period_end": 20269,
+      "available": 20292,
+      "value": -0.0018647717
+     },
+     {
+      "id": "q61.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8101,
+      "period_end": 20269,
+      "available": 20292,
+      "value": 0.0466512403
+     },
+     {
+      "id": "q62.0p",
+      "entity": "macro",
+      "name": "output",
+      "period": 8102,
+      "period_end": 20361,
+      "available": 20384,
+      "value": 0.0239106661
+     },
+     {
+      "id": "q62.0",
+      "entity": "macro",
+      "name": "output",
+      "period": 8102,
+      "period_end": 20361,
+      "available": 20394,
+      "value": 0.0219106661
+     },
+     {
+      "id": "q62.1",
+      "entity": "macro",
+      "name": "cost",
+      "period": 8102,
+      "period_end": 20361,
+      "available": 20384,
+      "value": -0.0060465517
+     },
+     {
+      "id": "q62.2",
+      "entity": "macro",
+      "name": "rate",
+      "period": 8102,
+      "period_end": 20361,
+      "available": 20384,
+      "value": 0.0499199848
+     }
+    ],
+    "monthly": [
+     {
+      "id": "m0.01",
+      "name": "orders",
+      "period": 8040,
+      "month": 1,
+      "available": 14652,
+      "value": 97.98695537
+     },
+     {
+      "id": "m0.02",
+      "name": "orders",
+      "period": 8040,
+      "month": 2,
+      "available": 14680,
+      "value": 99.12150301
+     },
+     {
+      "id": "m0.03",
+      "name": "orders",
+      "period": 8040,
+      "month": 3,
+      "available": 14711,
+      "value": 98.0871895
+     },
+     {
+      "id": "m0.11",
+      "name": "inputs",
+      "period": 8040,
+      "month": 1,
+      "available": 14652,
+      "value": 99.93027833
+     },
+     {
+      "id": "m0.12",
+      "name": "inputs",
+      "period": 8040,
+      "month": 2,
+      "available": 14680,
+      "value": 99.54525002
+     },
+     {
+      "id": "m0.13",
+      "name": "inputs",
+      "period": 8040,
+      "month": 3,
+      "available": 14711,
+      "value": 99.96078407
+     },
+     {
+      "id": "m0.21",
+      "name": "fixing",
+      "period": 8040,
+      "month": 1,
+      "available": 14610,
+      "value": 0.0459723
+     },
+     {
+      "id": "m0.22",
+      "name": "fixing",
+      "period": 8040,
+      "month": 2,
+      "available": 14680,
+      "value": 0.04616632
+     },
+     {
+      "id": "m0.23",
+      "name": "fixing",
+      "period": 8040,
+      "month": 3,
+      "available": 14711,
+      "value": 0.04545086
+     },
+     {
+      "id": "m1.01",
+      "name": "orders",
+      "period": 8041,
+      "month": 1,
+      "available": 14741,
+      "value": 96.32721332
+     },
+     {
+      "id": "m1.02",
+      "name": "orders",
+      "period": 8041,
+      "month": 2,
+      "available": 14772,
+      "value": 96.09468488
+     },
+     {
+      "id": "m1.03",
+      "name": "orders",
+      "period": 8041,
+      "month": 3,
+      "available": 14802,
+      "value": 95.53073064
+     },
+     {
+      "id": "m1.11",
+      "name": "inputs",
+      "period": 8041,
+      "month": 1,
+      "available": 14741,
+      "value": 98.29610816
+     },
+     {
+      "id": "m1.12",
+      "name": "inputs",
+      "period": 8041,
+      "month": 2,
+      "available": 14772,
+      "value": 97.96850141
+     },
+     {
+      "id": "m1.13",
+      "name": "inputs",
+      "period": 8041,
+      "month": 3,
+      "available": 14802,
+      "value": 98.88222513
+     },
+     {
+      "id": "m1.21",
+      "name": "fixing",
+      "period": 8041,
+      "month": 1,
+      "available": 14700,
+      "value": 0.04289902
+     },
+     {
+      "id": "m1.22",
+      "name": "fixing",
+      "period": 8041,
+      "month": 2,
+      "available": 14772,
+      "value": 0.04297843
+     },
+     {
+      "id": "m1.23",
+      "name": "fixing",
+      "period": 8041,
+      "month": 3,
+      "available": 14802,
+      "value": 0.04542362
+     },
+     {
+      "id": "m2.01",
+      "name": "orders",
+      "period": 8042,
+      "month": 1,
+      "available": 14833,
+      "value": 93.91242321
+     },
+     {
+      "id": "m2.02",
+      "name": "orders",
+      "period": 8042,
+      "month": 2,
+      "available": 14864,
+      "value": 92.80469505
+     },
+     {
+      "id": "m2.03",
+      "name": "orders",
+      "period": 8042,
+      "month": 3,
+      "available": 14894,
+      "value": 93.66287128
+     },
+     {
+      "id": "m2.11",
+      "name": "inputs",
+      "period": 8042,
+      "month": 1,
+      "available": 14833,
+      "value": 99.67270844
+     },
+     {
+      "id": "m2.12",
+      "name": "inputs",
+      "period": 8042,
+      "month": 2,
+      "available": 14864,
+      "value": 98.91999772
+     },
+     {
+      "id": "m2.13",
+      "name": "inputs",
+      "period": 8042,
+      "month": 3,
+      "available": 14894,
+      "value": 99.29425611
+     },
+     {
+      "id": "m2.21",
+      "name": "fixing",
+      "period": 8042,
+      "month": 1,
+      "available": 14791,
+      "value": 0.05044743
+     },
+     {
+      "id": "m2.22",
+      "name": "fixing",
+      "period": 8042,
+      "month": 2,
+      "available": 14864,
+      "value": 0.05132052
+     },
+     {
+      "id": "m2.23",
+      "name": "fixing",
+      "period": 8042,
+      "month": 3,
+      "available": 14894,
+      "value": 0.0513789
+     },
+     {
+      "id": "m3.01",
+      "name": "orders",
+      "period": 8043,
+      "month": 1,
+      "available": 14925,
+      "value": 91.91933248
+     },
+     {
+      "id": "m3.02",
+      "name": "orders",
+      "period": 8043,
+      "month": 2,
+      "available": 14955,
+      "value": 91.87578388
+     },
+     {
+      "id": "m3.03",
+      "name": "orders",
+      "period": 8043,
+      "month": 3,
+      "available": 14986,
+      "value": 93.22591688
+     },
+     {
+      "id": "m3.11",
+      "name": "inputs",
+      "period": 8043,
+      "month": 1,
+      "available": 14925,
+      "value": 101.40392852
+     },
+     {
+      "id": "m3.12",
+      "name": "inputs",
+      "period": 8043,
+      "month": 2,
+      "available": 14955,
+      "value": 100.8028448
+     },
+     {
+      "id": "m3.13",
+      "name": "inputs",
+      "period": 8043,
+      "month": 3,
+      "available": 14986,
+      "value": 102.0086317
+     },
+     {
+      "id": "m3.21",
+      "name": "fixing",
+      "period": 8043,
+      "month": 1,
+      "available": 14883,
+      "value": 0.04944366
+     },
+     {
+      "id": "m3.22",
+      "name": "fixing",
+      "period": 8043,
+      "month": 2,
+      "available": 14955,
+      "value": 0.05057205
+     },
+     {
+      "id": "m3.23",
+      "name": "fixing",
+      "period": 8043,
+      "month": 3,
+      "available": 14986,
+      "value": 0.04949185
+     },
+     {
+      "id": "m4.01",
+      "name": "orders",
+      "period": 8044,
+      "month": 1,
+      "available": 15017,
+      "value": 90.56509896
+     },
+     {
+      "id": "m4.02",
+      "name": "orders",
+      "period": 8044,
+      "month": 2,
+      "available": 15045,
+      "value": 90.60388594
+     },
+     {
+      "id": "m4.03",
+      "name": "orders",
+      "period": 8044,
+      "month": 3,
+      "available": 15076,
+      "value": 91.9524429
+     },
+     {
+      "id": "m4.11",
+      "name": "inputs",
+      "period": 8044,
+      "month": 1,
+      "available": 15017,
+      "value": 102.89933357
+     },
+     {
+      "id": "m4.12",
+      "name": "inputs",
+      "period": 8044,
+      "month": 2,
+      "available": 15045,
+      "value": 102.59344678
+     },
+     {
+      "id": "m4.13",
+      "name": "inputs",
+      "period": 8044,
+      "month": 3,
+      "available": 15076,
+      "value": 102.68273654
+     },
+     {
+      "id": "m4.21",
+      "name": "fixing",
+      "period": 8044,
+      "month": 1,
+      "available": 14975,
+      "value": 0.04410531
+     },
+     {
+      "id": "m4.22",
+      "name": "fixing",
+      "period": 8044,
+      "month": 2,
+      "available": 15045,
+      "value": 0.04283405
+     },
+     {
+      "id": "m4.23",
+      "name": "fixing",
+      "period": 8044,
+      "month": 3,
+      "available": 15076,
+      "value": 0.04381671
+     },
+     {
+      "id": "m5.01",
+      "name": "orders",
+      "period": 8045,
+      "month": 1,
+      "available": 15106,
+      "value": 90.13190043
+     },
+     {
+      "id": "m5.02",
+      "name": "orders",
+      "period": 8045,
+      "month": 2,
+      "available": 15137,
+      "value": 90.1556611
+     },
+     {
+      "id": "m5.03",
+      "name": "orders",
+      "period": 8045,
+      "month": 3,
+      "available": 15167,
+      "value": 89.62507229
+     },
+     {
+      "id": "m5.11",
+      "name": "inputs",
+      "period": 8045,
+      "month": 1,
+      "available": 15106,
+      "value": 101.95378583
+     },
+     {
+      "id": "m5.12",
+      "name": "inputs",
+      "period": 8045,
+      "month": 2,
+      "available": 15137,
+      "value": 102.03929737
+     },
+     {
+      "id": "m5.13",
+      "name": "inputs",
+      "period": 8045,
+      "month": 3,
+      "available": 15167,
+      "value": 101.2243968
+     },
+     {
+      "id": "m5.21",
+      "name": "fixing",
+      "period": 8045,
+      "month": 1,
+      "available": 15065,
+      "value": 0.03832428
+     },
+     {
+      "id": "m5.22",
+      "name": "fixing",
+      "period": 8045,
+      "month": 2,
+      "available": 15137,
+      "value": 0.03792888
+     },
+     {
+      "id": "m5.23",
+      "name": "fixing",
+      "period": 8045,
+      "month": 3,
+      "available": 15167,
+      "value": 0.03849733
+     },
+     {
+      "id": "m6.01",
+      "name": "orders",
+      "period": 8046,
+      "month": 1,
+      "available": 15198,
+      "value": 89.18219362
+     },
+     {
+      "id": "m6.02",
+      "name": "orders",
+      "period": 8046,
+      "month": 2,
+      "available": 15229,
+      "value": 89.6555695
+     },
+     {
+      "id": "m6.03",
+      "name": "orders",
+      "period": 8046,
+      "month": 3,
+      "available": 15259,
+      "value": 89.46282045
+     },
+     {
+      "id": "m6.11",
+      "name": "inputs",
+      "period": 8046,
+      "month": 1,
+      "available": 15198,
+      "value": 100.48397267
+     },
+     {
+      "id": "m6.12",
+      "name": "inputs",
+      "period": 8046,
+      "month": 2,
+      "available": 15229,
+      "value": 100.15406161
+     },
+     {
+      "id": "m6.13",
+      "name": "inputs",
+      "period": 8046,
+      "month": 3,
+      "available": 15259,
+      "value": 100.78091585
+     },
+     {
+      "id": "m6.21",
+      "name": "fixing",
+      "period": 8046,
+      "month": 1,
+      "available": 15156,
+      "value": 0.02757546
+     },
+     {
+      "id": "m6.22",
+      "name": "fixing",
+      "period": 8046,
+      "month": 2,
+      "available": 15229,
+      "value": 0.02860714
+     },
+     {
+      "id": "m6.23",
+      "name": "fixing",
+      "period": 8046,
+      "month": 3,
+      "available": 15259,
+      "value": 0.02816871
+     },
+     {
+      "id": "m7.01",
+      "name": "orders",
+      "period": 8047,
+      "month": 1,
+      "available": 15290,
+      "value": 90.68617751
+     },
+     {
+      "id": "m7.02",
+      "name": "orders",
+      "period": 8047,
+      "month": 2,
+      "available": 15320,
+      "value": 90.26842326
+     },
+     {
+      "id": "m7.03",
+      "name": "orders",
+      "period": 8047,
+      "month": 3,
+      "available": 15351,
+      "value": 89.23996586
+     },
+     {
+      "id": "m7.11",
+      "name": "inputs",
+      "period": 8047,
+      "month": 1,
+      "available": 15290,
+      "value": 101.66027414
+     },
+     {
+      "id": "m7.12",
+      "name": "inputs",
+      "period": 8047,
+      "month": 2,
+      "available": 15320,
+      "value": 102.01577774
+     },
+     {
+      "id": "m7.13",
+      "name": "inputs",
+      "period": 8047,
+      "month": 3,
+      "available": 15351,
+      "value": 101.92653734
+     },
+     {
+      "id": "m7.21",
+      "name": "fixing",
+      "period": 8047,
+      "month": 1,
+      "available": 15248,
+      "value": 0.0250587
+     },
+     {
+      "id": "m7.22",
+      "name": "fixing",
+      "period": 8047,
+      "month": 2,
+      "available": 15320,
+      "value": 0.02623537
+     },
+     {
+      "id": "m7.23",
+      "name": "fixing",
+      "period": 8047,
+      "month": 3,
+      "available": 15351,
+      "value": 0.02535343
+     },
+     {
+      "id": "m8.01",
+      "name": "orders",
+      "period": 8048,
+      "month": 1,
+      "available": 15382,
+      "value": 92.53602194
+     },
+     {
+      "id": "m8.02",
+      "name": "orders",
+      "period": 8048,
+      "month": 2,
+      "available": 15411,
+      "value": 92.52149829
+     },
+     {
+      "id": "m8.03",
+      "name": "orders",
+      "period": 8048,
+      "month": 3,
+      "available": 15442,
+      "value": 92.6650652
+     },
+     {
+      "id": "m8.11",
+      "name": "inputs",
+      "period": 8048,
+      "month": 1,
+      "available": 15382,
+      "value": 104.0710131
+     },
+     {
+      "id": "m8.12",
+      "name": "inputs",
+      "period": 8048,
+      "month": 2,
+      "available": 15411,
+      "value": 104.12736566
+     },
+     {
+      "id": "m8.13",
+      "name": "inputs",
+      "period": 8048,
+      "month": 3,
+      "available": 15442,
+      "value": 105.04157639
+     },
+     {
+      "id": "m8.21",
+      "name": "fixing",
+      "period": 8048,
+      "month": 1,
+      "available": 15340,
+      "value": 0.03536393
+     },
+     {
+      "id": "m8.22",
+      "name": "fixing",
+      "period": 8048,
+      "month": 2,
+      "available": 15411,
+      "value": 0.03552945
+     },
+     {
+      "id": "m8.23",
+      "name": "fixing",
+      "period": 8048,
+      "month": 3,
+      "available": 15442,
+      "value": 0.03638362
+     },
+     {
+      "id": "m9.01",
+      "name": "orders",
+      "period": 8049,
+      "month": 1,
+      "available": 15472,
+      "value": 95.80861707
+     },
+     {
+      "id": "m9.02",
+      "name": "orders",
+      "period": 8049,
+      "month": 2,
+      "available": 15503,
+      "value": 96.01261408
+     },
+     {
+      "id": "m9.03",
+      "name": "orders",
+      "period": 8049,
+      "month": 3,
+      "available": 15533,
+      "value": 95.87054258
+     },
+     {
+      "id": "m9.11",
+      "name": "inputs",
+      "period": 8049,
+      "month": 1,
+      "available": 15472,
+      "value": 104.76584539
+     },
+     {
+      "id": "m9.12",
+      "name": "inputs",
+      "period": 8049,
+      "month": 2,
+      "available": 15503,
+      "value": 105.12186408
+     },
+     {
+      "id": "m9.13",
+      "name": "inputs",
+      "period": 8049,
+      "month": 3,
+      "available": 15533,
+      "value": 105.00680802
+     },
+     {
+      "id": "m9.21",
+      "name": "fixing",
+      "period": 8049,
+      "month": 1,
+      "available": 15431,
+      "value": 0.03583485
+     },
+     {
+      "id": "m9.22",
+      "name": "fixing",
+      "period": 8049,
+      "month": 2,
+      "available": 15503,
+      "value": 0.03574033
+     },
+     {
+      "id": "m9.23",
+      "name": "fixing",
+      "period": 8049,
+      "month": 3,
+      "available": 15533,
+      "value": 0.03710725
+     },
+     {
+      "id": "m10.01",
+      "name": "orders",
+      "period": 8050,
+      "month": 1,
+      "available": 15564,
+      "value": 97.3462613
+     },
+     {
+      "id": "m10.02",
+      "name": "orders",
+      "period": 8050,
+      "month": 2,
+      "available": 15595,
+      "value": 97.22139777
+     },
+     {
+      "id": "m10.03",
+      "name": "orders",
+      "period": 8050,
+      "month": 3,
+      "available": 15625,
+      "value": 98.21404441
+     },
+     {
+      "id": "m10.11",
+      "name": "inputs",
+      "period": 8050,
+      "month": 1,
+      "available": 15564,
+      "value": 105.31911541
+     },
+     {
+      "id": "m10.12",
+      "name": "inputs",
+      "period": 8050,
+      "month": 2,
+      "available": 15595,
+      "value": 105.32644867
+     },
+     {
+      "id": "m10.13",
+      "name": "inputs",
+      "period": 8050,
+      "month": 3,
+      "available": 15625,
+      "value": 106.7366178
+     },
+     {
+      "id": "m10.21",
+      "name": "fixing",
+      "period": 8050,
+      "month": 1,
+      "available": 15522,
+      "value": 0.04359996
+     },
+     {
+      "id": "m10.22",
+      "name": "fixing",
+      "period": 8050,
+      "month": 2,
+      "available": 15595,
+      "value": 0.04429707
+     },
+     {
+      "id": "m10.23",
+      "name": "fixing",
+      "period": 8050,
+      "month": 3,
+      "available": 15625,
+      "value": 0.04476235
+     },
+     {
+      "id": "m11.01",
+      "name": "orders",
+      "period": 8051,
+      "month": 1,
+      "available": 15656,
+      "value": 99.78234006
+     },
+     {
+      "id": "m11.02",
+      "name": "orders",
+      "period": 8051,
+      "month": 2,
+      "available": 15686,
+      "value": 98.90974054
+     },
+     {
+      "id": "m11.03",
+      "name": "orders",
+      "period": 8051,
+      "month": 3,
+      "available": 15717,
+      "value": 99.23326901
+     },
+     {
+      "id": "m11.11",
+      "name": "inputs",
+      "period": 8051,
+      "month": 1,
+      "available": 15656,
+      "value": 107.42706671
+     },
+     {
+      "id": "m11.12",
+      "name": "inputs",
+      "period": 8051,
+      "month": 2,
+      "available": 15686,
+      "value": 107.05650052
+     },
+     {
+      "id": "m11.13",
+      "name": "inputs",
+      "period": 8051,
+      "month": 3,
+      "available": 15717,
+      "value": 107.91861499
+     },
+     {
+      "id": "m11.21",
+      "name": "fixing",
+      "period": 8051,
+      "month": 1,
+      "available": 15614,
+      "value": 0.04675436
+     },
+     {
+      "id": "m11.22",
+      "name": "fixing",
+      "period": 8051,
+      "month": 2,
+      "available": 15686,
+      "value": 0.04667249
+     },
+     {
+      "id": "m11.23",
+      "name": "fixing",
+      "period": 8051,
+      "month": 3,
+      "available": 15717,
+      "value": 0.0484551
+     },
+     {
+      "id": "m12.01",
+      "name": "orders",
+      "period": 8052,
+      "month": 1,
+      "available": 15748,
+      "value": 101.36582413
+     },
+     {
+      "id": "m12.02",
+      "name": "orders",
+      "period": 8052,
+      "month": 2,
+      "available": 15776,
+      "value": 101.69613144
+     },
+     {
+      "id": "m12.03",
+      "name": "orders",
+      "period": 8052,
+      "month": 3,
+      "available": 15807,
+      "value": 101.85841989
+     },
+     {
+      "id": "m12.11",
+      "name": "inputs",
+      "period": 8052,
+      "month": 1,
+      "available": 15748,
+      "value": 110.88632086
+     },
+     {
+      "id": "m12.12",
+      "name": "inputs",
+      "period": 8052,
+      "month": 2,
+      "available": 15776,
+      "value": 111.03598776
+     },
+     {
+      "id": "m12.13",
+      "name": "inputs",
+      "period": 8052,
+      "month": 3,
+      "available": 15807,
+      "value": 108.99849211
+     },
+     {
+      "id": "m12.21",
+      "name": "fixing",
+      "period": 8052,
+      "month": 1,
+      "available": 15706,
+      "value": 0.04474999
+     },
+     {
+      "id": "m12.22",
+      "name": "fixing",
+      "period": 8052,
+      "month": 2,
+      "available": 15776,
+      "value": 0.04422756
+     },
+     {
+      "id": "m12.23",
+      "name": "fixing",
+      "period": 8052,
+      "month": 3,
+      "available": 15807,
+      "value": 0.04518901
+     },
+     {
+      "id": "m13.01",
+      "name": "orders",
+      "period": 8053,
+      "month": 1,
+      "available": 15837,
+      "value": 102.66390157
+     },
+     {
+      "id": "m13.02",
+      "name": "orders",
+      "period": 8053,
+      "month": 2,
+      "available": 15868,
+      "value": 102.63770775
+     },
+     {
+      "id": "m13.03",
+      "name": "orders",
+      "period": 8053,
+      "month": 3,
+      "available": 15898,
+      "value": 101.88709364
+     },
+     {
+      "id": "m13.11",
+      "name": "inputs",
+      "period": 8053,
+      "month": 1,
+      "available": 15837,
+      "value": 109.62462208
+     },
+     {
+      "id": "m13.12",
+      "name": "inputs",
+      "period": 8053,
+      "month": 2,
+      "available": 15868,
+      "value": 110.24715604
+     },
+     {
+      "id": "m13.13",
+      "name": "inputs",
+      "period": 8053,
+      "month": 3,
+      "available": 15898,
+      "value": 108.73887574
+     },
+     {
+      "id": "m13.21",
+      "name": "fixing",
+      "period": 8053,
+      "month": 1,
+      "available": 15796,
+      "value": 0.04406729
+     },
+     {
+      "id": "m13.22",
+      "name": "fixing",
+      "period": 8053,
+      "month": 2,
+      "available": 15868,
+      "value": 0.04259509
+     },
+     {
+      "id": "m13.23",
+      "name": "fixing",
+      "period": 8053,
+      "month": 3,
+      "available": 15898,
+      "value": 0.04403857
+     },
+     {
+      "id": "m14.01",
+      "name": "orders",
+      "period": 8054,
+      "month": 1,
+      "available": 15929,
+      "value": 103.83507034
+     },
+     {
+      "id": "m14.02",
+      "name": "orders",
+      "period": 8054,
+      "month": 2,
+      "available": 15960,
+      "value": 103.02672275
+     },
+     {
+      "id": "m14.03",
+      "name": "orders",
+      "period": 8054,
+      "month": 3,
+      "available": 15990,
+      "value": 102.9884621
+     },
+     {
+      "id": "m14.11",
+      "name": "inputs",
+      "period": 8054,
+      "month": 1,
+      "available": 15929,
+      "value": 111.6501892
+     },
+     {
+      "id": "m14.12",
+      "name": "inputs",
+      "period": 8054,
+      "month": 2,
+      "available": 15960,
+      "value": 111.29486522
+     },
+     {
+      "id": "m14.13",
+      "name": "inputs",
+      "period": 8054,
+      "month": 3,
+      "available": 15990,
+      "value": 110.2915211
+     },
+     {
+      "id": "m14.21",
+      "name": "fixing",
+      "period": 8054,
+      "month": 1,
+      "available": 15887,
+      "value": 0.03477714
+     },
+     {
+      "id": "m14.22",
+      "name": "fixing",
+      "period": 8054,
+      "month": 2,
+      "available": 15960,
+      "value": 0.03539743
+     },
+     {
+      "id": "m14.23",
+      "name": "fixing",
+      "period": 8054,
+      "month": 3,
+      "available": 15990,
+      "value": 0.03398108
+     },
+     {
+      "id": "m15.01",
+      "name": "orders",
+      "period": 8055,
+      "month": 1,
+      "available": 16021,
+      "value": 102.3447035
+     },
+     {
+      "id": "m15.02",
+      "name": "orders",
+      "period": 8055,
+      "month": 2,
+      "available": 16051,
+      "value": 101.2765176
+     },
+     {
+      "id": "m15.03",
+      "name": "orders",
+      "period": 8055,
+      "month": 3,
+      "available": 16082,
+      "value": 101.12042649
+     },
+     {
+      "id": "m15.11",
+      "name": "inputs",
+      "period": 8055,
+      "month": 1,
+      "available": 16021,
+      "value": 112.85286336
+     },
+     {
+      "id": "m15.12",
+      "name": "inputs",
+      "period": 8055,
+      "month": 2,
+      "available": 16051,
+      "value": 112.29459919
+     },
+     {
+      "id": "m15.13",
+      "name": "inputs",
+      "period": 8055,
+      "month": 3,
+      "available": 16082,
+      "value": 111.77988903
+     },
+     {
+      "id": "m15.21",
+      "name": "fixing",
+      "period": 8055,
+      "month": 1,
+      "available": 15979,
+      "value": 0.03622038
+     },
+     {
+      "id": "m15.22",
+      "name": "fixing",
+      "period": 8055,
+      "month": 2,
+      "available": 16051,
+      "value": 0.03649724
+     },
+     {
+      "id": "m15.23",
+      "name": "fixing",
+      "period": 8055,
+      "month": 3,
+      "available": 16082,
+      "value": 0.03865483
+     },
+     {
+      "id": "m16.01",
+      "name": "orders",
+      "period": 8056,
+      "month": 1,
+      "available": 16113,
+      "value": 101.29101453
+     },
+     {
+      "id": "m16.02",
+      "name": "orders",
+      "period": 8056,
+      "month": 2,
+      "available": 16141,
+      "value": 101.29937686
+     },
+     {
+      "id": "m16.03",
+      "name": "orders",
+      "period": 8056,
+      "month": 3,
+      "available": 16172,
+      "value": 101.06288136
+     },
+     {
+      "id": "m16.11",
+      "name": "inputs",
+      "period": 8056,
+      "month": 1,
+      "available": 16113,
+      "value": 113.11181338
+     },
+     {
+      "id": "m16.12",
+      "name": "inputs",
+      "period": 8056,
+      "month": 2,
+      "available": 16141,
+      "value": 113.25865899
+     },
+     {
+      "id": "m16.13",
+      "name": "inputs",
+      "period": 8056,
+      "month": 3,
+      "available": 16172,
+      "value": 114.00107176
+     },
+     {
+      "id": "m16.21",
+      "name": "fixing",
+      "period": 8056,
+      "month": 1,
+      "available": 16071,
+      "value": 0.03275233
+     },
+     {
+      "id": "m16.22",
+      "name": "fixing",
+      "period": 8056,
+      "month": 2,
+      "available": 16141,
+      "value": 0.03130811
+     },
+     {
+      "id": "m16.23",
+      "name": "fixing",
+      "period": 8056,
+      "month": 3,
+      "available": 16172,
+      "value": 0.03232026
+     },
+     {
+      "id": "m17.01",
+      "name": "orders",
+      "period": 8057,
+      "month": 1,
+      "available": 16202,
+      "value": 101.07873034
+     },
+     {
+      "id": "m17.02",
+      "name": "orders",
+      "period": 8057,
+      "month": 2,
+      "available": 16233,
+      "value": 101.26966167
+     },
+     {
+      "id": "m17.03",
+      "name": "orders",
+      "period": 8057,
+      "month": 3,
+      "available": 16263,
+      "value": 99.17956914
+     },
+     {
+      "id": "m17.11",
+      "name": "inputs",
+      "period": 8057,
+      "month": 1,
+      "available": 16202,
+      "value": 111.44238897
+     },
+     {
+      "id": "m17.12",
+      "name": "inputs",
+      "period": 8057,
+      "month": 2,
+      "available": 16233,
+      "value": 111.61142585
+     },
+     {
+      "id": "m17.13",
+      "name": "inputs",
+      "period": 8057,
+      "month": 3,
+      "available": 16263,
+      "value": 112.77914644
+     },
+     {
+      "id": "m17.21",
+      "name": "fixing",
+      "period": 8057,
+      "month": 1,
+      "available": 16161,
+      "value": 0.02503355
+     },
+     {
+      "id": "m17.22",
+      "name": "fixing",
+      "period": 8057,
+      "month": 2,
+      "available": 16233,
+      "value": 0.02532985
+     },
+     {
+      "id": "m17.23",
+      "name": "fixing",
+      "period": 8057,
+      "month": 3,
+      "available": 16263,
+      "value": 0.02614505
+     },
+     {
+      "id": "m18.01",
+      "name": "orders",
+      "period": 8058,
+      "month": 1,
+      "available": 16294,
+      "value": 97.90120455
+     },
+     {
+      "id": "m18.02",
+      "name": "orders",
+      "period": 8058,
+      "month": 2,
+      "available": 16325,
+      "value": 98.99723737
+     },
+     {
+      "id": "m18.03",
+      "name": "orders",
+      "period": 8058,
+      "month": 3,
+      "available": 16355,
+      "value": 98.19297255
+     },
+     {
+      "id": "m18.11",
+      "name": "inputs",
+      "period": 8058,
+      "month": 1,
+      "available": 16294,
+      "value": 112.74752279
+     },
+     {
+      "id": "m18.12",
+      "name": "inputs",
+      "period": 8058,
+      "month": 2,
+      "available": 16325,
+      "value": 112.35900089
+     },
+     {
+      "id": "m18.13",
+      "name": "inputs",
+      "period": 8058,
+      "month": 3,
+      "available": 16355,
+      "value": 112.57059292
+     },
+     {
+      "id": "m18.21",
+      "name": "fixing",
+      "period": 8058,
+      "month": 1,
+      "available": 16252,
+      "value": 0.02613027
+     },
+     {
+      "id": "m18.22",
+      "name": "fixing",
+      "period": 8058,
+      "month": 2,
+      "available": 16325,
+      "value": 0.02584242
+     },
+     {
+      "id": "m18.23",
+      "name": "fixing",
+      "period": 8058,
+      "month": 3,
+      "available": 16355,
+      "value": 0.02651283
+     },
+     {
+      "id": "m19.01",
+      "name": "orders",
+      "period": 8059,
+      "month": 1,
+      "available": 16386,
+      "value": 98.53219083
+     },
+     {
+      "id": "m19.02",
+      "name": "orders",
+      "period": 8059,
+      "month": 2,
+      "available": 16416,
+      "value": 99.70468554
+     },
+     {
+      "id": "m19.03",
+      "name": "orders",
+      "period": 8059,
+      "month": 3,
+      "available": 16447,
+      "value": 98.76459423
+     },
+     {
+      "id": "m19.11",
+      "name": "inputs",
+      "period": 8059,
+      "month": 1,
+      "available": 16386,
+      "value": 111.17431685
+     },
+     {
+      "id": "m19.12",
+      "name": "inputs",
+      "period": 8059,
+      "month": 2,
+      "available": 16416,
+      "value": 111.16229654
+     },
+     {
+      "id": "m19.13",
+      "name": "inputs",
+      "period": 8059,
+      "month": 3,
+      "available": 16447,
+      "value": 110.90278512
+     },
+     {
+      "id": "m19.21",
+      "name": "fixing",
+      "period": 8059,
+      "month": 1,
+      "available": 16344,
+      "value": 0.02188661
+     },
+     {
+      "id": "m19.22",
+      "name": "fixing",
+      "period": 8059,
+      "month": 2,
+      "available": 16416,
+      "value": 0.02229076
+     },
+     {
+      "id": "m19.23",
+      "name": "fixing",
+      "period": 8059,
+      "month": 3,
+      "available": 16447,
+      "value": 0.02065619
+     },
+     {
+      "id": "m20.01",
+      "name": "orders",
+      "period": 8060,
+      "month": 1,
+      "available": 16478,
+      "value": 101.83533043
+     },
+     {
+      "id": "m20.02",
+      "name": "orders",
+      "period": 8060,
+      "month": 2,
+      "available": 16506,
+      "value": 100.74265908
+     },
+     {
+      "id": "m20.03",
+      "name": "orders",
+      "period": 8060,
+      "month": 3,
+      "available": 16537,
+      "value": 100.73317543
+     },
+     {
+      "id": "m20.11",
+      "name": "inputs",
+      "period": 8060,
+      "month": 1,
+      "available": 16478,
+      "value": 111.18403591
+     },
+     {
+      "id": "m20.12",
+      "name": "inputs",
+      "period": 8060,
+      "month": 2,
+      "available": 16506,
+      "value": 111.501281
+     },
+     {
+      "id": "m20.13",
+      "name": "inputs",
+      "period": 8060,
+      "month": 3,
+      "available": 16537,
+      "value": 111.55643483
+     },
+     {
+      "id": "m20.21",
+      "name": "fixing",
+      "period": 8060,
+      "month": 1,
+      "available": 16436,
+      "value": 0.03364448
+     },
+     {
+      "id": "m20.22",
+      "name": "fixing",
+      "period": 8060,
+      "month": 2,
+      "available": 16506,
+      "value": 0.03320516
+     },
+     {
+      "id": "m20.23",
+      "name": "fixing",
+      "period": 8060,
+      "month": 3,
+      "available": 16537,
+      "value": 0.03356452
+     },
+     {
+      "id": "m21.01",
+      "name": "orders",
+      "period": 8061,
+      "month": 1,
+      "available": 16567,
+      "value": 101.23222702
+     },
+     {
+      "id": "m21.02",
+      "name": "orders",
+      "period": 8061,
+      "month": 2,
+      "available": 16598,
+      "value": 101.2354926
+     },
+     {
+      "id": "m21.03",
+      "name": "orders",
+      "period": 8061,
+      "month": 3,
+      "available": 16628,
+      "value": 99.20748357
+     },
+     {
+      "id": "m21.11",
+      "name": "inputs",
+      "period": 8061,
+      "month": 1,
+      "available": 16567,
+      "value": 109.87000682
+     },
+     {
+      "id": "m21.12",
+      "name": "inputs",
+      "period": 8061,
+      "month": 2,
+      "available": 16598,
+      "value": 109.78309214
+     },
+     {
+      "id": "m21.13",
+      "name": "inputs",
+      "period": 8061,
+      "month": 3,
+      "available": 16628,
+      "value": 111.35092898
+     },
+     {
+      "id": "m21.21",
+      "name": "fixing",
+      "period": 8061,
+      "month": 1,
+      "available": 16526,
+      "value": 0.03211538
+     },
+     {
+      "id": "m21.22",
+      "name": "fixing",
+      "period": 8061,
+      "month": 2,
+      "available": 16598,
+      "value": 0.03047349
+     },
+     {
+      "id": "m21.23",
+      "name": "fixing",
+      "period": 8061,
+      "month": 3,
+      "available": 16628,
+      "value": 0.03122969
+     },
+     {
+      "id": "m22.01",
+      "name": "orders",
+      "period": 8062,
+      "month": 1,
+      "available": 16659,
+      "value": 102.06607475
+     },
+     {
+      "id": "m22.02",
+      "name": "orders",
+      "period": 8062,
+      "month": 2,
+      "available": 16690,
+      "value": 101.83652385
+     },
+     {
+      "id": "m22.03",
+      "name": "orders",
+      "period": 8062,
+      "month": 3,
+      "available": 16720,
+      "value": 102.36815013
+     },
+     {
+      "id": "m22.11",
+      "name": "inputs",
+      "period": 8062,
+      "month": 1,
+      "available": 16659,
+      "value": 111.49720593
+     },
+     {
+      "id": "m22.12",
+      "name": "inputs",
+      "period": 8062,
+      "month": 2,
+      "available": 16690,
+      "value": 111.0967606
+     },
+     {
+      "id": "m22.13",
+      "name": "inputs",
+      "period": 8062,
+      "month": 3,
+      "available": 16720,
+      "value": 111.28912355
+     },
+     {
+      "id": "m22.21",
+      "name": "fixing",
+      "period": 8062,
+      "month": 1,
+      "available": 16617,
+      "value": 0.02614667
+     },
+     {
+      "id": "m22.22",
+      "name": "fixing",
+      "period": 8062,
+      "month": 2,
+      "available": 16690,
+      "value": 0.02734367
+     },
+     {
+      "id": "m22.23",
+      "name": "fixing",
+      "period": 8062,
+      "month": 3,
+      "available": 16720,
+      "value": 0.02643912
+     },
+     {
+      "id": "m23.01",
+      "name": "orders",
+      "period": 8063,
+      "month": 1,
+      "available": 16751,
+      "value": 100.76269564
+     },
+     {
+      "id": "m23.02",
+      "name": "orders",
+      "period": 8063,
+      "month": 2,
+      "available": 16781,
+      "value": 101.23060529
+     },
+     {
+      "id": "m23.03",
+      "name": "orders",
+      "period": 8063,
+      "month": 3,
+      "available": 16812,
+      "value": 99.64355728
+     },
+     {
+      "id": "m23.11",
+      "name": "inputs",
+      "period": 8063,
+      "month": 1,
+      "available": 16751,
+      "value": 110.44135035
+     },
+     {
+      "id": "m23.12",
+      "name": "inputs",
+      "period": 8063,
+      "month": 2,
+      "available": 16781,
+      "value": 109.49845862
+     },
+     {
+      "id": "m23.13",
+      "name": "inputs",
+      "period": 8063,
+      "month": 3,
+      "available": 16812,
+      "value": 110.71302053
+     },
+     {
+      "id": "m23.21",
+      "name": "fixing",
+      "period": 8063,
+      "month": 1,
+      "available": 16709,
+      "value": 0.02570934
+     },
+     {
+      "id": "m23.22",
+      "name": "fixing",
+      "period": 8063,
+      "month": 2,
+      "available": 16781,
+      "value": 0.02506924
+     },
+     {
+      "id": "m23.23",
+      "name": "fixing",
+      "period": 8063,
+      "month": 3,
+      "available": 16812,
+      "value": 0.02506861
+     },
+     {
+      "id": "m24.01",
+      "name": "orders",
+      "period": 8064,
+      "month": 1,
+      "available": 16843,
+      "value": 100.03853911
+     },
+     {
+      "id": "m24.02",
+      "name": "orders",
+      "period": 8064,
+      "month": 2,
+      "available": 16872,
+      "value": 99.90325532
+     },
+     {
+      "id": "m24.03",
+      "name": "orders",
+      "period": 8064,
+      "month": 3,
+      "available": 16903,
+      "value": 101.50722805
+     },
+     {
+      "id": "m24.11",
+      "name": "inputs",
+      "period": 8064,
+      "month": 1,
+      "available": 16843,
+      "value": 110.43502873
+     },
+     {
+      "id": "m24.12",
+      "name": "inputs",
+      "period": 8064,
+      "month": 2,
+      "available": 16872,
+      "value": 110.17173473
+     },
+     {
+      "id": "m24.13",
+      "name": "inputs",
+      "period": 8064,
+      "month": 3,
+      "available": 16903,
+      "value": 112.10944205
+     },
+     {
+      "id": "m24.21",
+      "name": "fixing",
+      "period": 8064,
+      "month": 1,
+      "available": 16801,
+      "value": 0.03625888
+     },
+     {
+      "id": "m24.22",
+      "name": "fixing",
+      "period": 8064,
+      "month": 2,
+      "available": 16872,
+      "value": 0.03536269
+     },
+     {
+      "id": "m24.23",
+      "name": "fixing",
+      "period": 8064,
+      "month": 3,
+      "available": 16903,
+      "value": 0.03640683
+     },
+     {
+      "id": "m25.01",
+      "name": "orders",
+      "period": 8065,
+      "month": 1,
+      "available": 16933,
+      "value": 99.28243132
+     },
+     {
+      "id": "m25.02",
+      "name": "orders",
+      "period": 8065,
+      "month": 2,
+      "available": 16964,
+      "value": 99.24960279
+     },
+     {
+      "id": "m25.03",
+      "name": "orders",
+      "period": 8065,
+      "month": 3,
+      "available": 16994,
+      "value": 97.2449495
+     },
+     {
+      "id": "m25.11",
+      "name": "inputs",
+      "period": 8065,
+      "month": 1,
+      "available": 16933,
+      "value": 112.30209404
+     },
+     {
+      "id": "m25.12",
+      "name": "inputs",
+      "period": 8065,
+      "month": 2,
+      "available": 16964,
+      "value": 111.55607575
+     },
+     {
+      "id": "m25.13",
+      "name": "inputs",
+      "period": 8065,
+      "month": 3,
+      "available": 16994,
+      "value": 112.16879335
+     },
+     {
+      "id": "m25.21",
+      "name": "fixing",
+      "period": 8065,
+      "month": 1,
+      "available": 16892,
+      "value": 0.038458
+     },
+     {
+      "id": "m25.22",
+      "name": "fixing",
+      "period": 8065,
+      "month": 2,
+      "available": 16964,
+      "value": 0.03954609
+     },
+     {
+      "id": "m25.23",
+      "name": "fixing",
+      "period": 8065,
+      "month": 3,
+      "available": 16994,
+      "value": 0.03864953
+     },
+     {
+      "id": "m26.01",
+      "name": "orders",
+      "period": 8066,
+      "month": 1,
+      "available": 17025,
+      "value": 97.12403985
+     },
+     {
+      "id": "m26.02",
+      "name": "orders",
+      "period": 8066,
+      "month": 2,
+      "available": 17056,
+      "value": 97.86109672
+     },
+     {
+      "id": "m26.03",
+      "name": "orders",
+      "period": 8066,
+      "month": 3,
+      "available": 17086,
+      "value": 97.3531538
+     },
+     {
+      "id": "m26.11",
+      "name": "inputs",
+      "period": 8066,
+      "month": 1,
+      "available": 17025,
+      "value": 110.88136155
+     },
+     {
+      "id": "m26.12",
+      "name": "inputs",
+      "period": 8066,
+      "month": 2,
+      "available": 17056,
+      "value": 110.89613431
+     },
+     {
+      "id": "m26.13",
+      "name": "inputs",
+      "period": 8066,
+      "month": 3,
+      "available": 17086,
+      "value": 112.56336309
+     },
+     {
+      "id": "m26.21",
+      "name": "fixing",
+      "period": 8066,
+      "month": 1,
+      "available": 16983,
+      "value": 0.03728959
+     },
+     {
+      "id": "m26.22",
+      "name": "fixing",
+      "period": 8066,
+      "month": 2,
+      "available": 17056,
+      "value": 0.03797832
+     },
+     {
+      "id": "m26.23",
+      "name": "fixing",
+      "period": 8066,
+      "month": 3,
+      "available": 17086,
+      "value": 0.03685574
+     },
+     {
+      "id": "m27.01",
+      "name": "orders",
+      "period": 8067,
+      "month": 1,
+      "available": 17117,
+      "value": 94.95677171
+     },
+     {
+      "id": "m27.02",
+      "name": "orders",
+      "period": 8067,
+      "month": 2,
+      "available": 17147,
+      "value": 95.88059878
+     },
+     {
+      "id": "m27.03",
+      "name": "orders",
+      "period": 8067,
+      "month": 3,
+      "available": 17178,
+      "value": 95.67466149
+     },
+     {
+      "id": "m27.11",
+      "name": "inputs",
+      "period": 8067,
+      "month": 1,
+      "available": 17117,
+      "value": 109.4524073
+     },
+     {
+      "id": "m27.12",
+      "name": "inputs",
+      "period": 8067,
+      "month": 2,
+      "available": 17147,
+      "value": 109.01142324
+     },
+     {
+      "id": "m27.13",
+      "name": "inputs",
+      "period": 8067,
+      "month": 3,
+      "available": 17178,
+      "value": 110.48783648
+     },
+     {
+      "id": "m27.21",
+      "name": "fixing",
+      "period": 8067,
+      "month": 1,
+      "available": 17075,
+      "value": 0.03578227
+     },
+     {
+      "id": "m27.22",
+      "name": "fixing",
+      "period": 8067,
+      "month": 2,
+      "available": 17147,
+      "value": 0.03647508
+     },
+     {
+      "id": "m27.23",
+      "name": "fixing",
+      "period": 8067,
+      "month": 3,
+      "available": 17178,
+      "value": 0.03509388
+     },
+     {
+      "id": "m28.01",
+      "name": "orders",
+      "period": 8068,
+      "month": 1,
+      "available": 17209,
+      "value": 94.44984883
+     },
+     {
+      "id": "m28.02",
+      "name": "orders",
+      "period": 8068,
+      "month": 2,
+      "available": 17237,
+      "value": 94.11665387
+     },
+     {
+      "id": "m28.03",
+      "name": "orders",
+      "period": 8068,
+      "month": 3,
+      "available": 17268,
+      "value": 95.31133767
+     },
+     {
+      "id": "m28.11",
+      "name": "inputs",
+      "period": 8068,
+      "month": 1,
+      "available": 17209,
+      "value": 107.8875969
+     },
+     {
+      "id": "m28.12",
+      "name": "inputs",
+      "period": 8068,
+      "month": 2,
+      "available": 17237,
+      "value": 107.33901084
+     },
+     {
+      "id": "m28.13",
+      "name": "inputs",
+      "period": 8068,
+      "month": 3,
+      "available": 17268,
+      "value": 108.84113667
+     },
+     {
+      "id": "m28.21",
+      "name": "fixing",
+      "period": 8068,
+      "month": 1,
+      "available": 17167,
+      "value": 0.04067012
+     },
+     {
+      "id": "m28.22",
+      "name": "fixing",
+      "period": 8068,
+      "month": 2,
+      "available": 17237,
+      "value": 0.04139348
+     },
+     {
+      "id": "m28.23",
+      "name": "fixing",
+      "period": 8068,
+      "month": 3,
+      "available": 17268,
+      "value": 0.04024576
+     },
+     {
+      "id": "m29.01",
+      "name": "orders",
+      "period": 8069,
+      "month": 1,
+      "available": 17298,
+      "value": 95.57209389
+     },
+     {
+      "id": "m29.02",
+      "name": "orders",
+      "period": 8069,
+      "month": 2,
+      "available": 17329,
+      "value": 94.83612548
+     },
+     {
+      "id": "m29.03",
+      "name": "orders",
+      "period": 8069,
+      "month": 3,
+      "available": 17359,
+      "value": 95.89074528
+     },
+     {
+      "id": "m29.11",
+      "name": "inputs",
+      "period": 8069,
+      "month": 1,
+      "available": 17298,
+      "value": 106.77364313
+     },
+     {
+      "id": "m29.12",
+      "name": "inputs",
+      "period": 8069,
+      "month": 2,
+      "available": 17329,
+      "value": 106.03626812
+     },
+     {
+      "id": "m29.13",
+      "name": "inputs",
+      "period": 8069,
+      "month": 3,
+      "available": 17359,
+      "value": 106.72619165
+     },
+     {
+      "id": "m29.21",
+      "name": "fixing",
+      "period": 8069,
+      "month": 1,
+      "available": 17257,
+      "value": 0.04512866
+     },
+     {
+      "id": "m29.22",
+      "name": "fixing",
+      "period": 8069,
+      "month": 2,
+      "available": 17329,
+      "value": 0.04570126
+     },
+     {
+      "id": "m29.23",
+      "name": "fixing",
+      "period": 8069,
+      "month": 3,
+      "available": 17359,
+      "value": 0.04612378
+     },
+     {
+      "id": "m30.01",
+      "name": "orders",
+      "period": 8070,
+      "month": 1,
+      "available": 17390,
+      "value": 95.08987393
+     },
+     {
+      "id": "m30.02",
+      "name": "orders",
+      "period": 8070,
+      "month": 2,
+      "available": 17421,
+      "value": 94.85624246
+     },
+     {
+      "id": "m30.03",
+      "name": "orders",
+      "period": 8070,
+      "month": 3,
+      "available": 17451,
+      "value": 93.27057706
+     },
+     {
+      "id": "m30.11",
+      "name": "inputs",
+      "period": 8070,
+      "month": 1,
+      "available": 17390,
+      "value": 106.93572405
+     },
+     {
+      "id": "m30.12",
+      "name": "inputs",
+      "period": 8070,
+      "month": 2,
+      "available": 17421,
+      "value": 106.81215546
+     },
+     {
+      "id": "m30.13",
+      "name": "inputs",
+      "period": 8070,
+      "month": 3,
+      "available": 17451,
+      "value": 107.11423857
+     },
+     {
+      "id": "m30.21",
+      "name": "fixing",
+      "period": 8070,
+      "month": 1,
+      "available": 17348,
+      "value": 0.04519107
+     },
+     {
+      "id": "m30.22",
+      "name": "fixing",
+      "period": 8070,
+      "month": 2,
+      "available": 17421,
+      "value": 0.0471069
+     },
+     {
+      "id": "m30.23",
+      "name": "fixing",
+      "period": 8070,
+      "month": 3,
+      "available": 17451,
+      "value": 0.04608819
+     },
+     {
+      "id": "m31.01",
+      "name": "orders",
+      "period": 8071,
+      "month": 1,
+      "available": 17482,
+      "value": 95.93848674
+     },
+     {
+      "id": "m31.02",
+      "name": "orders",
+      "period": 8071,
+      "month": 2,
+      "available": 17512,
+      "value": 95.2357702
+     },
+     {
+      "id": "m31.03",
+      "name": "orders",
+      "period": 8071,
+      "month": 3,
+      "available": 17543,
+      "value": 95.53544757
+     },
+     {
+      "id": "m31.11",
+      "name": "inputs",
+      "period": 8071,
+      "month": 1,
+      "available": 17482,
+      "value": 108.19303875
+     },
+     {
+      "id": "m31.12",
+      "name": "inputs",
+      "period": 8071,
+      "month": 2,
+      "available": 17512,
+      "value": 108.98926651
+     },
+     {
+      "id": "m31.13",
+      "name": "inputs",
+      "period": 8071,
+      "month": 3,
+      "available": 17543,
+      "value": 108.24599933
+     },
+     {
+      "id": "m31.21",
+      "name": "fixing",
+      "period": 8071,
+      "month": 1,
+      "available": 17440,
+      "value": 0.03852253
+     },
+     {
+      "id": "m31.22",
+      "name": "fixing",
+      "period": 8071,
+      "month": 2,
+      "available": 17512,
+      "value": 0.03871333
+     },
+     {
+      "id": "m31.23",
+      "name": "fixing",
+      "period": 8071,
+      "month": 3,
+      "available": 17543,
+      "value": 0.03952187
+     },
+     {
+      "id": "m32.01",
+      "name": "orders",
+      "period": 8072,
+      "month": 1,
+      "available": 17574,
+      "value": 94.56880644
+     },
+     {
+      "id": "m32.02",
+      "name": "orders",
+      "period": 8072,
+      "month": 2,
+      "available": 17602,
+      "value": 93.83240487
+     },
+     {
+      "id": "m32.03",
+      "name": "orders",
+      "period": 8072,
+      "month": 3,
+      "available": 17633,
+      "value": 95.33309843
+     },
+     {
+      "id": "m32.11",
+      "name": "inputs",
+      "period": 8072,
+      "month": 1,
+      "available": 17574,
+      "value": 108.55762665
+     },
+     {
+      "id": "m32.12",
+      "name": "inputs",
+      "period": 8072,
+      "month": 2,
+      "available": 17602,
+      "value": 108.02039653
+     },
+     {
+      "id": "m32.13",
+      "name": "inputs",
+      "period": 8072,
+      "month": 3,
+      "available": 17633,
+      "value": 108.67934053
+     },
+     {
+      "id": "m32.21",
+      "name": "fixing",
+      "period": 8072,
+      "month": 1,
+      "available": 17532,
+      "value": 0.04517637
+     },
+     {
+      "id": "m32.22",
+      "name": "fixing",
+      "period": 8072,
+      "month": 2,
+      "available": 17602,
+      "value": 0.04555266
+     },
+     {
+      "id": "m32.23",
+      "name": "fixing",
+      "period": 8072,
+      "month": 3,
+      "available": 17633,
+      "value": 0.0438397
+     },
+     {
+      "id": "m33.01",
+      "name": "orders",
+      "period": 8073,
+      "month": 1,
+      "available": 17663,
+      "value": 91.84619861
+     },
+     {
+      "id": "m33.02",
+      "name": "orders",
+      "period": 8073,
+      "month": 2,
+      "available": 17694,
+      "value": 92.71129514
+     },
+     {
+      "id": "m33.03",
+      "name": "orders",
+      "period": 8073,
+      "month": 3,
+      "available": 17724,
+      "value": 92.85490585
+     },
+     {
+      "id": "m33.11",
+      "name": "inputs",
+      "period": 8073,
+      "month": 1,
+      "available": 17663,
+      "value": 106.98036241
+     },
+     {
+      "id": "m33.12",
+      "name": "inputs",
+      "period": 8073,
+      "month": 2,
+      "available": 17694,
+      "value": 107.58748529
+     },
+     {
+      "id": "m33.13",
+      "name": "inputs",
+      "period": 8073,
+      "month": 3,
+      "available": 17724,
+      "value": 106.33425458
+     },
+     {
+      "id": "m33.21",
+      "name": "fixing",
+      "period": 8073,
+      "month": 1,
+      "available": 17622,
+      "value": 0.0467443
+     },
+     {
+      "id": "m33.22",
+      "name": "fixing",
+      "period": 8073,
+      "month": 2,
+      "available": 17694,
+      "value": 0.04643924
+     },
+     {
+      "id": "m33.23",
+      "name": "fixing",
+      "period": 8073,
+      "month": 3,
+      "available": 17724,
+      "value": 0.04571887
+     },
+     {
+      "id": "m34.01",
+      "name": "orders",
+      "period": 8074,
+      "month": 1,
+      "available": 17755,
+      "value": 90.57134925
+     },
+     {
+      "id": "m34.02",
+      "name": "orders",
+      "period": 8074,
+      "month": 2,
+      "available": 17786,
+      "value": 90.23707438
+     },
+     {
+      "id": "m34.03",
+      "name": "orders",
+      "period": 8074,
+      "month": 3,
+      "available": 17816,
+      "value": 91.11116132
+     },
+     {
+      "id": "m34.11",
+      "name": "inputs",
+      "period": 8074,
+      "month": 1,
+      "available": 17755,
+      "value": 107.69510043
+     },
+     {
+      "id": "m34.12",
+      "name": "inputs",
+      "period": 8074,
+      "month": 2,
+      "available": 17786,
+      "value": 107.35815616
+     },
+     {
+      "id": "m34.13",
+      "name": "inputs",
+      "period": 8074,
+      "month": 3,
+      "available": 17816,
+      "value": 108.94709164
+     },
+     {
+      "id": "m34.21",
+      "name": "fixing",
+      "period": 8074,
+      "month": 1,
+      "available": 17713,
+      "value": 0.04119815
+     },
+     {
+      "id": "m34.22",
+      "name": "fixing",
+      "period": 8074,
+      "month": 2,
+      "available": 17786,
+      "value": 0.04103499
+     },
+     {
+      "id": "m34.23",
+      "name": "fixing",
+      "period": 8074,
+      "month": 3,
+      "available": 17816,
+      "value": 0.04162492
+     },
+     {
+      "id": "m35.01",
+      "name": "orders",
+      "period": 8075,
+      "month": 1,
+      "available": 17847,
+      "value": 92.23433455
+     },
+     {
+      "id": "m35.02",
+      "name": "orders",
+      "period": 8075,
+      "month": 2,
+      "available": 17877,
+      "value": 92.61121158
+     },
+     {
+      "id": "m35.03",
+      "name": "orders",
+      "period": 8075,
+      "month": 3,
+      "available": 17908,
+      "value": 93.40155311
+     },
+     {
+      "id": "m35.11",
+      "name": "inputs",
+      "period": 8075,
+      "month": 1,
+      "available": 17847,
+      "value": 107.67141111
+     },
+     {
+      "id": "m35.12",
+      "name": "inputs",
+      "period": 8075,
+      "month": 2,
+      "available": 17877,
+      "value": 107.96846162
+     },
+     {
+      "id": "m35.13",
+      "name": "inputs",
+      "period": 8075,
+      "month": 3,
+      "available": 17908,
+      "value": 107.61644984
+     },
+     {
+      "id": "m35.21",
+      "name": "fixing",
+      "period": 8075,
+      "month": 1,
+      "available": 17805,
+      "value": 0.04648756
+     },
+     {
+      "id": "m35.22",
+      "name": "fixing",
+      "period": 8075,
+      "month": 2,
+      "available": 17877,
+      "value": 0.04697786
+     },
+     {
+      "id": "m35.23",
+      "name": "fixing",
+      "period": 8075,
+      "month": 3,
+      "available": 17908,
+      "value": 0.04835366
+     },
+     {
+      "id": "m36.01",
+      "name": "orders",
+      "period": 8076,
+      "month": 1,
+      "available": 17939,
+      "value": 93.59705859
+     },
+     {
+      "id": "m36.02",
+      "name": "orders",
+      "period": 8076,
+      "month": 2,
+      "available": 17967,
+      "value": 94.07246575
+     },
+     {
+      "id": "m36.03",
+      "name": "orders",
+      "period": 8076,
+      "month": 3,
+      "available": 17998,
+      "value": 95.03600521
+     },
+     {
+      "id": "m36.11",
+      "name": "inputs",
+      "period": 8076,
+      "month": 1,
+      "available": 17939,
+      "value": 106.82448184
+     },
+     {
+      "id": "m36.12",
+      "name": "inputs",
+      "period": 8076,
+      "month": 2,
+      "available": 17967,
+      "value": 106.8850615
+     },
+     {
+      "id": "m36.13",
+      "name": "inputs",
+      "period": 8076,
+      "month": 3,
+      "available": 17998,
+      "value": 107.47744442
+     },
+     {
+      "id": "m36.21",
+      "name": "fixing",
+      "period": 8076,
+      "month": 1,
+      "available": 17897,
+      "value": 0.03519177
+     },
+     {
+      "id": "m36.22",
+      "name": "fixing",
+      "period": 8076,
+      "month": 2,
+      "available": 17967,
+      "value": 0.03641313
+     },
+     {
+      "id": "m36.23",
+      "name": "fixing",
+      "period": 8076,
+      "month": 3,
+      "available": 17998,
+      "value": 0.03533514
+     },
+     {
+      "id": "m37.01",
+      "name": "orders",
+      "period": 8077,
+      "month": 1,
+      "available": 18028,
+      "value": 92.52962291
+     },
+     {
+      "id": "m37.02",
+      "name": "orders",
+      "period": 8077,
+      "month": 2,
+      "available": 18059,
+      "value": 93.58231439
+     },
+     {
+      "id": "m37.03",
+      "name": "orders",
+      "period": 8077,
+      "month": 3,
+      "available": 18089,
+      "value": 93.58143625
+     },
+     {
+      "id": "m37.11",
+      "name": "inputs",
+      "period": 8077,
+      "month": 1,
+      "available": 18028,
+      "value": 105.73579128
+     },
+     {
+      "id": "m37.12",
+      "name": "inputs",
+      "period": 8077,
+      "month": 2,
+      "available": 18059,
+      "value": 105.81340084
+     },
+     {
+      "id": "m37.13",
+      "name": "inputs",
+      "period": 8077,
+      "month": 3,
+      "available": 18089,
+      "value": 105.34451741
+     },
+     {
+      "id": "m37.21",
+      "name": "fixing",
+      "period": 8077,
+      "month": 1,
+      "available": 17987,
+      "value": 0.0312175
+     },
+     {
+      "id": "m37.22",
+      "name": "fixing",
+      "period": 8077,
+      "month": 2,
+      "available": 18059,
+      "value": 0.03051588
+     },
+     {
+      "id": "m37.23",
+      "name": "fixing",
+      "period": 8077,
+      "month": 3,
+      "available": 18089,
+      "value": 0.03051391
+     },
+     {
+      "id": "m38.01",
+      "name": "orders",
+      "period": 8078,
+      "month": 1,
+      "available": 18120,
+      "value": 92.93649113
+     },
+     {
+      "id": "m38.02",
+      "name": "orders",
+      "period": 8078,
+      "month": 2,
+      "available": 18151,
+      "value": 92.37368076
+     },
+     {
+      "id": "m38.03",
+      "name": "orders",
+      "period": 8078,
+      "month": 3,
+      "available": 18181,
+      "value": 93.44755166
+     },
+     {
+      "id": "m38.11",
+      "name": "inputs",
+      "period": 8078,
+      "month": 1,
+      "available": 18120,
+      "value": 108.28886841
+     },
+     {
+      "id": "m38.12",
+      "name": "inputs",
+      "period": 8078,
+      "month": 2,
+      "available": 18151,
+      "value": 107.54886177
+     },
+     {
+      "id": "m38.13",
+      "name": "inputs",
+      "period": 8078,
+      "month": 3,
+      "available": 18181,
+      "value": 108.43794435
+     },
+     {
+      "id": "m38.21",
+      "name": "fixing",
+      "period": 8078,
+      "month": 1,
+      "available": 18078,
+      "value": 0.03568657
+     },
+     {
+      "id": "m38.22",
+      "name": "fixing",
+      "period": 8078,
+      "month": 2,
+      "available": 18151,
+      "value": 0.03699379
+     },
+     {
+      "id": "m38.23",
+      "name": "fixing",
+      "period": 8078,
+      "month": 3,
+      "available": 18181,
+      "value": 0.03627786
+     },
+     {
+      "id": "m39.01",
+      "name": "orders",
+      "period": 8079,
+      "month": 1,
+      "available": 18212,
+      "value": 95.14651235
+     },
+     {
+      "id": "m39.02",
+      "name": "orders",
+      "period": 8079,
+      "month": 2,
+      "available": 18242,
+      "value": 94.77104895
+     },
+     {
+      "id": "m39.03",
+      "name": "orders",
+      "period": 8079,
+      "month": 3,
+      "available": 18273,
+      "value": 94.63499784
+     },
+     {
+      "id": "m39.11",
+      "name": "inputs",
+      "period": 8079,
+      "month": 1,
+      "available": 18212,
+      "value": 108.76883742
+     },
+     {
+      "id": "m39.12",
+      "name": "inputs",
+      "period": 8079,
+      "month": 2,
+      "available": 18242,
+      "value": 108.47025824
+     },
+     {
+      "id": "m39.13",
+      "name": "inputs",
+      "period": 8079,
+      "month": 3,
+      "available": 18273,
+      "value": 108.61830055
+     },
+     {
+      "id": "m39.21",
+      "name": "fixing",
+      "period": 8079,
+      "month": 1,
+      "available": 18170,
+      "value": 0.04084496
+     },
+     {
+      "id": "m39.22",
+      "name": "fixing",
+      "period": 8079,
+      "month": 2,
+      "available": 18242,
+      "value": 0.04057483
+     },
+     {
+      "id": "m39.23",
+      "name": "fixing",
+      "period": 8079,
+      "month": 3,
+      "available": 18273,
+      "value": 0.04113421
+     },
+     {
+      "id": "m40.01",
+      "name": "orders",
+      "period": 8080,
+      "month": 1,
+      "available": 18304,
+      "value": 96.60430919
+     },
+     {
+      "id": "m40.02",
+      "name": "orders",
+      "period": 8080,
+      "month": 2,
+      "available": 18333,
+      "value": 96.52773453
+     },
+     {
+      "id": "m40.03",
+      "name": "orders",
+      "period": 8080,
+      "month": 3,
+      "available": 18364,
+      "value": 97.19714199
+     },
+     {
+      "id": "m40.11",
+      "name": "inputs",
+      "period": 8080,
+      "month": 1,
+      "available": 18304,
+      "value": 108.8420628
+     },
+     {
+      "id": "m40.12",
+      "name": "inputs",
+      "period": 8080,
+      "month": 2,
+      "available": 18333,
+      "value": 108.72333648
+     },
+     {
+      "id": "m40.13",
+      "name": "inputs",
+      "period": 8080,
+      "month": 3,
+      "available": 18364,
+      "value": 108.49482424
+     },
+     {
+      "id": "m40.21",
+      "name": "fixing",
+      "period": 8080,
+      "month": 1,
+      "available": 18262,
+      "value": 0.0467994
+     },
+     {
+      "id": "m40.22",
+      "name": "fixing",
+      "period": 8080,
+      "month": 2,
+      "available": 18333,
+      "value": 0.04590742
+     },
+     {
+      "id": "m40.23",
+      "name": "fixing",
+      "period": 8080,
+      "month": 3,
+      "available": 18364,
+      "value": 0.04639914
+     },
+     {
+      "id": "m41.01",
+      "name": "orders",
+      "period": 8081,
+      "month": 1,
+      "available": 18394,
+      "value": 95.55552555
+     },
+     {
+      "id": "m41.02",
+      "name": "orders",
+      "period": 8081,
+      "month": 2,
+      "available": 18425,
+      "value": 96.72896292
+     },
+     {
+      "id": "m41.03",
+      "name": "orders",
+      "period": 8081,
+      "month": 3,
+      "available": 18455,
+      "value": 95.880212
+     },
+     {
+      "id": "m41.11",
+      "name": "inputs",
+      "period": 8081,
+      "month": 1,
+      "available": 18394,
+      "value": 107.58150667
+     },
+     {
+      "id": "m41.12",
+      "name": "inputs",
+      "period": 8081,
+      "month": 2,
+      "available": 18425,
+      "value": 107.78216708
+     },
+     {
+      "id": "m41.13",
+      "name": "inputs",
+      "period": 8081,
+      "month": 3,
+      "available": 18455,
+      "value": 105.94915278
+     },
+     {
+      "id": "m41.21",
+      "name": "fixing",
+      "period": 8081,
+      "month": 1,
+      "available": 18353,
+      "value": 0.03263582
+     },
+     {
+      "id": "m41.22",
+      "name": "fixing",
+      "period": 8081,
+      "month": 2,
+      "available": 18425,
+      "value": 0.03291541
+     },
+     {
+      "id": "m41.23",
+      "name": "fixing",
+      "period": 8081,
+      "month": 3,
+      "available": 18455,
+      "value": 0.03411983
+     },
+     {
+      "id": "m42.01",
+      "name": "orders",
+      "period": 8082,
+      "month": 1,
+      "available": 18486,
+      "value": 94.97496145
+     },
+     {
+      "id": "m42.02",
+      "name": "orders",
+      "period": 8082,
+      "month": 2,
+      "available": 18517,
+      "value": 95.29213386
+     },
+     {
+      "id": "m42.03",
+      "name": "orders",
+      "period": 8082,
+      "month": 3,
+      "available": 18547,
+      "value": 95.95212352
+     },
+     {
+      "id": "m42.11",
+      "name": "inputs",
+      "period": 8082,
+      "month": 1,
+      "available": 18486,
+      "value": 107.03260834
+     },
+     {
+      "id": "m42.12",
+      "name": "inputs",
+      "period": 8082,
+      "month": 2,
+      "available": 18517,
+      "value": 107.43533841
+     },
+     {
+      "id": "m42.13",
+      "name": "inputs",
+      "period": 8082,
+      "month": 3,
+      "available": 18547,
+      "value": 107.44753865
+     },
+     {
+      "id": "m42.21",
+      "name": "fixing",
+      "period": 8082,
+      "month": 1,
+      "available": 18444,
+      "value": 0.04070068
+     },
+     {
+      "id": "m42.22",
+      "name": "fixing",
+      "period": 8082,
+      "month": 2,
+      "available": 18517,
+      "value": 0.03954212
+     },
+     {
+      "id": "m42.23",
+      "name": "fixing",
+      "period": 8082,
+      "month": 3,
+      "available": 18547,
+      "value": 0.03985715
+     },
+     {
+      "id": "m43.01",
+      "name": "orders",
+      "period": 8083,
+      "month": 1,
+      "available": 18578,
+      "value": 94.32484334
+     },
+     {
+      "id": "m43.02",
+      "name": "orders",
+      "period": 8083,
+      "month": 2,
+      "available": 18608,
+      "value": 94.0317829
+     },
+     {
+      "id": "m43.03",
+      "name": "orders",
+      "period": 8083,
+      "month": 3,
+      "available": 18639,
+      "value": 95.9803746
+     },
+     {
+      "id": "m43.11",
+      "name": "inputs",
+      "period": 8083,
+      "month": 1,
+      "available": 18578,
+      "value": 107.89804704
+     },
+     {
+      "id": "m43.12",
+      "name": "inputs",
+      "period": 8083,
+      "month": 2,
+      "available": 18608,
+      "value": 107.67818847
+     },
+     {
+      "id": "m43.13",
+      "name": "inputs",
+      "period": 8083,
+      "month": 3,
+      "available": 18639,
+      "value": 107.78290766
+     },
+     {
+      "id": "m43.21",
+      "name": "fixing",
+      "period": 8083,
+      "month": 1,
+      "available": 18536,
+      "value": 0.03535908
+     },
+     {
+      "id": "m43.22",
+      "name": "fixing",
+      "period": 8083,
+      "month": 2,
+      "available": 18608,
+      "value": 0.03568423
+     },
+     {
+      "id": "m43.23",
+      "name": "fixing",
+      "period": 8083,
+      "month": 3,
+      "available": 18639,
+      "value": 0.03500156
+     },
+     {
+      "id": "m44.01",
+      "name": "orders",
+      "period": 8084,
+      "month": 1,
+      "available": 18670,
+      "value": 93.16073099
+     },
+     {
+      "id": "m44.02",
+      "name": "orders",
+      "period": 8084,
+      "month": 2,
+      "available": 18698,
+      "value": 93.30457582
+     },
+     {
+      "id": "m44.03",
+      "name": "orders",
+      "period": 8084,
+      "month": 3,
+      "available": 18729,
+      "value": 91.29510682
+     },
+     {
+      "id": "m44.11",
+      "name": "inputs",
+      "period": 8084,
+      "month": 1,
+      "available": 18670,
+      "value": 108.84918642
+     },
+     {
+      "id": "m44.12",
+      "name": "inputs",
+      "period": 8084,
+      "month": 2,
+      "available": 18698,
+      "value": 108.92927214
+     },
+     {
+      "id": "m44.13",
+      "name": "inputs",
+      "period": 8084,
+      "month": 3,
+      "available": 18729,
+      "value": 108.40597854
+     },
+     {
+      "id": "m44.21",
+      "name": "fixing",
+      "period": 8084,
+      "month": 1,
+      "available": 18628,
+      "value": 0.03080963
+     },
+     {
+      "id": "m44.22",
+      "name": "fixing",
+      "period": 8084,
+      "month": 2,
+      "available": 18698,
+      "value": 0.03055977
+     },
+     {
+      "id": "m44.23",
+      "name": "fixing",
+      "period": 8084,
+      "month": 3,
+      "available": 18729,
+      "value": 0.03227103
+     },
+     {
+      "id": "m45.01",
+      "name": "orders",
+      "period": 8085,
+      "month": 1,
+      "available": 18759,
+      "value": 94.37329273
+     },
+     {
+      "id": "m45.02",
+      "name": "orders",
+      "period": 8085,
+      "month": 2,
+      "available": 18790,
+      "value": 93.90601423
+     },
+     {
+      "id": "m45.03",
+      "name": "orders",
+      "period": 8085,
+      "month": 3,
+      "available": 18820,
+      "value": 93.58682398
+     },
+     {
+      "id": "m45.11",
+      "name": "inputs",
+      "period": 8085,
+      "month": 1,
+      "available": 18759,
+      "value": 107.65210316
+     },
+     {
+      "id": "m45.12",
+      "name": "inputs",
+      "period": 8085,
+      "month": 2,
+      "available": 18790,
+      "value": 108.16679266
+     },
+     {
+      "id": "m45.13",
+      "name": "inputs",
+      "period": 8085,
+      "month": 3,
+      "available": 18820,
+      "value": 106.75591871
+     },
+     {
+      "id": "m45.21",
+      "name": "fixing",
+      "period": 8085,
+      "month": 1,
+      "available": 18718,
+      "value": 0.02932572
+     },
+     {
+      "id": "m45.22",
+      "name": "fixing",
+      "period": 8085,
+      "month": 2,
+      "available": 18790,
+      "value": 0.02898445
+     },
+     {
+      "id": "m45.23",
+      "name": "fixing",
+      "period": 8085,
+      "month": 3,
+      "available": 18820,
+      "value": 0.0269044
+     },
+     {
+      "id": "m46.01",
+      "name": "orders",
+      "period": 8086,
+      "month": 1,
+      "available": 18851,
+      "value": 94.63875216
+     },
+     {
+      "id": "m46.02",
+      "name": "orders",
+      "period": 8086,
+      "month": 2,
+      "available": 18882,
+      "value": 95.72902432
+     },
+     {
+      "id": "m46.03",
+      "name": "orders",
+      "period": 8086,
+      "month": 3,
+      "available": 18912,
+      "value": 94.80261745
+     },
+     {
+      "id": "m46.11",
+      "name": "inputs",
+      "period": 8086,
+      "month": 1,
+      "available": 18851,
+      "value": 108.92266103
+     },
+     {
+      "id": "m46.12",
+      "name": "inputs",
+      "period": 8086,
+      "month": 2,
+      "available": 18882,
+      "value": 108.3996052
+     },
+     {
+      "id": "m46.13",
+      "name": "inputs",
+      "period": 8086,
+      "month": 3,
+      "available": 18912,
+      "value": 109.40057598
+     },
+     {
+      "id": "m46.21",
+      "name": "fixing",
+      "period": 8086,
+      "month": 1,
+      "available": 18809,
+      "value": 0.04178702
+     },
+     {
+      "id": "m46.22",
+      "name": "fixing",
+      "period": 8086,
+      "month": 2,
+      "available": 18882,
+      "value": 0.04108063
+     },
+     {
+      "id": "m46.23",
+      "name": "fixing",
+      "period": 8086,
+      "month": 3,
+      "available": 18912,
+      "value": 0.04160023
+     },
+     {
+      "id": "m47.01",
+      "name": "orders",
+      "period": 8087,
+      "month": 1,
+      "available": 18943,
+      "value": 95.20600931
+     },
+     {
+      "id": "m47.02",
+      "name": "orders",
+      "period": 8087,
+      "month": 2,
+      "available": 18973,
+      "value": 95.64354641
+     },
+     {
+      "id": "m47.03",
+      "name": "orders",
+      "period": 8087,
+      "month": 3,
+      "available": 19004,
+      "value": 94.06062627
+     },
+     {
+      "id": "m47.11",
+      "name": "inputs",
+      "period": 8087,
+      "month": 1,
+      "available": 18943,
+      "value": 111.50531151
+     },
+     {
+      "id": "m47.12",
+      "name": "inputs",
+      "period": 8087,
+      "month": 2,
+      "available": 18973,
+      "value": 111.34226386
+     },
+     {
+      "id": "m47.13",
+      "name": "inputs",
+      "period": 8087,
+      "month": 3,
+      "available": 19004,
+      "value": 109.66530592
+     },
+     {
+      "id": "m47.21",
+      "name": "fixing",
+      "period": 8087,
+      "month": 1,
+      "available": 18901,
+      "value": 0.0421951
+     },
+     {
+      "id": "m47.22",
+      "name": "fixing",
+      "period": 8087,
+      "month": 2,
+      "available": 18973,
+      "value": 0.04319677
+     },
+     {
+      "id": "m47.23",
+      "name": "fixing",
+      "period": 8087,
+      "month": 3,
+      "available": 19004,
+      "value": 0.04375286
+     },
+     {
+      "id": "m48.01",
+      "name": "orders",
+      "period": 8088,
+      "month": 1,
+      "available": 19035,
+      "value": 95.05450247
+     },
+     {
+      "id": "m48.02",
+      "name": "orders",
+      "period": 8088,
+      "month": 2,
+      "available": 19063,
+      "value": 94.35054787
+     },
+     {
+      "id": "m48.03",
+      "name": "orders",
+      "period": 8088,
+      "month": 3,
+      "available": 19094,
+      "value": 95.44052799
+     },
+     {
+      "id": "m48.11",
+      "name": "inputs",
+      "period": 8088,
+      "month": 1,
+      "available": 19035,
+      "value": 110.62797518
+     },
+     {
+      "id": "m48.12",
+      "name": "inputs",
+      "period": 8088,
+      "month": 2,
+      "available": 19063,
+      "value": 110.37046567
+     },
+     {
+      "id": "m48.13",
+      "name": "inputs",
+      "period": 8088,
+      "month": 3,
+      "available": 19094,
+      "value": 111.5562264
+     },
+     {
+      "id": "m48.21",
+      "name": "fixing",
+      "period": 8088,
+      "month": 1,
+      "available": 18993,
+      "value": 0.03991021
+     },
+     {
+      "id": "m48.22",
+      "name": "fixing",
+      "period": 8088,
+      "month": 2,
+      "available": 19063,
+      "value": 0.04101021
+     },
+     {
+      "id": "m48.23",
+      "name": "fixing",
+      "period": 8088,
+      "month": 3,
+      "available": 19094,
+      "value": 0.04017208
+     },
+     {
+      "id": "m49.01",
+      "name": "orders",
+      "period": 8089,
+      "month": 1,
+      "available": 19124,
+      "value": 94.3053121
+     },
+     {
+      "id": "m49.02",
+      "name": "orders",
+      "period": 8089,
+      "month": 2,
+      "available": 19155,
+      "value": 94.33623201
+     },
+     {
+      "id": "m49.03",
+      "name": "orders",
+      "period": 8089,
+      "month": 3,
+      "available": 19185,
+      "value": 94.00737612
+     },
+     {
+      "id": "m49.11",
+      "name": "inputs",
+      "period": 8089,
+      "month": 1,
+      "available": 19124,
+      "value": 112.34876612
+     },
+     {
+      "id": "m49.12",
+      "name": "inputs",
+      "period": 8089,
+      "month": 2,
+      "available": 19155,
+      "value": 112.49831919
+     },
+     {
+      "id": "m49.13",
+      "name": "inputs",
+      "period": 8089,
+      "month": 3,
+      "available": 19185,
+      "value": 110.54124095
+     },
+     {
+      "id": "m49.21",
+      "name": "fixing",
+      "period": 8089,
+      "month": 1,
+      "available": 19083,
+      "value": 0.04145325
+     },
+     {
+      "id": "m49.22",
+      "name": "fixing",
+      "period": 8089,
+      "month": 2,
+      "available": 19155,
+      "value": 0.04141667
+     },
+     {
+      "id": "m49.23",
+      "name": "fixing",
+      "period": 8089,
+      "month": 3,
+      "available": 19185,
+      "value": 0.0394769
+     },
+     {
+      "id": "m50.01",
+      "name": "orders",
+      "period": 8090,
+      "month": 1,
+      "available": 19216,
+      "value": 95.26259901
+     },
+     {
+      "id": "m50.02",
+      "name": "orders",
+      "period": 8090,
+      "month": 2,
+      "available": 19247,
+      "value": 94.65672547
+     },
+     {
+      "id": "m50.03",
+      "name": "orders",
+      "period": 8090,
+      "month": 3,
+      "available": 19277,
+      "value": 96.30900495
+     },
+     {
+      "id": "m50.11",
+      "name": "inputs",
+      "period": 8090,
+      "month": 1,
+      "available": 19216,
+      "value": 111.73500283
+     },
+     {
+      "id": "m50.12",
+      "name": "inputs",
+      "period": 8090,
+      "month": 2,
+      "available": 19247,
+      "value": 111.7363487
+     },
+     {
+      "id": "m50.13",
+      "name": "inputs",
+      "period": 8090,
+      "month": 3,
+      "available": 19277,
+      "value": 110.86006732
+     },
+     {
+      "id": "m50.21",
+      "name": "fixing",
+      "period": 8090,
+      "month": 1,
+      "available": 19174,
+      "value": 0.03351854
+     },
+     {
+      "id": "m50.22",
+      "name": "fixing",
+      "period": 8090,
+      "month": 2,
+      "available": 19247,
+      "value": 0.03377949
+     },
+     {
+      "id": "m50.23",
+      "name": "fixing",
+      "period": 8090,
+      "month": 3,
+      "available": 19277,
+      "value": 0.035815
+     },
+     {
+      "id": "m51.01",
+      "name": "orders",
+      "period": 8091,
+      "month": 1,
+      "available": 19308,
+      "value": 96.41475287
+     },
+     {
+      "id": "m51.02",
+      "name": "orders",
+      "period": 8091,
+      "month": 2,
+      "available": 19338,
+      "value": 95.7739291
+     },
+     {
+      "id": "m51.03",
+      "name": "orders",
+      "period": 8091,
+      "month": 3,
+      "available": 19369,
+      "value": 96.15035398
+     },
+     {
+      "id": "m51.11",
+      "name": "inputs",
+      "period": 8091,
+      "month": 1,
+      "available": 19308,
+      "value": 113.97317237
+     },
+     {
+      "id": "m51.12",
+      "name": "inputs",
+      "period": 8091,
+      "month": 2,
+      "available": 19338,
+      "value": 113.79001604
+     },
+     {
+      "id": "m51.13",
+      "name": "inputs",
+      "period": 8091,
+      "month": 3,
+      "available": 19369,
+      "value": 112.46913639
+     },
+     {
+      "id": "m51.21",
+      "name": "fixing",
+      "period": 8091,
+      "month": 1,
+      "available": 19266,
+      "value": 0.03724997
+     },
+     {
+      "id": "m51.22",
+      "name": "fixing",
+      "period": 8091,
+      "month": 2,
+      "available": 19338,
+      "value": 0.03803855
+     },
+     {
+      "id": "m51.23",
+      "name": "fixing",
+      "period": 8091,
+      "month": 3,
+      "available": 19369,
+      "value": 0.03924115
+     },
+     {
+      "id": "m52.01",
+      "name": "orders",
+      "period": 8092,
+      "month": 1,
+      "available": 19400,
+      "value": 96.52702602
+     },
+     {
+      "id": "m52.02",
+      "name": "orders",
+      "period": 8092,
+      "month": 2,
+      "available": 19428,
+      "value": 96.18592814
+     },
+     {
+      "id": "m52.03",
+      "name": "orders",
+      "period": 8092,
+      "month": 3,
+      "available": 19459,
+      "value": 97.2105484
+     },
+     {
+      "id": "m52.11",
+      "name": "inputs",
+      "period": 8092,
+      "month": 1,
+      "available": 19400,
+      "value": 114.10298866
+     },
+     {
+      "id": "m52.12",
+      "name": "inputs",
+      "period": 8092,
+      "month": 2,
+      "available": 19428,
+      "value": 114.50995874
+     },
+     {
+      "id": "m52.13",
+      "name": "inputs",
+      "period": 8092,
+      "month": 3,
+      "available": 19459,
+      "value": 114.92374987
+     },
+     {
+      "id": "m52.21",
+      "name": "fixing",
+      "period": 8092,
+      "month": 1,
+      "available": 19358,
+      "value": 0.03859248
+     },
+     {
+      "id": "m52.22",
+      "name": "fixing",
+      "period": 8092,
+      "month": 2,
+      "available": 19428,
+      "value": 0.03892048
+     },
+     {
+      "id": "m52.23",
+      "name": "fixing",
+      "period": 8092,
+      "month": 3,
+      "available": 19459,
+      "value": 0.03998416
+     },
+     {
+      "id": "m53.01",
+      "name": "orders",
+      "period": 8093,
+      "month": 1,
+      "available": 19489,
+      "value": 99.99291747
+     },
+     {
+      "id": "m53.02",
+      "name": "orders",
+      "period": 8093,
+      "month": 2,
+      "available": 19520,
+      "value": 100.35457031
+     },
+     {
+      "id": "m53.03",
+      "name": "orders",
+      "period": 8093,
+      "month": 3,
+      "available": 19550,
+      "value": 98.47675993
+     },
+     {
+      "id": "m53.11",
+      "name": "inputs",
+      "period": 8093,
+      "month": 1,
+      "available": 19489,
+      "value": 114.74309117
+     },
+     {
+      "id": "m53.12",
+      "name": "inputs",
+      "period": 8093,
+      "month": 2,
+      "available": 19520,
+      "value": 115.19940625
+     },
+     {
+      "id": "m53.13",
+      "name": "inputs",
+      "period": 8093,
+      "month": 3,
+      "available": 19550,
+      "value": 115.81580852
+     },
+     {
+      "id": "m53.21",
+      "name": "fixing",
+      "period": 8093,
+      "month": 1,
+      "available": 19448,
+      "value": 0.04020024
+     },
+     {
+      "id": "m53.22",
+      "name": "fixing",
+      "period": 8093,
+      "month": 2,
+      "available": 19520,
+      "value": 0.03977785
+     },
+     {
+      "id": "m53.23",
+      "name": "fixing",
+      "period": 8093,
+      "month": 3,
+      "available": 19550,
+      "value": 0.04218177
+     },
+     {
+      "id": "m54.01",
+      "name": "orders",
+      "period": 8094,
+      "month": 1,
+      "available": 19581,
+      "value": 101.18598334
+     },
+     {
+      "id": "m54.02",
+      "name": "orders",
+      "period": 8094,
+      "month": 2,
+      "available": 19612,
+      "value": 100.00755773
+     },
+     {
+      "id": "m54.03",
+      "name": "orders",
+      "period": 8094,
+      "month": 3,
+      "available": 19642,
+      "value": 100.41173684
+     },
+     {
+      "id": "m54.11",
+      "name": "inputs",
+      "period": 8094,
+      "month": 1,
+      "available": 19581,
+      "value": 117.92476599
+     },
+     {
+      "id": "m54.12",
+      "name": "inputs",
+      "period": 8094,
+      "month": 2,
+      "available": 19612,
+      "value": 118.1817562
+     },
+     {
+      "id": "m54.13",
+      "name": "inputs",
+      "period": 8094,
+      "month": 3,
+      "available": 19642,
+      "value": 116.82605104
+     },
+     {
+      "id": "m54.21",
+      "name": "fixing",
+      "period": 8094,
+      "month": 1,
+      "available": 19539,
+      "value": 0.04754419
+     },
+     {
+      "id": "m54.22",
+      "name": "fixing",
+      "period": 8094,
+      "month": 2,
+      "available": 19612,
+      "value": 0.04774435
+     },
+     {
+      "id": "m54.23",
+      "name": "fixing",
+      "period": 8094,
+      "month": 3,
+      "available": 19642,
+      "value": 0.04861791
+     },
+     {
+      "id": "m55.01",
+      "name": "orders",
+      "period": 8095,
+      "month": 1,
+      "available": 19673,
+      "value": 99.21250193
+     },
+     {
+      "id": "m55.02",
+      "name": "orders",
+      "period": 8095,
+      "month": 2,
+      "available": 19703,
+      "value": 98.40678099
+     },
+     {
+      "id": "m55.03",
+      "name": "orders",
+      "period": 8095,
+      "month": 3,
+      "available": 19734,
+      "value": 99.58114662
+     },
+     {
+      "id": "m55.11",
+      "name": "inputs",
+      "period": 8095,
+      "month": 1,
+      "available": 19673,
+      "value": 116.03246881
+     },
+     {
+      "id": "m55.12",
+      "name": "inputs",
+      "period": 8095,
+      "month": 2,
+      "available": 19703,
+      "value": 116.00870784
+     },
+     {
+      "id": "m55.13",
+      "name": "inputs",
+      "period": 8095,
+      "month": 3,
+      "available": 19734,
+      "value": 117.41077468
+     },
+     {
+      "id": "m55.21",
+      "name": "fixing",
+      "period": 8095,
+      "month": 1,
+      "available": 19631,
+      "value": 0.05020146
+     },
+     {
+      "id": "m55.22",
+      "name": "fixing",
+      "period": 8095,
+      "month": 2,
+      "available": 19703,
+      "value": 0.05197268
+     },
+     {
+      "id": "m55.23",
+      "name": "fixing",
+      "period": 8095,
+      "month": 3,
+      "available": 19734,
+      "value": 0.05096195
+     },
+     {
+      "id": "m56.01",
+      "name": "orders",
+      "period": 8096,
+      "month": 1,
+      "available": 19765,
+      "value": 100.69955096
+     },
+     {
+      "id": "m56.02",
+      "name": "orders",
+      "period": 8096,
+      "month": 2,
+      "available": 19794,
+      "value": 101.74011755
+     },
+     {
+      "id": "m56.03",
+      "name": "orders",
+      "period": 8096,
+      "month": 3,
+      "available": 19825,
+      "value": 101.08332661
+     },
+     {
+      "id": "m56.11",
+      "name": "inputs",
+      "period": 8096,
+      "month": 1,
+      "available": 19765,
+      "value": 115.04623479
+     },
+     {
+      "id": "m56.12",
+      "name": "inputs",
+      "period": 8096,
+      "month": 2,
+      "available": 19794,
+      "value": 115.63267013
+     },
+     {
+      "id": "m56.13",
+      "name": "inputs",
+      "period": 8096,
+      "month": 3,
+      "available": 19825,
+      "value": 114.10579751
+     },
+     {
+      "id": "m56.21",
+      "name": "fixing",
+      "period": 8096,
+      "month": 1,
+      "available": 19723,
+      "value": 0.05331914
+     },
+     {
+      "id": "m56.22",
+      "name": "fixing",
+      "period": 8096,
+      "month": 2,
+      "available": 19794,
+      "value": 0.05440883
+     },
+     {
+      "id": "m56.23",
+      "name": "fixing",
+      "period": 8096,
+      "month": 3,
+      "available": 19825,
+      "value": 0.05479132
+     },
+     {
+      "id": "m57.01",
+      "name": "orders",
+      "period": 8097,
+      "month": 1,
+      "available": 19855,
+      "value": 100.46213172
+     },
+     {
+      "id": "m57.02",
+      "name": "orders",
+      "period": 8097,
+      "month": 2,
+      "available": 19886,
+      "value": 100.95518296
+     },
+     {
+      "id": "m57.03",
+      "name": "orders",
+      "period": 8097,
+      "month": 3,
+      "available": 19916,
+      "value": 100.10008209
+     },
+     {
+      "id": "m57.11",
+      "name": "inputs",
+      "period": 8097,
+      "month": 1,
+      "available": 19855,
+      "value": 116.1805682
+     },
+     {
+      "id": "m57.12",
+      "name": "inputs",
+      "period": 8097,
+      "month": 2,
+      "available": 19886,
+      "value": 116.63586541
+     },
+     {
+      "id": "m57.13",
+      "name": "inputs",
+      "period": 8097,
+      "month": 3,
+      "available": 19916,
+      "value": 115.99222573
+     },
+     {
+      "id": "m57.21",
+      "name": "fixing",
+      "period": 8097,
+      "month": 1,
+      "available": 19814,
+      "value": 0.05563661
+     },
+     {
+      "id": "m57.22",
+      "name": "fixing",
+      "period": 8097,
+      "month": 2,
+      "available": 19886,
+      "value": 0.05528809
+     },
+     {
+      "id": "m57.23",
+      "name": "fixing",
+      "period": 8097,
+      "month": 3,
+      "available": 19916,
+      "value": 0.05615363
+     },
+     {
+      "id": "m58.01",
+      "name": "orders",
+      "period": 8098,
+      "month": 1,
+      "available": 19947,
+      "value": 97.85450848
+     },
+     {
+      "id": "m58.02",
+      "name": "orders",
+      "period": 8098,
+      "month": 2,
+      "available": 19978,
+      "value": 98.68531104
+     },
+     {
+      "id": "m58.03",
+      "name": "orders",
+      "period": 8098,
+      "month": 3,
+      "available": 20008,
+      "value": 98.07113953
+     },
+     {
+      "id": "m58.11",
+      "name": "inputs",
+      "period": 8098,
+      "month": 1,
+      "available": 19947,
+      "value": 118.80171889
+     },
+     {
+      "id": "m58.12",
+      "name": "inputs",
+      "period": 8098,
+      "month": 2,
+      "available": 19978,
+      "value": 118.67525903
+     },
+     {
+      "id": "m58.13",
+      "name": "inputs",
+      "period": 8098,
+      "month": 3,
+      "available": 20008,
+      "value": 117.41583747
+     },
+     {
+      "id": "m58.21",
+      "name": "fixing",
+      "period": 8098,
+      "month": 1,
+      "available": 19905,
+      "value": 0.04626866
+     },
+     {
+      "id": "m58.22",
+      "name": "fixing",
+      "period": 8098,
+      "month": 2,
+      "available": 19978,
+      "value": 0.04688994
+     },
+     {
+      "id": "m58.23",
+      "name": "fixing",
+      "period": 8098,
+      "month": 3,
+      "available": 20008,
+      "value": 0.04780995
+     },
+     {
+      "id": "m59.01",
+      "name": "orders",
+      "period": 8099,
+      "month": 1,
+      "available": 20039,
+      "value": 98.78631126
+     },
+     {
+      "id": "m59.02",
+      "name": "orders",
+      "period": 8099,
+      "month": 2,
+      "available": 20069,
+      "value": 99.05248158
+     },
+     {
+      "id": "m59.03",
+      "name": "orders",
+      "period": 8099,
+      "month": 3,
+      "available": 20100,
+      "value": 99.18266846
+     },
+     {
+      "id": "m59.11",
+      "name": "inputs",
+      "period": 8099,
+      "month": 1,
+      "available": 20039,
+      "value": 120.05351466
+     },
+     {
+      "id": "m59.12",
+      "name": "inputs",
+      "period": 8099,
+      "month": 2,
+      "available": 20069,
+      "value": 119.84607253
+     },
+     {
+      "id": "m59.13",
+      "name": "inputs",
+      "period": 8099,
+      "month": 3,
+      "available": 20100,
+      "value": 118.48228003
+     },
+     {
+      "id": "m59.21",
+      "name": "fixing",
+      "period": 8099,
+      "month": 1,
+      "available": 19997,
+      "value": 0.05099317
+     },
+     {
+      "id": "m59.22",
+      "name": "fixing",
+      "period": 8099,
+      "month": 2,
+      "available": 20069,
+      "value": 0.05217337
+     },
+     {
+      "id": "m59.23",
+      "name": "fixing",
+      "period": 8099,
+      "month": 3,
+      "available": 20100,
+      "value": 0.05245684
+     },
+     {
+      "id": "m60.01",
+      "name": "orders",
+      "period": 8100,
+      "month": 1,
+      "available": 20131,
+      "value": 99.74336889
+     },
+     {
+      "id": "m60.02",
+      "name": "orders",
+      "period": 8100,
+      "month": 2,
+      "available": 20159,
+      "value": 99.04035796
+     },
+     {
+      "id": "m60.03",
+      "name": "orders",
+      "period": 8100,
+      "month": 3,
+      "available": 20190,
+      "value": 99.2702432
+     },
+     {
+      "id": "m60.11",
+      "name": "inputs",
+      "period": 8100,
+      "month": 1,
+      "available": 20131,
+      "value": 121.26903031
+     },
+     {
+      "id": "m60.12",
+      "name": "inputs",
+      "period": 8100,
+      "month": 2,
+      "available": 20159,
+      "value": 121.68606946
+     },
+     {
+      "id": "m60.13",
+      "name": "inputs",
+      "period": 8100,
+      "month": 3,
+      "available": 20190,
+      "value": 121.59622621
+     },
+     {
+      "id": "m60.21",
+      "name": "fixing",
+      "period": 8100,
+      "month": 1,
+      "available": 20089,
+      "value": 0.04397952
+     },
+     {
+      "id": "m60.22",
+      "name": "fixing",
+      "period": 8100,
+      "month": 2,
+      "available": 20159,
+      "value": 0.04294031
+     },
+     {
+      "id": "m60.23",
+      "name": "fixing",
+      "period": 8100,
+      "month": 3,
+      "available": 20190,
+      "value": 0.04334584
+     },
+     {
+      "id": "m61.01",
+      "name": "orders",
+      "period": 8101,
+      "month": 1,
+      "available": 20220,
+      "value": 102.19753427
+     },
+     {
+      "id": "m61.02",
+      "name": "orders",
+      "period": 8101,
+      "month": 2,
+      "available": 20251,
+      "value": 101.23979576
+     },
+     {
+      "id": "m61.03",
+      "name": "orders",
+      "period": 8101,
+      "month": 3,
+      "available": 20281,
+      "value": 101.51529367
+     },
+     {
+      "id": "m61.11",
+      "name": "inputs",
+      "period": 8101,
+      "month": 1,
+      "available": 20220,
+      "value": 121.29440085
+     },
+     {
+      "id": "m61.12",
+      "name": "inputs",
+      "period": 8101,
+      "month": 2,
+      "available": 20251,
+      "value": 121.20223356
+     },
+     {
+      "id": "m61.13",
+      "name": "inputs",
+      "period": 8101,
+      "month": 3,
+      "available": 20281,
+      "value": 122.31837826
+     },
+     {
+      "id": "m61.21",
+      "name": "fixing",
+      "period": 8101,
+      "month": 1,
+      "available": 20179,
+      "value": 0.04619769
+     },
+     {
+      "id": "m61.22",
+      "name": "fixing",
+      "period": 8101,
+      "month": 2,
+      "available": 20251,
+      "value": 0.04659562
+     },
+     {
+      "id": "m61.23",
+      "name": "fixing",
+      "period": 8101,
+      "month": 3,
+      "available": 20281,
+      "value": 0.04845669
+     },
+     {
+      "id": "m62.01",
+      "name": "orders",
+      "period": 8102,
+      "month": 1,
+      "available": 20312,
+      "value": 104.35807461
+     },
+     {
+      "id": "m62.02",
+      "name": "orders",
+      "period": 8102,
+      "month": 2,
+      "available": 20343,
+      "value": 103.88915553
+     },
+     {
+      "id": "m62.03",
+      "name": "orders",
+      "period": 8102,
+      "month": 3,
+      "available": 20373,
+      "value": 103.9690194
+     },
+     {
+      "id": "m62.11",
+      "name": "inputs",
+      "period": 8102,
+      "month": 1,
+      "available": 20312,
+      "value": 120.19847964
+     },
+     {
+      "id": "m62.12",
+      "name": "inputs",
+      "period": 8102,
+      "month": 2,
+      "available": 20343,
+      "value": 120.21399936
+     },
+     {
+      "id": "m62.13",
+      "name": "inputs",
+      "period": 8102,
+      "month": 3,
+      "available": 20373,
+      "value": 122.0459094
+     },
+     {
+      "id": "m62.21",
+      "name": "fixing",
+      "period": 8102,
+      "month": 1,
+      "available": 20270,
+      "value": 0.05101917
+     },
+     {
+      "id": "m62.22",
+      "name": "fixing",
+      "period": 8102,
+      "month": 2,
+      "available": 20343,
+      "value": 0.04983826
+     },
+     {
+      "id": "m62.23",
+      "name": "fixing",
+      "period": 8102,
+      "month": 3,
+      "available": 20373,
+      "value": 0.04967145
+     }
+    ],
+    "rules": [
+     {
+      "target": "output",
+      "indicator": "orders",
+      "aggregation": "sum",
+      "growth": true
+     },
+     {
+      "target": "cost",
+      "indicator": "inputs",
+      "aggregation": "average",
+      "growth": true,
+      "weights": [
+       0.25,
+       0.5,
+       0.25
+      ]
+     },
+     {
+      "target": "rate",
+      "indicator": "fixing",
+      "aggregation": "average",
+      "growth": false
+     }
+    ],
+    "calendar": [
+     {
+      "period": 8040,
+      "period_end": 14699
+     },
+     {
+      "period": 8041,
+      "period_end": 14790
+     },
+     {
+      "period": 8042,
+      "period_end": 14882
+     },
+     {
+      "period": 8043,
+      "period_end": 14974
+     },
+     {
+      "period": 8044,
+      "period_end": 15064
+     },
+     {
+      "period": 8045,
+      "period_end": 15155
+     },
+     {
+      "period": 8046,
+      "period_end": 15247
+     },
+     {
+      "period": 8047,
+      "period_end": 15339
+     },
+     {
+      "period": 8048,
+      "period_end": 15430
+     },
+     {
+      "period": 8049,
+      "period_end": 15521
+     },
+     {
+      "period": 8050,
+      "period_end": 15613
+     },
+     {
+      "period": 8051,
+      "period_end": 15705
+     },
+     {
+      "period": 8052,
+      "period_end": 15795
+     },
+     {
+      "period": 8053,
+      "period_end": 15886
+     },
+     {
+      "period": 8054,
+      "period_end": 15978
+     },
+     {
+      "period": 8055,
+      "period_end": 16070
+     },
+     {
+      "period": 8056,
+      "period_end": 16160
+     },
+     {
+      "period": 8057,
+      "period_end": 16251
+     },
+     {
+      "period": 8058,
+      "period_end": 16343
+     },
+     {
+      "period": 8059,
+      "period_end": 16435
+     },
+     {
+      "period": 8060,
+      "period_end": 16525
+     },
+     {
+      "period": 8061,
+      "period_end": 16616
+     },
+     {
+      "period": 8062,
+      "period_end": 16708
+     },
+     {
+      "period": 8063,
+      "period_end": 16800
+     },
+     {
+      "period": 8064,
+      "period_end": 16891
+     },
+     {
+      "period": 8065,
+      "period_end": 16982
+     },
+     {
+      "period": 8066,
+      "period_end": 17074
+     },
+     {
+      "period": 8067,
+      "period_end": 17166
+     },
+     {
+      "period": 8068,
+      "period_end": 17256
+     },
+     {
+      "period": 8069,
+      "period_end": 17347
+     },
+     {
+      "period": 8070,
+      "period_end": 17439
+     },
+     {
+      "period": 8071,
+      "period_end": 17531
+     },
+     {
+      "period": 8072,
+      "period_end": 17621
+     },
+     {
+      "period": 8073,
+      "period_end": 17712
+     },
+     {
+      "period": 8074,
+      "period_end": 17804
+     },
+     {
+      "period": 8075,
+      "period_end": 17896
+     },
+     {
+      "period": 8076,
+      "period_end": 17986
+     },
+     {
+      "period": 8077,
+      "period_end": 18077
+     },
+     {
+      "period": 8078,
+      "period_end": 18169
+     },
+     {
+      "period": 8079,
+      "period_end": 18261
+     },
+     {
+      "period": 8080,
+      "period_end": 18352
+     },
+     {
+      "period": 8081,
+      "period_end": 18443
+     },
+     {
+      "period": 8082,
+      "period_end": 18535
+     },
+     {
+      "period": 8083,
+      "period_end": 18627
+     },
+     {
+      "period": 8084,
+      "period_end": 18717
+     },
+     {
+      "period": 8085,
+      "period_end": 18808
+     },
+     {
+      "period": 8086,
+      "period_end": 18900
+     },
+     {
+      "period": 8087,
+      "period_end": 18992
+     },
+     {
+      "period": 8088,
+      "period_end": 19082
+     },
+     {
+      "period": 8089,
+      "period_end": 19173
+     },
+     {
+      "period": 8090,
+      "period_end": 19265
+     },
+     {
+      "period": 8091,
+      "period_end": 19357
+     },
+     {
+      "period": 8092,
+      "period_end": 19447
+     },
+     {
+      "period": 8093,
+      "period_end": 19538
+     },
+     {
+      "period": 8094,
+      "period_end": 19630
+     },
+     {
+      "period": 8095,
+      "period_end": 19722
+     },
+     {
+      "period": 8096,
+      "period_end": 19813
+     },
+     {
+      "period": 8097,
+      "period_end": 19904
+     },
+     {
+      "period": 8098,
+      "period_end": 19996
+     },
+     {
+      "period": 8099,
+      "period_end": 20088
+     },
+     {
+      "period": 8100,
+      "period_end": 20178
+     },
+     {
+      "period": 8101,
+      "period_end": 20269
+     },
+     {
+      "period": 8102,
+      "period_end": 20361
+     },
+     {
+      "period": 8103,
+      "period_end": 20453
+     }
+    ],
+    "first": 8102,
+    "last": 8102,
+    "period_end": 20361,
+    "cutoff": 20360,
+    "min_history": 12,
+    "min_errors": 6
+   },
+   "conditional_var": {
+    "names": [
+     "output",
+     "cost",
+     "rate"
+    ],
+    "history": [
+     [
+      8040,
+      [
+       -0.0171007623,
+       -0.0039406622,
+       0.0460948918
+      ]
+     ],
+     [
+      8041,
+      [
+       -0.0240474482,
+       -0.0159813345,
+       0.04383821
+      ]
+     ],
+     [
+      8042,
+      [
+       -0.024957026,
+       0.0089754548,
+       0.0514709296
+      ]
+     ],
+     [
+      8043,
+      [
+       -0.0113646856,
+       0.0222820367,
+       0.0496613942
+      ]
+     ],
+     [
+      8044,
+      [
+       -0.0152836426,
+       0.0133418148,
+       0.0439258129
+      ]
+     ],
+     [
+      8045,
+      [
+       -0.01146719,
+       -0.0071594395,
+       0.037915194
+      ]
+     ],
+     [
+      8046,
+      [
+       -0.0047197491,
+       -0.0137000337,
+       0.0277536955
+      ]
+     ],
+     [
+      8047,
+      [
+       0.0077542325,
+       0.0152197065,
+       0.0257409177
+      ]
+     ],
+     [
+      8048,
+      [
+       0.026240701,
+       0.0233958855,
+       0.0357686662
+      ]
+     ],
+     [
+      8049,
+      [
+       0.034428632,
+       0.0068114314,
+       0.0361251802
+      ]
+     ],
+     [
+      8050,
+      [
+       0.0186427451,
+       0.0066920706,
+       0.0439368615
+      ]
+     ],
+     [
+      8051,
+      [
+       0.018179719,
+       0.0162137733,
+       0.0469463127
+      ]
+     ],
+     [
+      8052,
+      [
+       0.0250272356,
+       0.0275721739,
+       0.0443004204
+      ]
+     ],
+     [
+      8053,
+      [
+       0.0082999902,
+       -0.0077400887,
+       0.0431183508
+      ]
+     ],
+     [
+      8054,
+      [
+       0.0083455735,
+       0.0111020529,
+       0.0345965884
+      ]
+     ],
+     [
+      8055,
+      [
+       -0.0146643295,
+       0.0093696811,
+       0.0371226655
+      ]
+     ],
+     [
+      8056,
+      [
+       -0.0020478758,
+       0.0090682482,
+       0.0322953714
+      ]
+     ],
+     [
+      8057,
+      [
+       -0.0081777016,
+       -0.0123070202,
+       0.02526131
+      ]
+     ],
+     [
+      8058,
+      [
+       -0.0219265953,
+       0.0076734962,
+       0.0259672176
+      ]
+     ],
+     [
+      8059,
+      [
+       0.0046153989,
+       -0.014039242,
+       0.021914744
+      ]
+     ],
+     [
+      8060,
+      [
+       0.0225324568,
+       0.0046630555,
+       0.0331095705
+      ]
+     ],
+     [
+      8061,
+      [
+       -0.0066792588,
+       -0.0107591816,
+       0.0314124464
+      ]
+     ],
+     [
+      8062,
+      [
+       0.0137094709,
+       0.0075993461,
+       0.026219081
+      ]
+     ],
+     [
+      8063,
+      [
+       -0.0151362262,
+       -0.0096414185,
+       0.0257159566
+      ]
+     ],
+     [
+      8064,
+      [
+       -0.0022785432,
+       0.0081697303,
+       0.0362173501
+      ]
+     ],
+     [
+      8065,
+      [
+       -0.0200146229,
+       0.0118446006,
+       0.0393001958
+      ]
+     ],
+     [
+      8066,
+      [
+       -0.0115144075,
+       -0.0055729253,
+       0.0374078987
+      ]
+     ],
+     [
+      8067,
+      [
+       -0.0192519906,
+       -0.0144736629,
+       0.0361225111
+      ]
+     ],
+     [
+      8068,
+      [
+       -0.009590976,
+       -0.0145844397,
+       0.0412170655
+      ]
+     ],
+     [
+      8069,
+      [
+       0.0072104051,
+       -0.015492205,
+       0.0461368402
+      ]
+     ],
+     [
+      8070,
+      [
+       -0.0119777925,
+       0.0045311222,
+       0.0465465907
+      ]
+     ],
+     [
+      8071,
+      [
+       0.0121980569,
+       0.0144690784,
+       0.0391541361
+      ]
+     ],
+     [
+      8072,
+      [
+       -0.0094379408,
+       -0.0015675534,
+       0.0449363532
+      ]
+     ],
+     [
+      8073,
+      [
+       -0.0202868934,
+       -0.009797241,
+       0.0464060626
+      ]
+     ],
+     [
+      8074,
+      [
+       -0.0184685572,
+       0.0060916118,
+       0.0416240431
+      ]
+     ],
+     [
+      8075,
+      [
+       0.0234156057,
+       -0.0004396251,
+       0.0472720255
+      ]
+     ],
+     [
+      8076,
+      [
+       0.0156452797,
+       -0.0053627825,
+       0.035554017
+      ]
+     ],
+     [
+      8077,
+      [
+       -0.0115495181,
+       -0.0143771811,
+       0.0308145018
+      ]
+     ],
+     [
+      8078,
+      [
+       -0.0024093278,
+       0.0221398692,
+       0.0362844862
+      ]
+     ],
+     [
+      8079,
+      [
+       0.0198163233,
+       0.0067097327,
+       0.0409633683
+      ]
+     ],
+     [
+      8080,
+      [
+       0.0211315635,
+       0.0006719847,
+       0.0465457525
+      ]
+     ],
+     [
+      8081,
+      [
+       -0.0079284217,
+       -0.0146850873,
+       0.0335102557
+      ]
+     ],
+     [
+      8082,
+      [
+       -0.0071702631,
+       -0.0008819507,
+       0.0397131954
+      ]
+     ],
+     [
+      8083,
+      [
+       -0.0058143644,
+       0.0025166547,
+       0.0350548099
+      ]
+     ],
+     [
+      8084,
+      [
+       -0.0215830272,
+       0.0081040863,
+       0.0316082854
+      ]
+     ],
+     [
+      8085,
+      [
+       0.0166212036,
+       -0.0090758138,
+       0.0286632234
+      ]
+     ],
+     [
+      8086,
+      [
+       0.0118318428,
+       0.0114154638,
+       0.0418987492
+      ]
+     ],
+     [
+      8087,
+      [
+       -0.0001779318,
+       0.0215056838,
+       0.0434423597
+      ]
+     ],
+     [
+      8088,
+      [
+       0.0007686147,
+       -0.0007382454,
+       0.0400997083
+      ]
+     ],
+     [
+      8089,
+      [
+       -0.0066869683,
+       0.0131397244,
+       0.0410714726
+      ]
+     ],
+     [
+      8090,
+      [
+       0.0134563917,
+       -0.0045783748,
+       0.0341845633
+      ]
+     ],
+     [
+      8091,
+      [
+       0.0070097774,
+       0.0178499783,
+       0.0378484557
+      ]
+     ],
+     [
+      8092,
+      [
+       0.0039051073,
+       0.0102712452,
+       0.0390646799
+      ]
+     ],
+     [
+      8093,
+      [
+       0.0311426063,
+       0.0081125723,
+       0.0408267387
+      ]
+     ],
+     [
+      8094,
+      [
+       0.0087741925,
+       0.021552132,
+       0.0479716606
+      ]
+     ],
+     [
+      8095,
+      [
+       -0.0162486025,
+       -0.0136926978,
+       0.0511069136
+      ]
+     ],
+     [
+      8096,
+      [
+       0.0211753641,
+       -0.0114009513,
+       0.0539944471
+      ]
+     ],
+     [
+      8097,
+      [
+       -0.0076265938,
+       0.0112345763,
+       0.0559766868
+      ]
+     ],
+     [
+      8098,
+      [
+       -0.0242283684,
+       0.0169676824,
+       0.046868282
+      ]
+     ],
+     [
+      8099,
+      [
+       0.0087483117,
+       0.0094289578,
+       0.0520639266
+      ]
+     ],
+     [
+      8100,
+      [
+       0.0048355909,
+       0.0181769864,
+       0.0438137585
+      ]
+     ],
+     [
+      8101,
+      [
+       0.0244749454,
+       -0.0018647717,
+       0.0466512403
+      ]
+     ]
+    ],
+    "current": 8102,
+    "end": 8103,
+    "max_lags": 2,
+    "scenarios": [
+     {
+      "name": "downside",
+      "restrictions": [
+       {
+        "driver": "output",
+        "unit": "decimal",
+        "horizon": 1,
+        "value": -0.02,
+        "relative": true,
+        "variance": 0.0
+       },
+       {
+        "driver": "output",
+        "unit": "decimal",
+        "horizon": 2,
+        "value": -0.02,
+        "relative": true,
+        "variance": 0.0
+       },
+       {
+        "driver": "cost",
+        "unit": "decimal",
+        "horizon": 1,
+        "value": 0.01,
+        "relative": true,
+        "variance": 0.0
+       },
+       {
+        "driver": "rate",
+        "unit": "decimal",
+        "horizon": 1,
+        "value": 0.02,
+        "relative": true,
+        "variance": 0.0
+       }
+      ]
+     }
+    ]
+   },
+   "expected": {
+    "errors": 49,
+    "bridge_mean": [
+     0.02172721031300203,
+     -0.007422584447867826,
+     0.05070870678428575
+    ],
+    "bridge_covariance": [
+     2.6344948356637355e-05,
+     3.6145772703692462e-06,
+     -8.875218242954491e-07,
+     3.6145772703692462e-06,
+     1.1705738893969644e-05,
+     -5.936014358351975e-08,
+     -8.875218242954491e-07,
+     -5.936014358351975e-08,
+     1.684724911058945e-07
+    ],
+    "lags": 1,
+    "innovations": [
+     -0.015580058925025371,
+     -0.017511695768869098,
+     -7.631456745128135e-05,
+     -0.01213948872500072,
+     0.009008906303715139,
+     0.008969031687792887,
+     -0.0021606341522551788,
+     0.020593784374004186,
+     0.0027109602954665593,
+     -0.014110660478536988,
+     0.009565319841537325,
+     -0.0016765240058584582,
+     -0.008874066341969973,
+     -0.009623219717303372,
+     -0.0037093712803098686,
+     6.447420184013328e-05,
+     -0.015115394873398146,
+     -0.010537300214531184,
+     0.008707721079044018,
+     0.014105589953154024,
+     -0.005667282329332991,
+     0.01526992223817559,
+     0.019536322953315872,
+     0.006604697840999436,
+     0.019650593654924116,
+     -0.0002784373768158566,
+     -0.0008209824793929607,
+     0.006065365212060511,
+     -0.00050181722224727,
+     0.005638475756911052,
+     0.012917156870100154,
+     0.010250683914573825,
+     0.003575962893709324,
+     0.01845390078446292,
+     0.020958334903850344,
+     -0.0008337413067302096,
+     -0.004175722036279646,
+     -0.01551932178305141,
+     0.00014543606910407542,
+     0.009546669628976115,
+     0.007105950349300407,
+     -0.008380269926140757,
+     -0.021530450139597895,
+     0.005017367365342932,
+     0.0012459393231040589,
+     -0.0010217042349937868,
+     0.007226395240272225,
+     -0.004537492092078446,
+     -0.012383884152358058,
+     -0.015214021911386046,
+     -0.008575532881383536,
+     -0.021256881685667358,
+     0.007058503759996235,
+     -0.0034015344269708973,
+     0.004143309934701827,
+     -0.014171029517321122,
+     -0.006493847665337848,
+     0.018830787346462166,
+     0.0029296790542548334,
+     0.005577867796041004,
+     -0.016396786758420188,
+     -0.016280537927676107,
+     -0.0042627974503556335,
+     0.01575372180389071,
+     0.006293633119723277,
+     -0.0076610406072134506,
+     -0.02560485100937554,
+     -0.013819487087901497,
+     -0.004393252881811787,
+     -0.0001783791405492248,
+     0.00817307491030933,
+     0.006929445813132699,
+     -0.022508394354787818,
+     0.008727797201926315,
+     0.0025527674685289214,
+     -0.008844451618130418,
+     -0.007092462264657783,
+     -0.000686117720751854,
+     -0.015057025295414634,
+     -0.015928348962220732,
+     -0.001722875117821196,
+     -0.001304697920091226,
+     -0.014616181682040636,
+     0.004245255216862649,
+     0.014616216472511412,
+     -0.016977467425801626,
+     0.0050088587226906345,
+     -0.007329101075638613,
+     0.0008377688616803165,
+     0.0010520597041521404,
+     0.01712984107595699,
+     0.011893442983602242,
+     -0.0049299967937600706,
+     -0.01665168284265694,
+     -0.0068554314849900285,
+     0.005700109057818606,
+     -0.015037775712768485,
+     -0.012232685099965923,
+     0.003123426142448406,
+     -0.007433828172278974,
+     0.005198840412252588,
+     -0.0026461334311041404,
+     0.02800637703484821,
+     -0.0020069204343622408,
+     0.007148151980961394,
+     0.012117030740673437,
+     -0.01174089849808825,
+     -0.010787557101000843,
+     -0.015778904427637543,
+     -0.018782317167515602,
+     -0.006812678524689215,
+     0.0017601074571729704,
+     0.021613160257795933,
+     0.002888079072031209,
+     0.013681785281600398,
+     0.0028885707377869956,
+     0.004798007598018725,
+     0.014463317634923758,
+     -0.005211106913047175,
+     0.0053099880065693855,
+     -0.011364365460617972,
+     -0.020809427555860592,
+     -0.012151248484866678,
+     -0.0029778105114036373,
+     -0.0019963414377279316,
+     0.004169681595111975,
+     -0.003266371161043515,
+     0.0001649318517603078,
+     -0.004457699501940804,
+     -0.021993611870554364,
+     0.005759936884930164,
+     -0.004388611567448582,
+     0.017964013306801183,
+     -0.009673872971958384,
+     -0.0038832047335136677,
+     0.005834221615376034,
+     0.0075849568333702395,
+     0.009124107050146914,
+     -0.005492682140259648,
+     0.016218144783289264,
+     0.0020693448771826536,
+     -0.0032593881697053897,
+     -0.005293830405548738,
+     -0.0014451775016277313,
+     -0.00628973550985253,
+     0.009854648868848556,
+     0.0009446495741331357,
+     0.01263962053742114,
+     -0.007799355029072258,
+     -0.005717786014400206,
+     0.0027013660241712104,
+     0.013750803343715841,
+     0.001354972271587436,
+     -0.0032021497865224006,
+     0.005491339854637676,
+     0.001158904747251388,
+     0.02736106538702396,
+     0.003984059009410549,
+     0.00182007702849709,
+     -0.001527096896295481,
+     0.014325637798920442,
+     0.006418403811743793,
+     -0.021200744670482642,
+     -0.019589015973744822,
+     0.005858080603573908,
+     0.03378575399952498,
+     -0.012889257465087506,
+     0.005926294996732376,
+     -0.005199934268165219,
+     0.005187319585727849,
+     0.004302509108497554,
+     -0.018919407054762406,
+     0.012879301532605135,
+     -0.004025251055587396,
+     0.01397442510676285,
+     0.00758035695320867,
+     0.008820572949120357,
+     0.004573397448045728,
+     0.01260940639493616,
+     -0.004982231976956873,
+     0.02004056482164705,
+     -0.006844086236095048,
+     0.004471734580447181
+    ],
+    "base_mean": [
+     0.02172721031300203,
+     -0.007422584447867826,
+     0.05070870678428575,
+     -3.558009695035606e-05,
+     0.006076997038647904,
+     0.0491064795496538
+    ],
+    "downside_mean": [
+     0.020700572412387805,
+     -0.008342869405094998,
+     0.050823939132494,
+     -0.02003558009695036,
+     0.016076997038647903,
+     0.0691064795496538
+    ]
+   }
+  }
+ ]
+}

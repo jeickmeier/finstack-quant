@@ -246,6 +246,12 @@ files = [
     "goldens/data/econ/projections.json",
 ]
 
+[external_generator.econ_quarterly_borrower]
+script = "goldens/data/econ/quarterly_borrower.py"
+files = [
+    "goldens/data/econ/quarterly_borrower.json",
+]
+
 [external_generator.econ_reduced]
 script = "goldens/data/econ/reduced.R"
 files = [
@@ -685,6 +691,7 @@ files = [
     # panel_var_spec.schema.json examples[0] at b7e9837892, before the documentation lag change.
     "finstack-quant/econ/tests/data/panel_var_study.json",
     "finstack-quant/econ/tests/data/penalty_path.json",
+    "finstack-quant/econ/tests/data/quarterly_borrower_inputs.json",
     "finstack-quant/econ/tests/data/roots.csv",
     "finstack-quant/econ/tests/data/stability_null.json",
     "finstack-quant/econ/tests/data/static_panel_grunfeld.json",
@@ -1025,7 +1032,6 @@ files = [
     "finstack-quant/econ/tests/data/investment_credit.json",
     "finstack-quant/econ/tests/data/investment_credit_downside.json",
     "finstack-quant/econ/tests/data/investment_fit_controls.json",
-    "finstack-quant/econ/tests/data/quarterly_borrower_inputs.json",
     "finstack-quant/econ/tests/data/quarterly_factor_releases.json",
     "finstack-quant/econ/tests/data/quarterly_forecasts.json",
     "finstack-quant/econ/tests/data/quarterly_lag_archive.json",

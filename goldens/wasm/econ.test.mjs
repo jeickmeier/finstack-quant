@@ -143,3 +143,34 @@ test('monthly forecast vintages use the public Econ facade without holdout leaka
     assert.equal(result.holdout.forecast_errors[i], mean - fixture.actual);
   }
 });
+
+function closeAll(actual, expected, tolerance) {
+  assert.equal(actual.length, expected.length);
+  for (const [i, value] of actual.entries()) {
+    assert.ok(Math.abs(value - expected[i]) <= tolerance, `${i}: ${value} vs ${expected[i]}`);
+  }
+}
+
+test('econ: the quarterly borrower nowcast and guided path match NumPy least squares', () => {
+  const { cases } = load('econ/quarterly_borrower.json');
+  assert.equal(cases.length, 1);
+  const [{ nowcast, conditional_var: path, expected }] = cases;
+  const bridge = econ.nowcast(nowcast);
+  assert.equal(bridge.errors, expected.errors);
+  closeAll(bridge.means, expected.bridge_mean, 1e-12);
+  closeAll(bridge.covariance, expected.bridge_covariance, 1e-14);
+  const fit = econ.conditionalVar({
+    ...path,
+    initial: { mean: bridge.means, covariance: bridge.covariance },
+  });
+  assert.deepEqual(fit.warnings, []);
+  assert.deepEqual(
+    fit.paths.map(({ name }) => name),
+    ['base', 'downside']
+  );
+  const [base, downside] = fit.paths;
+  assert.equal(base.lags, expected.lags);
+  closeAll(base.innovations, expected.innovations, 1e-12);
+  closeAll(base.mean, expected.base_mean, 1e-12);
+  closeAll(downside.mean, expected.downside_mean, 1e-12);
+});
