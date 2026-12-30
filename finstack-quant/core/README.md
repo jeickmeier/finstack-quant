@@ -119,7 +119,7 @@ want it; domain-specific numerics (stochastic processes, payoffs) belong in
 | Path | What it is |
 |------|------------|
 | `math::stats` | `mean`, `variance`, `population_variance`, `std_dev`, `mean_var`, `correlation`, `covariance`, `quantile`, `median`, `finite_min`/`finite_max`/`finite_count`, streaming `OnlineStats`/`OnlineCovariance`, realized-variance estimators. |
-| `math::summation` | `kahan_sum`, `neumaier_sum`, `NeumaierAccumulator`. |
+| `math::summation` | Compensated sums with `kahan_sum`, `neumaier_sum` and `NeumaierAccumulator`. Use `scaled_dot` for aligned slices, `scaled_dot_pairs` for products with offsets or shocks, and `log_add_exp` or `log_sum_exp` for addition in log space. |
 | `math::special_functions` | `norm_cdf`, `norm_pdf`, `erf`, `ln_gamma`, `standard_normal_inv_cdf`, Student-t CDF/inverse. |
 | `math::linalg` | Cholesky (`cholesky_decomposition`, `cholesky_correlation`), `symmetric_eigen`, correlation-matrix construction and validation. |
 | `math::interp` | `Interpolator`, `InterpStyle`, `ExtrapolationPolicy` and the strategies (`LinearStrategy`, `LogLinearStrategy`, `CubicHermiteStrategy`, `MonotoneConvexStrategy`, `PiecewiseQuadraticForwardStrategy`). |

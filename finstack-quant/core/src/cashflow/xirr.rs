@@ -62,10 +62,10 @@
 
 use crate::InputError;
 use crate::dates::Date;
-use crate::math::elementary::{exp, expm1, log, log1p};
+use crate::math::elementary::{exp, expm1, log1p};
 use crate::math::solver::BrentSolver;
 use crate::math::stable_positive_log_ratio;
-use crate::math::summation::{NeumaierAccumulator, neumaier_sum};
+use crate::math::summation::{NeumaierAccumulator, log_sum_exp};
 
 use smallvec::SmallVec;
 
@@ -284,16 +284,6 @@ fn period_offset_error() -> crate::Error {
     crate::Error::Validation("IRR time offset is not exactly representable as f64".into())
 }
 
-/// Overflow-safe `ln(Σ exp(log_amount))` over a non-empty slice of terms.
-fn log_sum_exp(terms: &[(f64, f64, f64)]) -> crate::Result<f64> {
-    let mut max_l = f64::NEG_INFINITY;
-    for &(_, l, _) in terms {
-        max_l = max_l.max(l);
-    }
-    let s = neumaier_sum(terms.iter().map(|&(_, l, _)| exp(l - max_l)))?;
-    Ok(max_l + log(s))
-}
-
 /// Solve the prepared stream: strictly increasing times from zero, nonzero
 /// finite amounts encoded as `(time, |amount|, sign)`.
 fn solve_terms(terms: &mut [(f64, f64, f64)]) -> crate::Result<f64> {
@@ -350,7 +340,8 @@ fn solve_terms(terms: &mut [(f64, f64, f64)]) -> crate::Result<f64> {
     // The unique root always lies in [min(d/dt_max, d/dt_min), max(d/dt_max, d/dt_min)].
     let group_a = &terms[..split_idx];
     let group_b = &terms[split_idx..];
-    let diff_log = log_sum_exp(group_b)? - log_sum_exp(group_a)?;
+    let diff_log = log_sum_exp(group_b.iter().map(|term| term.1))
+        - log_sum_exp(group_a.iter().map(|term| term.1));
     let dt_min = group_b[0].0 - group_a[group_a.len() - 1].0;
     let dt_max = group_b[group_b.len() - 1].0 - group_a[0].0;
 

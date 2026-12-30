@@ -3,13 +3,12 @@ use std::f64::consts::LN_2;
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::math::special_functions::log_norm_cdf;
+use finstack_quant_core::math::summation::log_add_exp;
 use finstack_quant_core::{Error, Result};
 
 use crate::closed_form::{black_log_time_value, mills_quotient};
 
-use super::default_probability::{
-    LOG_DENSITY_AT_ZERO, log_sum_probabilities, scaled_log_normal_tail,
-};
+use super::default_probability::{LOG_DENSITY_AT_ZERO, scaled_log_normal_tail};
 use super::{AssetDynamics, MertonBarrierType, MertonModel};
 
 /// Premium payments per year on a standard CDS contract (quarterly, ISDA).
@@ -154,7 +153,7 @@ fn terminal_debt_log_tails(mean: f64, width: f64) -> Result<(f64, f64)> {
     } else {
         log_norm_cdf(d)?
     };
-    let log_factor = log_sum_probabilities(log_above, log_below);
+    let log_factor = log_add_exp(log_above, log_below);
     if log_factor <= -LN_2 {
         return Ok((log_factor, (-log_factor.exp()).ln_1p()));
     }
@@ -171,7 +170,7 @@ fn terminal_debt_log_tails(mean: f64, width: f64) -> Result<(f64, f64)> {
         if log_forward >= 0.0 {
             log_time_value + log_forward
         } else {
-            log_sum_probabilities(log_time_value, (-log_forward.exp_m1()).ln())
+            log_add_exp(log_time_value, (-log_forward.exp_m1()).ln())
         }
     } else {
         let log_pd = log_norm_cdf(-d)?;
@@ -248,7 +247,7 @@ impl MertonModel {
         let log_lgd = (-recovery).ln_1p();
         zero_coupon_spread(
             log_pd + log_lgd,
-            log_sum_probabilities(recovery.ln(), log_lgd + log_survival),
+            log_add_exp(recovery.ln(), log_lgd + log_survival),
             horizon,
         )
     }
@@ -313,9 +312,9 @@ impl MertonModel {
             }
             let log_weight = weight.ln();
             let (factor, loss) = terminal_debt_log_tails(log_moneyness + mean, width)?;
-            log_factor = log_sum_probabilities(log_factor, log_weight + factor);
-            log_loss = log_sum_probabilities(log_loss, log_weight + loss);
-            log_mass = log_sum_probabilities(log_mass, log_weight);
+            log_factor = log_add_exp(log_factor, log_weight + factor);
+            log_loss = log_add_exp(log_loss, log_weight + loss);
+            log_mass = log_add_exp(log_mass, log_weight);
         }
         zero_coupon_spread(log_loss - log_mass, log_factor - log_mass, horizon)
     }

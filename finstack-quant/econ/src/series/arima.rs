@@ -17,7 +17,7 @@ use finstack_quant_core::{
     math::{
         solver_multi::{LevenbergMarquardtSolver, LmTerminationReason},
         stats::LeastSquares,
-        summation::{NeumaierAccumulator, neumaier_sum},
+        summation::{NeumaierAccumulator, neumaier_sum, scaled_dot_pairs},
     },
 };
 use schemars::JsonSchema;
@@ -406,35 +406,52 @@ fn moving_average(x: &[f64], spec: &ArimaSpec) -> Result<Candidate> {
     best.ok_or(failure)
 }
 
+// Coefficients start at the most recent available lag. The constant (or
+// direct impulse) may cancel a product too large to represent on its own.
+fn forecast_value(
+    direct: f64,
+    ar: &[f64],
+    path: &[f64],
+    ma: &[f64],
+    innovations: &[f64],
+) -> Result<f64> {
+    let levels = path[path.len() - ar.len()..].iter().rev().copied();
+    let errors = innovations[innovations.len() - ma.len()..]
+        .iter()
+        .rev()
+        .copied();
+    scaled_dot_pairs(
+        std::iter::once((direct, 1.0))
+            .chain(ar.iter().copied().zip(levels))
+            .chain(ma.iter().copied().zip(errors)),
+    )
+    .map_err(|err| map_core_numeric("ARIMA forecast recursion failed", err))
+}
+
 fn forecast(y: &[f64], x: &[f64], fit: &mut ArimaFit) -> Result<()> {
     let spec = &fit.spec;
     let c = usize::from(spec.intercept);
     let (ar, ma) = fit.coefficients[c..].split_at(fit.p);
+    let constant = if spec.intercept {
+        fit.coefficients[0]
+    } else {
+        0.0
+    };
     let mut path = Vec::with_capacity(fit.p + spec.horizon);
     path.extend_from_slice(&x[x.len() - fit.p..]);
     let mut impulse: Vec<f64> = Vec::with_capacity(spec.horizon);
     for step in 0..spec.horizon {
-        let prediction = neumaier_sum(
-            fit.coefficients[..c]
-                .iter()
-                .copied()
-                .chain(ar.iter().zip(path.iter().rev()).map(|(a, b)| a * b))
-                .chain(
-                    ma.iter()
-                        .skip(step)
-                        .zip(fit.innovations.iter().rev())
-                        .map(|(a, b)| a * b),
-                ),
-        )?;
+        // Innovations after the last observation have zero conditional mean.
+        let observed_ma = &ma[step.min(ma.len())..];
+        let prediction = forecast_value(constant, ar, &path, observed_ma, &fit.innovations)?;
         path.push(prediction);
         let direct = if step == 0 {
             1.0
         } else {
             ma.get(step - 1).copied().unwrap_or_default()
         };
-        impulse.push(neumaier_sum(
-            std::iter::once(direct).chain(ar.iter().zip(impulse.iter().rev()).map(|(a, b)| a * b)),
-        )?);
+        let active = &ar[..step.min(ar.len())];
+        impulse.push(forecast_value(direct, active, &impulse, &[], &[])?);
     }
     let code = spec.d as u8 + 1;
     fit.forecasts = inverse_transform(&path[fit.p..], code, &y[y.len() - spec.d..])?;
@@ -447,4 +464,25 @@ fn forecast(y: &[f64], x: &[f64], fit: &mut ArimaFit) -> Result<()> {
         fit.forecast_variance.push(variance.get_total()?);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ar_and_intercept_cancel_before_adding_the_last_observed_shock() -> Result<()> {
+        // Both lag levels equal 0x1.8p1023. The stable AR(2) contributes
+        // 0x1.2p1023, exactly opposite the intercept, although the first
+        // product overflows. Only half the most recent shock remains.
+        let value = forecast_value(
+            -1.0112023883600527e308,
+            &[1.5, -0.75],
+            &[1.348269851146737e308, 1.348269851146737e308],
+            &[0.5],
+            &[7., 4.],
+        )?;
+        assert_eq!(value, 2.);
+        Ok(())
+    }
 }

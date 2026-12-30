@@ -42,6 +42,20 @@ retained design along with its coefficient rows.
   exact coefficient block or active lag window before evaluation. The
   [seasonal forecast](../seasonal_arima.rs) and [simulation smoother](../posterior.rs)
   controls include finite predictions whose individual products overflow.
+- [VAR](../../src/series/var.rs), [ARIMA](../../src/series/arima.rs),
+  [error correction](../../src/correction.rs) and
+  [scenario forecasts](../../src/forecast/scenarios.rs) use `scaled_dot_pairs`
+  to include intercepts, trends and shocks in the same sum as lag products.
+  The [nowcast bridge](../../src/forecast/nowcast/bridge.rs) pairs the fitted
+  coefficients with the intercept and exactly the predictors available at
+  the decision date.
+- [Markov transitions](../../src/markov/filter.rs),
+  [panel choice](../../src/panel_choice/estimation.rs) and
+  [model evidence](../../src/structural/estimation/evidence.rs) share
+  [Core log sums](../../../core/src/math/summation.rs) with the
+  [two-factor tree](../../../models/src/trees/two_factor_rates_credit/calibration.rs).
+  Negative infinity represents zero mass. A NaN propagates. Estimators that
+  require finite evidence still reject an all-zero likelihood.
 - [Kalman gains](../../src/series/state_space.rs) and the
   [innovation condition number](../../src/linear_states/inference.rs) use
   [Core covariance normalization](../../../core/src/math/linalg/factor.rs).

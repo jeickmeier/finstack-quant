@@ -11,6 +11,7 @@ use finstack_quant_core::{
             ln_gamma, log_norm_cdf, student_t_inv_cdf, student_t_unit_variance_abs_moment,
             student_t_unit_variance_log_normalizer,
         },
+        summation::log_add_exp,
     },
 };
 use std::f64::consts::{PI, TAU};
@@ -122,7 +123,7 @@ impl Density {
             VarianceLaw::Normal => {
                 let upper = 0.5 * top * top + log_norm_cdf(top)?;
                 let lower = 0.5 * bottom * bottom + log_norm_cdf(bottom)?;
-                upper.max(lower) + log1p(exp(-(upper - lower).abs())) - a * self.abs_mean
+                log_add_exp(upper, lower) - a * self.abs_mean
             }
             VarianceLaw::GeneralizedError { shape } if shape.to_bits() == 1_f64.to_bits() => {
                 if top * self.scale >= 1. {

@@ -228,9 +228,7 @@ fn touching_covariance(x: f64, y: f64, p: f64) -> f64 {
     } else {
         log_r + (-z.exp_m1()).ln()
     };
-    let hi = log_first.max(log_second);
-    let lo = log_first.min(log_second);
-    let log_weight = hi + (lo - hi).exp().ln_1p() - std::f64::consts::LN_2;
+    let log_weight = super::summation::log_add_exp(log_first, log_second) - std::f64::consts::LN_2;
     p.mul_add(large.ln(), log_weight).exp().copysign(e)
 }
 

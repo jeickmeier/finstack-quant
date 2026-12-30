@@ -6,8 +6,8 @@ use crate::{check_finite, with_intercept_name};
 use finstack_quant_core::{
     Result,
     math::{
-        elementary::{exp, log, log1p},
-        summation::neumaier_sum,
+        elementary::{exp, log},
+        summation::{log_add_exp, neumaier_sum},
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -136,16 +136,6 @@ impl SwitchingParameters {
     }
 }
 
-fn add(a: f64, b: f64) -> f64 {
-    if a == f64::NEG_INFINITY {
-        return b;
-    }
-    if b == f64::NEG_INFINITY {
-        return a;
-    }
-    a.max(b) + log1p(exp(-(a - b).abs()))
-}
-
 fn normalize(log_mass: &mut [f64]) -> Result<f64> {
     let max = log_mass.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     if !max.is_finite() {
@@ -208,7 +198,7 @@ impl Forward {
                         continue;
                     }
                     let pair = (self.posterior[t][i] + self.transition[a][b] - prior) + future[j];
-                    *value = add(*value, pair);
+                    *value = log_add_exp(*value, pair);
                     counts[a][b] += exp(pair);
                 }
             }
@@ -288,7 +278,7 @@ impl Data<'_> {
                 for (i, &v) in updated.iter().enumerate() {
                     let base = (i % (h / k)) * k;
                     for (j, &edge) in out.transition[i % k].iter().enumerate() {
-                        prior[base + j] = add(prior[base + j], v + edge);
+                        prior[base + j] = log_add_exp(prior[base + j], v + edge);
                     }
                 }
             }

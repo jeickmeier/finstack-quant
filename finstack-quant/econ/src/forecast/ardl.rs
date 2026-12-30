@@ -6,7 +6,7 @@ use crate::{
     series::var::{ROOT_LIMIT, ar_radius},
 };
 use finstack_quant_core::math::elementary;
-use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
+use finstack_quant_core::{Error, Result, math::summation::scaled_dot_pairs};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -573,13 +573,12 @@ impl<'a> Recursion<'a> {
             let innovation = shock(period)
                 .filter(|s| s.is_finite())
                 .ok_or_else(|| Error::Validation("missing or invalid ARDL shock".into()))?;
-            let value = neumaier_sum(
-                self.row
-                    .iter()
-                    .zip(&self.fit.coefficients)
-                    .map(|(v, b)| v * b)
-                    .chain(std::iter::once(innovation)),
-            )?;
+            let terms = self
+                .row
+                .iter()
+                .copied()
+                .zip(self.fit.coefficients.iter().copied());
+            let value = scaled_dot_pairs(terms.chain([(innovation, 1.)]))?;
             self.path.push(value);
         }
         Ok(&self.path)
@@ -694,6 +693,19 @@ mod tests {
             excluded: vec![],
             scores: vec![],
         }
+    }
+
+    #[test]
+    fn driver_lags_cancel_before_the_intercept_and_shock_are_rounded() -> Result<()> {
+        let fit = ArdlFit {
+            coefficients: vec![3., 0.5, 2., -2.],
+            ..equation()
+        };
+        let y = BTreeMap::from([(0, 4.)]);
+        let mut recursion = Recursion::new(&fit, &y, 1)?;
+        // Opposite driver effects cancel. Intercept 3, lag effect 2 and shock 1 remain.
+        assert_eq!(recursion.run(|_, _| Some(f64::MAX), |_| Some(1.))?, &[6.]);
+        Ok(())
     }
 
     #[test]

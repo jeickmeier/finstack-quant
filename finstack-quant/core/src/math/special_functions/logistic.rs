@@ -6,15 +6,7 @@ use crate::{Error, Result};
 /// Unchecked softplus `ln(1 + exp(x))` returning `+inf` for `+inf` and `0.0` for `-inf`.
 #[inline]
 pub(crate) fn softplus_unchecked(x: f64) -> f64 {
-    if x.is_infinite() {
-        if x.is_sign_positive() {
-            f64::INFINITY
-        } else {
-            0.0
-        }
-    } else {
-        x.max(0.0) + elementary::log1p(elementary::exp(-x.abs()))
-    }
+    crate::math::summation::log_add_exp(x, 0.0)
 }
 
 /// Evaluate both logistic tails `(sigmoid(x), sigmoid(-x)) = (1/(1+e^-x), 1/(1+e^x))`

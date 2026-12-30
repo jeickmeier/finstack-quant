@@ -10,7 +10,7 @@ use crate::{
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{linalg::validate_covariance_matrix, summation::neumaier_sum},
+    math::{linalg::validate_covariance_matrix, summation::scaled_dot_pairs},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -246,12 +246,17 @@ fn lag_sum(
     history: &[f64],
     offset: f64,
 ) -> Result<f64> {
+    // The mean includes released history. For covariance, the omitted
+    // earlier lags are known constants and contribute zero.
+    let active = coefficients.len().min(history.len() + prefix.len());
     let lags = history
         .chunks_exact(width)
         .rev()
         .chain(prefix.chunks_exact(width).rev())
-        .flatten();
-    neumaier_sum(std::iter::once(offset).chain(coefficients.iter().zip(lags).map(|(a, x)| a * x)))
+        .flatten()
+        .copied();
+    let terms = coefficients[..active].iter().copied().zip(lags);
+    scaled_dot_pairs(std::iter::once((offset, 1.)).chain(terms))
 }
 
 fn propagate(
@@ -754,6 +759,24 @@ mod tests {
                 "coordinate {i}: {a} vs {b}"
             );
         }
+    }
+
+    #[test]
+    fn propagation_keeps_intercepts_when_large_lag_products_cancel() -> Result<()> {
+        // Equal inputs cancel in both equations. The known initial state
+        // leaves only the independent unit innovations in the next quarter.
+        let (mean, cov) = propagate(
+            &[],
+            (&[f64::MAX, f64::MAX], &[0.; 4]),
+            2,
+            1,
+            &[3., 2., -2., -4., 2., -2.],
+            &[1., 0., 0., 1.],
+        )?;
+        assert_eq!(mean, [f64::MAX, f64::MAX, 3., -4.]);
+        assert_eq!(cov[10], 1.);
+        assert_eq!(cov[15], 1.);
+        Ok(())
     }
 
     #[test]

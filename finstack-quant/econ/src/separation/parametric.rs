@@ -14,7 +14,7 @@ use finstack_quant_core::{
     math::{
         elementary::{exp, hypot, log, log1p},
         special_functions::{ln_gamma, log_norm_cdf, logistic, softplus},
-        summation::neumaier_sum,
+        summation::{log_add_exp, neumaier_sum},
     },
 };
 use std::f64::consts::{PI, TAU};
@@ -219,7 +219,7 @@ fn losses(x: &Matrix, params: &[f64], method: &Method) -> Result<Vec<f64>> {
                 for (&v, nll) in col.iter().zip(&mut values) {
                     let a = first - 0.5 * (v * s) * (v * s);
                     let b = second - 0.5 * (v * s / r) * (v * s / r);
-                    *nll -= a.max(b) + log1p(exp(-(a - b).abs()));
+                    *nll -= log_add_exp(a, b);
                 }
             }
             Method::PseudoLikelihood => {

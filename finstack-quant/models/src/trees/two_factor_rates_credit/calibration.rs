@@ -3,7 +3,7 @@
 
 use super::tree::{FactorRow, NodeTerms, node_terms_table};
 use finstack_quant_core::math::solver::BrentSolver;
-use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::math::summation::{NeumaierAccumulator, log_add_exp, log_sum_exp};
 use finstack_quant_core::{Error, Result};
 
 use super::*;
@@ -627,17 +627,6 @@ fn append_terminal(rows: &mut Vec<FactorRow>, hazard: bool) -> Result<()> {
     Ok(())
 }
 
-fn log_add(a: f64, b: f64) -> f64 {
-    if a == f64::NEG_INFINITY {
-        b
-    } else if b == f64::NEG_INFINITY {
-        a
-    } else {
-        let hi = a.max(b);
-        hi + (a.min(b) - hi).exp().ln_1p()
-    }
-}
-
 struct MarginalWeights {
     current: Vec<f64>,
     next: Vec<f64>,
@@ -659,14 +648,15 @@ impl MarginalWeights {
     }
 
     fn log_average(&self, row: FactorRow, log_factor: impl Fn(f64) -> f64) -> f64 {
-        self.current
+        let terms = self
+            .current
             .iter()
             .enumerate()
             .filter(|&(_, &log_weight)| log_weight.is_finite())
             .map(|(node, &log_weight)| {
                 (log_weight - self.log_mass) + log_factor(row.value_unchecked(node))
-            })
-            .fold(f64::NEG_INFINITY, log_add)
+            });
+        log_sum_exp(terms)
     }
 
     fn floor_mass(&self, row: FactorRow) -> (f64, f64) {
@@ -675,9 +665,9 @@ impl MarginalWeights {
         for (node, &weight) in self.current.iter().enumerate() {
             let hazard = row.value_unchecked(node);
             if hazard <= 0.0 {
-                log_at = log_add(log_at, weight);
+                log_at = log_add_exp(log_at, weight);
                 if hazard < 0.0 {
-                    log_below = log_add(log_below, weight);
+                    log_below = log_add_exp(log_below, weight);
                 }
             }
         }
@@ -755,7 +745,7 @@ impl MarginalWeights {
                         "down branch weight is not representable in log scale",
                     ));
                 }
-                self.next[node] = log_add(self.next[node], down_weight);
+                self.next[node] = log_add_exp(self.next[node], down_weight);
             }
             if up > 0.0 {
                 let up_weight = w + up.ln();
@@ -769,7 +759,7 @@ impl MarginalWeights {
                 self.next[node + 1] = up_weight;
             }
         }
-        let log_mass = self.next.iter().copied().fold(f64::NEG_INFINITY, log_add);
+        let log_mass = log_sum_exp(self.next.iter().copied());
         let log_factor = scale + log_mass;
         if !log_factor.is_finite() {
             return Err(fit_error(factor, step, "marginal mass is not finite"));

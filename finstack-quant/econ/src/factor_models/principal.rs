@@ -8,11 +8,11 @@ use crate::{
     var,
 };
 use finstack_quant_core::{
-    Result,
+    InputError, Result,
     math::{
         random::Pcg64Rng,
         stats::{pca::TwoPartCenter, quantile_sorted},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot_pairs},
     },
 };
 use schemars::JsonSchema;
@@ -119,10 +119,14 @@ pub struct StaticFactorFit {
 }
 
 fn project(center: TwoPartCenter, loading: &[f64], score: &[f64], error: f64) -> Result<f64> {
-    let delta =
-        neumaier_sum(std::iter::once(error).chain(loading.iter().zip(score).map(|(a, b)| a * b)))?;
-    center
-        .reconstruct_value(delta)
+    if loading.len() != score.len() {
+        return Err(InputError::DimensionMismatch.into());
+    }
+    // Include both parts of the center before rounding. A deviation can
+    // exceed the finite range even when the reconstructed level is finite.
+    let offsets = [(center.origin, 1.), (center.offset, 1.), (error, 1.)];
+    let factors = loading.iter().copied().zip(score.iter().copied());
+    scaled_dot_pairs(offsets.into_iter().chain(factors))
         .map_err(|e| crate::map_core_numeric("factor reconstruction", e))
 }
 
@@ -324,7 +328,7 @@ fn predict(
         let idio = neumaier_sum(f.residuals.iter().map(|e| e[j] * e[j]))? / f.scores.len() as f64;
         for (i, row) in responses.iter_mut().enumerate() {
             for (c, dst) in row[j].iter_mut().enumerate() {
-                *dst = neumaier_sum((0..k).map(|a| b[a] * dynamics.irf[(i * k + a) * k + c]))?;
+                *dst = scaled_dot_pairs((0..k).map(|a| (b[a], dynamics.irf[(i * k + a) * k + c])))?;
             }
             if i == h {
                 continue;
@@ -403,4 +407,27 @@ fn projected_terms<'a>(cov: &'a [f64], loading: &'a [f64]) -> impl Iterator<Item
     cov.iter()
         .enumerate()
         .map(move |(i, v)| v * loading[i / loading.len()] * loading[i % loading.len()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reconstruction_cancels_the_center_and_shock_against_an_oversized_loading() -> Result<()> {
+        // Two negative maxima offset twice the maximum, leaving the small
+        // second part of the center intact.
+        let center = TwoPartCenter {
+            origin: -f64::MAX,
+            offset: 7.,
+        };
+        assert_eq!(project(center, &[f64::MAX], &[2.], -f64::MAX)?, 7.);
+        assert!(matches!(
+            project(center, &[1.], &[], 0.),
+            Err(finstack_quant_core::Error::Input(
+                InputError::DimensionMismatch
+            ))
+        ));
+        Ok(())
+    }
 }

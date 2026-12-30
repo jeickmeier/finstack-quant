@@ -5,10 +5,10 @@ use crate::{
 use finstack_quant_core::{
     Error, Result,
     math::{
-        elementary::{exp, log, log1p},
+        elementary::log,
         integration::GaussHermiteQuadrature,
         special_functions::{log_norm_cdf, logistic_tails, norm_cdf, norm_pdf, softplus},
-        summation::{neumaier_sum, scaled_dot},
+        summation::{log_add_exp, neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -217,16 +217,6 @@ fn population(
     Ok(out)
 }
 
-pub(super) fn log_add(x: f64, y: f64) -> f64 {
-    if x.is_infinite() && x.is_sign_negative() {
-        return y;
-    }
-    if y.is_infinite() && y.is_sign_negative() {
-        return x;
-    }
-    x.max(y) + log1p(exp(-(x - y).abs()))
-}
-
 fn log_probability(link: PanelLink, z: f64) -> Result<f64> {
     match link {
         PanelLink::Logit => Ok(-softplus(-z)?),
@@ -251,7 +241,7 @@ impl Group {
                 numerator += eta[i];
             }
             for k in (1..=(position + 1).min(self.successes)).rev() {
-                coeff[k] = log_add(coeff[k], eta[i] + coeff[k - 1]);
+                coeff[k] = log_add_exp(coeff[k], eta[i] + coeff[k - 1]);
             }
         }
         numerator - coeff[self.successes]
@@ -271,7 +261,7 @@ impl Group {
                 let sign = if spec.y[i] == 1 { 1. } else { -1. };
                 term += log_probability(spec.link, sign * (eta[i] + sigma * z))?;
             }
-            total = log_add(total, term);
+            total = log_add_exp(total, term);
         }
         Ok(total)
     }

@@ -204,6 +204,50 @@ fn quarterly_aggregation_uses_only_the_selected_months() {
 }
 
 #[test]
+fn monthly_inputs_cancel_before_the_quarterly_bridge_rounds() {
+    let mut rule = BridgeRule {
+        target: "output".into(),
+        indicator: "orders".into(),
+        aggregation: Aggregation::Sum,
+        weights: None,
+        growth: false,
+    };
+    let months = [
+        indicator(1, 1, -20, f64::MAX),
+        indicator(1, 2, -10, f64::MAX),
+        indicator(1, 3, 0, -f64::MAX),
+    ];
+    assert_eq!(
+        aggregate(
+            &rule,
+            months.each_ref().map(Some),
+            &[true; 3],
+            &mut Vec::new()
+        ),
+        Some(f64::MAX)
+    );
+
+    // The weights sum to two. The exact numerator is
+    // (1 + 2^-27)(1 - 2^-27) - 1, giving a mean of -2^-55.
+    rule.aggregation = Aggregation::Average;
+    rule.weights = Some(vec![1., 0.9999999925494194, 7.450580596923828e-9]);
+    let months = [
+        indicator(1, 1, -20, -1.),
+        indicator(1, 2, -10, 1.0000000074505806),
+        indicator(1, 3, 0, 0.),
+    ];
+    assert_eq!(
+        aggregate(
+            &rule,
+            months.each_ref().map(Some),
+            &[true; 3],
+            &mut Vec::new()
+        ),
+        Some(-2.7755575615628914e-17)
+    );
+}
+
+#[test]
 fn median_uses_only_estimable_equations_on_matching_months() -> Result<()> {
     let (mut spec, mut labels) = study();
     // Construct exact historical responses by hand. Only month one is

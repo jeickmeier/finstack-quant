@@ -15,7 +15,11 @@ use crate::{
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{elementary, special_functions::ln_gamma, summation::neumaier_sum},
+    math::{
+        elementary,
+        special_functions::ln_gamma,
+        summation::{log_sum_exp, neumaier_sum},
+    },
 };
 
 /// Integrate a DSGE-VAR over a discrete joint prior on structural calibrations and shrinkage.
@@ -124,9 +128,12 @@ pub fn dsge_var(spec: &DsgeVarSpec) -> Result<DsgeVarFit> {
             map_index = i;
         }
     }
-    let norm = log_sum(&logs)?;
+    let norm = crate::ensure_finite_computation(
+        log_sum_exp(logs.iter().copied()),
+        "nonfinite hierarchical evidence",
+    )?;
     let log_evidence = crate::ensure_finite_computation(
-        offset + (norm - log_sum(&masses)?),
+        offset + (norm - log_sum_exp(masses.iter().copied())),
         "nonfinite integrated DSGE-VAR evidence",
     )?;
     for (point, log) in points.iter_mut().zip(logs) {
@@ -150,15 +157,6 @@ pub fn dsge_var(spec: &DsgeVarSpec) -> Result<DsgeVarFit> {
         responses,
     })
 }
-fn log_sum(x: &[f64]) -> Result<f64> {
-    let top = x.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let sum = neumaier_sum(x.iter().map(|&v| elementary::exp(v - top)))?;
-    crate::ensure_finite_computation(
-        top + elementary::log(sum),
-        "nonfinite hierarchical evidence",
-    )
-}
-
 fn conditional(
     spec: &DsgeVarSpec,
     var: &VarSpec,

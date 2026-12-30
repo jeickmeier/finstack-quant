@@ -8,10 +8,10 @@ use crate::{
     series::var::{ROOT_LIMIT, ar_radius, companion_eigenvalues},
 };
 use finstack_quant_core::{
-    Error, Result,
+    Error, InputError, Result,
     math::{
         stats::{DesignOptions, LeastSquares, PreparedDesign},
-        summation::{neumaier_sum, scaled_dot},
+        summation::{neumaier_sum, scaled_dot, scaled_dot_pairs},
     },
 };
 use nalgebra::DMatrix;
@@ -134,15 +134,18 @@ pub fn ecm(spec: &EcmSpec) -> Result<EcmFit> {
     };
     let forecasts = if unavailable.is_none() {
         for t in n..hedge.len() {
-            let spread = neumaier_sum([
-                path[t - 1],
-                -relation.intercept,
-                -relation.trend * t as f64,
-                -relation.hedge_ratio * hedge[t - 1],
-            ])?;
+            let spread = scaled_dot_pairs(
+                [
+                    (path[t - 1], 1.),
+                    (-relation.intercept, 1.),
+                    (-relation.trend, t as f64),
+                    (-relation.hedge_ratio, hedge[t - 1]),
+                ]
+                .into_iter(),
+            )?;
             design.clear();
             append(&mut design, t, &path, spread);
-            path.push(next_level(path[t - 1], b[0], &b[1..], &design)?);
+            path.push(next_level(path[t - 1], b[0], &b[1..], &design, None)?);
         }
         Some(path.split_off(n))
     } else {
@@ -161,11 +164,22 @@ pub fn ecm(spec: &EcmSpec) -> Result<EcmFit> {
     })
 }
 
-fn next_level(last: f64, constant: f64, coefficients: &[f64], row: &[f64]) -> Result<f64> {
-    neumaier_sum(
-        [last, constant]
+fn next_level(
+    last: f64,
+    constant: f64,
+    coefficients: &[f64],
+    row: &[f64],
+    trend: Option<(f64, f64)>,
+) -> Result<f64> {
+    if coefficients.len() != row.len() {
+        return Err(InputError::DimensionMismatch.into());
+    }
+    let terms = coefficients.iter().copied().zip(row.iter().copied());
+    scaled_dot_pairs(
+        [(last, 1.), (constant, 1.)]
             .into_iter()
-            .chain(coefficients.iter().zip(row).map(|(b, x)| b * x)),
+            .chain(trend)
+            .chain(terms),
     )
 }
 
@@ -225,9 +239,9 @@ pub(crate) fn transitory_radius(
     let mut matrix = DMatrix::zeros(width, width);
     for (i, relation) in beta.iter().enumerate() {
         for j in 0..width {
-            matrix[(i, j)] = neumaier_sum(relation.iter().zip(rows).map(|(w, row)| w * row[j]))?;
+            let terms = relation.iter().zip(rows).map(|(&w, row)| (w, row[j]));
+            matrix[(i, j)] = scaled_dot_pairs(terms.chain([(f64::from(i == j), 1.)]))?;
         }
-        matrix[(i, i)] += 1.;
     }
     for i in r..width {
         if i < r + k {
@@ -456,9 +470,17 @@ fn forecast_vecm(
     for t in n + state.p..n + state.p + horizon {
         design.clear();
         append_vecm_row(design, t, path, beta, state.k, state.p, state.trend)?;
+        // The trend is the optional final design column. Its slope is
+        // stored separately from the adjustment and lag coefficients.
+        let (inputs, time) = design.split_at(state.width);
         for (j, row) in est.equations.iter().enumerate() {
-            let drift = est.intercept[j] + est.slopes[j] * (t + 1) as f64;
-            path.push(next_level(path[(t - 1) * state.k + j], drift, row, design)?);
+            path.push(next_level(
+                path[(t - 1) * state.k + j],
+                est.intercept[j],
+                row,
+                inputs,
+                time.first().map(|&date| (est.slopes[j], date)),
+            )?);
         }
     }
     let mut values = path.split_off(state.levels.len());
@@ -481,8 +503,12 @@ fn adjust_vecm_intercepts(
         .map(|b| scaled_dot(b, origin))
         .collect::<Result<Vec<_>>>()?;
     for (c, row) in intercept.iter_mut().zip(equations) {
-        *c =
-            neumaier_sum(std::iter::once(*c).chain(row.iter().zip(&offsets).map(|(a, z)| -a * z)))?;
+        // Only the cointegrating relations shift with the origin.
+        let adjustments = row[..offsets.len()]
+            .iter()
+            .zip(&offsets)
+            .map(|(&a, &z)| (-a, z));
+        *c = scaled_dot_pairs(std::iter::once((*c, 1.)).chain(adjustments))?;
     }
     Ok(())
 }
@@ -588,6 +614,21 @@ mod tests {
         for (&a, &b) in actual.iter().zip(expected) {
             close(a, b);
         }
+    }
+
+    #[test]
+    fn level_update_combines_trend_and_changes_before_rounding() -> Result<()> {
+        // Opposite products at twice binary64's maximum cancel exactly.
+        assert_eq!(
+            next_level(5., 2., &[-2.], &[f64::MAX], Some((f64::MAX, 2.)))?,
+            7.
+        );
+        assert!(next_level(5., 2., &[-2.], &[f64::MAX], None).is_err());
+        assert!(matches!(
+            next_level(5., 2., &[-2.], &[], None),
+            Err(Error::Input(InputError::DimensionMismatch))
+        ));
+        Ok(())
     }
 
     #[test]

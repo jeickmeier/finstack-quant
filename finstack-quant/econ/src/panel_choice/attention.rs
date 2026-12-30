@@ -1,13 +1,13 @@
 //! Finite-state Shannon rational inattention and conditional choice counts.
 //! Matějka & McKay (2015), American Economic Review 105(1), 272–298.
-use super::estimation::{covariance, failure, invalid, log_add};
+use super::estimation::{covariance, failure, invalid};
 use crate::{check_finite, check_names, check_work, check_workspace, optimize};
 use finstack_quant_core::{
     Error, Result,
     math::{
         elementary::{exp, log},
         stats::{DesignOptions, PreparedDesign},
-        summation::{neumaier_sum, scaled_dot},
+        summation::{log_add_exp, log_sum_exp, neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -152,10 +152,6 @@ struct Menu<'a> {
     work: &'a Cell<usize>,
 }
 
-fn log_sum(values: impl Iterator<Item = f64>) -> f64 {
-    values.fold(f64::NEG_INFINITY, log_add)
-}
-
 impl Menu<'_> {
     // Blahut-Arimoto in logs. Each multiplier is also the derivative of the
     // normalized dual objective. A tiny marginal alone cannot certify exclusion.
@@ -182,10 +178,10 @@ impl Menu<'_> {
             check_work(self.work.get(), "attention iterations")?;
             ratios.fill(f64::NEG_INFINITY);
             for ((row, &prior), d) in kernel.iter().zip(self.prior).zip(&mut normalizers) {
-                *d = log_sum(row.iter().zip(&log_shares).map(|(v, q)| v + q));
+                *d = log_sum_exp(row.iter().zip(&log_shares).map(|(v, q)| v + q));
                 let adjustment = log(prior) - *d;
                 for (r, &v) in ratios.iter_mut().zip(row) {
-                    *r = log_add(*r, v + adjustment);
+                    *r = log_add_exp(*r, v + adjustment);
                 }
             }
             let mut gap = 0_f64;
@@ -253,7 +249,7 @@ impl Menu<'_> {
             for (q, &r) in log_shares.iter_mut().zip(&ratios) {
                 *q += r;
             }
-            let total = log_sum(log_shares.iter().copied());
+            let total = log_sum_exp(log_shares.iter().copied());
             for q in &mut log_shares {
                 *q -= total;
             }

@@ -10,7 +10,7 @@ use finstack_quant_core::math::{
     scaled::ScaledFloat,
     special_functions::f_survival,
     stats::{DesignOptions, PreparedDesign},
-    summation::neumaier_sum,
+    summation::{neumaier_sum, scaled_dot_pairs},
 };
 use finstack_quant_core::{Error, Result};
 use nalgebra::{DMatrix, DVector, linalg::Schur};
@@ -425,10 +425,10 @@ fn singular() -> Error {
     Error::Validation("VAR requires positive definite innovation covariance in series order".into())
 }
 
-// Observations have passed validation. A nonfinite product in these paths
-// is a computation failure, even if detected by a summand input check.
-fn dynamics_sum(terms: impl Iterator<Item = f64>) -> Result<f64> {
-    neumaier_sum(terms)
+// Include deterministic and shock terms in the same scaled sum as the
+// slopes. Only the final value must be representable in series units.
+fn dynamics_sum(pairs: impl Iterator<Item = (f64, f64)> + Clone) -> Result<f64> {
+    scaled_dot_pairs(pairs)
         .map_err(|error| Error::Computation(format!("VAR recursion failed: {error}")))
 }
 
@@ -607,16 +607,21 @@ pub(crate) fn forecast_path(
     }
     let first = usize::from(spec.intercept);
     let offset = usize::from(spec.intercept && constant);
+    if last.len() != spec.lags * k || beta.len() != k * (last.len() + first) {
+        return Err(Error::Internal(
+            "VAR lag history and coefficient dimensions disagree".into(),
+        ));
+    }
     let mut path = Vec::with_capacity(last.len() + k * steps);
     path.extend_from_slice(last);
     for step in 0..steps {
         let end = step * k + last.len();
         for equation in beta.chunks_exact(last.len() + first) {
             let state = path[step * k..end].chunks_exact(k).rev().flatten();
-            let terms = state.zip(&equation[first..]).map(|(&v, &b)| v * b);
-            let shock = shocks.get(path.len() - last.len()).copied();
-            let prediction =
-                dynamics_sum(equation[..offset].iter().copied().chain(terms).chain(shock))?;
+            let terms = state.copied().zip(equation[first..].iter().copied());
+            let intercept = equation[..offset].iter().map(|&v| (v, 1.0));
+            let shock = shocks.get(path.len() - last.len()).map(|&v| (v, 1.0));
+            let prediction = dynamics_sum(intercept.chain(terms).chain(shock))?;
             path.push(prediction);
         }
     }
@@ -640,7 +645,7 @@ pub(crate) fn responses(beta: &[f64], impact: &DMatrix<f64>, spec: &VarSpec) -> 
     // R(0) = L and R(h) = sum_l A(l) R(h-l). Every time slice is
     // response-major, with the shock index varying fastest.
     for _ in 1..=spec.horizon {
-        propagate(&mut irf, beta, spec, |_, _| 0.0)?;
+        propagate(&mut irf, beta, spec, |_, _| (0.0, 1.0))?;
     }
     Ok(irf)
 }
@@ -651,7 +656,7 @@ fn propagate(
     path: &mut Vec<f64>,
     beta: &[f64],
     spec: &VarSpec,
-    direct: impl Fn(usize, usize) -> f64,
+    direct: impl Fn(usize, usize) -> (f64, f64),
 ) -> Result<()> {
     let k = spec.names.len();
     let h = path.len() / (k * k);
@@ -664,7 +669,7 @@ fn propagate(
                 .enumerate()
                 .map(|(j, &a)| {
                     let t = h - 1 - j / k;
-                    a * path[(t * k + j % k) * k + shock]
+                    (a, path[(t * k + j % k) * k + shock])
                 });
             let value = dynamics_sum(std::iter::once(direct(i, shock)).chain(effects))?;
             path.push(value);
@@ -690,7 +695,7 @@ pub(crate) fn historical_shocks(
     let k = spec.names.len();
     let mut path = Vec::with_capacity(shocks.len() * k);
     for row in shocks.chunks_exact(k) {
-        propagate(&mut path, beta, spec, |i, j| impact[(i, j)] * row[j])?;
+        propagate(&mut path, beta, spec, |i, j| (impact[(i, j)], row[j]))?;
     }
     Ok(path)
 }
@@ -705,8 +710,8 @@ fn forecast_errors(irf: &[f64], covariance: &[f64], spec: &VarSpec) -> Result<Ve
         for i in 0..k {
             for j in 0..k {
                 let previous = result[start + i * k + j];
-                let terms = (0..k).map(|s| block[i * k + s] * block[j * k + s]);
-                result.push(dynamics_sum(std::iter::once(previous).chain(terms))?);
+                let terms = (0..k).map(|s| (block[i * k + s], block[j * k + s]));
+                result.push(dynamics_sum(std::iter::once((previous, 1.0)).chain(terms))?);
             }
         }
     }
@@ -805,6 +810,42 @@ pub(crate) fn shares(irf: &[f64], spec: &VarSpec) -> Result<Vec<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forecast_preserves_the_intercept_and_innovation_after_lag_cancellation() -> Result<()> {
+        let spec = VarSpec {
+            names: vec!["x".into()],
+            lags: 2,
+            intercept: true,
+            horizon: 1,
+        };
+        let last = [f64::MAX, f64::MAX];
+        // The opposing lag products cancel exactly, leaving -7 plus 12.
+        let beta = [-7., 2., -2.];
+        assert_eq!(forecast_path(&last, &beta, &spec, 1, true, &[12.])?, [5.]);
+        assert_eq!(forecast_path(&last, &beta, &spec, 1, false, &[12.])?, [12.]);
+        assert!(forecast_path(&last, &beta[..2], &spec, 1, true, &[]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn historical_shock_cancels_an_oversized_lag_contribution() -> Result<()> {
+        let spec = VarSpec {
+            names: vec!["x".into()],
+            lags: 1,
+            intercept: false,
+            horizon: 1,
+        };
+        // The first shock is exactly half MAX. Both the second shock's
+        // impact and the propagated first impact have magnitude twice MAX.
+        let shocks = [8.988465674311579e307, -f64::MAX];
+        let impact = DMatrix::from_element(1, 1, 2.);
+        assert_eq!(
+            historical_shocks(&[2.], &impact, &shocks, &spec)?,
+            [f64::MAX, 0.]
+        );
+        Ok(())
+    }
 
     #[test]
     fn reduced_form_validates_the_design_without_reserving_reports() {

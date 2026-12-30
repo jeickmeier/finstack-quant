@@ -398,3 +398,64 @@ fn test_summation_normalizes_negative_zero_and_empty() {
     assert_eq!(empty_acc, 0.0);
     assert!(empty_acc.is_sign_positive());
 }
+
+#[test]
+fn scaled_affine_sum_cancels_before_rounding() -> finstack_quant_core::Result<()> {
+    use finstack_quant_core::math::summation::scaled_dot_pairs;
+    // Equal opposite products exceed binary64. The only remaining term
+    // is the intercept, even when it is the least positive subnormal.
+    let tiny = f64::from_bits(1);
+    let terms = [(f64::MAX, 2.), (tiny, 1.), (-f64::MAX, 2.)];
+    assert_eq!(scaled_dot_pairs(terms.into_iter())?, tiny);
+    // The product alone overflows. The negative offset brings it back in range.
+    assert_eq!(
+        scaled_dot_pairs([(f64::MAX, 2.), (-f64::MAX, 1.)].into_iter())?,
+        f64::MAX
+    );
+    assert_eq!(scaled_dot_pairs(std::iter::empty())?.to_bits(), 0);
+    assert!(scaled_dot_pairs([(f64::MAX, 2.)].into_iter()).is_err());
+    assert!(scaled_dot_pairs([(tiny, 0.25)].into_iter()).is_err());
+    assert!(scaled_dot_pairs([(0., f64::INFINITY)].into_iter()).is_err());
+    assert!(scaled_dot_pairs([(f64::NAN, 0.)].into_iter()).is_err());
+    Ok(())
+}
+
+#[test]
+fn log_sums_preserve_tails_and_scale() {
+    use finstack_quant_core::math::summation::{log_add_exp, log_sum_exp};
+    // Natural-log reference values for ln(2), 1000 + ln(2), -1000 + ln(3)
+    // and ln(1 + exp(-40)), rounded to binary64.
+    assert_eq!(log_add_exp(0., 0.), std::f64::consts::LN_2);
+    assert_eq!(log_add_exp(1000., 1000.), 1000.6931471805599);
+    assert_eq!(log_sum_exp([-1000.; 3].into_iter()), -998.9013877113318);
+    assert!((log_add_exp(-40., 0.) - 4.248354255291589e-18).abs() < 1e-33);
+    assert!((log_sum_exp([0., -40.].into_iter()) - 4.248354255291589e-18).abs() < 1e-33);
+    assert_eq!(log_add_exp(f64::MAX, -f64::MAX), f64::MAX);
+}
+
+#[test]
+fn log_sums_distinguish_missing_mass_from_invalid_logarithms() {
+    use finstack_quant_core::math::summation::{log_add_exp, log_sum_exp};
+    assert_eq!(log_sum_exp(std::iter::empty()), f64::NEG_INFINITY);
+    assert_eq!(
+        log_sum_exp([f64::NEG_INFINITY; 3].into_iter()),
+        f64::NEG_INFINITY
+    );
+    assert_eq!(
+        log_add_exp(f64::NEG_INFINITY, f64::NEG_INFINITY),
+        f64::NEG_INFINITY
+    );
+    assert_eq!(log_add_exp(f64::INFINITY, f64::INFINITY), f64::INFINITY);
+    assert_eq!(log_add_exp(f64::NEG_INFINITY, -12.), -12.);
+    assert_eq!(
+        log_sum_exp([f64::NEG_INFINITY, -12., f64::NEG_INFINITY].into_iter()),
+        -12.
+    );
+    assert_eq!(
+        log_sum_exp([f64::INFINITY, 42., f64::NEG_INFINITY].into_iter()),
+        f64::INFINITY
+    );
+    assert!(log_add_exp(f64::INFINITY, f64::NAN).is_nan());
+    assert!(log_add_exp(f64::NAN, f64::NEG_INFINITY).is_nan());
+    assert!(log_sum_exp([f64::INFINITY, f64::NAN].into_iter()).is_nan());
+}

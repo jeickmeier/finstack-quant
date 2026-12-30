@@ -8,6 +8,8 @@
 //!
 //! - [`kahan_sum`]: Compensated summation with error tracking (best for same-sign values)
 //! - [`neumaier_sum`]: Improved compensated summation (best for mixed-sign values)
+//! - [`scaled_dot`] and [`scaled_dot_pairs`]: Exponent-retaining sums of products
+//! - [`log_add_exp`] and [`log_sum_exp`]: Addition in natural-log coordinates
 //! - [`NeumaierAccumulator`]: Incremental accumulator for streaming summation
 //!
 //! # Choosing an Algorithm
@@ -194,6 +196,66 @@ where
         acc.add(x)?;
     }
     acc.get_total()
+}
+
+/// Add two nonnegative quantities given their natural logarithms.
+///
+/// Evaluates `ln(exp(a) + exp(b))` without exponentiating the larger input.
+/// A log of negative infinity represents zero mass. Positive infinity
+/// dominates any non-NaN term and a NaN in either position propagates.
+///
+/// # Arguments
+///
+/// * `a` - Natural logarithm of the first quantity, including either infinity.
+/// * `b` - Natural logarithm of the second quantity in the same units.
+#[inline]
+#[must_use]
+pub fn log_add_exp(a: f64, b: f64) -> f64 {
+    use super::elementary::{exp, log1p};
+    // Equal infinities have no defined difference, but their sum in log
+    // coordinates is the same infinity.
+    if a.is_infinite() && b.is_infinite() {
+        return a.max(b);
+    }
+    a.max(b) + log1p(exp(-(a - b).abs()))
+}
+
+/// Natural logarithm of the sum of nonnegative quantities given their logs.
+///
+/// An empty sequence or all negative infinities gives negative infinity.
+/// Positive infinity dominates finite terms. Any NaN propagates, including
+/// when another term is positive infinity.
+///
+/// # Arguments
+///
+/// * `values` - Natural logarithms of quantities in common units. A clone
+///   must yield the same sequence. The first pass finds a largest term and
+///   the second accumulates the remaining mass relative to it.
+#[must_use]
+pub fn log_sum_exp(values: impl Iterator<Item = f64> + Clone) -> f64 {
+    use super::elementary::{exp, log1p};
+    let mut peak = f64::NEG_INFINITY;
+    let mut index = 0;
+    for (i, value) in values.clone().enumerate() {
+        if value.is_nan() {
+            return f64::NAN;
+        }
+        if value > peak {
+            peak = value;
+            index = i;
+        }
+    }
+    if !peak.is_finite() {
+        return peak;
+    }
+
+    // Omit one maximum and restore its unit mass through log1p. Adding
+    // it before taking the logarithm would discard tails smaller than one ulp.
+    let tail = values
+        .enumerate()
+        .filter(|(i, _)| *i != index)
+        .map(|(_, value)| exp(value - peak));
+    peak + log1p(neumaier_sum(tail).unwrap_or(f64::NAN))
 }
 
 /// Incremental Neumaier compensated summation.
@@ -416,20 +478,46 @@ pub fn scaled_sum(values: &[f64]) -> crate::Result<f64> {
 /// * Returns [`crate::Error::Internal`] if the true dot product overflows or
 ///   nonzero cancellation underflows outside finite binary64 range.
 pub fn scaled_dot(lhs: &[f64], rhs: &[f64]) -> crate::Result<f64> {
-    use super::stats::{exact, frexp, ldexp, normalize_zero, validate_finite_slice};
-    use num_traits::Zero;
-
     if lhs.len() != rhs.len() {
         return Err(crate::InputError::DimensionMismatch.into());
     }
-    validate_finite_slice(lhs)?;
-    validate_finite_slice(rhs)?;
-    if lhs.is_empty() {
-        return Ok(0.0);
-    }
+    scaled_dot_pairs(lhs.iter().copied().zip(rhs.iter().copied()))
+}
+
+/// Sum products over an ordered sequence of factor pairs using the same
+/// scaled arithmetic and exact cancellation recovery as [`scaled_dot`].
+///
+/// Use this form for noncontiguous factors or an affine sum. Include a
+/// constant as `(constant, 1.0)` so it participates in cancellation before
+/// rounding the result. Empty input gives positive zero.
+///
+/// # Arguments
+///
+/// * `pairs` - Finite factors in matching pairs. Cloning must replay the
+///   same values in order for exponent selection, summation and any exact
+///   reduction. Use [`scaled_dot`] to check two slice lengths before pairing.
+///
+/// # Errors
+///
+/// Rejects nonfinite factors, counts above 2^53, and nonzero results
+/// outside the representable binary64 range.
+pub fn scaled_dot_pairs(pairs: impl Iterator<Item = (f64, f64)> + Clone) -> crate::Result<f64> {
+    use super::stats::{MAX_EXACT_COUNT, exact, frexp, ldexp, normalize_zero};
+    use num_traits::Zero;
 
     let mut max_exp: Option<i32> = None;
-    for (&a, &b) in lhs.iter().zip(rhs) {
+    for (i, (a, b)) in pairs.clone().enumerate() {
+        if i == MAX_EXACT_COUNT {
+            return Err(crate::Error::Validation(format!(
+                "Product count exceeds maximum exact count {MAX_EXACT_COUNT}"
+            )));
+        }
+        if !a.is_finite() || !b.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(if a.is_finite() { b } else { a }),
+            }
+            .into());
+        }
         if a == 0.0 || b == 0.0 {
             continue;
         }
@@ -444,14 +532,13 @@ pub fn scaled_dot(lhs: &[f64], rhs: &[f64]) -> crate::Result<f64> {
 
     let mut acc = NeumaierAccumulator::new();
     let mut abs_sum = 0.0_f64;
-    for (&a, &b) in lhs.iter().zip(rhs) {
+    for (a, b) in pairs.clone() {
         if a == 0.0 || b == 0.0 {
             continue;
         }
         let (ma, ea) = frexp(a);
         let (mb, eb) = frexp(b);
-        let hi = ma * mb;
-        let lo = ma.mul_add(mb, -hi);
+        let (hi, lo) = two_prod(ma, mb);
         let shift = (ea + eb) - max_exp;
         let s_hi = ldexp(hi, shift);
         let s_lo = ldexp(lo, shift);
@@ -479,7 +566,7 @@ pub fn scaled_dot(lhs: &[f64], rhs: &[f64]) -> crate::Result<f64> {
         return Ok(normalize_zero(total));
     }
 
-    let exact_total = exact::exact_dot(lhs, rhs)?;
+    let exact_total = exact::dyadic_dot(pairs.map(|(a, b)| (a, b, 0)));
     if exact_total.is_zero() {
         return Ok(0.0);
     }

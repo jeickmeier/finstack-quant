@@ -274,7 +274,9 @@ pub(crate) fn exact_scaled_dot(row: &[f64], scores: &[ScaledFloat]) -> BigRation
 }
 
 /// Sum validated products `a * b * 2^shift` on one common integer grid.
-fn dyadic_dot(terms: impl Iterator<Item = (f64, f64, i32)> + Clone) -> BigRational {
+pub(in crate::math) fn dyadic_dot(
+    terms: impl Iterator<Item = (f64, f64, i32)> + Clone,
+) -> BigRational {
     let (sum, exp) = product_units(terms);
     scaled_fraction(sum, BigInt::one(), exp)
 }

@@ -9,7 +9,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         stats::{LeastSquares, covariance, median},
-        summation::neumaier_sum,
+        summation::{scaled_dot, scaled_sum},
     },
 };
 use schemars::JsonSchema;
@@ -494,11 +494,9 @@ pub(super) fn aggregate<'a>(
         let scale = weights.iter().copied().fold(0.0_f64, f64::max);
         let scaled = weights.map(|w| w / scale);
         let norm = scaled.iter().sum::<f64>();
-        for (value, weight) in values.iter_mut().zip(scaled) {
-            *value *= weight / norm;
-        }
+        return scaled_dot(&values, &scaled.map(|w| w / norm)).ok();
     }
-    neumaier_sum(values).ok()
+    scaled_sum(&values).ok()
 }
 
 pub(super) fn update(
@@ -657,9 +655,10 @@ impl<'a> Archive<'a> {
             Ok(solution) => {
                 let beta = solution.coefficients();
                 fit.coefficients = beta.to_vec();
-                let terms = std::iter::once(beta[0])
-                    .chain(inputs.iter().zip(&beta[1..]).map(|(x, b)| x * b));
-                fit.value = neumaier_sum(terms).ok().filter(|v| v.is_finite());
+                // With no released indicator, the equation uses just the
+                // intercept and the lagged target, exactly as in the design.
+                let row = [1., inputs[0], inputs[1]];
+                fit.value = scaled_dot(beta, &row[..=width]).ok();
                 if fit.value.is_none() {
                     fit.reason = Some("Bridge prediction cannot be represented".into());
                 }

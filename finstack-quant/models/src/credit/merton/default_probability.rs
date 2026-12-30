@@ -2,21 +2,12 @@ use std::f64::consts::LN_2;
 
 use finstack_quant_core::math::special_functions::{ln_gamma, log_norm_cdf, norm_cdf};
 use finstack_quant_core::math::stable_positive_log_ratio;
+use finstack_quant_core::math::summation::log_add_exp;
 use finstack_quant_core::{Error, Result};
 
 use super::{AssetDynamics, MertonBarrierType, MertonModel};
 
 pub(super) const LOG_DENSITY_AT_ZERO: f64 = -0.918_938_533_204_672_7;
-
-// log(exp(a) + exp(b)), including the case where either term is zero.
-pub(super) fn log_sum_probabilities(a: f64, b: f64) -> f64 {
-    let larger = a.max(b);
-    let smaller = a.min(b);
-    if smaller == f64::NEG_INFINITY {
-        return larger;
-    }
-    larger + (smaller - larger).exp().ln_1p()
-}
 
 // log Φ(-z) + z²/2 for non-negative z. Laplace's continued fraction for
 // the Mills ratio keeps the quadratic and the far-tail correction separate.
@@ -209,7 +200,7 @@ impl MertonModel {
         // the common Gaussian density before combining the two tails.
         let scaled_reflection = scaled_log_normal_tail(c)?;
         let log_reflection = log_gaussian + scaled_reflection;
-        let log_pd = log_sum_probabilities(log_norm_cdf(-d)?, log_reflection);
+        let log_pd = log_add_exp(log_norm_cdf(-d)?, log_reflection);
         if log_pd <= -LN_2 {
             return Ok((log_pd, (-log_pd.exp()).ln_1p()));
         }

@@ -9,6 +9,7 @@ use finstack_quant_core::{
             norm_cdf, standard_normal_inv_cdf, student_t_cdf, student_t_inv_cdf,
             student_t_log_normalizer,
         },
+        summation::log_add_exp,
     },
 };
 
@@ -172,7 +173,7 @@ fn clayton(x: f64, y: f64, p: f64) -> f64 {
 
 fn gumbel(x: f64, y: f64, p: f64) -> f64 {
     let hi = x.max(y);
-    hi * exp(log1p(exp(p * (log(x.min(y)) - log(hi)))) / p)
+    hi * exp(log_add_exp(0., p * (log(x.min(y)) - log(hi))) / p)
 }
 
 // Negative Frank is positive Frank with the root reflected. Keep both

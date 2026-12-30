@@ -12,28 +12,21 @@ use finstack_quant_core::{
         elementary::{exp, log},
         random::Pcg64Rng,
         special_functions::chi_squared_survival,
+        summation::{log_add_exp, log_sum_exp},
     },
 };
 use nalgebra::DVector;
 
-fn log_sum(xs: impl Iterator<Item = f64> + Clone) -> f64 {
-    let max = xs.clone().fold(f64::NEG_INFINITY, f64::max);
-    if !max.is_finite() {
-        return max;
-    }
-    max + log(xs.map(|x| exp(x - max)).sum())
-}
-
 fn bridge(prior: &[f64], posterior: &[f64]) -> Option<f64> {
     // Equal counts. Cancel the prior analytically from the optimal bridge.
-    let mut value = log_sum(prior.iter().copied()) - log(prior.len() as f64);
+    let mut value = log_sum_exp(prior.iter().copied()) - log(prior.len() as f64);
     if !value.is_finite() {
         return None;
     }
     for _ in 0..128 {
-        let denominator = |x: f64| log_sum([x, value].into_iter());
-        let top = log_sum(prior.iter().map(|&x| x - denominator(x)));
-        let bottom = log_sum(posterior.iter().map(|&x| -denominator(x)));
+        let denominator = |x: f64| log_add_exp(x, value);
+        let top = log_sum_exp(prior.iter().map(|&x| x - denominator(x)));
+        let bottom = log_sum_exp(posterior.iter().map(|&x| -denominator(x)));
         let updated = top - bottom;
         if (updated - value).abs() < 1e-9 {
             return Some(updated);
@@ -79,7 +72,7 @@ fn geweke(z: &[DVector<f64>], densities: &[f64]) -> Result<Option<f64>> {
     if terms.len() < 5 {
         return Ok(None);
     }
-    let result = log((z.len() - n) as f64) - log_sum(terms.iter().copied());
+    let result = log((z.len() - n) as f64) - log_sum_exp(terms.iter().copied());
     Ok(result.is_finite().then_some(result))
 }
 
@@ -144,7 +137,7 @@ impl Evidence {
         out.posterior_predictive = self.posterior_check / count;
         let moving = out.move_rate.iter().all(|&v| v > 0.);
         if valid > 0. {
-            let normalizer = log_sum(self.prior.iter().copied());
+            let normalizer = log_sum_exp(self.prior.iter().copied());
             out.prior_overlap = 1.
                 / (count
                     * self
@@ -184,5 +177,23 @@ impl Evidence {
                 .push("Evidence estimates unresolved or disagree by over one log unit".into());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bridge;
+
+    #[test]
+    fn bridge_retains_zero_likelihood_prior_mass_at_extreme_scales() {
+        // Two equally likely states, one impossible under the observation.
+        // All posterior draws select the other state. The exact log evidence
+        // is its log likelihood minus ln(2), even outside the range of exp.
+        for (ll, expected) in [(1000., 999.3068528194401), (-1000., -1000.6931471805599)] {
+            let mut prior = [ll; 20];
+            prior[..10].fill(f64::NEG_INFINITY);
+            let estimate = bridge(&prior, &[ll; 20]);
+            assert!(estimate.is_some_and(|x| (x - expected).abs() < 5e-13));
+        }
     }
 }

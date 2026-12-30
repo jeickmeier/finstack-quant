@@ -10,7 +10,7 @@ use finstack_quant_core::{
     math::{
         elementary,
         linalg::covariance_from_correlation,
-        summation::{neumaier_sum, scaled_dot},
+        summation::{neumaier_sum, scaled_dot, scaled_dot_pairs},
     },
 };
 
@@ -191,12 +191,13 @@ pub(super) fn whiten(data: &Data, model: &Dynamics, exact: bool, retain: bool) -
     Ok(out)
 }
 
-fn regression(rows: &[Vec<f64>], index: usize, slopes: &[f64]) -> Result<f64> {
-    if rows.is_empty() {
-        Ok(0.)
-    } else {
-        scaled_dot(&rows[index], slopes)
+// Subtract the fitted effect from history and add it back to forecasts.
+fn adjust_level(level: f64, row: &[f64], slopes: &[f64], sign: f64) -> Result<f64> {
+    if row.len() != slopes.len() {
+        return Err(finstack_quant_core::InputError::DimensionMismatch.into());
     }
+    let terms = row.iter().zip(slopes).map(|(&x, &b)| (sign * x, b));
+    scaled_dot_pairs(terms.chain([(level, 1.)]))
 }
 
 pub(super) fn forecast(
@@ -209,23 +210,24 @@ pub(super) fn forecast(
 ) -> Result<()> {
     let k = model.shock.len();
     let mut state = filtered.states[0].clone();
-    for (column, b) in filtered.states[1..].iter().zip(linear) {
-        for (v, a) in state.iter_mut().zip(column) {
-            *v -= a * b;
-        }
+    for (i, value) in state.iter_mut().enumerate() {
+        let terms = filtered.states[1..]
+            .iter()
+            .zip(linear)
+            .map(|(column, b)| (-column[i], *b));
+        *value = scaled_dot_pairs(terms.chain([(*value, 1.)]))?;
     }
     if fit.order.d == 1 && fit.order.seasonal_d == 0 {
         for sums in &filtered.sums {
             fit.beveridge_nelson
-                .push(sums[0] - scaled_dot(&sums[1..], linear)?);
+                .push(adjust_level(sums[0], &sums[1..], linear, -1.)?);
         }
         check_finite(&fit.beveridge_nelson)?;
     }
-    let mut path: Vec<_> =
-        s.y.iter()
-            .enumerate()
-            .map(|(t, y)| Ok(y - regression(&s.x, t, &fit.regression)?))
-            .collect::<Result<_>>()?;
+    let mut path = s.y.clone();
+    for (value, row) in path.iter_mut().zip(&s.x) {
+        *value = adjust_level(*value, row, &fit.regression, -1.)?;
+    }
     let mut inverse = Vec::with_capacity(s.horizon);
     let mut row = vec![0.; k];
     let mut variance = 0.;
@@ -234,9 +236,18 @@ pub(super) fn forecast(
     for h in 0..s.horizon {
         let next = state[0];
         advance(&mut state, &model.phi, next);
-        let level = next + fit.mean - scaled_dot(&data.delta, &path[path.len() - lags..])?;
+        let changes = data
+            .delta
+            .iter()
+            .zip(&path[path.len() - lags..])
+            .map(|(a, b)| (-a, *b));
+        let level = scaled_dot_pairs(changes.chain([(next, 1.), (fit.mean, 1.)]))?;
         path.push(level);
-        let forecast = level + regression(&s.future_x, h, &fit.regression)?;
+        let forecast = if s.future_x.is_empty() {
+            level
+        } else {
+            adjust_level(level, &s.future_x[h], &fit.regression, 1.)?
+        };
         // At horizon h, row maps the uncertain first forecast state into
         // levels. Each subsequent independent shock has response row * R.
         let direct = if h == 0 {
@@ -248,7 +259,11 @@ pub(super) fn forecast(
         };
         inverse.push(direct);
         // The companion state can include additional moving-average slots.
-        let first = scaled_dot(&row[..model.phi.len()], &model.phi)? + direct;
+        let terms = row[..model.phi.len()]
+            .iter()
+            .copied()
+            .zip(model.phi.iter().copied());
+        let first = scaled_dot_pairs(terms.chain([(direct, 1.)]))?;
         row.rotate_right(1);
         row[0] = first;
         let mut initial = 0.;

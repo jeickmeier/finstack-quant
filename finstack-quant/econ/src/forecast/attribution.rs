@@ -5,7 +5,10 @@ use crate::{
     check_workspace,
     forecast::ardl::{ArdlFit, project},
 };
-use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
+use finstack_quant_core::{
+    Error, Result,
+    math::summation::{neumaier_sum, scaled_dot_pairs},
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -603,11 +606,11 @@ pub fn explain_forecast(spec: &ExplanationSpec) -> Result<ForecastExplanation> {
             )
         })
         .collect::<Result<Vec<_>>>()?;
-    let forecast = neumaier_sum(original.values().map(|m| m.weight * m.forecast))?;
+    let forecast = scaled_dot_pairs(original.values().map(|m| (m.weight, m.forecast)))?;
     let sum = |pick: fn(&ForecastContribution) -> f64| neumaier_sum(contributions.iter().map(pick));
     let update_breakdown = update
         .map(|u| {
-            let next = neumaier_sum(updated.values().map(|m| m.weight * m.forecast))?;
+            let next = scaled_dot_pairs(updated.values().map(|m| (m.weight, m.forecast)))?;
             Ok::<_, Error>(ForecastUpdateBreakdown {
                 decision: u.decision,
                 forecast: next,

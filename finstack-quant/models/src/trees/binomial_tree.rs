@@ -8,6 +8,7 @@ use crate::closed_form::{bs_price, d1_d2};
 use crate::types::{OptionMarketParams, OptionType};
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::special_functions::{log_beta_quantile, log_norm_cdf};
+use finstack_quant_core::math::summation::log_add_exp;
 use finstack_quant_core::{Error, Result};
 
 /// Early-exercise rights on a prepared uniform lattice.
@@ -491,16 +492,6 @@ impl BinomialTree {
     /// Center each row independently so an unrepresentable tail cannot
     /// erase the at-the-money nodes or contaminate the opposite tail.
     fn induct_log_scaled(params: &VanillaInductParams<'_>) -> Result<f64> {
-        fn log_add(a: f64, b: f64) -> f64 {
-            if a == f64::NEG_INFINITY {
-                return b;
-            }
-            if b == f64::NEG_INFINITY {
-                return a;
-            }
-            a.max(b) + (-(a - b).abs()).exp().ln_1p()
-        }
-
         let Branches {
             log_up,
             log_down,
@@ -523,7 +514,7 @@ impl BinomialTree {
         for step in (0..=params.steps).rev() {
             if step < params.steps {
                 for i in 0..=step {
-                    values[i] = log_add(log_p + values[i + 1], log_q + values[i]);
+                    values[i] = log_add_exp(log_p + values[i + 1], log_q + values[i]);
                 }
             }
             let rights = params.rights[step];
@@ -569,7 +560,7 @@ impl BinomialTree {
                 let log_spot = center + (i as f64 - mid) * (log_up - log_down);
                 let intrinsic = if strike <= 0.0 {
                     match params.option_type {
-                        OptionType::Call => log_add(log_spot, log_strike),
+                        OptionType::Call => log_add_exp(log_spot, log_strike),
                         OptionType::Put => f64::NEG_INFINITY,
                     }
                 } else {

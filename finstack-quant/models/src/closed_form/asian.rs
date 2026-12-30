@@ -5,7 +5,7 @@ use crate::monte_carlo::payoff::asian::AveragingMethod;
 use crate::types::OptionType;
 use finstack_quant_core::math::stable_positive_log_ratio;
 use finstack_quant_core::math::stats::exact::{rational, rational_to_f64, sum};
-use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
+use finstack_quant_core::math::summation::{NeumaierAccumulator, log_add_exp, neumaier_sum};
 use finstack_quant_core::validation::{
     validate_f64_finite, validate_f64_non_negative, validate_f64_positive,
 };
@@ -221,20 +221,13 @@ fn lognormal_price(params: &AsianPriceParams, log_strike: f64, m: f64, log_sd: f
         black_log_time_value(distance, sd)?
     };
     let log_amount =
-        params.payment_df.ln() + log_strike + m.max(0.0) + log_add(intrinsic.ln(), time_value);
+        params.payment_df.ln() + log_strike + m.max(0.0) + log_add_exp(intrinsic.ln(), time_value);
     let price = log_amount.exp();
     if price.is_finite() && price > 0.0 {
         Ok(price)
     } else {
         Err(unresolved())
     }
-}
-
-fn log_add(a: f64, b: f64) -> f64 {
-    if a == f64::NEG_INFINITY {
-        return b;
-    }
-    a.max(b) + (-(a - b).abs()).exp().ln_1p()
 }
 
 // A product of normalized significands and an exact binary exponent.
@@ -424,14 +417,14 @@ fn extreme_log_deviation(rows: &[AsianProjection], sigma: f64, log_total: f64) -
         } else {
             x + (-(-x).exp_m1()).ln()
         };
-        let weight = a + log_add(a, suffix + std::f64::consts::LN_2);
-        variance = log_add(variance, weight + growth);
-        suffix = log_add(suffix, a);
+        let weight = a + log_add_exp(a, suffix + std::f64::consts::LN_2);
+        variance = log_add_exp(variance, weight + growth);
+        suffix = log_add_exp(suffix, a);
     }
     0.5 * if variance < f64::EPSILON.ln() {
         variance
     } else {
-        log_add(0.0, variance).ln()
+        log_add_exp(0.0, variance).ln()
     }
 }
 

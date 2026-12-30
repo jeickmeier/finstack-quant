@@ -3,7 +3,7 @@
 use crate::{check_finite, check_names, check_workspace};
 use finstack_quant_core::{
     Error, Result,
-    math::summation::{NeumaierAccumulator, neumaier_sum},
+    math::summation::{NeumaierAccumulator, neumaier_sum, scaled_dot_pairs},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -293,7 +293,7 @@ fn simplex_weights(errors: &[Vec<f64>]) -> Result<Vec<f64>> {
     for (j, x) in errors.iter().enumerate() {
         for (i, y) in errors[..=j].iter().enumerate() {
             gram.push(
-                neumaier_sum(x.iter().zip(y).map(|(a, b)| (a / scale) * (b / scale)))? / n as f64,
+                scaled_dot_pairs(x.iter().zip(y).map(|(a, b)| (a / scale, b / scale)))? / n as f64,
             );
             indices.push(i);
         }
@@ -351,11 +351,11 @@ pub(crate) fn point(fit: &CombinationFit, forecasts: &[Option<f64>]) -> Result<f
             "Combination requires fitted weights and a current prediction from every model".into(),
         ));
     }
-    neumaier_sum(
+    scaled_dot_pairs(
         fit.weights
             .iter()
-            .zip(forecasts.iter().flatten())
-            .map(|(w, f)| w * f),
+            .copied()
+            .zip(forecasts.iter().flatten().copied()),
     )
 }
 
