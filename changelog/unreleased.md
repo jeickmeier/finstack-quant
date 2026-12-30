@@ -2,6 +2,15 @@
 
 ## Itemized changes
 
+### CDS tranches with random factor loadings price again
+
+- **Fixed:** a CDS tranche with a `random_factor_loading` copula failed with a
+  solver convergence error unless its loading volatility was very small. The
+  integrator now splits at the default threshold when a loading is clipped at
+  one. Other copulas, and loadings that never reach one, give the same results
+  as before.
+- **New (Rust):** `ConditionalDefault::needs_residual` is public.
+
 ### Credit: scorecards with judgement and a matrix
 
 - **Changed:** `CreditScorecardExtension(config)` runs a versioned
