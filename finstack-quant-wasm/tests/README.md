@@ -205,13 +205,14 @@ A browser runner can wait for `#results` to change its `data-status`
 from `running` to `passed` or `failed`. The page identifies the failing case
 and prints its stack trace.
 
-Three other studies read shared fixtures outside the WASM directory.
-All use the same status convention.
+Two other studies read shared fixtures outside the WASM directory.
+Both use the same status convention. The
+[monthly forecast page](../../goldens/wasm/browser/vintage-forecast.html) of the
+goldens also follows it.
 
 | Path under `/finstack-quant-wasm/tests/browser/`           | Check                                                                          |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | [credit-review.html](browser/credit-review.html)           | Reconcile the borrower and portfolio review.                                   |
-| [vintage-forecast.html](browser/vintage-forecast.html)     | Check the monthly forecast worker.                                             |
 | [quarterly-borrower.html](browser/quarterly-borrower.html) | Run Juniper's short forecast in a worker. Append `?full` for all 35 decisions. |
 
 ## Layer 4 — `typescript/` and `scripts/`

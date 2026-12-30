@@ -54,7 +54,7 @@ The joint sign-bias regression uses squared standardized innovations
 against an intercept, lagged negative indicator, lagged negative part
 and lagged positive part. For [−2, 1, 4, −0.5, 3, 2.5, −7, 3.8, 8, −6, 9, −14]
 the eleven-row statsmodels regression gives N R² = 5.196658832370501
-against χ²(3). For [the first arch reference](../golden/volatility.json), arch
+against χ²(3). For [the first arch reference](../../../../goldens/data/econ/volatility.json), arch
 GARCH.compute_variance with the saved constant mean, Gaussian parameters
 and sample-variance initialization followed by statsmodels OLS gives
 2.8045644216130525 on 399 rows. Allow 1e−3 for the propagation of the

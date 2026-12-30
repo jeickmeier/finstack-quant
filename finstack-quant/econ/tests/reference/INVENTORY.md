@@ -4,7 +4,7 @@ The [remediation record](REMEDIATION.md) covers regressions and
 statistical support on the existing interfaces. Its checks do not add
 rows to the Julia comparison counts.
 
-**Release qualification remains open.** The [external comparisons](../golden/julia/README.md)
+**Release qualification remains open.** The [external comparisons](../../../../goldens/data/econ/julia/README.md)
 cover specific inputs and conventions within the rows below.
 This reconciliation compares the [frozen CSV](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv)
 for [MacroEconometricModels.jl v2.1.0](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9)
@@ -113,16 +113,16 @@ belongs to S8.1 even when used in S8.2. D001 stays in S8.1 for prediction.
 
 ## Boundaries of the evidence
 
-- S11 uses synthetic accounts. The [Julia study](../golden/julia/io.md) compares
+- S11 uses synthetic accounts. The [Julia study](../../../../goldens/data/econ/julia/io.md) compares
   selected conventions. [Provider evidence](providers.md) distinguishes
   offline layout tests from verified imports of full releases.
 - The [monetary policy study](2026-12-30-structural.md) starts from
   declared equations. The [preset register](structural_presets.md) records
   separate Julia checks and limits on full calibration replication.
-- The [study archive](archive.md) and [Julia exchange](../golden/julia/shared.md)
+- The [study archive](archive.md) and [Julia exchange](../../../../goldens/data/econ/julia/shared.md)
   distinguish native replay of an embedded Quant archive from reconstruction
   of Julia objects. Arbitrary JLD2 model reconstruction remains open.
-- The [isolated solver study](../golden/julia/optional/README.md) exercises all
+- The [isolated solver study](../../../../goldens/data/econ/julia/optional/README.md) exercises all
   three Julia solver extensions. The two bounded root discrepancies
   remain open.
 - The [publication consumer](publication.md) renders Quant exhibits in
@@ -139,7 +139,7 @@ Those categories overlap in subject. The totals above count CSV rows once.
 All source links use the pinned revision and the CSV retains its original
 `planned` states.
 
-The [live public API check](../golden/julia/inventory_check.jl) resolved 1,580 defined
+The [live public API check](../../../../goldens/data/econ/julia/inventory_check.jl) resolved 1,580 defined
 public names, excluding the module itself. The 1,577 exports match the
 CSV total. The three additional public names were `X13`, `serial_construct`
 and `serial_fields`. Sorting the public names as strings, appending a line

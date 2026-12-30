@@ -34,7 +34,7 @@ informed scope only. Its live documentation can move independently of the pin.
 `wild_cluster` in Rust and Python and `econ.wildCluster` in JS use one
 cluster code per row. `exact` enumerates all signs with
 the smallest group ID changing fastest. Explicit rows are repeated with
-their original multiplicities. The four draw columns in [wild.json](../golden/wild.json)
+their original multiplicities. The four draw columns in [wild.json](../../../../goldens/data/econ/wild.json)
 are ordered −1, 0, 3, 4. The six-row schedules deliberately test replay
 and ordering. Their tail fractions carry no simulation accuracy claim.
 
@@ -68,7 +68,7 @@ import subprocess
 
 import numpy as np
 
-ref = pathlib.Path("finstack-quant/econ/tests/golden/wild.R").read_text().split("cases <- list()")[0]
+ref = pathlib.Path("goldens/data/econ/wild.R").read_text().split("cases <- list()")[0]
 for codes, mode in [([-1, 1], "rademacher"), ([-3, -2, -1, 1, 2, 3], "webb")]:
     pcg = np.random.PCG64(0)
     pcg.state = {**pcg.state, "state": {"state": 42 + 1, "inc": 1}}
@@ -80,7 +80,7 @@ for codes, mode in [([-1, 1], "rademacher"), ([-3, -2, -1, 1, 2, 3], "webb")]:
 subprocess.run(["Rscript", "--vanilla", "-"], input=ref, text=True, check=True)
 ```
 
-[Base R 4.6.1](../golden/wild.R) uses an offset, fits each pseudo-response, and
+[Base R 4.6.1](../../../../goldens/data/econ/wild.R) uses an offset, fits each pseudo-response, and
 forms a dense sandwich with group indicators and correction
 G/(G−1) × (N−1)/(N−K). Rust instead residualizes the tested column
 against the other columns once, adds its product with the coefficient
@@ -100,7 +100,7 @@ regressions. The six main cases passed on all three tested surfaces.
 
 ### Julia enumeration and inversion
 
-The [Julia 1.13.5 replay](../golden/julia/wild_check.jl) checks both pilots against
+The [Julia 1.13.5 replay](../../../../goldens/data/econ/julia/wild_check.jl) checks both pilots against
 the same five R nulls. The estimate, CR1 slope standard error and
 observed t statistics agree
 within 2e−12. All 16 draws are finite. Julia enumerates clusters in order
@@ -125,7 +125,7 @@ six fixed Webb rows or Quant's stream.
 
 ### D037, E078, E097 and E077 · Identical values, different time indices
 
-The sorted y and x in [series.json](../golden/series.json) have seven observations.
+The sorted y and x in [series.json](../../../../goldens/data/econ/series.json) have seven observations.
 For exact lags use dates 1, 2, 3, 4, 5, 7, 8. For the row-order control
 omit dates. The missing 6 removes the pair from 5 to 7 at lag one and
 makes it a lag-two pair. Use full-sample means and divisor 7. With
@@ -138,7 +138,7 @@ ACF and portmanteau target use R stats, order 3, one fitted parameter.
 | Row | 7, 6, 5, 4 | −0.30395137 | 1.97448980 | 1.78380102 | 1.66842670 |
 | Calendar | 7, 5, 4, 4 | −0.09194529 | 1.93367347 | 1.36926020 | Unavailable |
 
-The [pinned Julia replay](../golden/julia/correlogram_check.jl) reproduces the
+The [pinned Julia replay](../../../../goldens/data/econ/julia/correlogram_check.jl) reproduces the
 row-order ACF, Bartlett and Parzen cross covariances and Ljung–Box
 statistic at the reported precision. The caller supplies sorted values,
 so the missing date does not remove any row pairs in Julia. For the
@@ -158,7 +158,7 @@ a restricted Webb example for Python and the shared JavaScript facade.
 | Python | [Econ tests](../../../../finstack-quant-py/tests/test_econ.py) passed 68. Reran the focused cases against an isolated development wheel. |
 | Node | [Shared facade](../../../../finstack-quant-wasm/tests/facade/econ_cases.mjs) passed locally and through the packed development web build. [Full replay](host_check.py) matched 1,900 calls across 110 operations against the wheel using the existing cross-host tolerances. |
 | Browser | [Shared page](../../../../finstack-quant-wasm/tests/browser/econ.html) passed in [Chrome with bundled workers](2026-12-29-stage8-10.md#host-replay). |
-| Julia | [Wild cluster controls](../golden/julia/wild_check.jl) passed 56 checks with `mise run --tool julia@1.13.5 econ-julia-test --stage 8`. The [enumeration and inversion comparison](#julia-enumeration-and-inversion) records the different corrections, search rules and Webb replay limits. |
+| Julia | [Wild cluster controls](../../../../goldens/data/econ/julia/wild_check.jl) passed 56 checks with `mise run --tool julia@1.13.5 econ-julia-test --stage 8`. The [enumeration and inversion comparison](#julia-enumeration-and-inversion) records the different corrections, search rules and Webb replay limits. |
 
 This is grid inversion only. Continuous endpoints, additional resampling
 laws, weighted or panel models and

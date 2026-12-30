@@ -176,7 +176,7 @@ def test_floor_binds_only_on_impact_of_negative_demand() -> None:
 
 
 def test_policy_rule_likelihood_and_identification_from_three_quarters() -> None:
-    """Use the joint six-dimensional Gaussian density in golden/julia/structural.md."""
+    """Use the joint six-dimensional Gaussian density of the Julia structural study."""
     request: wire.EstimationSpec = {
         "model": _model(),
         "observables": [

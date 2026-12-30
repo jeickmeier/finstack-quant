@@ -105,7 +105,7 @@ Carlo standard errors. Changing holdout values must leave forecasts intact.
 Two more checks repeat simulations of 100,000 paths over 20 (Bayesian VAR)
 and 40 (DCC) seeds and count how many 95% intervals miss the analytic value.
 
-The [GJR reference](../../../../finstack-quant/econ/tests/golden/volatility.py)
+The [GJR reference](../../../../goldens/data/econ/volatility.py)
 uses SciPy SLSQP on 24 decimal returns and checks the old improving
 positive-slope move. The constrained result has log likelihood 89.501180265
 and next variance 0.000050690667, with zero variance lag and negative-shock

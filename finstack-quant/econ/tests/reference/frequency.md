@@ -143,7 +143,7 @@ projection or automatic bandwidth selection is applied.
 
 ## Qualification
 
-The [pinned Julia cases](../golden/julia/series.md) compare the consecutive
+The [pinned Julia cases](../../../../goldens/data/econ/julia/series.md) compare the consecutive
 unwhitened kernels and a rectangular quadrature pair. For additional
 variants match estimators, lag order, endpoint
 and taper treatment, noise null, continuous density versus power per bin,
@@ -162,7 +162,7 @@ and spacing recurrence have quadratic worst-case work guards.
 | `filter_response` | HP trend and cycle, Baxter–King window, Hamilton difference, rejected horizons and cutoffs |
 | `fourier_filter` | Odd-grid R FFT, DC and Nyquist isolation, empty pass band and missing date |
 | `periodogram_test` | Both exact-tail evaluation paths, first tied peak, Nyquist exclusion and zero interior power |
-| `long_run_covariance` | Raw score sums, [gapped Bartlett and Parzen](../golden/series.json), [gapped Tukey–Hanning and quadratic spectral](hac_windows.R), scalar and bivariate prewhitening, unstable and deficient VAR |
+| `long_run_covariance` | Raw score sums, [gapped Bartlett and Parzen](../../../../goldens/data/econ/series.json), [gapped Tukey–Hanning and quadratic spectral](hac_windows.R), scalar and bivariate prewhitening, unstable and deficient VAR |
 
 The fourteen controls use the following SHA-256 inputs.
 

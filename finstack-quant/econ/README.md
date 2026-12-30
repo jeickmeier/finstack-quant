@@ -887,7 +887,7 @@ records the independent controls and model restrictions for each method.
 
 ## Implemented scope
 
-The [external comparisons](tests/golden/julia/README.md) show where results
+The [external comparisons](../../goldens/data/econ/julia/README.md) show where results
 agree with the pinned MacroEconometricModels.jl v2.1.0 on tested inputs and
 where conventions differ. The [coverage inventory](tests/reference/INVENTORY.md)
 tracks the evidence for each family. The [empirical methods notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/empirical_methods.ipynb)
@@ -940,7 +940,7 @@ publishes the request and result schemas.
 | Latent states and mixed frequencies | [`linear_states/`](src/linear_states/), [`mixed_frequency/`](src/mixed_frequency/), [`factor_models/`](src/factor_models/) | [State tests](tests/linear_states.rs), [mixed-frequency tests](tests/mixed_frequency.rs), [factors](tests/factor_models.rs) | Filtering, smoothing, monthly mapping and factor estimation |
 | Pairs and baskets | [`baskets/`](src/baskets/), [`fractional/`](src/fractional/), [`regimes/`](src/regimes/) | [Relative value](tests/relative_value.rs), [fractional models](tests/fractional.rs), [regimes](tests/regimes.rs) | Spread formation, persistence, switching and target signals |
 | Forecasting and nowcasting | [`forecast/`](src/forecast/) (incl. [`nowcast/tests.rs`](src/forecast/nowcast/tests.rs)), [`factors/`](src/factors/), [`projection.rs`](src/projection.rs), [`bayesian.rs`](src/bayesian.rs) | [Forecast tests](tests/forecast/), inline unit tests | ARDL, scenarios, simulation, attribution, combination, bridge/factor nowcasts, DFM EM/news, local projections, and BVAR |
-| Evaluation and calibration | [`evaluation/`](src/evaluation/) (incl. [`types.rs`](src/evaluation/types.rs), [`tests.rs`](src/evaluation/tests.rs)), [`calibration/`](src/calibration/), [`regularization.rs`](src/regularization.rs), [`selection.rs`](src/selection.rs), [`joint.rs`](src/joint.rs), [`signal_evaluation.rs`](src/signal_evaluation.rs) | [Forecast scoring](tests/forecast/forecast_inference.rs), [event scoring](tests/regression/logit.rs), [selection](tests/selection.rs), [joint](tests/joint.rs), [applied coverage](tests/applied_coverage.rs) | Forecast alignment/scoring/cohorts/events, recalibration, MCS, encompassing, elastic net, RC/SPA/DSR, joint bootstrap, and signal evaluation |
+| Evaluation and calibration | [`evaluation/`](src/evaluation/) (incl. [`types.rs`](src/evaluation/types.rs), [`tests.rs`](src/evaluation/tests.rs)), [`calibration/`](src/calibration/), [`regularization.rs`](src/regularization.rs), [`selection.rs`](src/selection.rs), [`joint.rs`](src/joint.rs), [`signal_evaluation.rs`](src/signal_evaluation.rs) | [Forecast scoring](../../goldens/rust/tests/econ/forecast_inference.rs), [event scoring](tests/regression/logit.rs), [selection](tests/selection.rs), [joint](tests/joint.rs), [applied coverage](tests/applied_coverage.rs) | Forecast alignment/scoring/cohorts/events, recalibration, MCS, encompassing, elastic net, RC/SPA/DSR, joint bootstrap, and signal evaluation |
 | Finance, volatility and credit | [`signals/`](src/signals/), [`returns/`](src/returns/), [`risk/`](src/risk/), [`fit/`](src/fit/), [`volatility.rs`](src/volatility.rs), [`correlation.rs`](src/correlation.rs), [`switching/`](src/switching/), [`migration/`](src/migration/), [`survival/`](src/survival/) | [Signals](tests/signals.rs), [risk](tests/risk.rs), [fit](tests/fit.rs), [volatility](tests/volatility.rs), [qualification](tests/qualification.rs) | Forward returns, signal/event studies, predictive regression, VaR backtest/replay, ARCH/distribution/regime fits, GARCH/EGARCH/GJR, DCC, switching/TAR, rating migration, and competing-risks survival |
 | Economic systems | [`macro_econ/`](src/macro_econ/) | [Economic systems tests](tests/macro_econ/) | National and regional accounts, balancing, decomposition, value chains, emissions, CES networks, incidence, linear equilibrium and Bellman DP |
 | Structural models | [`structural/`](src/structural/) | [Equation, solver and policy tests](tests/structural/) | [Model register](tests/reference/structural_presets.md) and [numerical controls](tests/reference/2026-12-30-structural.md) |
@@ -985,7 +985,7 @@ must justify those assumptions for their own data.
 
 Run `cargo run -p finstack-quant-econ --example vintage_forecast`.
 The [Rust example](examples/vintage_forecast.rs) uses 35 months of
-[synthetic monthly data](tests/golden/vintages.json) to forecast December
+[synthetic monthly data](examples/vintage_forecast.json) to forecast December
 growth. It selects the VAR order by BIC, reconstructs the observed history
 from shocks and compares the initial forecast with AR(1) and Kalman estimates.
 
@@ -1006,13 +1006,14 @@ uncertainty about the next release.
 ## Reproducing the numerical checks
 
 From the workspace root, run `mise run rust-test-crate -- finstack-quant-econ`.
-The tests use checked-in [numerical fixtures](tests/golden/) and require
-no additional statistics runtime. Fixture metadata record sources,
-options, generation commands or tolerances. The repository contains R
-and Python generators alongside the fixtures. The
-[evidence record](tests/reference/EVIDENCE.md) maps methods to their reference
-cases and documents the normalized baseline convention for DiD. Cargo
-packages include the JSON data and omit the external reference generators.
+`mise run goldens --filter econ` compares the public API with
+[external references](../../goldens/data/econ/). Neither command requires an
+additional statistics runtime. Fixture metadata record sources, options,
+generation commands or tolerances, and the R and Python generators sit beside
+the fixtures. The [evidence record](tests/reference/EVIDENCE.md) maps methods to
+their reference cases and documents the normalized baseline convention for DiD.
+Cargo packages include the [test inputs](tests/data/) and omit the reference
+scripts.
 
 To see the [simulation](tests/coverage.rs) output, run
 `NEXTEST_SUCCESS_OUTPUT=immediate mise run rust-test-filter -- finstack-quant-econ causal_intervals`.

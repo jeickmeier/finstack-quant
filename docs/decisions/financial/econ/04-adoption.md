@@ -64,7 +64,7 @@ The noisy covariance example records an R 4.6.1 calculation perturbing
 entity weights and recomputing cohort shares. The test tolerance is
 `1e-10 + 1e-8 × |expected|`.
 
-The [direct package comparison](../../../../finstack-quant/econ/tests/golden/did_check.R)
+The [direct package comparison](../../../../goldens/data/econ/did_check.R)
 used R 4.6.1 with did 2.5.1 and DRDID 1.4.1, a universal base period,
 never-treated controls, no bootstrap and no simultaneous bands.
 All 14 point estimates agreed with the independent fixture to within

@@ -191,7 +191,7 @@ addition to white measurement noise. Gaussian intervals condition
 on fitted parameters. Statsmodels covers the monthly EM smoother
 and mixed-frequency two-step estimates. The joint mixed-frequency
 EM control uses dense R algebra.
-The [Julia comparison](../golden/julia/latent_extended.md) covers the paired
+The [Julia comparison](../../../../goldens/data/econ/julia/latent_extended.md) covers the paired
 impulse panel, its rank selection and its static reconstruction.
 
 The 2026-12-29 scoped Rust run passed all thirteen

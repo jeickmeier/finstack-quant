@@ -83,7 +83,7 @@ transform and inverse use Core's stable ratios. Codes 4 through 7 require
 positive levels. The inverse takes no anchors for 1 and 4, one original
 level for 2 and 5, and two for 3, 6 and 7. With code 7, original anchors
 100 and 110 and a growth change of zero recover 121.
-The [R reference study](../golden/stage13_packages.R) also checks the accelerating
+The [R reference study](../../../../goldens/data/econ/stage13_packages.R) also checks the accelerating
 path from these anchors. Growth increments of 0.1 twice give gross
 growth factors 1.2 and 1.3 and restored levels 132 and 171.6.
 

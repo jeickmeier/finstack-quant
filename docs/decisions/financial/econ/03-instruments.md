@@ -67,8 +67,8 @@ fixed. A resolved weak projection and the separate null test remain usable.
 Core’s R tail values check probability calculations separately
 from construction of the statistic.
 
-The [linearmodels 7.0 fixtures](../../../../finstack-quant/econ/tests/golden/iv.json)
+The [linearmodels 7.0 fixtures](../../../../goldens/data/econ/iv.json)
 cover classical and HC1 cross sections and CR0 and CR1 panel fits with
-explicit indicators. The [generator](../../../../finstack-quant/econ/tests/golden/iv_gmm.py)
+explicit indicators. The [generator](../../../../goldens/data/econ/iv_gmm.py)
 also computes reduced-form diagnostics for the excluded instruments and
 the null-adjusted outcome.

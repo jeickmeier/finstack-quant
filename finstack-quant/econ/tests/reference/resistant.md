@@ -23,7 +23,7 @@ Run `Rscript --vanilla finstack-quant/econ/tests/reference/resistant.R`
 from the repository root. [The offline calculation](resistant.R) uses
 R 4.6.1, MASS 7.3-65 and literal synthetic data. [Rust tests](../resistant.rs)
 call the production entry points on complete rows. They also consume
-[the saved quantreg 6.1 fit](../golden/quantile.json) from [quantile.R](../golden/quantile.R).
+[the saved quantreg 6.1 fit](../../../../goldens/data/econ/quantile.json) from [quantile.R](../../../../goldens/data/econ/quantile.R).
 There are three quantiles of the same 13-row model with two slopes, both
 with and without a constant. The stored fit uses Barrodale–Roberts and
 summed check loss. The reference package was unavailable for fresh
@@ -119,7 +119,7 @@ The [frozen inventory](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv)
 sets the revision. Julia comparison remains open for constructor
 defaults, ties, scaling, kernel conventions, S search and random draws.
 The next check is to run the public operations with matched samples and
-explicit settings in the [pinned environment](../golden/julia/README.md).
+explicit settings in the [pinned environment](../../../../goldens/data/econ/julia/README.md).
 
 ## Runtime checks
 

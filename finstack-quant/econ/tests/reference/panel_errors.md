@@ -127,7 +127,7 @@ on every call. Timings include conversion and result construction.
 The full development WASM file was 195,584,250 bytes. WASM linear
 memory was 12,713,984 bytes before and after the timed calls. This
 single run does not bound peak workspace or browser cost. Earlier
-[Julia observations](../golden/julia/README.md) cover fixed effects and within IV
+[Julia observations](../../../../goldens/data/econ/julia/README.md) cover fixed effects and within IV
 only. The new transformations need separate Julia measurements.
 
 The second reference run with `--plm` stopped at package loading because

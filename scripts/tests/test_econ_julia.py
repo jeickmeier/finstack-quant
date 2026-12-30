@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-PROJECT = Path("finstack-quant/econ/tests/golden/julia")
+PROJECT = Path("goldens/data/econ/julia")
 
 
 def _list(*stage: str) -> subprocess.CompletedProcess[str]:

@@ -85,7 +85,7 @@ reconstruction checks both pencil matrices and both orthogonality defects.
 ## New Keynesian policy experiment
 
 The unrestricted three-equation model with a natural-rate process uses
-[QuantFloor](../golden/julia/structural_check.jl) in natural rate, gap, inflation
+[QuantFloor](../../../../goldens/data/econ/julia/structural_check.jl) in natural rate, gap, inflation
 and nominal rate order. All quantities are deviations in decimal units.
 Columns are demand and policy shocks, each with unit variance. The
 nominal-rate response to inflation takes values 1.5 and 2.0. The following

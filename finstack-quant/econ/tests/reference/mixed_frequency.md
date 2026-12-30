@@ -54,7 +54,7 @@ before impact, including when a forecast straddles a quarter boundary.
   The stage 9.4 scalar forecast control with
   coefficient 0.5 and innovation variance 3/8 also gives 0.5 and 0.25
   from the terminal value one. The noncommuting order-two example from
-  [reduced.R](../golden/reduced.R) uses the last two history rows, fitted equations
+  [reduced.R](../../../../goldens/data/econ/reduced.R) uses the last two history rows, fitted equations
   and corrected residual covariance. One missing month inside the grid and
   two forecast months recover all three independent VAR forecast rows.
 - In the two-series example the initial month is (3, 4). The next two

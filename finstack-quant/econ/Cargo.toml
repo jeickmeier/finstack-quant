@@ -7,12 +7,10 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "Econometric models and inference for Finstack Quant"
-# Reference generators run in isolated environments. Tests ship the numeric fixtures.
+# Reference scripts run in isolated environments. Tests ship their inputs.
 exclude = [
     "tests/data/investment/*.py",
-    "tests/golden/*.R",
-    "tests/golden/*.py",
-    "tests/golden/julia/",
+    "../../goldens/data/econ/julia/",
     "tests/reference/",
 ]
 autobenches = false

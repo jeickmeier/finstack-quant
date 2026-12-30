@@ -4,7 +4,7 @@ Quant 0.11.0 development tree, based on `d7dd2bd6ed`. The
 [inventory](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv)
 maps [MacroEconometricModels.jl v2.1.0](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9)
 manual pages (D) and export groups (E) to milestones (S). The IDs below
-identify relevant scope. The [Julia comparisons](../golden/julia/README.md) record
+identify relevant scope. The [Julia comparisons](../../../../goldens/data/econ/julia/README.md) record
 public calls, matching cases and observed differences. The [inventory
 reconciliation](INVENTORY.md) accounts for all 338 source rows. All rows
 remain partial against the [roadmap](../../../../docs/plans/todo/ECON-2026-12-13-PARITY.md).
@@ -155,15 +155,15 @@ for the two large panel designs.
 The [Rust example](../../examples/vintage_forecast.rs),
 [WASM example](../../../../finstack-quant-wasm/examples/vintage-forecast.mjs) and
 [Python notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/macro_strategists/vintage_forecast.ipynb)
-use a [shared monthly study](../golden/vintages.json) with three information sets
-and one subsequent observation for scoring. For S9.9 (D078) the first
+use the same monthly study with three information sets and one subsequent
+observation for scoring. The [golden](../../../../goldens/data/econ/vintages.json) holds its reference values. For S9.9 (D078) the first
 vintage aligns AR(1), BIC-selected VAR and Kalman forecasts on December
 output. Forecast errors are forecast minus actual in percentage points.
 Each release defines the information cutoff for the following day's
 decision. Score early, mid-month and late updates separately for the same
 monthly target. These zero-horizon updates support descriptive errors only.
 For S10.9 (D109) separate the effect of a November revision from the
-December survey surprise at fixed parameters. The [R reference](../golden/vintages.R)
+December survey surprise at fixed parameters. The [R reference](../../../../goldens/data/econ/vintages.R)
 uses joint Gaussian conditioning and QR. Native estimates, latent variances,
 forecasts and recursive impulses agree to 1e−11 absolute. A separate
 [hand check](../series/state_space.rs) reconciles a −0.3 revision, +0.8 survey
@@ -171,9 +171,8 @@ effect and +0.1 parameter effect. This monthly study fixes the Kalman
 parameters and illustrates release updates, not rolling loss inference
 or mixed-frequency estimation. The [quarterly replay](../../README.md#quarterly-borrower-forecasts)
 uses dated release schedules and fitted monthly bridges.
-Run `node --test finstack-quant-wasm/tests/facade/vintage_forecast.test.mjs`
-after building WASM. Serve the workspace root over HTTP to run the
-[browser worker](../../../../finstack-quant-wasm/tests/browser/vintage-forecast.html)
+Run `mise run goldens --wasm --filter econ` after building WASM. Serve the workspace root over HTTP to run the
+[browser worker](../../../../goldens/wasm/browser/vintage-forecast.html)
 with access to the same fixture.
 
 ## Credit capstone replay · 2026-12-14
@@ -211,7 +210,7 @@ supply no observed measure of analyst time saved or workflow coverage.
 | Independent check | Data and acceptance rule |
 | --- | --- |
 | [Distributed lags](ardl.R) | R stats 4.6.1, jsonlite 2.0.0, seed 418. Build lags before dropping gaps, compare four models on common dates, then predict four quarters recursively. Require the same order and dates, and error below `1e-10 × (1 + abs(reference))`. |
-| [Conditional paths](../golden/conditional.R) | R stats 4.6.1, jsonlite 2.0.0, seed 20001214. Dense stacked equations and a simultaneous solve for hard and noisy views, with a known or estimated current quarter. Stack by quarter then driver, matrices row-major. Tolerance `1e-10 + 1e-8 × abs(reference)`. |
+| [Conditional paths](../../../../goldens/data/econ/conditional.R) | R stats 4.6.1, jsonlite 2.0.0, seed 20001214. Dense stacked equations and a simultaneous solve for hard and noisy views, with a known or estimated current quarter. Stack by quarter then driver, matrices row-major. Tolerance `1e-10 + 1e-8 × abs(reference)`. |
 | Issuer effects | Compare slopes and recovered intercepts 10, 20, 30 with explicit dummies after singleton removal. The two-way variance is 37/30 from issuer, quarter and cell score sums 8, 18 and 10. Same tolerance as conditional paths. |
 | [Releases and mixtures](../../src/forecast/attribution.rs) | The September FCF estimates of 10, 12 and 6 in USD millions give errors +6, +8 and +2 on first publication and +7, +9 and +3 after revision. Prescribed losses 1 and 4 give a separate 80/20 mix of 9.2. Learned weights must replay exactly from earlier decisions. |
 
@@ -378,16 +377,16 @@ first-stage interval containing zero.
 | S9.4/9.6 D054 D059 D060 D061 E053 E055 E061 E062 | [`var`](../series/var.rs) | `var.json` uses QR, ANOVA and companion powers. ML divisor, Cholesky impact at 0, forecasts from 1, shares through h−1, reconstruction and exclusion tests. | Conditional forecasts and other shock orderings |
 | S10.1 D082 E086 | [`kalman`](../series/state_space.rs) | R joint Gaussian conditioning in `kalman.json` checks fixed first-date prior, missing cells, an exact linear combination, likelihood, filtered and smoothed moments and forecasts. | Diffuse initialization |
 | S10.2 D084 E085 | [`arima`](../series/arima.rs) | R CSS in `arima.json` conditions on p rows after differencing, earlier shocks zero. QR checks common-row AR selection. Level forecasts exclude parameter risk. | Exact likelihood |
-| S11.1 D110 D111 D112 E001 E003 | [`leontief`](../macro_econ/input_output.rs) | Hand tables and `io.json` check demand and price systems, extraction and a fourth household account. Unbalanced accounts fail. | [National](national.md) and [Julia](../golden/julia/io.md) controls distinguish household and concentration conventions. Other closures remain open. |
-| S11.2 D113 E002 | [`balance`](../macro_econ/balance.rs) | Hand margins, structural zeros and the [independent R solver](../golden/io.R) in `io.json`. Default RAS, tolerance 1e−10 and 1,000 sweeps. Signed flows require GRAS. | [Near-infeasible support](national.md) covered for single margins and disconnected blocks. General support feasibility remains iterative. |
-| S11.2 D114 E002 | [`decompose`](../macro_econ/balance.rs) | Hand polar paths and [R four-factor identities](../golden/io.R) in `io.json` with permuted sectors. Additive by default. Multiplicative paths require positive output and unsplit demand. | [Isolated destination switch](national.md) checked. Further switching orders remain open. |
+| S11.1 D110 D111 D112 E001 E003 | [`leontief`](../macro_econ/input_output.rs) | Hand tables and `io.json` check demand and price systems, extraction and a fourth household account. Unbalanced accounts fail. | [National](national.md) and [Julia](../../../../goldens/data/econ/julia/io.md) controls distinguish household and concentration conventions. Other closures remain open. |
+| S11.2 D113 E002 | [`balance`](../macro_econ/balance.rs) | Hand margins, structural zeros and the [independent R solver](../../../../goldens/data/econ/io.R) in `io.json`. Default RAS, tolerance 1e−10 and 1,000 sweeps. Signed flows require GRAS. | [Near-infeasible support](national.md) covered for single margins and disconnected blocks. General support feasibility remains iterative. |
+| S11.2 D114 E002 | [`decompose`](../macro_econ/balance.rs) | Hand polar paths and [R four-factor identities](../../../../goldens/data/econ/io.R) in `io.json` with permuted sectors. Additive by default. Multiplicative paths require positive output and unsplit demand. | [Isolated destination switch](national.md) checked. Further switching orders remain open. |
 | S11.3 D115 D116 E004 E006 | [regional](regional.md), [footprint](footprint.md), [sparse_io](sparse_io.md) | Bilateral trade, extraction, emissions, physical decomposition and selected demand and price solves. | Large integrated regional datasets |
 | S11.4 D117 E005 | [value_chain](value_chain.md) | Nine terms, returning flows, sector reconciliation and absent ratios at zero exports. | Published trade tables |
 | S11.5 D118 E009 X004 X005 | [read_io and inspect_io](io_reader.md), [io_catalogue](providers.md) | Original text, ZIP and workbook controls, vintage layouts and file integrity. | [Release coverage](official_io.md), [2020 ICIO](oecd_2020.md) and [WIOD](wiod.md) |
 | S11.6 D119 E007 | [network_equilibrium](network_equilibrium.md) | CES price and wage clearing, two price solvers and independent R calculations. | Additional calibrations |
-| S11.7 D120 D121 E008 | [incidence](incidence.md) | Directional and full curvature, distortion and [competitive benchmark](2026-12-29-production.md). | [Julia distortion convention](../golden/julia/io.md) |
+| S11.7 D120 D121 E008 | [incidence](incidence.md) | Directional and full curvature, distortion and [competitive benchmark](2026-12-29-production.md). | [Julia distortion convention](../../../../goldens/data/econ/julia/io.md) |
 | S12.1/12.2 D124 E029 E031 | [`equilibrium`](../macro_econ/structural.rs) | Hand geometric response and R stacked solves in `structural.json`. Backward linear subset, steady-state start if omitted, unit impact counts in H. Unstable roots fail. | [Forward-looking systems](2026-12-30-structural.md) |
-| S12.5 D130 E031 | [`bellman`](../macro_econ/bellman.rs) | Value and policy iteration checked against [R policy enumeration](../golden/structural.R) in `structural.json`, including 12 policies with discount 0.995. First feasible maximizer wins ties. | Nearly tied policies |
+| S12.5 D130 E031 | [`bellman`](../macro_econ/bellman.rs) | Value and policy iteration checked against [R policy enumeration](../../../../goldens/data/econ/structural.R) in `structural.json`, including 12 policies with discount 0.995. First feasible maximizer wins ties. | Nearly tied policies |
 | S13.1 D156 E102 | [`transform`](../series/transform.rs) | Hand definitions and R comparisons for codes 1–7 in `series.json`. Code 7 differences decimal growth. Codes 4–7 reject nonpositive levels. | Vintage-specific samples |
 | S13.1 D156 E102 | [`inverse_transform`](../series/transform.rs) | Original-level anchors in chronological order, omitted from output. Counts 0, 1, 2, 0, 1, 2, 2. Wrong counts fail. | Long held-out paths |
 | S13.2 D001 E101 | [`predict`](../regression/linear.rs) | R `predict.lm` and HC0 quadratic forms check ordered linear means and t intervals without observation noise. Wrong labels, FE and IV fail. | Independent clustered intervals |
@@ -435,7 +434,7 @@ references. R 4.6.1 uses jsonlite 2.0.0. The Python scripts declare separate
 environments for linearmodels 7.0 and rdrobust 2.1.2. The latter checks
 the R fixture. Neither runtime is required to consume the JSON in Rust.
 
-The [direct DiD comparison](../golden/did_check.R) used did 2.5.1 and DRDID 1.4.1.
+The [direct DiD comparison](../../../../goldens/data/econ/did_check.R) used did 2.5.1 and DRDID 1.4.1.
 It checks that each adoption cohort and the never-treated group include
 at least two entities. Separate [Rust tests](../causal/did.rs) check
 withheld intervals and retained raw covariance with singleton groups.
@@ -444,16 +443,17 @@ For three normalized baseline entries R returns missing standard errors.
 The script verifies zero influences and zero estimates before interpreting
 those entries as deterministic zeros, matching Econ.
 
-The [panel and WLS comparisons](../golden/panel_check.R) use fixest 0.14.2 and
+The [panel and WLS comparisons](../../../../goldens/data/econ/panel_check.R) use fixest 0.14.2 and
 sandwich 3.1-3. With explicit full-rank and cluster corrections,
 all nine panel and seven weighted covariance cases passed.
 
 ```sh
-golden=finstack-quant/econ/tests/golden
-for model in linear panel did rd var kalman arima io series structural vintages ardl conditional
+golden=goldens/data/econ
+for model in linear panel did rd var kalman arima io series structural vintages conditional
 do
   Rscript --vanilla "$golden/$model.R"
 done
+Rscript --vanilla finstack-quant/econ/tests/reference/ardl.R
 uv run --no-project --script "$golden/iv_gmm.py"
 uv run --no-project --script "$golden/rd_check.py"
 Rscript --vanilla "$golden/did_check.R"

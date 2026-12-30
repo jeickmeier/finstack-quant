@@ -94,7 +94,7 @@ stationary maximum of `−x²` is rejected.
 ## New Keynesian floor
 
 The independently declared QuantFloor in
-[`julia/structural_check.jl`](../golden/julia/structural_check.jl) supplies an additional
+[`julia/structural_check.jl`](../../../../goldens/data/econ/julia/structural_check.jl) supplies an additional
 replication case. With no further shocks the unconstrained solution for
 a natural-rate state r has gap r, inflation 0.25r and policy rate 0.625r,
 and the state decays by half each period. A negative unit demand innovation

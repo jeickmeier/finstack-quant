@@ -2,8 +2,8 @@
 
 The [sector tests](../macro_econ/input_output.rs) and
 [balancing and decomposition tests](../macro_econ/balance.rs) use hand
-accounts and [fixed base R 4.6.1 results](../golden/io.json). The
-[offline worksheet](../golden/io.R) solves independent demand, transposed price,
+accounts and [fixed base R 4.6.1 results](../../../../goldens/data/econ/io.json). The
+[offline worksheet](../../../../goldens/data/econ/io.R) solves independent demand, transposed price,
 augmented household and Newton margin systems. Sector checks use 1e−12
 times the larger of one and the absolute target. Iterative balancing and
 decomposition examples use 1e−9 on that scale, with separate absolute
@@ -31,7 +31,7 @@ The value response equals x ⊙ (Lᵀ c). The descriptive price response
 uses the [pinned Julia allocation convention](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/io/price.jl).
 The three-sector reference in the Rust test comes from running
 `solve(diag(3) - B, price)` after the price vector definition in
-[io.R](../golden/io.R). The result is [0.06280886627906976, 0.00033369670542635592,
+[io.R](../../../../goldens/data/econ/io.R). The result is [0.06280886627906976, 0.00033369670542635592,
 0.03655220445736434]. Direct calls to `io_price_model` in Julia 1.13.5
 with MacroEconometricModels 2.1.0 reproduced both examples within 1e−12.
 
@@ -115,7 +115,7 @@ supplier and has no intermediate flows. Reallocating final demand from
 [60, 40] to [25, 75] keeps total sales at 100. The order destination,
 technology, product mix, level and its reverse both attribute [−35, 35]
 to destination alone. A direct pinned Julia `sda` run agreed on all four
-effects. The [three-sector R fixture](../golden/io.json) separately checks all four
+effects. The [three-sector R fixture](../../../../goldens/data/econ/io.json) separately checks all four
 nonzero effects under a label permutation.
 
 In the entry and exit case, one supplier sells 60 to a continuing use and
@@ -130,7 +130,7 @@ destination, leaving zero product-mix, technology and level effects.
 ## CRAN comparison · 29 December 2026
 
 `mise run econ-r-test --stage 11 --install` provisions the local project
-library. Omit `--install` for an offline replay. The [package study](../golden/stage11_packages.R)
+library. Omit `--install` for an offline replay. The [package study](../../../../goldens/data/econ/stage11_packages.R)
 passed eight controls with R 4.6.1 and leontief 0.5. The runner checks
 dimensions, finiteness and absolute error at most 1e−12.
 

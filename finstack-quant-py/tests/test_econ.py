@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pandas as pd
-import polars as pl
 import pytest
 
 from finstack_quant import analytics, econ
@@ -1027,26 +1026,6 @@ def test_linear_omits_only_unsupported_inference() -> None:
         econ.LinearFit.from_json(json.dumps({**json.loads(fit.to_json()), "lower": [0.0, fit.lower[1]]})).to_arrow()
 
 
-def test_weighted_polars_fit_matches_r_reference() -> None:
-    suite = json.loads((Path(__file__).parents[2] / "finstack-quant/econ/tests/golden/linear.json").read_text())
-    tolerance = suite["meta"]["extra"]["abs_tolerance"]
-    x = pl.DataFrame({"x": [-2, -1, 0, 1, 2, 3, 4, 6], "z": [1, 1, -1, 0, 2, -2, 1, 0]})
-    y = pl.Series([2, -3, 1, 3, 6, 1, -2, 7])
-    weights: list[float] = [1, 2, 1, 3, 1, 4, 2, 1]
-    for case in suite["cases"]:
-        method: wire.Covariance = case["method"]
-        spec: wire.LinearSpec = {**LINEAR, "names": ["x", "z"], "weights": weights, "covariance": method}
-        if method.startswith("cr"):
-            spec["clusters"] = [1, 1, 1, 2, 2, 2, 3, 3]
-        fit = econ.linear(x, y, spec)
-        assert fit.leverage is not None
-        assert fit.cooks_distance is not None
-        for key in ("covariance", "p_values", "lower", "leverage"):
-            np.testing.assert_allclose(np.asarray(getattr(fit, key), dtype=float), case[key], atol=tolerance, rtol=0)
-        np.testing.assert_allclose(fit.coefficients, case["beta"], atol=tolerance, rtol=0)
-        np.testing.assert_allclose(np.asarray(fit.cooks_distance, dtype=float), case["cooks"], atol=tolerance, rtol=0)
-
-
 def test_matrix_order_and_singular_design() -> None:
     x = np.array([[0, 0], [1, 0], [0, 1], [1, 1]], dtype=float)
     y = [5, 7, 2, 4]
@@ -1746,25 +1725,25 @@ def test_unsupported_estimates_raise_mapped_errors(name: str, reason: str) -> No
         getattr(econ, name)(*args)
 
 
-def test_wild_cluster_fixed_and_enumerated_cr1() -> None:
-    path = Path(__file__).parents[2] / "finstack-quant/econ/tests/golden/wild.json"
-    cases = json.loads(path.read_text())["cases"]
-    assert len(cases) == 6
-    for case in cases:
-        spec = case["spec"]
-        fit = econ.wild_cluster(np.array(case["x"]).reshape(-1, 1), case["y"], spec)
-        _check_wire("wild_cluster_spec", spec)
-        _check_wire("wild_cluster_test", fit)
-        assert fit["cluster_count"] == 4
-        assert fit["nulls"] == spec["nulls"]
-        assert fit["estimate"] == pytest.approx(case["estimate"], abs=2e-12)
-        assert fit["std_error"] == pytest.approx(case["std_error"], abs=2e-12)
-        assert fit["statistics"] == pytest.approx(case["statistics"], abs=2e-12)
-        assert fit["p_values"] == pytest.approx(case["p_values"], abs=2e-12)
-        assert fit["exceedances"] == case["exceedances"]
-        assert fit["accepted"] == case["accepted"]
+def test_wild_cluster_wire_shapes_and_unequal_multipliers() -> None:
+    x = [[1.0], [2.0], [3.0], [4.0], [5.0], [6.0], [7.0], [8.0]]
+    y = [1, 4, 3, 8, 9, 8, 10, 13]
+    spec: wire.WildClusterSpec = {
+        "names": ["x"],
+        "intercept": True,
+        "clusters": [4, -1, 4, 3, 0, -1, 3, 0],
+        "term": "x",
+        "nulls": [0, 1, 2],
+        "level": 0.75,
+        "restricted": False,
+        "weights": "webb",
+        "draws": [[-1, 2, 3, 1], [3, -1, 1, -2]],
+    }
+    fit = econ.wild_cluster(x, y, spec)
+    _check_wire("wild_cluster_spec", spec)
+    _check_wire("wild_cluster_test", fit)
     with pytest.raises(ValueError, match="multiplier"):
-        econ.wild_cluster(np.array(case["x"]).reshape(-1, 1), case["y"], {**spec, "draws": [[0], [1]]})
+        econ.wild_cluster(x, y, {**spec, "draws": [[0], [1]]})
 
 
 @pytest.mark.parametrize(("draws", "exceedances"), [(31, [3, 1, 24, 15, 3]), (2000, [88, 70, 1686, 954, 110])])

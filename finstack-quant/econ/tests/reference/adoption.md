@@ -5,9 +5,9 @@ The external comparison target is MacroEconometricModels.jl 2.1.0,
 commit 6df1a43128650bef96b84d5391a6262bd93b30b9.
 
 The [Rust tests](../adoption.rs) consume original panels and
-[fixed R estimates](../golden/did.json). Run the independent
-[reference worksheet](../golden/adoption.R) from the repository root with
-`Rscript --vanilla finstack-quant/econ/tests/golden/adoption.R`.
+[fixed R estimates](../../../../goldens/data/econ/did.json). Run the independent
+[reference worksheet](../../../../goldens/data/econ/adoption.R) from the repository root with
+`Rscript --vanilla goldens/data/econ/adoption.R`.
 It ran with R 4.6.1 and jsonlite. Its SHA-256 is
 `165e44c78c885fa6fd96035a3c05c1b8dd8c6c18ac06813d3bfae9b33bd5177c`.
 The small, well-conditioned fits use absolute tolerance 2e-12. The
@@ -61,7 +61,7 @@ numbers are zero-based. Full integer keys remain on the original panel.
   clean controls under the reversible and one-off rules.
 - Entry odds weight controls. Probabilities can be fixed by the caller
   or estimated on each risk set through the binary choice logit. The
-  [eight-unit R control](../golden/adoption.R) has two entry strata with probabilities
+  [eight-unit R control](../../../../goldens/data/econ/adoption.R) has two entry strata with probabilities
   3/4 and 1/4. Both choices yield 7/6. Unit-weight derivatives give
   standard errors 1.432913376891644 with fixed probabilities and
   1.104494186921692 when refitting entry probabilities. The lagged
@@ -79,9 +79,9 @@ pretrend statistic uses the full lead covariance and a chi-square reference
 when nonsingular. The pooled effect is the equal-weight mean of available
 post-event estimates. It differs from the exposure-row average in `did`.
 
-The [recorded did 2.5.1 comparison](../golden/did_check.R) covers never-treated
+The [recorded did 2.5.1 comparison](../../../../goldens/data/econ/did_check.R) covers never-treated
 unadjusted contrasts, including the covariance. The
-[Julia comparison](../golden/julia/did_check.jl) isolates the uncertainty from
+[Julia comparison](../../../../goldens/data/econ/julia/did_check.jl) isolates the uncertainty from
 estimated cohort shares. On this same noisy panel the pooled event
 effect is 7.257936507936487 with standard error 0.6945725061919744.
 The entity-time simple effect is 7.616279069767426. R and Julia package

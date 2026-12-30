@@ -178,4 +178,4 @@ The [external executable comparison](x13.md) is separate from package
 tests. The
 [pinned Julia workflow](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/seasonal_adjustment.md)
 uses distinct extraction conventions, covered in the
-[paired study](../golden/julia/latent_extended.md).
+[paired study](../../../../goldens/data/econ/julia/latent_extended.md).

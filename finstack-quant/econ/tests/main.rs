@@ -82,8 +82,6 @@ mod did;
 mod fit;
 #[path = "macro_econ/footprint.rs"]
 mod footprint;
-#[path = "forecast/forecast_inference.rs"]
-mod forecast_inference;
 #[path = "causal/gmm.rs"]
 mod gmm;
 mod hac;

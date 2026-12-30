@@ -35,7 +35,7 @@ Save the original inputs and model options. A [study](study.rs) accepts a
 `StudyArchiveSpec` on standard input and emits its result as JSON. Use
 the [exchange driver](../tests/reference/archive_exchange.py) to reproduce
 a fifteen-member study in another host. The [regression exchange](regression_exchange.rs)
-uses a [shared byte vector](../tests/golden/julia/shared.md) at `/quant/fqs1`.
+uses a [shared byte vector](../../../goldens/data/econ/julia/shared.md) at `/quant/fqs1`.
 On native Rust, `StudyContainer::encode` packages a checked FQS1 archive
 in HDF5 and `StudyContainer::decode` extracts it from HDF5 or JLD2.
 Keep the inner archive within 16 MiB and the outer file within 32 MiB.
@@ -49,7 +49,7 @@ responses, compare two conditional quantiles and export offline HTML, SVG,
 PNG and PDF from Rust, Python or Node.
 
 See the [policy studies](policy_studies.rs) for three causal examples.
-The [comparison notes](../tests/golden/julia/README.md) explain which
+The [comparison notes](../../../goldens/data/econ/julia/README.md) explain which
 settings to align before comparing to a Julia result.
 
 ## Compose the forecasting kernels

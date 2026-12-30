@@ -118,6 +118,6 @@ The [independent R check](shared_r.md) describes the KPSS interpolation
 points and the fixed ADF polynomial controls. The standalone ARDL,
 panel-root and bubble calibrations have their own evidence in
 [distributed lags](distributed.md), [panel roots](panel_roots.md)
-and [bubbles](../golden/bubbles.md). These families have no runtime resolver
+and [bubbles](../../../../goldens/data/econ/bubbles.md). These families have no runtime resolver
 variant here. Publication links document the method and its limits,
 without asserting equivalence to every implementation in the literature.

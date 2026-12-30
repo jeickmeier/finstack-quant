@@ -196,7 +196,7 @@ horizon, indefinite covariance or unresolved equilibrium must fail.
 ## Independent Julia check
 
 The following eight assertions passed under Julia 1.13.5 with the
-[pinned project](../golden/julia/README.md#reproduction) and MacroEconometricModels
+[pinned project](../../../../goldens/data/econ/julia/README.md#reproduction) and MacroEconometricModels
 2.1.0. The independent scalar solutions above fix the targets for both
 implementations. The one-period case has zero transition, so the positive
 discount required by this reference has no effect. The gain on a normalized

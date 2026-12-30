@@ -1189,6 +1189,7 @@ dependencies = [
  "finstack-quant-cashflows",
  "finstack-quant-core",
  "finstack-quant-curve_fit",
+ "finstack-quant-econ",
  "finstack-quant-models",
  "finstack-quant-test-utils",
  "finstack-quant-valuations",

@@ -87,7 +87,7 @@ It compares raw and cycle power on seven complete 52-week segments.
   operations. The maximum absolute difference across the replay was
   6.70552e−8. Floating comparisons use 1e−10 plus 1e−8 times the target
   magnitude. Keys, lengths, integer results and strings must match exactly.
-- The [pinned Julia cases](../golden/julia/series.md) compared both kernels on the
+- The [pinned Julia cases](../../../../goldens/data/econ/julia/series.md) compared both kernels on the
   complete calendar, rectangular spectral density and phase in both input
   orders, fixed HP endpoints, Hamilton and Baxter–King. Tapered spectra,
   automated stopping and prewhitened estimates need separate matching.

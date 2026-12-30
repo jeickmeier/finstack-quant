@@ -1,14 +1,5 @@
 import { econ } from '../index.js';
 
-const checked = (actual, expected, tolerance, label) => {
-  if (
-    !Number.isFinite(actual) ||
-    Math.abs(actual - expected) > tolerance * (1 + Math.abs(expected))
-  ) {
-    throw new Error(`${label}: expected ${expected}, got ${actual}`);
-  }
-};
-
 function kalmanVintage(history, currentSurvey, spec) {
   const observations = history.flatMap((row) => [row[0], row[1]]);
   observations.push(null, currentSurvey);
@@ -113,23 +104,4 @@ export function runVintageForecast(data) {
     ar_forecast: [...arFit.forecasts],
     holdout,
   };
-}
-
-export function checkVintageForecast(result, expected, tolerance = 1e-11) {
-  const close = (actual, target, label) => checked(actual, target, tolerance, label);
-  result.nowcasts.forEach((vintage, i) => {
-    close(vintage.mean, expected.nowcasts[i], `nowcast ${i}`);
-    close(vintage.variance, expected.variances[i], `variance ${i}`);
-  });
-  if (result.lag_selection.bic !== expected.bic_lags) {
-    throw new Error(
-      `BIC lag order: expected ${expected.bic_lags}, got ${result.lag_selection.bic}`
-    );
-  }
-  result.var_forecast.forEach((value, i) =>
-    close(value, expected.var_forecast[i], `VAR forecast ${i}`)
-  );
-  close(result.ar_forecast[0], expected.ar_forecast, 'AR forecast');
-  result.irf.forEach((value, i) => close(value, expected.irf[i], `IRF ${i}`));
-  return result;
 }

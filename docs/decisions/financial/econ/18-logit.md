@@ -5,7 +5,7 @@
 **Implementation status** — [Rust estimation and prediction](../../../../finstack-quant/econ/src/regression/logit.rs).
 
 **Validation status** — [Constructed cases](../../../../finstack-quant/econ/tests/regression/logit.rs)
-and [R references](../../../../finstack-quant/econ/tests/golden/logit.R).
+and [R references](../../../../goldens/data/econ/logit.R).
 
 ## Estimand and sample
 

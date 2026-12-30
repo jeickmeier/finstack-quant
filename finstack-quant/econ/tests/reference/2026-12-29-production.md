@@ -83,7 +83,7 @@ node --test finstack-quant-wasm/tests/facade/econ*.test.mjs
 node finstack-quant-wasm/tests/facade/econ_export.mjs --full | uv run --no-sync python finstack-quant/econ/tests/reference/host_check.py
 ```
 
-The [pinned Julia run](../golden/julia/io.md) passed 180 comparisons with maximum
+The [pinned Julia run](../../../../goldens/data/econ/julia/io.md) passed 180 comparisons with maximum
 absolute error 1.284e−13. The [browser page](../../../../finstack-quant-wasm/tests/browser/econ.html)
 uses the same public facade and requests the three binary fixtures over
 HTTP. See the [serving instructions](../../../../finstack-quant-wasm/tests/README.md).

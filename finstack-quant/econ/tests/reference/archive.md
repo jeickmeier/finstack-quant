@@ -208,7 +208,7 @@ in R 4.6.1 with `stats` and MASS 7.3-65.
   step add two units of process variance and a further unit of measurement
   variance gives 3.5. The state, PCA and ARIMA controls allow 1e−12.
 - The GJR variance example uses the sign-constrained SciPy SLSQP
-  [reference calculation](../golden/volatility.py) and the same limits as the
+  [reference calculation](../../../../goldens/data/econ/volatility.py) and the same limits as the
   [estimator tests](../volatility.rs). The Gaussian log likelihood is
   89.5011802648649 within 1e−9 and the next variance is
   5.069066681934672e−5 within 1e−10.

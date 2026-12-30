@@ -102,7 +102,7 @@ dₘ = tr(I − Hᵐ).
 
 These controls cover the indicated variants only. The public
 [Julia v2.1.0 reference](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9)
-passed the [fixed HP, Hamilton and Baxter–King cases](../golden/julia/series.md).
+passed the [fixed HP, Hamilton and Baxter–King cases](../../../../goldens/data/econ/julia/series.md).
 Matching automatic HP stopping, ARIMA conditioning and prior
 initialization requires separate comparisons. Browser qualification
 and separate stage 10 parameter-estimation comparisons remain open.

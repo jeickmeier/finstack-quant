@@ -166,7 +166,7 @@ def test_binding_regression_coefficient_and_gaussian_moments() -> None:
 
 @pytest.mark.parametrize("solver", ["newton", "trust_region"])
 def test_bounded_positive_root_from_poor_start(solver: wire.SteadySolver) -> None:
-    """Repeat the analytic x² = 4 comparison in golden/julia/optional on both Quant solvers."""
+    """Repeat the analytic x² = 4 comparison of the optional Julia solvers on both Quant solvers."""
     fit = econ.steady_state({
         "variables": [{"name": "x", "initial": 0.01, "lower": 0.0}],
         "equations": [{"label": "production", "residual": [{"current": "x"}, {"pow": 2}, {"constant": 4}, "sub"]}],

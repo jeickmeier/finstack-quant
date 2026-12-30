@@ -6,7 +6,7 @@
 //!
 //! Native `encode` and `decode` modes use raw binary streams. Encode wraps
 //! FQS1 in HDF5. Decode extracts FQS1 from the selected container.
-//! See `tests/golden/julia/shared.md` for the independent comparison protocol.
+//! The `shared.md` note of the Julia study describes the independent comparison protocol.
 use finstack_quant_econ::{StudyArchiveSpec, StudyEntry, StudyResult, study_archive};
 use serde::Serialize;
 use std::io::{self, Read};

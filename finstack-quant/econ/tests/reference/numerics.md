@@ -102,7 +102,7 @@ sum(log(abs(D)))
 The first unconstrained mean is 3, above its cap of 1. R gives the
 exposures (1,−4.70e−17) and objective 6. The centered derivative of
 the unrestricted criterion along the first coordinate gives −4.
-The [offline R controls](../golden/stage13_packages.R) also estimate the
+The [offline R controls](../../../../goldens/data/econ/stage13_packages.R) also estimate the
 coefficients with PORT. The feasible score is zero. The absolute
 tolerance 1e−7 on the free component and score covers
 the optimizer stopping thresholds of 6e−8 and 1e−8. A one-update budget fails for

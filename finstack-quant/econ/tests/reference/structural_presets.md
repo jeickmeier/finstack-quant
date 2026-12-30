@@ -6,8 +6,8 @@ Its public Julia help entries give the full keyword specifications.
 The 30 structural guides name 32 economy constructors. Julia also
 publishes `sims_2003` and seven composable equation blocks.
 
-The [routine Julia study](../golden/julia/structural.md) checks the types of all
-40 default constructors. The [offline study](../golden/julia/structural_presets_check.jl)
+The [routine Julia study](../../../../goldens/data/econ/julia/structural.md) checks the types of all
+40 default constructors. The [offline study](../../../../goldens/data/econ/julia/structural_presets_check.jl)
 compares public Julia numerical results with fixed analytical targets
 and independent scalar root calculations. The tables below identify
 the scope of each comparison. These checks qualify selected properties of
@@ -209,7 +209,7 @@ from the repository root. All unspecified keywords take the pinned
 ```sh
 export JULIA_DEPOT_PATH="$PWD/target/econ-julia/depot:" JULIA_LOAD_PATH='@:@stdlib'
 export OPENBLAS_NUM_THREADS=1
-project=finstack-quant/econ/tests/golden/julia
+project=goldens/data/econ/julia
 "$(mise where julia@1.13.5)/bin/julia" --startup-file=no --threads=1 \
   --project="$project" - <<'JULIA'
 using MacroEconometricModels

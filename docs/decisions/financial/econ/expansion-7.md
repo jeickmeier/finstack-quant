@@ -119,5 +119,5 @@ is about 0.78437. For a fixed zero coefficient, ten alternating ±1,000,000
 observations give variance 10¹² from starting variances one and 10¹².
 Ten identical readings with an uncertain constant and no process noise
 instead have unbounded likelihood as measurement noise approaches zero.
-The [batch Gaussian reference](../../../../finstack-quant/econ/tests/golden/kalman.R)
+The [batch Gaussian reference](../../../../goldens/data/econ/kalman.R)
 also checks the offsetting loadings, an intervening gap and a second update.

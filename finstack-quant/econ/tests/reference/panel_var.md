@@ -83,8 +83,8 @@ structural shock to a. Reversing the recursive order gives an impact of
 quantile gives a scenario rather than a marginal multistep quantile.
 
 Appending `--panelvar` to the R command requests a one-step collapsed
-first-difference package comparison. The [verified panelvar source](../golden/stage9_packages.md)
-matched all four coefficients. The [pinned Julia checks](../golden/julia/series.md)
+first-difference package comparison. The [verified panelvar source](../../../../goldens/data/econ/stage9_packages.md)
+matched all four coefficients. The [pinned Julia checks](../../../../goldens/data/econ/julia/series.md)
 reproduced the one-lag heterogeneous causality statistics. The installed
 package comparison remains open. The GMM
 fits use equation-specific weights and provide no cross-equation joint

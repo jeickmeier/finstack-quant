@@ -256,7 +256,7 @@ flag "--stage <number>" help="Run one stage from 8 through 13"
 flag "--install" help="Install missing R dependencies under target/econ-r before testing"
 '''
 run = '''
-exec bash finstack-quant/econ/tests/golden/run_r.sh "${usage_stage:-all}" "${usage_install:-false}"
+exec bash goldens/data/econ/run_r.sh "${usage_stage:-all}" "${usage_install:-false}"
 '''
 
 [econ-julia-test]
@@ -266,7 +266,7 @@ flag "--stage <number>" help="Run one stage from 8 through 13 and the API invent
 flag "--list" help="List the selected studies without starting Julia"
 '''
 run = '''
-exec bash finstack-quant/econ/tests/golden/julia/run.sh "${usage_stage:-all}" "${usage_list:-false}"
+exec bash goldens/data/econ/julia/run.sh "${usage_stage:-all}" "${usage_list:-false}"
 '''
 
 [rust-test-crate]

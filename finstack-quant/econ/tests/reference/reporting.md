@@ -143,7 +143,7 @@ null likelihood uses the empirical shares of every category.
   0.3535533905932738 and 0.46770717334674267. Summing R `dpois` log
   masses at mean two gives −7.935461478862429.
 - Censored. The first two-sided Gaussian example in the [limited
-  regression reference](../golden/limited.md) gives a latent slope of
+  regression reference](../../../../goldens/data/econ/limited.md) gives a latent slope of
   1.0170206600087794, first observed mean −0.598679175878297 and log
   likelihood −24.36393547299503. Three parameters imply AIC
   54.72787094599006. Its absolute tolerance is twice the source's
@@ -167,7 +167,7 @@ null likelihood uses the empirical shares of every category.
   0.46875 the R normal quantiles at 0.84 and 0.92 give upper endpoints
   0.9308587689035247 and 1.2119867356132077 for pointwise and joint
   two-step coverage at 68%.
-- GJR-GARCH. The sign-constrained [SciPy control](../golden/volatility.py)
+- GJR-GARCH. The sign-constrained [SciPy control](../../../../goldens/data/econ/volatility.py)
   gives a boundary likelihood of 89.5011802648649 and next variance
   5.069066681934672e−5. The same 1e−10 absolute variance bound used by
   the forecast control applies. Coefficient inference is absent.

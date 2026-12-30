@@ -8,7 +8,7 @@ revisions. The score direction is forecast minus actual.
 
 ## Scores and inference
 
-- Use the [existing R comparisons](../forecast/forecast_inference.rs) for
+- Use the [existing R comparisons](../../../../goldens/rust/tests/econ/forecast_inference.rs) for
   matched point errors, calendar-aware Diebold–Mariano statistics, the
   Harvey–Leybourne–Newbold adjustment and the two-parameter calibration
   Wald statistic. The [encompassing tests](../../src/calibration/tests.rs)

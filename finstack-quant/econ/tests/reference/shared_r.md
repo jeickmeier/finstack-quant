@@ -1,9 +1,9 @@
 # Shared numerical controls in R · Stage 13
 
-On 30 December 2026 the [R study](../golden/stage13_packages.R) passed **90 numerical
+On 30 December 2026 the [R study](../../../../goldens/data/econ/stage13_packages.R) passed **90 numerical
 comparisons** in six groups, plus checks on rank, pivot order, sample size,
 calendar gaps, solver convergence and rejection of a singular solve. Each
-call to the [comparison routine](../golden/package_checks.R) counts once, regardless
+call to the [comparison routine](../../../../goldens/data/econ/package_checks.R) counts once, regardless
 of vector or matrix size. It checks shape, finite values and absolute error.
 
 The local runs used R 4.6.1, stats 4.6.1 and MASS 7.3.65. Both commands
@@ -14,7 +14,7 @@ mise run econ-r-test --stage 13 --install
 mise run econ-r-test --stage 13
 ```
 
-The [runner](../golden/run_r.sh) uses the local project library and system packages.
+The [runner](../../../../goldens/data/econ/run_r.sh) uses the local project library and system packages.
 The first form provisions missing packages. The second runs offline.
 R reports an expected rank-deficiency warning when pivoted Cholesky is
 applied to the deliberately singular matrix. The study also checks the

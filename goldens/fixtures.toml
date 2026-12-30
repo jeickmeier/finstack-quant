@@ -217,202 +217,202 @@ files = [
 ]
 
 [external_generator.econ_julia_coverage]
-script = "finstack-quant/econ/tests/golden/julia/coverage_check.jl"
+script = "goldens/data/econ/julia/coverage_check.jl"
 files = [
-    "finstack-quant/econ/tests/golden/2026-12-30-coverage.csv",
+    "goldens/data/econ/2026-12-30-coverage.csv",
 ]
 
 [external_generator.econ_julia_dispatch]
-script = "finstack-quant/econ/tests/golden/julia/shared_check.jl"
+script = "goldens/data/econ/julia/shared_check.jl"
 files = [
-    "finstack-quant/econ/tests/golden/julia/shared-cases.tsv",
+    "goldens/data/econ/julia/shared-cases.tsv",
 ]
 
 [external_generator.econ_arima]
-script = "finstack-quant/econ/tests/golden/arima.R"
+script = "goldens/data/econ/arima.R"
 files = [
-    "finstack-quant/econ/tests/golden/arima.json",
+    "goldens/data/econ/arima.json",
 ]
 
 [external_generator.econ_bubbles]
-script = "finstack-quant/econ/tests/golden/bubbles.R"
+script = "goldens/data/econ/bubbles.R"
 files = [
-    "finstack-quant/econ/tests/golden/bubbles.json",
+    "goldens/data/econ/bubbles.json",
 ]
 
 [external_generator.econ_projections]
-script = "finstack-quant/econ/tests/golden/projections.R"
+script = "goldens/data/econ/projections.R"
 files = [
-    "finstack-quant/econ/tests/golden/projections.json",
+    "goldens/data/econ/projections.json",
 ]
 
 [external_generator.econ_reduced]
-script = "finstack-quant/econ/tests/golden/reduced.R"
+script = "goldens/data/econ/reduced.R"
 files = [
-    "finstack-quant/econ/tests/golden/reduced.json",
+    "goldens/data/econ/reduced.json",
 ]
 
 [external_generator.econ_choice]
-script = "finstack-quant/econ/tests/golden/choice.R"
+script = "goldens/data/econ/choice.R"
 files = [
-    "finstack-quant/econ/tests/golden/choice.json",
+    "goldens/data/econ/choice.json",
 ]
 
 [external_generator.econ_comparisons]
-script = "finstack-quant/econ/tests/golden/comparisons.R"
+script = "goldens/data/econ/comparisons.R"
 files = [
-    "finstack-quant/econ/tests/golden/comparisons.json",
+    "goldens/data/econ/comparisons.json",
 ]
 
 [external_generator.econ_limited]
-script = "finstack-quant/econ/tests/golden/limited.R"
+script = "goldens/data/econ/limited.R"
 files = [
-    "finstack-quant/econ/tests/golden/limited.json",
+    "goldens/data/econ/limited.json",
 ]
 
 [external_generator.econ_panel_ardl]
-script = "finstack-quant/econ/tests/golden/panel_ardl.R"
+script = "goldens/data/econ/panel_ardl.R"
 files = [
-    "finstack-quant/econ/tests/golden/panel_ardl.json",
+    "goldens/data/econ/panel_ardl.json",
 ]
 
 [external_generator.econ_smooth]
-script = "finstack-quant/econ/tests/golden/smooth.R"
+script = "goldens/data/econ/smooth.R"
 files = [
-    "finstack-quant/econ/tests/golden/smooth.json",
+    "goldens/data/econ/smooth.json",
 ]
 
 [external_generator.econ_conditional]
-script = "finstack-quant/econ/tests/golden/conditional.R"
+script = "goldens/data/econ/conditional.R"
 files = [
-    "finstack-quant/econ/tests/golden/conditional.json",
+    "goldens/data/econ/conditional.json",
 ]
 
 [external_generator.econ_factor_var]
-script = "finstack-quant/econ/tests/golden/factor_var.R"
+script = "goldens/data/econ/factor_var.R"
 files = [
-    "finstack-quant/econ/tests/golden/factor_var.json",
+    "goldens/data/econ/factor_var.json",
 ]
 
 [external_generator.econ_did]
-script = "finstack-quant/econ/tests/golden/did.R"
+script = "goldens/data/econ/did.R"
 files = [
-    "finstack-quant/econ/tests/golden/did.json",
+    "goldens/data/econ/did.json",
 ]
 
 [external_generator.econ_finance]
-script = "finstack-quant/econ/tests/golden/finance.py"
+script = "goldens/data/econ/finance.py"
 files = [
-    "finstack-quant/econ/tests/golden/finance.json",
+    "goldens/data/econ/finance.json",
 ]
 
 [external_generator.econ_forecast_inference]
-script = "finstack-quant/econ/tests/golden/forecast_inference.R"
+script = "goldens/data/econ/forecast_inference.R"
 files = [
-    "finstack-quant/econ/tests/golden/forecast_inference.json",
+    "goldens/data/econ/forecast_inference.json",
 ]
 
 [external_generator.econ_io]
-script = "finstack-quant/econ/tests/golden/io.R"
+script = "goldens/data/econ/io.R"
 files = [
-    "finstack-quant/econ/tests/golden/io.json",
+    "goldens/data/econ/io.json",
 ]
 
 [external_generator.econ_iv_gmm]
-script = "finstack-quant/econ/tests/golden/iv_gmm.py"
+script = "goldens/data/econ/iv_gmm.py"
 files = [
-    "finstack-quant/econ/tests/golden/gmm.json",
-    "finstack-quant/econ/tests/golden/iv.json",
+    "goldens/data/econ/gmm.json",
+    "goldens/data/econ/iv.json",
 ]
 
 [external_generator.econ_kalman]
-script = "finstack-quant/econ/tests/golden/kalman.R"
+script = "goldens/data/econ/kalman.R"
 files = [
-    "finstack-quant/econ/tests/golden/kalman.json",
+    "goldens/data/econ/kalman.json",
 ]
 
 [external_generator.econ_linear]
-script = "finstack-quant/econ/tests/golden/linear.R"
+script = "goldens/data/econ/linear.R"
 files = [
-    "finstack-quant/econ/tests/golden/linear.json",
+    "goldens/data/econ/linear.json",
 ]
 
 [external_generator.econ_logit]
-script = "finstack-quant/econ/tests/golden/logit.R"
+script = "goldens/data/econ/logit.R"
 files = [
-    "finstack-quant/econ/tests/golden/logit.json",
+    "goldens/data/econ/logit.json",
 ]
 
 [external_generator.econ_panel]
-script = "finstack-quant/econ/tests/golden/panel.R"
+script = "goldens/data/econ/panel.R"
 files = [
-    "finstack-quant/econ/tests/golden/panel.json",
+    "goldens/data/econ/panel.json",
 ]
 
 [external_generator.econ_pca]
-script = "finstack-quant/econ/tests/golden/pca.R"
+script = "goldens/data/econ/pca.R"
 files = [
-    "finstack-quant/econ/tests/golden/pca.json",
+    "goldens/data/econ/pca.json",
 ]
 
 [external_generator.econ_quantile]
-script = "finstack-quant/econ/tests/golden/quantile.R"
+script = "goldens/data/econ/quantile.R"
 files = [
-    "finstack-quant/econ/tests/golden/quantile.json",
+    "goldens/data/econ/quantile.json",
 ]
 
 [external_generator.econ_rd]
-script = "finstack-quant/econ/tests/golden/rd.R"
+script = "goldens/data/econ/rd.R"
 files = [
-    "finstack-quant/econ/tests/golden/rd.json",
+    "goldens/data/econ/rd.json",
 ]
 
 [external_generator.econ_robust]
-script = "finstack-quant/econ/tests/golden/robust.R"
+script = "goldens/data/econ/robust.R"
 files = [
-    "finstack-quant/econ/tests/golden/robust.json",
+    "goldens/data/econ/robust.json",
 ]
 
 [external_generator.econ_series]
-script = "finstack-quant/econ/tests/golden/series.R"
+script = "goldens/data/econ/series.R"
 files = [
-    "finstack-quant/econ/tests/golden/series.json",
+    "goldens/data/econ/series.json",
 ]
 
 [external_generator.econ_structural]
-script = "finstack-quant/econ/tests/golden/structural.R"
+script = "goldens/data/econ/structural.R"
 files = [
-    "finstack-quant/econ/tests/golden/structural.json",
+    "goldens/data/econ/structural.json",
 ]
 
 [external_generator.econ_two_way]
-script = "finstack-quant/econ/tests/golden/two_way.R"
+script = "goldens/data/econ/two_way.R"
 files = [
-    "finstack-quant/econ/tests/golden/two_way.json",
+    "goldens/data/econ/two_way.json",
 ]
 
 [external_generator.econ_var]
-script = "finstack-quant/econ/tests/golden/var.R"
+script = "goldens/data/econ/var.R"
 files = [
-    "finstack-quant/econ/tests/golden/var.json",
+    "goldens/data/econ/var.json",
 ]
 
 [external_generator.econ_vintages]
-script = "finstack-quant/econ/tests/golden/vintages.R"
+script = "goldens/data/econ/vintages.R"
 files = [
-    "finstack-quant/econ/tests/golden/vintages.json",
+    "goldens/data/econ/vintages.json",
 ]
 
 [external_generator.econ_volatility]
-script = "finstack-quant/econ/tests/golden/volatility.py"
+script = "goldens/data/econ/volatility.py"
 files = [
-    "finstack-quant/econ/tests/golden/volatility.json",
+    "goldens/data/econ/volatility.json",
 ]
 
 [external_generator.econ_wild]
-script = "finstack-quant/econ/tests/golden/wild.R"
+script = "goldens/data/econ/wild.R"
 files = [
-    "finstack-quant/econ/tests/golden/wild.json",
+    "goldens/data/econ/wild.json",
 ]
 
 [external_generator.exotics_barrier_boundary_quantlib]
@@ -675,6 +675,7 @@ files = [
     "finstack-quant/econ/tests/data/adoption_coverage.txt",
     "finstack-quant/econ/tests/data/archive_inputs.json",
     "finstack-quant/econ/tests/data/conditional_covariance.json",
+    "finstack-quant/econ/tests/data/conditional_history.json",
     "finstack-quant/econ/tests/data/conditional_variance_returns.txt",
     "finstack-quant/econ/tests/data/julia_shared_hosts.tsv",
     "finstack-quant/econ/tests/data/model_search.json",

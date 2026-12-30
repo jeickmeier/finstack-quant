@@ -46,7 +46,7 @@ solve and explicit residual matrix powers. Reproduce it with
 
 The comparison target is [MacroEconometricModels.jl v2.1.0](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9).
 The [filter controls](filters.md#boosted-hp-selection) extend these
-cases to BIC and ADF stopping. The [Julia comparison](../golden/julia/series.md)
+cases to BIC and ADF stopping. The [Julia comparison](../../../../goldens/data/econ/julia/series.md)
 covers one and two fixed passes at penalty one.
 
 | File | SHA-256 |

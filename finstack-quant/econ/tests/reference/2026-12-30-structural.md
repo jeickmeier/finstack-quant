@@ -17,7 +17,7 @@ The Phillips slope is 0.13 and the discount factor is 0.96. The central bank
 responds to inflation with coefficient φ, the output gap with coefficient
 0.25 and a unit policy innovation with loading 0.0025. Units are quarterly
 decimals. See the [original inputs](../data/structural_controls.rs) and
-the [separate Julia declaration](../golden/julia/structural_check.jl).
+the [separate Julia declaration](../../../../goldens/data/econ/julia/structural_check.jl).
 
 Under a negative unit demand innovation, the following levels are deviations
 from the zero steady state. Each row changes one feature of the baseline.
@@ -83,7 +83,7 @@ A case covers part of the corresponding [inventory](INVENTORY.md) row.
 | S12.2 D124–D125 E029 E031 E032 | [Ordered pencils and determinacy](policy.md), [moments, transmission zeros and VAR projections](dynamics.md). Singular projections can be absent. |
 | S12.3 D126–D127 E020 | [Pruned third-order paths](perturb.md) and [recursive utility](utility.md) with bounded volatility. |
 | S12.4 D128–D129 E033 | [Regimes, perfect foresight, complementarity and bounded minima](constraints.md). Check terminal slack and KKT residuals. |
-| S12.5 D130–D132 E025 | [Enumerated policies](../golden/structural.R), [collocation and sovereign default](defaults.md). The shock law and debt interpolation determine the reference price. |
+| S12.5 D130–D132 E025 | [Enumerated policies](../../../../goldens/data/econ/structural.R), [collocation and sovereign default](defaults.md). The shock law and debt interpolation determine the reference price. |
 | S12.6 D133–D136 E027 E030 E034 E058 | [Measurement, scores, estimation and evidence](estimation.md), [nonlinear filtering](particles.md), [target matching and DSGE-VAR](matching.md). Monte Carlo accuracy depends on the population and observation model. |
 | S12.7 D137–D140 E022 E024 E028 E035 | [Savings, search and dated derivatives](household.md), [credit and goods markets](hank.md), [density and forecast laws](distribution.md) and [state realization](realization.md). The bank model has one household asset. |
 | S12.8 D141–D143 E036 | [Cohorts and upwind continuous-time solutions](generations.md). The continuous-time controls use log utility. |
@@ -98,7 +98,7 @@ A case covers part of the corresponding [inventory](INVENTORY.md) row.
   when the inputs and expected values are declared inline.
 - `mise run rust-test-crate -- finstack-quant-econ` includes the [structural tests](../structural/).
 - `mise run econ-r-test --stage 12` runs the [R controls](structural_r.md).
-- `mise run econ-julia-test --stage 12` runs the [Julia controls](../golden/julia/structural.md).
+- `mise run econ-julia-test --stage 12` runs the [Julia controls](../../../../goldens/data/econ/julia/structural.md).
   The final process checks the [preset register](structural_presets.md).
 - The [benchmark protocol](structural_bench.md) records dimensions, work,
   equation checks and memory accounting for the scalar, monetary and savings studies.
@@ -199,6 +199,6 @@ After recording that mapping, all 196 topology cases passed and
 
 The separate Julia and R studies qualify the examples described above.
 The [reference exceptions](structural_presets.md#unresolved-reference-results)
-and [markup curvature comparison](../golden/julia/io.md) remain relevant when
+and [markup curvature comparison](../../../../goldens/data/econ/julia/io.md) remain relevant when
 interpreting the [inventory](INVENTORY.md). The PR gate does not test
 every calibration and solver combination in that inventory.

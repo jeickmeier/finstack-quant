@@ -469,7 +469,7 @@ fn count_uses_requested_information_at_the_same_exposure() {
 #[test]
 fn censoring_separates_latent_slopes_and_observed_means() {
     use finstack_quant_econ::{CensoredModel, CensoredSpec};
-    // First two-sided example in golden/limited.json, with its declared tolerance.
+    // First two-sided example of the limited-outcome golden, with its declared tolerance.
     let out = report(&request(ReportModel::Censored {
         spec: Box::new(CensoredSpec {
             model: CensoredModel::Normal,
@@ -668,7 +668,7 @@ fn arima_keeps_scored_rows_and_adjusts_intervals_across_horizons() {
 #[test]
 fn gjr_boundary_reports_variance_without_inventing_errors() {
     use finstack_quant_econ::{GarchModel, GarchSpec, VolatilitySpec, garch};
-    // Independent constrained SLSQP fit from tests/golden/volatility.py.
+    // Independent constrained SLSQP fit from volatility.py of the econ goldens.
     let fit = garch(
         &[
             0.003, -0.002, 0.009, 0.009, -0.008, -0.002, 0.002, 0., 0.005, 0.009, -0.007, 0.,

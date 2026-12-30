@@ -1,6 +1,6 @@
 # Structural reference checks in R
 
-The [Stage 12 R runner](../golden/stage12_packages.R) executes eleven fixed statistical
+The [Stage 12 R runner](../../../../goldens/data/econ/stage12_packages.R) executes eleven fixed statistical
 and linear-system controls followed by [the perturbation study](perturb.R).
 On 30 December 2026 the local run passed with R 4.6.1 and its bundled
 `stats` package. Reproduce from the workspace root with

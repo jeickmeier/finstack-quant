@@ -95,7 +95,7 @@ Python 3.14.9, R 4.6.1, jsonlite 2.0.0 and
 [fracdiff 1.5-4](https://github.com/cran/fracdiff/tree/1.5-4).
 The temporary R library used the CRAN mirror's tagged sources. The
 package metadata, code and help files matched the published MD5 manifest.
-The [Julia memory checks](../golden/julia/latent_extended_check.jl) also passed all
+The [Julia memory checks](../../../../goldens/data/econ/julia/latent_extended_check.jl) also passed all
 12 assertions under Julia 1.13.5 and MacroEconometricModels.jl 2.1.0,
 including trimmed and untrimmed GPH and untrimmed local Whittle.
 

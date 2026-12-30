@@ -50,7 +50,7 @@ linear solver. The same test records a separate R 4.6.1 calculation with
 explicit indicators. Cascading singletons and reordering have exact index
 checks.
 
-The [direct fixest comparison](../../../../finstack-quant/econ/tests/golden/panel_check.R)
+The [direct fixest comparison](../../../../goldens/data/econ/panel_check.R)
 uses version 0.14.2 with exact full fixed-effect rank. Across entity-only,
 connected and disconnected two-way panels with classical, CR0 and CR1
 inference, the largest absolute covariance difference was below 5.8 × 10⁻¹⁴.

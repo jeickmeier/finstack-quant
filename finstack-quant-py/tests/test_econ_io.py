@@ -1,4 +1,4 @@
-"""Input-output controls from the Stage 11 worked examples and the independent io.R worksheet."""
+"""Input-output controls from the Stage 11 worked examples."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from finstack_quant import econ
 if TYPE_CHECKING:
     from finstack_quant._wire import econ as wire
 
-_REFERENCE = Path(__file__).parents[2] / "finstack-quant/econ/tests/golden/io.json"
+_DATA = Path(__file__).parents[2] / "finstack-quant/econ/tests/data"
 _CSV = b"20,5,70,5\n20,0,10,20\n"
 _DIGEST = "ef76a79f7d8ff3cd7f053a92ec0438e38f78a5a02e837e0e9846fa042b1d7c25"
 _METADATA: wire.IoMetadata = {
@@ -60,20 +60,7 @@ def test_io_schema_replay_and_invalid_options(method: str, schema: str) -> None:
         run([spec])
 
 
-def test_household_multipliers_and_signed_balancing_match_independent_r_controls() -> None:
-    reference = json.loads(_REFERENCE.read_text())["cases"][0]
-    study = reference["io"]
-    fit = econ.leontief(study["spec"])
-    assert fit["closed"] is not None
-    for actual, expected in [(fit["open"], study["open"]), (fit["closed"], study["closed"])]:
-        assert actual["output"] == pytest.approx(expected["output"], abs=1e-12, rel=1e-12)
-        assert actual["income"] == pytest.approx(expected["income"], abs=1e-12, rel=1e-12)
-        assert actual["employment"] == pytest.approx(expected["employment"], abs=1e-12, rel=1e-12)
-    for case in reference["balancing"]:
-        result = econ.balance(case["spec"])
-        assert result["method"] == case["spec"]["method"]
-        np.testing.assert_allclose(result["transactions"], case["transactions"], atol=1e-12, rtol=1e-12)
-        assert result["max_error"] <= case["spec"]["tolerance"]
+def test_singular_closures_and_inconsistent_balancing_targets_fail() -> None:
     with pytest.raises(ValueError, match="Singular input-output system"):
         econ.leontief({"sectors": ["goods"], "transactions": [[100]], "final_demand": [0]})
     with pytest.raises(ValueError, match="Household closure leaves no exogenous final demand"):
@@ -230,7 +217,7 @@ def test_alternate_file_formats_reach_both_accounting_solvers(variant: str) -> N
         spec["bytes"] = list(b"20 5 70 5\n20 0 10 20\n")
         spec["sha256"] = "354ba0d4bade9877a30ed0362defb6ebf8e170179a54d49f149efc726f97c7d3"
     else:
-        spec["bytes"] = list((_REFERENCE.parent / f"io_reader.{variant}").read_bytes())
+        spec["bytes"] = list((_DATA / f"io_reader.{variant}").read_bytes())
         if variant == "zip":
             spec["sha256"] = "394d9294a648c0dbc7ad12b7633ba2f8788e7e62663a968e7fd38309c164591d"
             spec["member"] = "2020.csv"
@@ -274,7 +261,7 @@ def test_verified_manifest_reuse_and_digest_errors() -> None:
         econ.read_io({**_reader(), "sha256": "0000000000000000000000000000000000000000000000000000000000000000"})
     archive: wire.IoReadSpec = {
         **_reader(),
-        "bytes": list((_REFERENCE.parent / "io_reader.zip").read_bytes()),
+        "bytes": list((_DATA / "io_reader.zip").read_bytes()),
         "sha256": "394d9294a648c0dbc7ad12b7633ba2f8788e7e62663a968e7fd38309c164591d",
         "member": "../2020.csv",
     }
@@ -449,7 +436,7 @@ def test_one_sector_productivity_and_failed_clearing() -> None:
 
 def test_workbook_zero_substitution_reports_absolute_coordinates() -> None:
     spec: wire.IoReadSpec = {
-        "bytes": list((_REFERENCE.parent / "io_reader.xlsx").read_bytes()),
+        "bytes": list((_DATA / "io_reader.xlsx").read_bytes()),
         "format": "xlsx",
         "sheet": {"kind": "name", "value": "Notes"},
         "layout": "generic",

@@ -51,7 +51,7 @@ segment length times the discrete taper energy as divisor. Bins at zero
 and at the Nyquist frequency for even lengths are not doubled.
 The estimate includes no linear detrending or missing-value interpolation.
 
-The [pinned Julia comparison](../golden/julia/series.md) checks rectangular
+The [pinned Julia comparison](../../../../goldens/data/econ/julia/series.md) checks rectangular
 density including DC and both phase directions. The taper and Daniell
 kernel conventions require separate comparison.
 AR spectra, frequency-domain band-pass reconstruction and periodogram

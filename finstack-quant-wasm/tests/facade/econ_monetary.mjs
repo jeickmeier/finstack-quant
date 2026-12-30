@@ -1,7 +1,7 @@
 import { rejects, verify } from './econ_empirical.mjs';
 
 // Quarterly decimal deviations. The notation, independent solutions and Julia controls are
-// in finstack-quant/econ/tests/golden/julia/structural.md and structural_check.jl.
+// in structural.md and structural_check.jl of the econ goldens.
 // Absolute error 1e-10 allows for the small generalized eigenproblems, rank reductions
 // and transition solves. The likelihood maximization has separate tolerances below.
 const model = {

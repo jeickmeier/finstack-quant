@@ -65,11 +65,12 @@ CODE_SUFFIXES = frozenset({".html", ".ipynb", ".js", ".mjs", ".py", ".rs", ".ts"
 SKIP_CODE_DIR_NAMES = SKIP_DIR_NAMES | {"pkg", "pkg-node"}
 # Matches a written path and one joined from parts: "goldens/data", "goldens" / "data".
 GOLDEN_DATA_RE = re.compile(r"""\bgoldens["'`]?\s*[/,]\s*["'`]?data\b""")
-# These name the directory to enforce or schedule it. They read no golden.
+# These name the directory to enforce, schedule or list it. They read no golden.
 READER_EXEMPT = frozenset({
     "scripts/checks/check_fixture_origins.py",
     "scripts/ci/slice_gate.py",
     "scripts/tests/test_check_fixture_origins.py",
+    "scripts/tests/test_econ_julia.py",
     "scripts/tests/test_slice_gate.py",
 })
 # Published Joe-Kuo tables for a unit test of the private direction table. The
@@ -79,42 +80,7 @@ SOBOL_TABLES = frozenset({
     "finstack-quant/core/tests/data/sobol_joe_kuo_d2_40.txt",
 })
 # External files that have not moved into the harness yet.
-PENDING_MOVES: frozenset[str] = frozenset({
-    "finstack-quant/econ/tests/golden/2026-12-30-coverage.csv",
-    "finstack-quant/econ/tests/golden/arima.json",
-    "finstack-quant/econ/tests/golden/bubbles.json",
-    "finstack-quant/econ/tests/golden/choice.json",
-    "finstack-quant/econ/tests/golden/comparisons.json",
-    "finstack-quant/econ/tests/golden/conditional.json",
-    "finstack-quant/econ/tests/golden/did.json",
-    "finstack-quant/econ/tests/golden/factor_var.json",
-    "finstack-quant/econ/tests/golden/finance.json",
-    "finstack-quant/econ/tests/golden/forecast_inference.json",
-    "finstack-quant/econ/tests/golden/gmm.json",
-    "finstack-quant/econ/tests/golden/io.json",
-    "finstack-quant/econ/tests/golden/iv.json",
-    "finstack-quant/econ/tests/golden/julia/shared-cases.tsv",
-    "finstack-quant/econ/tests/golden/kalman.json",
-    "finstack-quant/econ/tests/golden/limited.json",
-    "finstack-quant/econ/tests/golden/linear.json",
-    "finstack-quant/econ/tests/golden/logit.json",
-    "finstack-quant/econ/tests/golden/panel.json",
-    "finstack-quant/econ/tests/golden/panel_ardl.json",
-    "finstack-quant/econ/tests/golden/pca.json",
-    "finstack-quant/econ/tests/golden/projections.json",
-    "finstack-quant/econ/tests/golden/quantile.json",
-    "finstack-quant/econ/tests/golden/rd.json",
-    "finstack-quant/econ/tests/golden/reduced.json",
-    "finstack-quant/econ/tests/golden/robust.json",
-    "finstack-quant/econ/tests/golden/series.json",
-    "finstack-quant/econ/tests/golden/smooth.json",
-    "finstack-quant/econ/tests/golden/structural.json",
-    "finstack-quant/econ/tests/golden/two_way.json",
-    "finstack-quant/econ/tests/golden/var.json",
-    "finstack-quant/econ/tests/golden/vintages.json",
-    "finstack-quant/econ/tests/golden/volatility.json",
-    "finstack-quant/econ/tests/golden/wild.json",
-})
+PENDING_MOVES: frozenset[str] = frozenset()
 
 
 def validate_repo_path(path: str, origin: str) -> str:

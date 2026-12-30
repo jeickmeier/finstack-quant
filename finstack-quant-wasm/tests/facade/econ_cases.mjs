@@ -192,7 +192,7 @@ export const econCases = {
     rejects('validation', () => econ.spectrum({ ...spec, periods: [0, 1, 3, 4] }), /consecutive/);
   },
   'wild cluster CR1 with enumerated and fixed multipliers'(econ) {
-    // R offset regressions and dense cluster indicators in golden/wild.R.
+    // R offset regressions and dense cluster indicators from wild.R of the econ goldens.
     const design = [1, 2, 3, 4, 5, 6, 7, 8];
     const outcome = [1, 4, 3, 8, 9, 8, 10, 13];
     const base = {

@@ -60,7 +60,7 @@ designs also matched the two ordinary `lm` regressions directly.
 
 ## Direct checks in Julia
 
-The [pinned Julia 1.13.5 study](../golden/julia/empirical_check.jl) calls
+The [pinned Julia 1.13.5 study](../../../../goldens/data/econ/julia/empirical_check.jl) calls
 [estimate_sur](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/regression/systems/sur.jl)
 and [estimate_3sls](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/regression/systems/threesls.jl).
 Reproduce it with `mise run --tool julia@1.13.5 econ-julia-test --stage 8`.

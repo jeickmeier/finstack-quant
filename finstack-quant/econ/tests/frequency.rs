@@ -325,7 +325,7 @@ fn zero_bandwidth_returns_raw_moments_and_prewhitening_requires_stability() {
 
 #[test]
 fn all_four_windows_use_actual_calendar_distance() {
-    // Archived R controls in golden/series.json and reference/hac_windows.R.
+    // R controls from series.R of the econ goldens and reference/hac_windows.R.
     for (kernel, target) in [
         (
             HacKernel::Bartlett,

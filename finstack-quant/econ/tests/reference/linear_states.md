@@ -125,7 +125,7 @@ Masks, retained counts, factor ranks and failure decisions are exact.
   both gains and closed-loop radius. Also reject a zero-residual
   covariance under unstable unexcited dynamics.
 
-The [Julia comparison](../golden/julia/latent_extended.md) covers both scalar
+The [Julia comparison](../../../../goldens/data/econ/julia/latent_extended.md) covers both scalar
 steady states and a conditional Gaussian example. Singular
 measurement densities, an unresolved diffuse subspace at the sample end,
 and time-varying transition and shock covariance matrices are outside

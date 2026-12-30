@@ -3,22 +3,6 @@
 
 use finstack_quant_core::Error;
 use finstack_quant_econ::{inverse_transform, transform};
-use finstack_quant_test_utils::golden::load_suite_from_str;
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-struct SeriesFixture {
-    transforms: Vec<TransformReference>,
-}
-
-#[derive(Deserialize)]
-struct TransformReference {
-    code: u8,
-    levels: Vec<f64>,
-    anchors: Vec<f64>,
-    transformed: Vec<f64>,
-    restored: Vec<f64>,
-}
 
 fn close(actual: &[f64], expected: &[f64], tolerance: f64) {
     assert_eq!(actual.len(), expected.len());
@@ -53,21 +37,6 @@ fn seven_codes_match_definitions() {
     );
     close(&transform(&values, 6).unwrap(), &[0.0; 2], 1e-14);
     close(&transform(&values, 7).unwrap(), &[0.0; 2], 1e-14);
-}
-
-#[test]
-fn transformations_match_base_r_fixture() {
-    let fixture = load_suite_from_str::<SeriesFixture>(include_str!("../golden/series.json"))
-        .expect("base R transformation fixture");
-    assert_eq!(fixture.cases.len(), 1);
-    assert_eq!(fixture.cases[0].transforms.len(), 7);
-    for reference in &fixture.cases[0].transforms {
-        let transformed = transform(&reference.levels, reference.code).expect("transform");
-        close(&transformed, &reference.transformed, 2e-12);
-        let restored = inverse_transform(&transformed, reference.code, &reference.anchors)
-            .expect("inverse transform");
-        close(&restored, &reference.restored, 2e-12);
-    }
 }
 
 #[test]

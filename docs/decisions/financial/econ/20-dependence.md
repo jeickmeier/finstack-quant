@@ -21,7 +21,7 @@ Require at least two groups on each axis. Warn below 30 and reject invalid
 covariance without eigenvalue clipping. Two-way covariance assumes that rows
 sharing neither grouping key have independent scores.
 
-The [R fixture](../../../../finstack-quant/econ/tests/golden/two_way.R)
+The [R fixture](../../../../goldens/data/econ/two_way.R)
 uses [sandwich](../../../REFERENCES.md#econ-two-way) with component-specific
 corrections and explicit indicators, including repeated cells for pooled fits.
 
