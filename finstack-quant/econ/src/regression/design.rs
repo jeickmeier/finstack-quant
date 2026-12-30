@@ -1,7 +1,7 @@
 //! Shared named, row-major regression designs and out-of-sample linear predictors.
 
 use crate::{check_names, check_workspace};
-use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
+use finstack_quant_core::{Error, Result, math::summation::scaled_dot};
 use std::borrow::Cow;
 
 pub(crate) fn design(x: &[f64], n: usize, width: usize, intercept: bool) -> Result<Cow<'_, [f64]>> {
@@ -55,7 +55,7 @@ pub(super) fn fitted_into(rows: &[f64], beta: &[f64], result: &mut Vec<f64>) -> 
     result.clear();
     result.reserve(rows.len() / beta.len());
     for row in rows.chunks_exact(beta.len()) {
-        result.push(neumaier_sum(row.iter().zip(beta).map(|(x, b)| x * b))?);
+        result.push(scaled_dot(row, beta)?);
     }
     Ok(())
 }
@@ -117,6 +117,28 @@ pub(crate) fn predict(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prediction_preserves_cancellation_across_coefficient_units() -> Result<()> {
+        // The two equal and opposite contributions exceed f64 individually.
+        // Their exact sum vanishes, leaving only the constant.
+        let names = ["a".into(), "b".into()];
+        let terms = ["intercept".into(), "a".into(), "b".into()];
+        let design = PredictionDesign::new(&[f64::MAX, f64::MAX], &names, &terms, true, 1)?;
+        assert_eq!(design.predict(&[7., 2., -2.])?, [7.]);
+        assert!(design.predict(&[7., 2., 2.]).is_err());
+        assert!(design.predict(&[7., 2.]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn fitted_value_keeps_the_product_roundoff_after_cancellation() -> Result<()> {
+        // Exact binary inputs (1 + 2^-27)(1 - 2^-27) - 1 leave -2^-54.
+        let rows = [1.0000000074505806, 1.];
+        let beta = [0.9999999925494194, -1.];
+        assert_eq!(fitted(&rows, &beta)?, [-5.551115123125783e-17]);
+        Ok(())
+    }
 
     #[test]
     fn prediction_borrows_rows_unless_a_constant_must_be_inserted() -> Result<()> {

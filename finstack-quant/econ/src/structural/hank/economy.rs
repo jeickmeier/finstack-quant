@@ -12,7 +12,10 @@ use crate::{
 };
 use finstack_quant_core::{
     Result,
-    math::{elementary::exp, summation::neumaier_sum},
+    math::{
+        elementary::exp,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 use nalgebra::{DMatrix, DVector};
 
@@ -109,10 +112,6 @@ fn check(spec: &HankSpec) -> Result<usize> {
     Ok(trial)
 }
 
-fn dot(a: &[f64], b: &[f64]) -> Result<f64> {
-    neumaier_sum(a.iter().zip(b).map(|(x, y)| x * y))
-}
-
 struct Economy<'a> {
     spec: &'a HankSpec,
     model: Model<'a>,
@@ -137,8 +136,8 @@ impl Economy<'_> {
         let mut prices = Vec::with_capacity(periods.len() + 1);
         let mut rate = self.spec.household.rate;
         for (period, z) in periods.iter_mut().zip(&self.spec.shocks) {
-            let wage =
-                self.ss.earnings * exp(period.gap) / dot(&marginal, &self.spec.household.income)?;
+            let wage = self.ss.earnings * exp(period.gap)
+                / scaled_dot(&marginal, &self.spec.household.income)?;
             if !(wage > 0. && wage.is_finite()) {
                 return Err(failed("nonfinite or nonpositive labor efficiency price"));
             }
@@ -208,17 +207,17 @@ impl Economy<'_> {
             period.consumption_by_state = mass
                 .chunks_exact(n)
                 .zip(policy.c.chunks_exact(n))
-                .map(|(m, c)| dot(m, c))
+                .map(|(m, c)| scaled_dot(m, c))
                 .collect::<Result<_>>()?;
             period.lower_mass = neumaier_sum(mass.iter().step_by(n).copied())?;
-            period.deposits = dot(&mass, &policy.a)?;
-            period.consumption = dot(&mass, &policy.c)?;
+            period.deposits = scaled_dot(&mass, &policy.a)?;
+            period.consumption = scaled_dot(&mass, &policy.c)?;
             let inherited = neumaier_sum(
                 mass.iter()
                     .zip(self.model.grid.iter().cycle())
                     .map(|(m, a)| m * a),
             )?;
-            let earnings = dot(&period.state_mass, &p.income)?;
+            let earnings = scaled_dot(&period.state_mass, &p.income)?;
             period.budget_error = neumaier_sum([
                 period.consumption,
                 period.deposits,

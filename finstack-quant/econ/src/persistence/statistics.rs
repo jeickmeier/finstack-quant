@@ -11,7 +11,7 @@ use finstack_quant_core::{
     math::{
         special_functions::norm_cdf,
         stats::LeastSquares,
-        summation::{NeumaierAccumulator, neumaier_sum},
+        summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -227,8 +227,8 @@ pub fn variance_ratio(y: &[f64], horizons: &[usize]) -> Result<VarianceRatioTest
     }
     let mut deltas = Vec::with_capacity(max - 1);
     for lag in 1..max {
-        let products = squares[lag..].iter().zip(&squares).map(|(a, b)| a * b);
-        deltas.push(neumaier_sum(products)? / elementary::powi(total, 2));
+        let cross = scaled_dot(&squares[lag..], &squares[..n - lag])?;
+        deltas.push(cross / elementary::powi(total, 2));
     }
     let mut tests = Vec::with_capacity(horizons.len());
     for &horizon in horizons {

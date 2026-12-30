@@ -8,7 +8,10 @@ use super::{
 use crate::{check_finite, check_work, check_workspace};
 use finstack_quant_core::{
     Error, Result,
-    math::{elementary::log, summation::neumaier_sum},
+    math::{
+        elementary::log,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 use nalgebra::{DMatrix, DVector, Dyn, linalg::LU};
 use schemars::JsonSchema;
@@ -117,9 +120,6 @@ pub struct IncidenceFit {
 
 fn failure(msg: &str) -> Error {
     Error::Computation(format!("Network incidence: {msg}"))
-}
-fn dot(a: &[f64], b: &[f64]) -> Result<f64> {
-    neumaier_sum(a.iter().zip(b).map(|(x, y)| x * y))
 }
 fn sum(x: &[f64]) -> Result<f64> {
     neumaier_sum(x.iter().copied())
@@ -268,7 +268,7 @@ impl<'a> System<'a> {
         let mut z = self.propagate(&rhs, true, false)?;
         z.extend_from_slice(w);
         let b = &self.state.household_shares;
-        let average = dot(b, &z[..n])?;
+        let average = scaled_dot(b, &z[..n])?;
         let mut demand = flow.to_vec();
         for (i, row) in self.rows.iter().enumerate() {
             demand[i] += b[i] * (1. - self.spec.household_elasticity) * (z[i] - average);
@@ -340,7 +340,7 @@ impl<'a> System<'a> {
         let tangent = self.solve(jac, &price, &flow)?;
         let p = &tangent.z[..n];
         let b = &self.state.household_shares;
-        let linear = -dot(b, p)?;
+        let linear = -scaled_dot(b, p)?;
         let h = 1. - self.spec.household_elasticity;
         let hh = h * neumaier_sum(
             b.iter()
@@ -363,7 +363,7 @@ impl<'a> System<'a> {
             flow[n + j] -= self.factors[j] * r * r;
         }
         let second = self.solve(jac, &price, &flow)?;
-        let curvature = -dot(b, &second.z[..n])? - hh;
+        let curvature = -scaled_dot(b, &second.z[..n])? - hh;
         check_finite(&[linear, curvature])?;
         Ok(Response {
             tangent,

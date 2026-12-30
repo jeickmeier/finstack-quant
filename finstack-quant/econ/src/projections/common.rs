@@ -19,10 +19,6 @@ pub(super) fn interval(estimate: f64, se: f64, critical: f64) -> Result<Projecti
     })
 }
 
-pub(super) fn dot(a: &[f64], b: &[f64]) -> Result<f64> {
-    neumaier_sum(a.iter().zip(b).map(|(x, y)| x * y))
-}
-
 pub(super) fn align(rows: &[usize], values: &[f64], n: usize) -> Vec<f64> {
     let mut aligned = vec![0.; n];
     for (&row, &value) in rows.iter().zip(values) {

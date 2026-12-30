@@ -9,7 +9,7 @@ use finstack_quant_core::{
     math::{
         elementary,
         solver::BrentSolver,
-        summation::{NeumaierAccumulator, neumaier_sum},
+        summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::DMatrix;
@@ -601,7 +601,7 @@ pub fn predict_mixed(spec: &PredictMixedSpec) -> Result<PredictMixedFit> {
     }
     let mut row = vec![1.];
     d.encode(&spec.sector, &spec.x, &mut row)?;
-    let population = neumaier_sum(row.iter().zip(&f.coefficients).map(|(x, b)| x * b))?;
+    let population = scaled_dot(&row, &f.coefficients)?;
     let offset = random.offset(&spec.issuer, &spec.sector)?;
     Ok(PredictMixedFit {
         population,

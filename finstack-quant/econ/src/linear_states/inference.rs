@@ -8,7 +8,7 @@ use crate::{
     KalmanFit, KalmanSpec, check_finite, check_work, check_workspace,
     series::state_space::filter_path,
 };
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, Result, math::linalg::normalized_covariance};
 use nalgebra::{DMatrix, SymmetricEigen};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -346,8 +346,11 @@ pub(super) fn condition(f: &DMatrix<f64>) -> Result<f64> {
     if n == 1 && f[(0, 0)] > 0. && f[(0, 0)].is_finite() {
         return Ok(1.);
     }
-    let correlation =
-        DMatrix::from_fn(n, n, |i, j| f[(i, j)] / f[(i, i)].sqrt() / f[(j, j)].sqrt());
+    // A symmetric covariance has identical row- and column-major storage.
+    // Core retains zero axes. An innovation must also have strictly positive
+    // eigenvalues, even when the smoother could work on a smaller subspace.
+    let values = normalized_covariance(f.as_slice(), n)?;
+    let correlation = DMatrix::from_vec(n, n, values);
     let eigen = SymmetricEigen::try_new(correlation, f64::EPSILON, 1000 * n)
         .ok_or_else(|| Error::Computation("innovation condition eigensolve failed".into()))?
         .eigenvalues;

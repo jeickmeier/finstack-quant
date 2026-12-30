@@ -8,7 +8,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         elementary::{exp, expm1, log, log1p},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -33,7 +33,7 @@ fn positive(v: f64) -> Result<f64> {
 fn index(weights: &[f64], prices: &[f64], sigma: f64) -> Result<(f64, Vec<f64>)> {
     let power = 1. - sigma;
     let total = positive(neumaier_sum(weights.iter().copied())?)?;
-    let mean = neumaier_sum(weights.iter().zip(prices).map(|(w, x)| w * x))? / total;
+    let mean = scaled_dot(weights, prices)? / total;
     if power == 0. {
         return Ok((mean, weights.iter().map(|w| w / total).collect()));
     }
@@ -364,4 +364,28 @@ pub(super) fn solve(
         history,
         adjustments: cal.adjustments.clone(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::InputError;
+
+    #[test]
+    fn unit_elasticity_preserves_the_net_log_price() -> Result<()> {
+        // The binary64 log prices are 3602879701896397 / 2^55 and
+        // -5404319552844595 / 2^54. Their exact 3:1 average is 2^-57.
+        let (price, shares) = index(&[0.75, 0.25], &[0.1, -0.3], 1.)?;
+        assert_eq!(price.to_bits(), 6.938893903907228e-18_f64.to_bits());
+        assert_eq!(shares, [0.75, 0.25]);
+        Ok(())
+    }
+
+    #[test]
+    fn unit_elasticity_rejects_a_missing_log_price() {
+        assert!(matches!(
+            index(&[0.75, 0.25], &[0.1], 1.),
+            Err(Error::Input(InputError::DimensionMismatch))
+        ));
+    }
 }

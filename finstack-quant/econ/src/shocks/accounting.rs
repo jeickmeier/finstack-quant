@@ -9,7 +9,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         elementary::{cos, hypot, sin},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::DMatrix;
@@ -36,7 +36,7 @@ fn power(values: &[f64], weights: &[f64]) -> Result<f64> {
         .iter()
         .enumerate()
         .map(|(lag, &weight)| {
-            neumaier_sum(values[lag..].iter().zip(values).map(|(x, y)| x * y)).map(|v| v * weight)
+            scaled_dot(&values[lag..], &values[..values.len() - lag]).map(|v| v * weight)
         })
         .collect::<Result<Vec<_>>>()?;
     let value = neumaier_sum(terms.iter().copied())?;

@@ -5,7 +5,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         elementary::{exp, log},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 
@@ -32,12 +32,7 @@ impl Benchmark {
         let equity = deposits / (spec.bank.leverage - 1.);
         let loans = deposits + equity;
         let dividend = rate * equity + spec.bank.spread * loans;
-        let earnings = neumaier_sum(
-            ss.state_mass
-                .iter()
-                .zip(&spec.household.income)
-                .map(|(p, y)| p * y),
-        )?;
+        let earnings = scaled_dot(&ss.state_mass, &spec.household.income)?;
         let output = ss.consumption;
         check_finite(&[deposits, equity, loans, dividend, earnings, output])?;
         if deposits <= 0. || equity <= 0. || earnings <= 0. || output <= 0. {

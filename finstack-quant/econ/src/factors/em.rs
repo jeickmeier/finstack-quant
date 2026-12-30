@@ -11,7 +11,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         stats::{mean, std_dev},
-        summation::{NeumaierAccumulator, neumaier_sum},
+        summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -270,8 +270,7 @@ fn maximize(
             let Some(y) = row[j] else { continue };
             let mean_slice = &fit.smoothed_mean[t * k..t * k + width];
             let cov_slice = &fit.smoothed_covariance[t * k * k..(t + 1) * k * k];
-            let predicted = neumaier_sum(loading.iter().zip(mean_slice).map(|(&g, &s)| g * s))
-                .map_err(map_err)?;
+            let predicted = scaled_dot(&loading, mean_slice).map_err(map_err)?;
             let residual = y - predicted;
             total.add(residual * residual).map_err(map_err)?;
             let loading_slice = loading.as_slice();

@@ -7,7 +7,7 @@ use finstack_quant_core::{
         elementary,
         special_functions::norm_cdf,
         stats::{LeastSquares, mean},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -280,8 +280,8 @@ fn widths(spec: &DiscontinuitySpec) -> Result<(f64, f64)> {
         for (i, side) in samples.iter().enumerate() {
             let model = side.fit(degree)?;
             outcome[i] = model.coefficients()[0];
-            let map = model.coefficient_weights()?;
-            treatment[i] = neumaier_sum(map.iter().zip(&receipts[i]).map(|(w, t)| w * t))?;
+            let weights = model.coefficient_weight_column(0)?;
+            treatment[i] = scaled_dot(&weights, &receipts[i])?;
         }
         let first = treatment[1] - treatment[0];
         if first.abs() <= 64. * f64::EPSILON * crate::max_abs(&treatment) {

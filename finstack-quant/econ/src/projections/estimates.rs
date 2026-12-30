@@ -1,12 +1,15 @@
 //! Single-horizon fits and row-level influence functions.
 use super::{
-    common::{align, covariance, dot, finite, invalid},
+    common::{align, covariance, finite, invalid},
     study::{Frame, ProjectionEstimate, ProjectionMethod, ProjectionStudySpec},
 };
 use crate::{LogitSpec, logit, projection::Sample};
 use finstack_quant_core::{
     Result,
-    math::{stats::LeastSquares, summation::neumaier_sum},
+    math::{
+        stats::LeastSquares,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 
 fn design(frame: &Frame, last: &[f64]) -> Vec<f64> {
@@ -229,7 +232,7 @@ fn propensity(
             for (i, value) in prediction.iter_mut().enumerate() {
                 *value = finite(
                     fit.coefficients()[0]
-                        + dot(&fit.coefficients()[1..], &s.controls[i * k..(i + 1) * k])?,
+                        + scaled_dot(&fit.coefficients()[1..], &s.controls[i * k..(i + 1) * k])?,
                 )?;
             }
             let add = adjustment(s, k, &gradient, &fit, &rows, fit.residuals())?;

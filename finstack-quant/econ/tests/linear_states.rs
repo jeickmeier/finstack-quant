@@ -312,6 +312,24 @@ fn two_diffuse_static_effects_match_gaussian_regression_and_rank_sequence() {
 }
 
 #[test]
+fn innovation_condition_uses_measurement_scales_and_excludes_missing_axes() {
+    // Two sensors measure the same unit-variance state with independent
+    // unit-variance noise. Their correlation is 1/2, so the eigenvalues
+    // are 3/2 and 1/2 even when the second sensor reports in millionths.
+    for (loading, noise) in [(1., 1.), (1e6, 1e12)] {
+        let mut spec = level();
+        spec.system.observation = vec![1., loading];
+        spec.system.observation_offset = vec![0., 0.];
+        spec.system.measurement_covariance = vec![1., 0., 0., noise];
+        spec.y = vec![0.; 4];
+        spec.observed = vec![true, true, false, true];
+        let fit = linear_states(&spec).unwrap();
+        near(&[fit.innovation_condition[0].unwrap()], &[3.]);
+        assert_eq!(fit.innovation_condition[1], Some(1.));
+    }
+}
+
+#[test]
 fn redundant_exact_sensors_fail_before_explicit_diagonal_adjustment() {
     let mut spec = level();
     spec.observed = vec![true, true];

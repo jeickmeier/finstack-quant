@@ -1,12 +1,14 @@
 //! Normal sample selection by generated-regressor correction or full likelihood.
-use super::common::{Design, budget, dot, inverse_information, log_cdf, log_phi, observed};
+use super::common::{Design, budget, inverse_information, log_phi, observed};
 use crate::regression::require_score_overlap;
-use crate::{check_finite, optimize::minimize, scale::Standardized, with_intercept_name};
+use crate::{check_finite, optimize::minimize_checked, scale::Standardized, with_intercept_name};
 use finstack_quant_core::{
     Error, Result,
     math::{
         elementary::{exp, tanh},
+        special_functions::log_norm_cdf,
         stats::LeastSquares,
+        summation::scaled_dot,
     },
 };
 use nalgebra::DMatrix;
@@ -87,8 +89,8 @@ impl Sample {
         let mut dz = DMatrix::zeros(n, gamma.len());
         for (i, &index) in self.indices.iter().enumerate() {
             let z = &self.z.rows[index];
-            let eta = dot(z, gamma);
-            let mills = exp(log_phi(eta) - log_cdf(eta));
+            let eta = scaled_dot(z, gamma)?;
+            let mills = exp(log_phi(eta) - log_norm_cdf(eta)?);
             let d = mills * (mills + eta);
             delta.push(d);
             for j in 0..gamma.len() {
@@ -134,27 +136,24 @@ impl Sample {
             let sigma = exp(theta[s]);
             let rho = tanh(theta[s + 1]);
             let sd = (1. - rho * rho).sqrt();
-            if sd <= 0. {
-                return f64::INFINITY;
+            if sd <= 0. || sigma == 0. || !sigma.is_finite() {
+                return Ok(f64::INFINITY);
             }
             let mut i = 0;
-            -self
-                .z
-                .rows
-                .iter()
-                .zip(&spec.y)
-                .map(|(row, y)| {
-                    let eta = dot(row, &theta[k..]);
-                    if y.is_none() {
-                        return log_cdf(-eta);
-                    }
-                    let e = (self.y.values[i] - dot(&self.x.rows[i], theta)) / sigma;
+            let mut ll = 0.;
+            for (row, y) in self.z.rows.iter().zip(&spec.y) {
+                let eta = scaled_dot(row, &theta[k..s])?;
+                ll += if y.is_none() {
+                    log_norm_cdf(-eta)?
+                } else {
+                    let e = (self.y.values[i] - scaled_dot(&self.x.rows[i], &theta[..k])?) / sigma;
                     i += 1;
-                    log_phi(e) - theta[s] + log_cdf((eta + rho * e) / sd)
-                })
-                .sum::<f64>()
+                    log_phi(e) - theta[s] + log_norm_cdf((eta + rho * e) / sd)?
+                };
+            }
+            Ok(-ll)
         };
-        let fit = minimize(&start, objective)?;
+        let fit = minimize_checked(&start, objective)?;
         let covariance = observed(&fit.point, objective)?;
         out.sigma = exp(fit.point[s]) * self.y.scale;
         out.rho = tanh(fit.point[s + 1]);
@@ -162,7 +161,7 @@ impl Sample {
             .x
             .coefficients(&fit.point, self.y.scale, self.y.location)?;
         out.covariance = self.x.covariance(&covariance, 0, self.y.scale)?;
-        out.selection_coefficients = self.z.coefficients(&fit.point[k..], 1., 0.)?;
+        out.selection_coefficients = self.z.coefficients(&fit.point[k..s], 1., 0.)?;
         out.selection_covariance = self.z.covariance(&covariance, k, 1.)?;
         out.log_likelihood = Some(-fit.value - self.indices.len() as f64 * self.y.log_scale());
         Ok(())
@@ -210,22 +209,23 @@ pub fn heckman(spec: &HeckmanSpec) -> Result<HeckmanFit> {
     let y = Standardized::new(&spec.y.iter().flatten().copied().collect::<Vec<_>>())?;
     let z = Design::new(&spec.selection, &spec.selection_names, n)?;
     let probit = |gamma: &[f64]| {
-        -z.rows
+        Ok(-z
+            .rows
             .iter()
             .zip(&spec.y)
             .map(|(row, y)| {
-                let index = dot(row, gamma);
-                log_cdf(if y.is_some() { index } else { -index })
+                let index = scaled_dot(row, gamma)?;
+                log_norm_cdf(if y.is_some() { index } else { -index })
             })
-            .sum::<f64>()
+            .sum::<Result<f64>>()?)
     };
-    let initial = minimize(&vec![0.; m], probit)?;
+    let initial = minimize_checked(&vec![0.; m], probit)?;
     let mut scores = Vec::with_capacity(n * m);
     let mut information = DMatrix::<f64>::zeros(m, m);
     for (row, y) in z.rows.iter().zip(&spec.y) {
         let sign = if y.is_some() { 1. } else { -1. };
-        let eta = sign * dot(row, &initial.point);
-        let mills = exp(log_phi(eta) - log_cdf(eta));
+        let eta = sign * scaled_dot(row, &initial.point)?;
+        let mills = exp(log_phi(eta) - log_norm_cdf(eta)?);
         scores.extend(row.iter().map(|v| sign * mills * v));
         let weight = mills * (mills + eta);
         for i in 0..m {

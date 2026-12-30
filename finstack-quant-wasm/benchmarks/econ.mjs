@@ -425,7 +425,8 @@ const cases = {
   },
   panel_var() {
     return empirical(
-      [example('panel_var')],
+      // Same two instrument lags as golden/panel_var.R and Criterion.
+      [golden('panel_var_study')],
       econ.panelVar,
       (fit) => fit.covariance[0][0],
       12.315977336987542,

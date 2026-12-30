@@ -1,5 +1,6 @@
 //! Conditional paths draw the full terminal lag history before any future regime.
 use super::{filter::Data, model::*};
+use finstack_quant_core::math::summation::scaled_dot;
 use finstack_quant_core::{
     Result,
     math::{
@@ -62,12 +63,7 @@ pub(super) fn simulate(
         for step in 0..h {
             state = categorical(&model.transition[state], &mut rng);
             let base = model.mean_at(state, &request.x[step * d..(step + 1) * d]);
-            let deviation = model
-                .slopes(state)
-                .iter()
-                .zip(&past)
-                .map(|(a, x)| a * x)
-                .sum::<f64>()
+            let deviation = scaled_dot(model.slopes(state), &past)?
                 + rng.normal(0., model.variance(state).sqrt())?;
             let value = base + deviation;
             if !value.is_finite() {

@@ -8,8 +8,7 @@ use crate::{QuantileSpec, quantile, regression::quantile::check_loss};
 use finstack_quant_core::{
     Result,
     math::{
-        elementary::{exp, log1p},
-        special_functions::{logistic, norm_cdf, norm_pdf},
+        special_functions::{logistic, norm_cdf, norm_pdf, softplus},
         stats::LeastSquares,
         summation::neumaier_sum,
     },
@@ -43,7 +42,7 @@ impl Regression {
             FactorSmoothingKernel::Logistic => {
                 let p = logistic(z)?;
                 let linear = if e >= 0. { q * e } else { (q - 1.) * e };
-                (linear + h * log1p(exp(-z.abs())), p, p * (1. - p))
+                (linear + h * softplus(-z.abs())?, p, p * (1. - p))
             }
             FactorSmoothingKernel::Epanechnikov => {
                 let v = z.clamp(-1., 1.);

@@ -1,5 +1,6 @@
 //! Joint event-time inference on unit-level influence vectors.
 use super::estimation::*;
+use finstack_quant_core::math::summation::scaled_dot;
 use finstack_quant_core::math::{
     random::Pcg64Rng,
     solver::BrentSolver,
@@ -43,7 +44,7 @@ fn multiplier(
         }
         for (e, &sd) in path.iter().zip(se) {
             if sd > 0. {
-                let draw = neumaier_sum(e.score.iter().zip(&signs).map(|(a, b)| a * b))?;
+                let draw = scaled_dot(&e.score, &signs)?;
                 *m = m.max(finite(draw.abs() / sd)?);
             }
         }
@@ -160,7 +161,7 @@ pub(super) fn summarize(
     let mut se = vec![];
     for (i, e) in estimable.iter().enumerate() {
         for (j, f) in estimable[..=i].iter().enumerate() {
-            let cov = neumaier_sum(e.score.iter().zip(&f.score).map(|(a, b)| a * b))?;
+            let cov = scaled_dot(&e.score, &f.score)?;
             covariance[i][j] = cov;
             covariance[j][i] = cov;
         }

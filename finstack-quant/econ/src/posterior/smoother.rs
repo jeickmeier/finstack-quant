@@ -6,6 +6,7 @@ use finstack_quant_core::{
     math::{
         linalg::cholesky_pivoted,
         random::{Pcg64Rng, path_stream},
+        summation::scaled_dot,
     },
 };
 use schemars::JsonSchema;
@@ -64,18 +65,17 @@ impl Noise {
         })
     }
     fn simulate(&self, rng: &mut Pcg64Rng, z: &mut [f64], output: &mut [f64]) -> Result<()> {
-        for x in &mut z[..self.rank] {
+        // Initial and joint factors share scratch space. Only the pivot rank
+        // contributes draws, including when a deterministic factor has rank zero.
+        let draws = &mut z[..self.rank];
+        for x in draws.iter_mut() {
             *x = rng.normal(0., 1.)?;
         }
         for (row, &i) in self.factor.chunks_exact(self.order.len()).zip(&self.order) {
-            output[i] = dot(&row[..self.rank], z);
+            output[i] = scaled_dot(&row[..self.rank], draws)?;
         }
         Ok(())
     }
-}
-
-fn dot(x: &[f64], y: &[f64]) -> f64 {
-    x.iter().zip(y).map(|(a, b)| a * b).sum()
 }
 
 struct Simulator<'a> {
@@ -170,12 +170,12 @@ impl<'a> Simulator<'a> {
             for (i, row) in load.chunks_exact(k).enumerate() {
                 if self.original.observed[t * m + i] {
                     self.auxiliary.y[t * m + i] =
-                        self.original.y[t * m + i] - dot(row, x) - noise[k + i];
+                        self.original.y[t * m + i] - scaled_dot(row, x)? - noise[k + i];
                 }
             }
             if t + 1 < n {
                 for (i, row) in s.transition.chunks_exact(k).enumerate() {
-                    future[i] = dot(row, x) + noise[i];
+                    future[i] = scaled_dot(row, x)? + noise[i];
                 }
             }
         }

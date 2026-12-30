@@ -6,7 +6,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         linalg::{BoundedSvd, RankCutoff, SvdOptions},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::DMatrix;
@@ -137,7 +137,7 @@ pub(super) fn absorb(data: &StaticPanelData, effects: &[Vec<i32>]) -> Result<Tra
         // Orthogonalize twice to suppress residual projection roundoff.
         for _ in 0..2 {
             for basis in u.column_iter().take(rank) {
-                let dot = neumaier_sum(basis.iter().zip(&column).map(|(a, b)| a * b))?;
+                let dot = scaled_dot(basis.as_slice(), &column)?;
                 for (v, b) in column.iter_mut().zip(basis.iter()) {
                     *v -= dot * b;
                 }

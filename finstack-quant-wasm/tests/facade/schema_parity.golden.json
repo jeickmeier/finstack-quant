@@ -3205,7 +3205,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/grouped_news_fit.schema.json",
             "type_name": "GroupedNewsFit",
             "kind": "output",
-            "bytes": 6083
+            "bytes": 6069
           },
           {
             "path": "schemas/econ/1/grouped_news_spec.schema.json",
@@ -3247,7 +3247,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/hank_fit.schema.json",
             "type_name": "HankFit",
             "kind": "output",
-            "bytes": 19394
+            "bytes": 19378
           },
           {
             "path": "schemas/econ/1/hank_spec.schema.json",
@@ -4269,7 +4269,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_var_fit.schema.json",
             "type_name": "QuantileVarFit",
             "kind": "output",
-            "bytes": 13750
+            "bytes": 13738
           },
           {
             "path": "schemas/econ/1/quantile_var_spec.schema.json",
@@ -10732,7 +10732,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/grouped_news_fit.schema.json",
             "type_name": "GroupedNewsFit",
             "kind": "output",
-            "bytes": 6083
+            "bytes": 6069
           },
           {
             "domain": "econ",
@@ -10780,7 +10780,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/hank_fit.schema.json",
             "type_name": "HankFit",
             "kind": "output",
-            "bytes": 19394
+            "bytes": 19378
           },
           {
             "domain": "econ",
@@ -11948,7 +11948,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_var_fit.schema.json",
             "type_name": "QuantileVarFit",
             "kind": "output",
-            "bytes": 13750
+            "bytes": 13738
           },
           {
             "domain": "econ",

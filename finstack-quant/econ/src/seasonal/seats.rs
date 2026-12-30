@@ -12,6 +12,7 @@ use finstack_quant_core::{
         linalg::{
             ColumnScaledDesign, RankCutoff, SvdOptions, cholesky_decomposition, cholesky_solve,
         },
+        summation::scaled_dot,
     },
 };
 use nalgebra::{Complex, DMatrix};
@@ -28,9 +29,9 @@ pub(super) fn convolve(a: &[f64], b: &[f64]) -> Vec<f64> {
 }
 
 // Nonnegative lags of P(B)P(F), where F advances one period.
-fn autocov(p: &[f64]) -> Vec<f64> {
+fn autocov(p: &[f64]) -> Result<Vec<f64>> {
     (0..p.len())
-        .map(|h| p.iter().zip(&p[h..]).map(|(a, b)| a * b).sum())
+        .map(|h| scaled_dot(&p[..p.len() - h], &p[h..]))
         .collect()
 }
 
@@ -219,7 +220,7 @@ fn canonical(num: &[f64], den: &[f64]) -> Result<(Vec<f64>, f64)> {
     })?;
     let mut out = num.to_vec();
     out.push(0.);
-    for (x, d) in out.iter_mut().zip(autocov(den)) {
+    for (x, d) in out.iter_mut().zip(autocov(den)?) {
         *x -= floor * d;
     }
     Ok((out, floor))
@@ -237,9 +238,9 @@ struct Signals {
 fn split(at: &[f64], as_: &[f64], ac: &[f64], ma: &[f64]) -> Result<Signals> {
     let (t, s) = (at.len() - 1, as_.len() - 1);
     let n = ma.len().max(t + s + ac.len());
-    let gt = autocov(&convolve(as_, ac));
-    let gs = autocov(&convolve(at, ac));
-    let gc = autocov(&convolve(at, as_));
+    let gt = autocov(&convolve(as_, ac))?;
+    let gs = autocov(&convolve(at, ac))?;
+    let gc = autocov(&convolve(at, as_))?;
     let x = DMatrix::from_fn(n, n, |k, j| {
         if j < t {
             product(&gt, k, j)
@@ -255,7 +256,7 @@ fn split(at: &[f64], as_: &[f64], ac: &[f64], ma: &[f64]) -> Result<Signals> {
     let (trend, a) = canonical(&weights[..t], at)?;
     let (seasonal, b) = canonical(&weights[t..t + s], as_)?;
     let mut irregular = weights[t + s..].to_vec();
-    for (v, c) in irregular.iter_mut().zip(autocov(ac)) {
+    for (v, c) in irregular.iter_mut().zip(autocov(ac)?) {
         *v += (a + b) * c;
     }
     let floor = minimum(|w| spectrum(&irregular, w))?;
@@ -302,12 +303,8 @@ fn stationary(num: &[f64], ar: &[f64], n: usize) -> Result<Vec<f64>> {
     let mut rhs = num.to_vec();
     rhs.resize(num.len().max(p + 1), 0.);
     for h in (0..rhs.len()).rev() {
-        let higher = ar[1..]
-            .iter()
-            .zip(&rhs[h + 1..])
-            .map(|(a, b)| a * b)
-            .sum::<f64>();
-        rhs[h] -= higher;
+        let count = p.min(rhs.len() - h - 1);
+        rhs[h] -= scaled_dot(&ar[1..1 + count], &rhs[h + 1..h + 1 + count])?;
     }
     let mut x = DMatrix::<f64>::zeros(p + 1, p + 1);
     for i in 0..=p {
@@ -316,13 +313,9 @@ fn stationary(num: &[f64], ar: &[f64], n: usize) -> Result<Vec<f64>> {
         }
     }
     let mut g = solve(x, &rhs[..=p])?;
+    let weights: Vec<_> = ar[1..].iter().rev().copied().collect();
     while g.len() < n {
-        let next = lag(&rhs, g.len())
-            - ar[1..]
-                .iter()
-                .zip(g.iter().rev())
-                .map(|(a, b)| a * b)
-                .sum::<f64>();
+        let next = lag(&rhs, g.len()) - scaled_dot(&weights, &g[g.len() - p..])?;
         g.push(next);
     }
     crate::check_finite(&g)?;
@@ -330,9 +323,10 @@ fn stationary(num: &[f64], ar: &[f64], n: usize) -> Result<Vec<f64>> {
 }
 
 // Apply a lag polynomial or its transpose without materializing the matrix.
-fn filter(p: &[f64], y: &[f64]) -> Vec<f64> {
+fn filter(p: &[f64], y: &[f64]) -> Result<Vec<f64>> {
+    let weights: Vec<_> = p.iter().rev().copied().collect();
     y.windows(p.len())
-        .map(|row| row.iter().rev().zip(p).map(|(a, b)| a * b).sum())
+        .map(|row| scaled_dot(row, &weights))
         .collect()
 }
 fn covariance(g: &[f64], y: &[f64]) -> Vec<f64> {
@@ -362,12 +356,9 @@ fn levels(
         return Ok(et.to_vec());
     }
     let mut trend = vec![0.; y.len()];
+    let weights: Vec<_> = at[1..].iter().rev().copied().collect();
     for (i, x) in et.iter().enumerate() {
-        trend[i + t] = x - at[1..]
-            .iter()
-            .zip(trend[i..i + t].iter().rev())
-            .map(|(c, v)| c * v)
-            .sum::<f64>();
+        trend[i + t] = x - scaled_dot(&weights, &trend[i..i + t])?;
     }
     let residual: Vec<_> = y
         .iter()
@@ -375,7 +366,7 @@ fn levels(
         .zip(irregular)
         .map(|((v, x), z)| v - x - z)
         .collect();
-    let rhs: Vec<_> = filter(as_, &residual)
+    let rhs: Vec<_> = filter(as_, &residual)?
         .iter()
         .zip(es)
         .map(|(x, e)| x - e)
@@ -427,7 +418,7 @@ pub(super) fn extract(
     let f = factors(model)?;
     let mut ma = vec![1.];
     ma.extend(&model.expanded_ma);
-    let g = autocov(&ma);
+    let g = autocov(&ma)?;
     let signals = split(
         &convolve(&at, &f.trend),
         &convolve(&as_, &f.seasonal),
@@ -441,7 +432,7 @@ pub(super) fn extract(
         SarimaTerm::None => 0.,
         SarimaTerm::Intercept | SarimaTerm::Drift => model.mean,
     };
-    let dy = filter(&a, y)
+    let dy = filter(&a, y)?
         .into_iter()
         .map(|v| v - mean)
         .collect::<Vec<_>>();
@@ -480,7 +471,7 @@ pub(super) fn extract(
         .max(crate::max_abs(&trend))
         .max(crate::max_abs(&seasonal))
         .max(crate::max_abs(&irregular));
-    if filter(&as_, &seasonal)
+    if filter(&as_, &seasonal)?
         .iter()
         .zip(&es)
         .any(|(v, e)| !v.is_finite() || !e.is_finite() || (v - e).abs() > 2e-8 * scale)

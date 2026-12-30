@@ -613,6 +613,8 @@ files = [
     "finstack-quant/econ/tests/golden/moments.csv",
     "finstack-quant/econ/tests/golden/panel_roots.csv",
     "finstack-quant/econ/tests/golden/panel_var.json",
+    # panel_var_spec.schema.json examples[0] at b7e9837892, before the documentation lag change.
+    "finstack-quant/econ/tests/golden/panel_var_study.json",
     "finstack-quant/econ/tests/golden/penalty_path.json",
     "finstack-quant/econ/tests/golden/roots.csv",
     "finstack-quant/econ/tests/golden/stability_null.json",

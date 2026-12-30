@@ -7,7 +7,7 @@ use finstack_quant_core::{
     math::{
         elementary::exp,
         special_functions::ln_gamma,
-        summation::{NeumaierAccumulator, neumaier_sum},
+        summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
 };
 
@@ -35,11 +35,12 @@ impl Dynamics {
 
     // Compute psi(B) = theta(B)/phi(B), up to and including lag k.
     fn impulses(&self, k: usize) -> Result<Vec<f64>> {
+        let ar: Vec<_> = self.ar.iter().rev().copied().collect();
         let mut psi = Vec::with_capacity(k + 1);
         psi.push(1.);
         for i in 0..k {
             let theta = self.ma.get(i).copied().unwrap_or(0.);
-            psi.push(theta + lag_product(&self.ar, &psi)?);
+            psi.push(theta + lag_product(&ar, &psi)?);
         }
         Ok(psi)
     }
@@ -56,9 +57,13 @@ impl Dynamics {
             weight *= (k as f64 - 1. - self.d) / k as f64;
             weights.push(weight);
         }
+        // Align each fixed lag polynomial with chronological history once.
+        let ar: Vec<_> = self.ar.iter().rev().copied().collect();
+        let ma: Vec<_> = self.ma.iter().rev().copied().collect();
+        weights.reverse();
         for t in 0..n + h {
             let history = lag_product(&weights, &levels[..t])?;
-            let expected = lag_product(&self.ar, &changes)? + lag_product(&self.ma, &shocks[..t])?;
+            let expected = lag_product(&ar, &changes)? + lag_product(&ma, &shocks[..t])?;
             if t < n {
                 let difference = levels[t] + history;
                 if t >= p {
@@ -111,7 +116,7 @@ impl Dynamics {
             return Ok(gamma);
         }
         let correlations = (0..=k)
-            .map(|lag| neumaier_sum(psi.iter().zip(&psi[lag..]).map(|(a, b)| a * b)))
+            .map(|lag| scaled_dot(&psi[..psi.len() - lag], &psi[lag..]))
             .collect::<Result<Vec<_>>>()?;
         (0..len)
             .map(|i| {
@@ -133,14 +138,17 @@ impl Dynamics {
         let mut errors = Vec::with_capacity(n);
         let mut factors = Vec::with_capacity(n + h);
         let mut variance = gamma[0];
-        let mut predictor = Vec::with_capacity(n + h);
+        // The newest lag coefficient goes on the left. The active suffix
+        // then weights the observations in chronological order.
+        let mut coefficients = vec![0.; n + h];
         let mut forecast_factors = Vec::with_capacity(h);
         let mut loadings = Vec::with_capacity(h * h);
         for t in 0..n + h {
             if t > 0 {
                 // Levinson reflection update uses the previous predictor
                 // and its reversal simultaneously.
-                let reflection = (gamma[t] - lag_product(&predictor, &gamma[1..t])?) / variance;
+                let predictor = &mut coefficients[n + h - t + 1..];
+                let reflection = (gamma[t] - scaled_dot(predictor, &gamma[1..t])?) / variance;
                 if !reflection.is_finite() || reflection.abs() >= 1. {
                     return Err(Error::Computation(
                         "Indefinite fractional covariance".into(),
@@ -152,7 +160,7 @@ impl Dynamics {
                     predictor[i] = a - reflection * b;
                     predictor[j] = b - reflection * a;
                 }
-                predictor.push(reflection);
+                coefficients[n + h - t] = reflection;
                 variance *= (1. - reflection) * (1. + reflection);
             }
             if !variance.is_finite() || variance <= 0. {
@@ -161,7 +169,8 @@ impl Dynamics {
                 ));
             }
             factors.push(variance);
-            let predicted = lag_product(&predictor, &levels[..t])?;
+            let predictor = &coefficients[n + h - t..];
+            let predicted = scaled_dot(predictor, &levels[..t])?;
             if t < n {
                 errors.push(levels[t] - predicted);
             } else {
@@ -171,9 +180,8 @@ impl Dynamics {
                 let r = t - n;
                 let mut total = NeumaierAccumulator::new();
                 for col in 0..r {
-                    let entry = neumaier_sum(
-                        (col..r).map(|i| predictor[r - i - 1] * loadings[i * h + col]),
-                    )?;
+                    let entry =
+                        neumaier_sum((col..r).map(|i| predictor[n + i] * loadings[i * h + col]))?;
                     loadings.push(entry);
                     total.add(entry * entry * factors[n + col])?;
                 }
@@ -196,5 +204,10 @@ impl Dynamics {
 }
 
 fn lag_product(weights: &[f64], history: &[f64]) -> Result<f64> {
-    neumaier_sum(weights.iter().zip(history.iter().rev()).map(|(a, b)| a * b))
+    // At startup the oldest coefficients have no matching observation.
+    let count = weights.len().min(history.len());
+    scaled_dot(
+        &weights[weights.len() - count..],
+        &history[history.len() - count..],
+    )
 }

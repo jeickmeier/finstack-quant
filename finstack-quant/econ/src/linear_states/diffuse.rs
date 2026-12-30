@@ -5,11 +5,11 @@
 use super::inference::{LinearStateFit, condition};
 use crate::{
     KalmanSpec, ensure_finite_computation,
-    series::state_space::{Update, gain},
+    series::state_space::{Update, checked_projection, gain},
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{elementary, linalg::validate_covariance_matrix, summation::neumaier_sum},
+    math::{elementary, summation::neumaier_sum},
 };
 use nalgebra::{DMatrix, DVector, SymmetricEigen};
 
@@ -76,8 +76,7 @@ impl Posterior {
         let mut finite = DMatrix::from_row_slice(k, k, cov)
             + sensitivity * &self.covariance * sensitivity.transpose()
             - &diffuse;
-        finite.fill_upper_triangle_with_lower_triangle();
-        validate_covariance_matrix(finite.as_slice(), k)?;
+        checked_projection(&mut finite)?;
         cov.copy_from_slice(finite.as_slice());
         Ok(diffuse)
     }
@@ -155,7 +154,8 @@ pub(super) fn integrate(
                 // Before a proper update P includes uncertainty in the
                 // estimated initial effects, which changes the finite gain.
                 let p = DMatrix::from_row_slice(k, k, &states.predicted_covariance[block.clone()]);
-                let f = &u.variance + &design * &posterior.covariance * design.transpose();
+                let mut f = &u.variance + &design * &posterior.covariance * design.transpose();
+                checked_projection(&mut f)?;
                 current_gain = gain(&(p * z.transpose()), &f, None)?
                     .0
                     .rows(0, original)

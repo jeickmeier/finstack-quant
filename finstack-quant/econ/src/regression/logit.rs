@@ -12,7 +12,7 @@ use finstack_quant_core::{
         linalg::{BoundedSvd, SvdOptions},
         special_functions::{logistic, logistic_tails, softplus},
         stats::LeastSquares,
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -208,7 +208,9 @@ impl LogitSpec {
             for j in 0..k {
                 delta[j] /= scales[j];
             }
-            if delta.iter().all(|v| v.is_finite()) && grad.dot(&delta) >= 0.0 {
+            if delta.iter().all(|v| v.is_finite())
+                && scaled_dot(grad.as_slice(), delta.as_slice())? >= 0.0
+            {
                 return Ok(Some(delta));
             }
         }

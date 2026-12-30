@@ -9,7 +9,7 @@ use finstack_quant_core::{
         special_functions::{
             logistic_tails, norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf,
         },
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -52,13 +52,24 @@ pub(super) fn distribution(
     beta: &[f64],
 ) -> Result<Distribution> {
     let p = row.len();
+    if c < 2 || beta.len() != model.dimension(p, c) {
+        return Err(Error::Validation(
+            "choice parameter count does not match design".into(),
+        ));
+    }
     let mut probabilities = vec![0.; c];
     let mut gradients = DMatrix::zeros(c, beta.len());
     let mut location = vec![0.; c];
-    let design = std::iter::once(1.).chain(row.iter().copied());
+    // Ordered models use thresholds instead of an intercept.
+    let design = || {
+        std::iter::once(1.)
+            .chain(row.iter().copied())
+            .collect::<Vec<_>>()
+    };
     if model == ChoiceModel::MultinomialLogit {
+        let design = design();
         for (a, block) in beta.chunks_exact(p + 1).enumerate() {
-            probabilities[a + 1] = neumaier_sum(design.clone().zip(block).map(|(x, b)| x * b))?;
+            probabilities[a + 1] = scaled_dot(&design, block)?;
         }
         let largest = probabilities.iter().copied().fold(0., f64::max);
         for v in &mut probabilities {
@@ -71,23 +82,24 @@ pub(super) fn distribution(
         for (a, &pa) in probabilities.iter().enumerate() {
             for (b, &pb) in probabilities.iter().enumerate().skip(1) {
                 let partial = pa * (f64::from(a == b) - pb);
-                for (j, x) in design.clone().enumerate() {
+                for (j, x) in design.iter().copied().enumerate() {
                     gradients[(a, (b - 1) * (p + 1) + j)] = x * partial;
                 }
             }
         }
     } else if model.binary() {
-        let eta = neumaier_sum(design.clone().zip(beta).map(|(x, b)| x * b))?;
+        let design = design();
+        let eta = scaled_dot(&design, beta)?;
         let (event, other, density) = tails(model, eta)?;
         probabilities.copy_from_slice(&[other, event]);
         location.copy_from_slice(&[-density, density]);
-        for (j, x) in design.enumerate() {
+        for (j, x) in design.into_iter().enumerate() {
             gradients[(0, j)] = -density * x;
             gradients[(1, j)] = density * x;
         }
     } else {
-        let eta = neumaier_sum(row.iter().zip(beta).map(|(x, b)| x * b))?;
-        let cuts = &beta[p..];
+        let (slopes, cuts) = beta.split_at(p);
+        let eta = scaled_dot(row, slopes)?;
         if cuts.windows(2).any(|pair| pair[0] >= pair[1]) {
             return Err(Error::Validation(
                 "ordered cuts must increase strictly".into(),
@@ -278,6 +290,19 @@ pub(super) fn estimate(model: ChoiceModel, c: usize, x: &[Vec<f64>], y: &[usize]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overflow_cancellation_preserves_binary_and_ordered_indices() -> Result<()> {
+        // Equal and opposite unrepresentable products leave a zero predictor.
+        // For logit, the median cut gives exactly half the probability mass.
+        let row = [f64::MAX, -f64::MAX];
+        let binary = distribution(ChoiceModel::BinaryLogit, 2, &row, &[0., 2., 2.])?;
+        assert_eq!(binary.probabilities, [0.5, 0.5]);
+        let ordered = distribution(ChoiceModel::OrderedLogit, 3, &row, &[2., 2., 0., 1.])?;
+        assert_eq!(ordered.probabilities[0], 0.5);
+        assert!(distribution(ChoiceModel::OrderedLogit, 3, &row, &[2., 2., 0.]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn ordered_probability_evaluation_rejects_collapsed_or_reversed_cuts() {

@@ -9,6 +9,7 @@ use finstack_quant_core::{
     math::{
         elementary::{exp, log, powi},
         integration::gauss_legendre_grid,
+        summation::scaled_dot,
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -67,7 +68,7 @@ pub(super) fn fit(bounds: [f64; 2], moments: &[f64], segments: usize) -> Result<
         let gradient = features.transpose() * &p;
         let residual = gradient.amax();
         if residual <= 1e-10 {
-            let mean = nodes.iter().zip(&p).map(|(a, w)| a * w).sum::<f64>();
+            let mean = scaled_dot(&nodes, p.as_slice())?;
             let mut recovered = vec![mean];
             for k in 2..=n {
                 recovered.push(
@@ -130,7 +131,7 @@ pub(super) fn conditional(grid: &[f64], mass: &[f64], n: usize) -> Result<Vec<We
         if total <= 0. {
             return Err(invalid("zero-mass income state has no conditional density"));
         }
-        let mean = grid.iter().zip(row).map(|(a, m)| a * m).sum::<f64>() / total;
+        let mean = scaled_dot(grid, row)? / total;
         let mut moments = vec![mean];
         for k in 2..=n {
             moments.push(

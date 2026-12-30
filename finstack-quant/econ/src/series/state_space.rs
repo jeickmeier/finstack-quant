@@ -7,8 +7,8 @@ use finstack_quant_core::{
     math::{
         elementary,
         linalg::{
-            cholesky_pivoted, cholesky_solve_many, covariance_from_correlation,
-            solve_lower_triangular, validate_covariance_matrix,
+            PivotedCholesky, cholesky_pivoted, cholesky_solve_many, covariance_from_correlation,
+            covariance_to_correlation, solve_lower_triangular, validate_covariance_matrix,
         },
         summation::{NeumaierAccumulator, neumaier_sum},
     },
@@ -411,16 +411,7 @@ pub(crate) fn project_covariance(
     }
     // Normalize before factoring, preserving small independent coordinates.
     // Test cancellation on ZL in standard deviation units, not on ZPZ'.
-    let corr = DMatrix::from_fn(k, k, |i, j| {
-        if sd[i] == 0. || sd[j] == 0. {
-            0.
-        } else if i == j {
-            1.
-        } else {
-            covariance[(i, j)] / sd[i] / sd[j]
-        }
-    });
-    let pivot = cholesky_pivoted(corr.as_slice(), k)?;
+    let pivot = covariance_pivot(covariance)?;
     let rank = pivot.pivots[..pivot.rank]
         .iter()
         .take_while(|&&v| v > k as f64 * f64::EPSILON)
@@ -560,6 +551,19 @@ impl Equation {
     }
 }
 
+// The pivoted solve checks positive semidefiniteness and needs the factor
+// itself. Use Core's pairwise normalization here to avoid factoring twice.
+// A deterministic coordinate contributes a zero row and column.
+fn covariance_pivot(covariance: &DMatrix<f64>) -> Result<PivotedCholesky> {
+    let n = covariance.nrows();
+    let correlation = covariance_to_correlation(covariance.as_slice(), n)?
+        .into_iter()
+        .map(Option::unwrap_or_default)
+        .collect::<Vec<_>>();
+    cholesky_pivoted(&correlation, n)
+        .map_err(|err| Error::Computation(format!("Kalman factorization failed: {err}")))
+}
+
 // A measurement requires a nonsingular Gaussian density. The smoother
 // conditions only on independent coordinates of the next state, since
 // deterministic coordinates add no information. Scale each axis first
@@ -574,16 +578,7 @@ pub(crate) fn gain(
     let scale = covariance
         .diagonal()
         .map(|v| if v > 0.0 { v.sqrt() } else { 1.0 });
-    let mut normalized = DMatrix::from_fn(n, n, |i, j| {
-        if i == j && covariance[(i, i)] > 0.0 {
-            1.0
-        } else {
-            covariance[(i, j)] / scale[i] / scale[j]
-        }
-    });
-    normalized.fill_upper_triangle_with_lower_triangle();
-    let pivot = cholesky_pivoted(normalized.as_slice(), n)
-        .map_err(|err| Error::Computation(format!("Kalman factorization failed: {err}")))?;
+    let pivot = covariance_pivot(covariance)?;
     // E.g. standardizing two exact copies with variance two can leave
     // an apparent second pivot of one ulp after the square roots.
     let tolerance = n as f64 * f64::EPSILON;

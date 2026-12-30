@@ -6,7 +6,7 @@ use finstack_quant_core::{
         elementary::exp,
         special_functions::{f_survival, norm_cdf},
         stats::LeastSquares,
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::DMatrix;
@@ -187,7 +187,7 @@ pub fn fundamentalness(spec: &FundamentalnessSpec) -> Result<FundamentalnessFit>
     let mut gram = DMatrix::zeros(n, n);
     for (i, a) in spec.innovations.iter().enumerate() {
         for (j, b) in spec.innovations[..=i].iter().enumerate() {
-            let dot = neumaier_sum(a.iter().zip(b).map(|(a, b)| a * b))?;
+            let dot = scaled_dot(a, b)?;
             let distance = a.iter().zip(b).map(|(a, b)| (a - b) * (a - b)).sum::<f64>();
             inner[(i, j)] = dot;
             inner[(j, i)] = dot;

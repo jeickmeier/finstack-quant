@@ -1,7 +1,7 @@
 use super::cohorts::{CohortFit, bracket, controls, failed, invalid};
 use crate::{check_finite, check_work, check_workspace};
-use finstack_quant_core::Result;
 use finstack_quant_core::math::elementary::pow;
+use finstack_quant_core::{Result, math::summation::scaled_dot};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -132,13 +132,9 @@ impl<'a> Demography<'a> {
         for p in &mut population {
             *p /= total;
         }
-        let labor = s
-            .efficiency
-            .iter()
-            .zip(&population)
-            .map(|(e, p)| e * p)
-            .sum::<f64>();
-        let retired = population[s.efficiency.len()..].iter().sum::<f64>();
+        let (working, retired) = population.split_at(s.efficiency.len());
+        let labor = scaled_dot(&s.efficiency, working)?;
+        let retired = retired.iter().sum::<f64>();
         if !labor.is_finite() || labor <= 0. || population[n - 1] <= 0. {
             return Err(invalid("unresolved cohort weights"));
         }

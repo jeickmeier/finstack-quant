@@ -1,5 +1,6 @@
 //! Global event regression and untreated-sample imputation.
 use super::estimation::*;
+use finstack_quant_core::math::summation::scaled_dot;
 
 fn within(column: &mut [f64], periods: usize) -> Result<()> {
     let units = column.len() / periods;
@@ -63,7 +64,7 @@ pub(super) fn dynamic(p: &Panel, s: &AdoptionSpec, k: usize) -> Result<Vec<Optio
             .zip(model.residuals().chunks(periods))
             .enumerate()
         {
-            score[u] = neumaier_sum(w.iter().zip(e).map(|(a, b)| a * b))?;
+            score[u] = scaled_dot(w, e)?;
         }
         path.push(Some(Estimate {
             value: model.coefficients()[j],

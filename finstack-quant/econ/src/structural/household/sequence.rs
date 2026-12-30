@@ -1,10 +1,13 @@
 //! Sparse fake news, job-market chain rules and perfect foresight with anticipated shocks.
 use super::{
     economy::{Model, Prices, failed, invalid},
-    grid::{Stationary, dot},
+    grid::Stationary,
     types::*,
 };
-use finstack_quant_core::{Result, math::summation::neumaier_sum};
+use finstack_quant_core::{
+    Result,
+    math::summation::{neumaier_sum, scaled_dot},
+};
 use nalgebra::{DMatrix, DVector};
 
 impl HouseholdShock {
@@ -79,8 +82,8 @@ impl Model<'_> {
             let rm = if s == 1 { minus.rate } else { ss.prices.rate };
             let a = self.backward(p, rp, &cp)?;
             let b = self.backward(m, rm, &cm)?;
-            news.assets[0][s] = dot(&ss.mass, &change(&a.a, &b.a)?)?;
-            news.consumption[0][s] = dot(&ss.mass, &change(&a.c, &b.c)?)?;
+            news.assets[0][s] = scaled_dot(&ss.mass, &change(&a.a, &b.a)?)?;
+            news.consumption[0][s] = scaled_dot(&ss.mass, &change(&a.c, &b.c)?)?;
             dm.push(change(
                 &self.forward(p, &a, &ss.mass)?,
                 &self.forward(m, &b, &ss.mass)?,
@@ -98,8 +101,8 @@ impl Model<'_> {
                 } else {
                     (news.assets[t - 1][s - 1], news.consumption[t - 1][s - 1])
                 };
-                news.assets[t][s] = dot(&ea, d)? + previous_a;
-                news.consumption[t][s] = dot(&ec, d)? + previous_c;
+                news.assets[t][s] = scaled_dot(&ea, d)? + previous_a;
+                news.consumption[t][s] = scaled_dot(&ec, d)? + previous_c;
             }
             ea = self.expectation(ss, &ea)?;
             ec = self.expectation(ss, &ec)?;

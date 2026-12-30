@@ -6,7 +6,11 @@ use super::{
 use crate::{AdfRegression, AdfSpec, EngleGrangerSpec, HacKernel, series::adf::tau_statistic};
 use finstack_quant_core::{
     Result,
-    math::{random::Pcg64Rng, special_functions::chi_squared_survival, summation::neumaier_sum},
+    math::{
+        random::Pcg64Rng,
+        special_functions::chi_squared_survival,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 use nalgebra::DVector;
 use schemars::JsonSchema;
@@ -118,15 +122,15 @@ pub(super) fn pp(u: &[f64], bw: usize, kernel: HacKernel) -> Result<Pp> {
     let n = u.len() - 1;
     let delta = differences(u);
     let lag = &u[..n];
-    let denominator = positive(dot(lag, lag)?)?;
-    let raw = dot(lag, &delta)?;
+    let denominator = positive(scaled_dot(lag, lag)?)?;
+    let raw = scaled_dot(lag, &delta)?;
     let errors: Vec<_> = delta
         .iter()
         .zip(lag)
         .map(|(d, x)| d - (raw / denominator) * x)
         .collect();
     let lrv = variance(&errors, bw, kernel)?;
-    let numerator = raw - 0.5 * (n as f64 * lrv - dot(&errors, &errors)?);
+    let numerator = raw - 0.5 * (n as f64 * lrv - scaled_dot(&errors, &errors)?);
     Ok(Pp {
         za: u.len() as f64 * numerator / denominator,
         zt: numerator / (denominator * lrv).sqrt(),
@@ -176,7 +180,7 @@ fn phillips(
     }
     let omega = hac(&errors, spec.bandwidth, spec.kernel)? * ((n - 1) as f64 / n as f64);
     let (_, conditional) = conditional(&omega)?;
-    let pu = conditional * (n as f64 * n as f64) / positive(dot(residuals, residuals)?)?;
+    let pu = conditional * (n as f64 * n as f64) / positive(scaled_dot(residuals, residuals)?)?;
     let pz = (omega * inverse(&(detrended.transpose() * detrended))?).trace() * n as f64 * n as f64;
     Ok(vec![stats.za, stats.zt, pu, pz])
 }

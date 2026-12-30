@@ -1,11 +1,11 @@
 //! Multi-shock local projections, scenario paths, historical contributions and LP-FEVD.
-use super::common::{dot, finite, interval, invalid};
+use super::common::{finite, interval, invalid};
 use crate::{HacKernel, ProjectionBand, VarSpec, series::correlogram::long_run_sum};
 use finstack_quant_core::{
     Result,
     math::{
         stats::{DesignOptions, LeastSquares, PreparedDesign},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -161,8 +161,8 @@ fn shares(
     let design = PreparedDesign::new(&path, n, q, None, DesignOptions::core_ols(true))?;
     let model = design.solve(e)?;
     let residual = model.residuals();
-    let rss = dot(residual, residual)?;
-    let total = dot(e, e)?;
+    let rss = scaled_dot(residual, residual)?;
+    let total = scaled_dot(e, e)?;
     if total <= 0. {
         return Err(invalid("zero forecast-error variance"));
     }
@@ -190,8 +190,8 @@ fn jackknife(
     let e = base.residuals();
     let n = e.len();
     let residual = model.residuals();
-    let total = dot(e, e)?;
-    let rss = dot(residual, residual)?;
+    let total = scaled_dot(e, e)?;
+    let rss = scaled_dot(residual, residual)?;
     let p = base.leverage();
     let z = model.leverage();
     let map = base.coefficient_weights()?;
@@ -202,9 +202,9 @@ fn jackknife(
     let mut cross = vec![0.; width];
     let mut gram = vec![0.; width * width];
     for (u, x) in orthogonal.iter().enumerate() {
-        cross[u] = dot(x, residual)?;
+        cross[u] = scaled_dot(x, residual)?;
         for (v, y) in orthogonal.iter().enumerate() {
-            gram[u * width + v] = dot(x, y)?;
+            gram[u * width + v] = scaled_dot(x, y)?;
         }
     }
     let mut deletions = Vec::with_capacity(n);
@@ -224,10 +224,10 @@ fn jackknife(
         for (u, c) in change.iter_mut().enumerate() {
             *c = delta * map[(u + 1) * n + i];
         }
-        let mut sum = rss + 2. * dot(&change, &cross)?;
+        let mut sum = rss + 2. * scaled_dot(&change, &cross)?;
         let mut omitted = residual[i];
         for (u, &c) in change.iter().enumerate() {
-            sum += c * dot(&gram[u * width..(u + 1) * width], &change)?;
+            sum += c * scaled_dot(&gram[u * width..(u + 1) * width], &change)?;
             omitted += c * orthogonal[u][i];
         }
         let deleted = sum - omitted * omitted / (1. - z[i]);
@@ -272,7 +272,7 @@ fn horizon(
         let fit = unrestricted.solve(&y)?;
         let coefficients = fit.coefficients();
         forecasts.push(finite(
-            coefficients[0] + dot(forecast_lags, &coefficients[1..=width])?,
+            coefficients[0] + scaled_dot(forecast_lags, &coefficients[1..=width])?,
         )?);
         result.response.push(coefficients[width + 1..].to_vec());
         let mut errors = Vec::with_capacity(k);
@@ -412,7 +412,7 @@ pub fn structural_projection(spec: &StructuralProjectionSpec) -> Result<Structur
                     break;
                 }
                 for (v, response) in values.iter_mut().zip(&impulse.response) {
-                    *v = finite(*v + dot(response, &path[h - lag])?)?;
+                    *v = finite(*v + scaled_dot(response, &path[h - lag])?)?;
                 }
             }
         }

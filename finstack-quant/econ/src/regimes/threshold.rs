@@ -6,6 +6,7 @@ use crate::{
     series::metric::{exceedance_count_with_ties, inclusive_p_value},
     switching::{Split, lagged, search},
 };
+use finstack_quant_core::math::summation::scaled_dot;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -178,12 +179,7 @@ fn lr_scale(
     let (mut num, mut den) = (0., 0.);
     for (t, &e) in residuals.iter().enumerate() {
         let u = (z[fit.first + t - delay] - fit.cutoff) / h;
-        let d = diff[0]
-            + diff[1..]
-                .iter()
-                .zip(&x[t * p..(t + 1) * p])
-                .map(|(b, x)| b * x)
-                .sum::<f64>();
+        let d = diff[0] + scaled_dot(&diff[1..], &x[t * p..(t + 1) * p])?;
         let w = exp(-0.5 * u * u) * d * d;
         num += w * e * e;
         den += w;

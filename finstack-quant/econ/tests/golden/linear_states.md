@@ -105,6 +105,10 @@ Masks, retained counts, factor ranks and failure decisions are exact.
   errors and complementary missing entries test submatrix selection.
   Two duplicate exact sensors fail. Adding 0.5 to each measurement
   variance gives eigenvalues 2.5 and 0.5, hence condition five.
+- Two sensors of the same unit-variance state with independent unit-variance
+  noise have correlation 0.5. The condition number stays at three when the
+  second sensor changes units by a factor of one million. With only one
+  sensor observed on the next date, the condition number is one.
 - A scalar stable transition 0.5 with offset one and process variance
   three has stationary mean two and variance four. In a second system
   the first state equals one plus the previous second state, and the

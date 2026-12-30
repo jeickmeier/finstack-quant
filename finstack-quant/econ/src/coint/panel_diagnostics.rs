@@ -3,7 +3,10 @@ use super::{common::*, estimation::conditional, panel::PanelCointSpec, residual:
 use crate::{AdfRegression, JohansenSpec};
 use finstack_quant_core::{
     Result,
-    math::{special_functions::norm_cdf, summation::neumaier_sum},
+    math::{
+        special_functions::norm_cdf,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 
 pub(super) struct Tests {
@@ -74,10 +77,10 @@ pub(super) fn pedroni(units: &[CointData], s: &PanelCointSpec) -> Result<Tests> 
         }
         let (_, l11) = conditional(&hac(&innovations, s.bandwidth, s.kernel)?)?;
         let (x, y) = adf_rows(e, s.lags)?;
-        let d = positive(dot(&x, &x)?)?;
-        let a = dot(&x, &y)?;
+        let d = positive(scaled_dot(&x, &x)?)?;
+        let a = scaled_dot(&x, &y)?;
         let residuals: Vec<_> = y.iter().zip(&x).map(|(y, x)| y - (a / d) * x).collect();
-        let v = positive(dot(&residuals, &residuals)? / residuals.len() as f64)?;
+        let v = positive(scaled_dot(&residuals, &residuals)? / residuals.len() as f64)?;
         out.units.push(vec![pp.za, pp.zt, a / (d * v).sqrt(), l11]);
         den += pp.denominator / l11;
         num += pp.numerator / l11;
@@ -222,8 +225,8 @@ pub(super) fn westerlund(units: &[CointData], s: &PanelCointSpec) -> Result<Test
         }
         let level = partial(&x, &lag)?;
         let diff = partial(&x, &y)?;
-        let d = positive(dot(&level, &level)?)?;
-        let a = dot(&level, &diff)?;
+        let d = positive(scaled_dot(&level, &level)?)?;
+        let a = scaled_dot(&level, &diff)?;
         let alpha = a / d;
         let e: Vec<_> = diff
             .iter()
@@ -235,7 +238,7 @@ pub(super) fn westerlund(units: &[CointData], s: &PanelCointSpec) -> Result<Test
             .checked_sub(x.ncols() + 1)
             .filter(|v| *v > 0)
             .ok_or_else(|| invalid("insufficient ECM residual degrees of freedom"))?;
-        let se = (positive(dot(&e, &e)?)? / df as f64 / d).sqrt();
+        let se = (positive(scaled_dot(&e, &e)?)? / df as f64 / d).sqrt();
         // Estimate the long-run scale of changes net of the fitted
         // distributed lag of regressor changes.
         let short = fit(

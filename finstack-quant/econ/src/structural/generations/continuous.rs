@@ -3,8 +3,8 @@ use super::cohorts::{bracket, controls, failed, invalid};
 use crate::{
     SparseIoEdge, check_finite, check_work, check_workspace, macro_econ::sparse_io::sparse_solve,
 };
-use finstack_quant_core::Result;
 use finstack_quant_core::math::elementary::{log, pow};
+use finstack_quant_core::{Result, math::summation::scaled_dot};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
@@ -382,7 +382,7 @@ impl<'a> Grid<'a> {
         let mut income = Policy::new(nz);
         income.income(&s.generator, 1);
         let (mass, _) = g.forward(&income, None)?;
-        g.labor = mass.iter().zip(&s.income).map(|(p, y)| p * y).sum();
+        g.labor = scaled_dot(&mass, &s.income)?;
         Ok(g)
     }
 

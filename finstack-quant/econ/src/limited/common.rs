@@ -5,9 +5,7 @@ use crate::{
 use finstack_quant_core::{
     Error, Result,
     math::{
-        elementary::{exp, log1p},
         linalg::rows_of,
-        special_functions::log_norm_cdf,
         stats::{DesignOptions, PreparedDesign},
     },
 };
@@ -17,18 +15,6 @@ const LOG_SQRT_2PI: f64 = 0.918_938_533_204_672_7;
 
 pub(super) fn log_phi(z: f64) -> f64 {
     -0.5 * z * z - LOG_SQRT_2PI
-}
-
-pub(super) fn log_cdf(z: f64) -> f64 {
-    log_norm_cdf(z).unwrap_or(f64::NAN)
-}
-
-pub(super) fn softplus(x: f64) -> f64 {
-    x.max(0.) + log1p(exp(-x.abs()))
-}
-
-pub(super) fn dot(row: &[f64], beta: &[f64]) -> f64 {
-    row.iter().zip(beta).map(|(a, b)| a * b).sum()
 }
 
 pub(super) fn budget(n: usize, p: usize) -> Result<()> {
@@ -114,9 +100,12 @@ pub(super) fn inverse_information(m: DMatrix<f64>) -> Result<DMatrix<f64>> {
 // Central differences of the negative log likelihood on unconstrained
 // coordinates. Invert before extracting any coefficient block, retaining
 // uncertainty from the fitted scale and correlation.
-pub(super) fn observed(point: &[f64], objective: impl Fn(&[f64]) -> f64) -> Result<DMatrix<f64>> {
+pub(super) fn observed(
+    point: &[f64],
+    objective: impl Fn(&[f64]) -> Result<f64>,
+) -> Result<DMatrix<f64>> {
     let k = point.len();
-    let value = objective(point);
+    let value = objective(point)?;
     let h: Vec<_> = point
         .iter()
         .map(|x| x.abs().max(1.) * f64::EPSILON.sqrt().sqrt())
@@ -134,9 +123,10 @@ pub(super) fn observed(point: &[f64], objective: impl Fn(&[f64]) -> f64) -> Resu
                 result
             };
             let v = if i == j {
-                (eval(1., 0.) - 2. * value + eval(-1., 0.)) / (h[i] * h[i])
+                (eval(1., 0.)? - 2. * value + eval(-1., 0.)?) / (h[i] * h[i])
             } else {
-                (eval(1., 1.) - eval(1., -1.) - eval(-1., 1.) + eval(-1., -1.)) / (4. * h[i] * h[j])
+                (eval(1., 1.)? - eval(1., -1.)? - eval(-1., 1.)? + eval(-1., -1.)?)
+                    / (4. * h[i] * h[j])
             };
             info[(i, j)] = v;
             info[(j, i)] = v;

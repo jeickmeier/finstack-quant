@@ -9,7 +9,7 @@ use super::{
 use crate::{KalmanFit, checks::map_core_numeric, kalman};
 use finstack_quant_core::{
     Error, Result,
-    math::summation::{NeumaierAccumulator, neumaier_sum},
+    math::summation::{NeumaierAccumulator, scaled_dot},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -71,11 +71,9 @@ fn weight(old: &Estimated, v: &Vintage<'_>, target: usize, index: usize) -> Resu
     let k = path.states;
     let j = target % v.width;
     let t = target / v.width;
-    let gain = neumaier_sum(
-        old.system.observation[j * k..(j + 1) * k]
-            .iter()
-            .zip(&path.smoothed_mean[t * k..(t + 1) * k])
-            .map(|(a, b)| a * b),
+    let gain = scaled_dot(
+        &old.system.observation[j * k..(j + 1) * k],
+        &path.smoothed_mean[t * k..(t + 1) * k],
     )
     .map_err(|err| map_core_numeric("Dynamic factor news gain sum overflowed", err))?;
     Ok(gain * old.scales[j] / old.scales[index % v.width])

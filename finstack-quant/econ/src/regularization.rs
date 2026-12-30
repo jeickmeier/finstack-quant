@@ -11,7 +11,7 @@ use finstack_quant_core::{
     math::{
         elementary::pow,
         stats::mean,
-        summation::{NeumaierAccumulator, neumaier_sum},
+        summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -357,7 +357,7 @@ struct Column {
 }
 
 fn product_mean(a: &[f64], b: &[f64]) -> Result<f64> {
-    neumaier_sum(a.iter().zip(b).map(|(x, y)| x * y)).map(|sum| sum / a.len() as f64)
+    scaled_dot(a, b).map(|sum| sum / a.len() as f64)
 }
 
 impl Column {

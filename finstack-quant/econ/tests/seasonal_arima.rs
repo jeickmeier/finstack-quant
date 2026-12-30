@@ -118,6 +118,35 @@ fn second_differences_restore_level_and_accumulate_uncertainty() {
 }
 
 #[test]
+fn fixed_regression_forecast_preserves_finite_effect_after_oversized_products_cancel() {
+    let mut s = sample();
+    s.orders = vec![ordinary(0)];
+    s.y = vec![3., 2., 1., 4.];
+    s.x = vec![
+        vec![1., 0., 0.],
+        vec![0., 1., 0.],
+        vec![0., 0., 1.],
+        vec![0., 0., 0.],
+    ];
+    s.fixed = Some(SarimaFixed {
+        ar: vec![],
+        ma: vec![],
+        seasonal_ar: vec![],
+        seasonal_ma: vec![],
+        regression: vec![2., -2., 1.],
+        constant: 0.,
+        variance: 1.,
+    });
+    // White-noise errors have zero forecast mean. Equal exposures to
+    // opposite slopes cancel exactly, leaving only the third predictor.
+    s.future_x = vec![vec![1e308, 1e308, 7.], vec![-1e308, -1e308, -3.]];
+    assert_eq!(sarima(&s).unwrap().forecasts, [7., -3.]);
+
+    s.future_x[0].pop();
+    assert!(sarima(&s).is_err());
+}
+
+#[test]
 fn profiled_mean_preserves_small_innovations_around_a_large_level() {
     let mut s = sample();
     s.y = vec![

@@ -274,10 +274,10 @@
       "baseline": {
         "active_dates": [],
         "iterations": 3,
-        "max_error": 1.03264619078e-13,
+        "max_error": 1.03722586076e-13,
         "periods": [
           {
-            "budget_error": 2.77555756156e-16,
+            "budget_error": 5.55111512313e-17,
             "consumption": 1.30449464187,
             "consumption_by_state": [
               0.0468620752261,
@@ -288,7 +288,7 @@
             "deposits": 0.430094377866,
             "dividends": 0.00764628672345,
             "gap": -0.00850241193188,
-            "goods_error": 3.23074900166e-14,
+            "goods_error": 3.20854454117e-14,
             "inflation": -0.000595941631019,
             "investment": -0.00683629204572,
             "leverage": 4.93741531537,
@@ -307,22 +307,22 @@
               0.1,
               0.9
             ],
-            "transfer": -0.0000739843225475,
+            "transfer": -0.0000739843225473,
             "wage": 0.991533631349
           },
           {
-            "budget_error": 2.22044604925e-16,
+            "budget_error": 0.0,
             "consumption": 1.30676994824,
             "consumption_by_state": [
               0.0470816289106,
               1.25968831933
             ],
-            "credit_error": 5.08204589522e-14,
+            "credit_error": 5.12645481621e-14,
             "date": 1,
             "deposits": 0.437503928435,
             "dividends": 0.00764628672345,
             "gap": 0.00377496039692,
-            "goods_error": 3.37507799486e-14,
+            "goods_error": 3.4083846856e-14,
             "inflation": 0.000282555069077,
             "investment": 0.0069184383133,
             "leverage": 5.02333705399,
@@ -345,18 +345,18 @@
             "wage": 1.00378209453
           },
           {
-            "budget_error": 1.11022302463e-16,
+            "budget_error": 5.55111512313e-17,
             "consumption": 1.30800525365,
             "consumption_by_state": [
               0.0469982691595,
               1.26100698449
             ],
-            "credit_error": 1.03264619078e-13,
+            "credit_error": 1.03722586076e-13,
             "date": 2,
             "deposits": 0.436505644931,
             "dividends": 0.00752350865959,
             "gap": -0.0010548996735,
-            "goods_error": 5.17363929475e-14,
+            "goods_error": 5.09592368303e-14,
             "inflation": -0.00010548996735,
             "investment": -0.000646500248251,
             "leverage": 5.00121264069,
@@ -409,7 +409,7 @@
       "counterfactual": {
         "active_dates": [],
         "iterations": 3,
-        "max_error": 6.44484465795e-14,
+        "max_error": 6.41708908233e-14,
         "periods": [
           {
             "budget_error": 0.0,
@@ -418,12 +418,12 @@
               0.0468724067797,
               1.25778879055
             ],
-            "credit_error": -5.55111512313e-15,
+            "credit_error": -5.44009282066e-15,
             "date": 0,
             "deposits": 0.430399780328,
             "dividends": 0.00764628672345,
             "gap": -0.00813877837922,
-            "goods_error": 9.65894031424e-15,
+            "goods_error": 9.7699626167e-15,
             "inflation": -0.000570016488342,
             "investment": -0.00653088958327,
             "leverage": 4.94021120482,
@@ -442,17 +442,17 @@
               0.1,
               0.9
             ],
-            "transfer": -0.0000708329997657,
+            "transfer": -0.0000708329997655,
             "wage": 0.991894251808
           },
           {
-            "budget_error": 1.66533453694e-16,
+            "budget_error": 5.55111512313e-17,
             "consumption": 1.30682809341,
             "consumption_by_state": [
               0.0470813606731,
               1.25974673274
             ],
-            "credit_error": 1.29896093881e-14,
+            "credit_error": 1.30867539028e-14,
             "date": 1,
             "deposits": 0.437361252516,
             "dividends": 0.00764628672345,
@@ -480,19 +480,19 @@
             "wage": 1.00348137418
           },
           {
-            "budget_error": 5.55111512313e-17,
+            "budget_error": 1.11022302463e-16,
             "consumption": 1.30805509112,
             "consumption_by_state": [
               0.0470044368054,
               1.26105065432
             ],
-            "credit_error": 6.44484465795e-14,
+            "credit_error": 6.41708908233e-14,
             "date": 2,
             "deposits": 0.436584379649,
             "dividends": 0.00752260087628,
-            "gap": -0.000850841858137,
-            "goods_error": 5.14033260401e-14,
-            "inflation": -0.0000850841858137,
+            "gap": -0.000850841858138,
+            "goods_error": 5.08482145278e-14,
+            "inflation": -0.0000850841858138,
             "investment": -0.000429533734929,
             "leverage": 5.00223061078,
             "loan_error": 0.0,

@@ -1,6 +1,6 @@
 //! Two-state hidden Markov model with stationary initialization.
 
-use crate::optimize::minimize;
+use crate::optimize::minimize_checked;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -41,33 +41,33 @@ impl Chain {
 
     // Scale the emissions by their common maximum before updating.
     // Save the probability history only for EM and the final smoothing pass.
-    fn filter(self, y: &[f64], history: Option<&mut [[f64; 2]]>) -> f64 {
-        self.filter_with(y, |_| [0.0; 2], history)
+    fn filter(self, y: &[f64], history: Option<&mut [[f64; 2]]>) -> Result<f64> {
+        self.filter_with(y, |_| Ok([0.0; 2]), history)
     }
 
     pub(crate) fn filter_with(
         self,
         y: &[f64],
-        offsets: impl Fn(usize) -> [f64; 2],
+        offsets: impl Fn(usize) -> Result<[f64; 2]>,
         history: Option<&mut [[f64; 2]]>,
-    ) -> f64 {
-        self.filter_with_cutoff(y, y.len(), offsets, history).1
+    ) -> Result<f64> {
+        Ok(self.filter_with_cutoff(y, y.len(), offsets, history)?.1)
     }
 
     pub(crate) fn filter_with_cutoff(
         self,
         y: &[f64],
         cutoff: usize,
-        offsets: impl Fn(usize) -> [f64; 2],
+        offsets: impl Fn(usize) -> Result<[f64; 2]>,
         mut history: Option<&mut [[f64; 2]]>,
-    ) -> (f64, f64) {
+    ) -> Result<(f64, f64)> {
         if self.variances.iter().any(|&v| v <= 1e-12 || !v.is_finite())
             || self
                 .switch
                 .iter()
                 .any(|&p| !(1e-10..1.0 - 1e-10).contains(&p))
         {
-            return (f64::NEG_INFINITY, f64::NEG_INFINITY);
+            return Ok((f64::NEG_INFINITY, f64::NEG_INFINITY));
         }
         let [a, b] = self.switch;
         let mut prior = [b / (a + b), a / (a + b)];
@@ -76,7 +76,7 @@ impl Chain {
         let constants = self.variances.map(|v| -0.5 * log(TAU * v));
         let rows = self.transition();
         for (t, &v) in y.iter().enumerate() {
-            let offset = offsets(t);
+            let offset = offsets(t)?;
             let d = [0, 1].map(|i| {
                 constants[i]
                     - 0.5 * elementary::powi(v - self.means[i] - offset[i], 2) / self.variances[i]
@@ -94,7 +94,7 @@ impl Chain {
             }
             prior = [0, 1].map(|i| posterior[0] * rows[0][i] + posterior[1] * rows[1][i]);
         }
-        (cutoff_ll, ll)
+        Ok((cutoff_ll, ll))
     }
 
     // P(S_t = i, S_{t+1} = j | Y) is the smoothed probability of j
@@ -128,7 +128,7 @@ impl Chain {
         let mut filtered = vec![[0.0; 2]; y.len()];
         let mut smoothed = filtered.clone();
         for _ in 0..20 {
-            if !self.filter(y, Some(&mut filtered)).is_finite() {
+            if !self.filter(y, Some(&mut filtered)).ok()?.is_finite() {
                 return None;
             }
             let counts = self.smooth(&filtered, &mut smoothed);
@@ -172,8 +172,8 @@ pub(crate) fn fit_intercept_only(path: &[f64]) -> Result<(Chain, usize)> {
         .initialize(path) else {
             continue;
         };
-        let Ok(optimum) = minimize(&start.parameters(), |x| {
-            -Chain::from_parameters(x).filter(path, None)
+        let Ok(optimum) = minimize_checked(&start.parameters(), |x| {
+            Ok(-Chain::from_parameters(x).filter(path, None)?)
         }) else {
             continue;
         };
@@ -209,7 +209,7 @@ mod tests {
         let y = [-1.0, 2.0, 0.4];
         let mut filtered = [[0.0; 2]; 3];
         let mut smoothed = [[0.0; 2]; 3];
-        let log_likelihood = model.filter(&y, Some(&mut filtered));
+        let log_likelihood = model.filter(&y, Some(&mut filtered)).unwrap();
         model.smooth(&filtered, &mut smoothed);
         let rows = model.transition();
         let initial = [0.3 / 0.5, 0.2 / 0.5];

@@ -6,7 +6,6 @@ use finstack_quant_core::{
         linalg::{cholesky_decomposition, cholesky_solve_many},
         random::Pcg64Rng,
         stats::{LeastSquares, mean},
-        summation::neumaier_sum,
     },
 };
 use nalgebra::DMatrix;
@@ -232,10 +231,6 @@ pub(super) fn check_spread(errors: &[f64], y: &[f64], intercept: bool) -> Result
         ));
     }
     Ok(())
-}
-
-pub(super) fn dot(a: &[f64], b: &[f64]) -> Result<f64> {
-    neumaier_sum(a.iter().zip(b).map(|(x, y)| x * y))
 }
 
 pub(super) fn differences(x: &[f64]) -> Vec<f64> {

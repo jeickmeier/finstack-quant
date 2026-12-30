@@ -8,7 +8,7 @@ use crate::IoSpec;
 use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
-    math::summation::{NeumaierAccumulator, neumaier_sum},
+    math::summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -852,6 +852,6 @@ fn counterfactual(base: &Period, current: &Period, switched: &[OutputFactor]) ->
     };
     requirements
         .iter()
-        .map(|row| neumaier_sum(row.iter().zip(&demand).map(|(x, y)| x * y)))
+        .map(|row| scaled_dot(row, &demand))
         .collect()
 }

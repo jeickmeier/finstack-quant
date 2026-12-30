@@ -6,7 +6,7 @@ use finstack_quant_core::{
         elementary::{exp, powi},
         integration::{GaussHermiteQuadrature, gauss_legendre_grid},
         linalg::validate_covariance_matrix,
-        summation::NeumaierAccumulator,
+        summation::{NeumaierAccumulator, scaled_dot},
     },
 };
 use nalgebra::DMatrix;
@@ -118,10 +118,10 @@ impl ExpectationSpec {
                     .zip(&x)
                     .map(|(&p, &v)| powi(v, i32::from(p)))
                     .product::<f64>();
-                let tilt = term
-                    .tilt
-                    .as_ref()
-                    .map_or(1., |a| exp(a.iter().zip(&x).map(|(a, v)| a * v).sum()));
+                let tilt = match &term.tilt {
+                    Some(a) => exp(scaled_dot(a, &x)?),
+                    None => 1.,
+                };
                 sum.add(weight * product * tilt)?;
             }
         }

@@ -29,23 +29,25 @@ retained design along with its coefficient rows.
 | Tables | [Both exports](../../src/reporting/tables.rs) validate the full report. [Core TableEnvelope](../../../core/src/table.rs) carries the long layout, source and roles. Equation and term identify dimensions, step identifies the index and level, band and simultaneous describe coverage. Counts must fit signed 64-bit columns. |
 | Hosts | Python uses the common Arrow protocol, DataFrame conversions and plot accessor. WASM consumes the same validated records through `reportTable` and `reportPredictionTable`. The [format controls](report_presentation.md) distinguish display rounding from the numeric cells used by charts. |
 
-### Other reuse findings
+### Shared numerical routines
 
-The review covered the reporting paths and sampled numerical routines
-elsewhere in Econ. Three additional areas need care before sharing code.
-
-- [Count and censored likelihoods](../../src/limited/common.rs) use a local
-  softplus in scalar optimizer callbacks. The [Core function](../../../core/src/math/special_functions/logistic.rs)
-  returns a checked result. Propagate failures through the optimizer before
-  removing the local expression.
+- [Count](../../src/limited/counts.rs) and [censored](../../src/limited/censor.rs)
+  likelihoods use [Core softplus](../../../core/src/math/special_functions/logistic.rs).
+  The [optimizer](../../src/optimize.rs) propagates checked errors from the
+  initial evaluation, finite differences and line searches. A trial outside
+  the model domain returns infinite cost so the search can shorten the step.
 - [Regression design](../../src/regression/design.rs), [projections](../../src/projections/common.rs)
-  and [seasonal filters](../../src/seasonal_arima/filter.rs) form individual
-  products before summing. [Core scaled_dot](../../../core/src/math/summation.rs)
-  checks dimensions and finite inputs. Verify slice lengths, dynamic range
-  and inner-loop costs before replacing these paths.
-- The [state innovation condition number](../../src/linear_states/inference.rs)
-  rescales a covariance matrix separately. It rejects singular innovations.
-  Preserve that distinction when sharing normalization with simulators.
+  and [seasonal filters](../../src/seasonal_arima/filter.rs) use
+  [Core scaled_dot](../../../core/src/math/summation.rs). Callers select the
+  exact coefficient block or active lag window before evaluation. The
+  [seasonal forecast](../seasonal_arima.rs) and [simulation smoother](../posterior.rs)
+  controls include finite predictions whose individual products overflow.
+- [Kalman gains](../../src/series/state_space.rs) and the
+  [innovation condition number](../../src/linear_states/inference.rs) use
+  [Core covariance normalization](../../../core/src/math/linalg/factor.rs).
+  The smoother can condition on an independent subset of state coordinates.
+  A proper observation update still requires full rank on the observed axes.
+  See the [sensor controls](linear_states.md).
 
 ## Verification on 2026-12-30
 

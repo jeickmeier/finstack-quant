@@ -11,7 +11,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         stats::{DesignOptions, LeastSquares, PreparedDesign},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::DMatrix;
@@ -346,7 +346,7 @@ fn append_vecm_row(
 ) -> Result<()> {
     let last = &y[(t - 1) * k..t * k];
     for weights in beta {
-        row.push(neumaier_sum(last.iter().zip(weights).map(|(v, w)| v * w))?);
+        row.push(scaled_dot(last, weights)?);
     }
     for lag in 1..p {
         let start = (t - lag) * k;
@@ -478,7 +478,7 @@ fn adjust_vecm_intercepts(
 ) -> Result<()> {
     let offsets = beta
         .iter()
-        .map(|b| neumaier_sum(b.iter().zip(origin).map(|(w, x)| w * x)))
+        .map(|b| scaled_dot(b, origin))
         .collect::<Result<Vec<_>>>()?;
     for (c, row) in intercept.iter_mut().zip(equations) {
         *c =

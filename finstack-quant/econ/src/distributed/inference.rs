@@ -12,7 +12,7 @@ use finstack_quant_core::{
     math::{
         random::Pcg64Rng,
         stats::{LeastSquares, quantile_sorted},
-        summation::neumaier_sum,
+        summation::scaled_dot,
     },
 };
 use schemars::JsonSchema;
@@ -155,7 +155,7 @@ fn null_stats(
     let to = width - usize::from(case == ArdlCase::RestrictedTrend);
     let intercept = case.intercept() && case != ArdlCase::RestrictedConstant;
     let restricted = if from == to && !intercept {
-        neumaier_sum(response.iter().map(|v| v * v))?
+        scaled_dot(&response, &response)?
     } else {
         let design: Vec<_> = design
             .chunks_exact(width)
@@ -168,7 +168,8 @@ fn null_stats(
         let j = usize::from(case.intercept());
         let w = full.coefficient_weights()?;
         let n = response.len();
-        let variance = neumaier_sum(w[j * n..(j + 1) * n].iter().map(|v| v * v))? * mse;
+        let weights = &w[j * n..(j + 1) * n];
+        let variance = scaled_dot(weights, weights)? * mse;
         full.coefficients()[j] / variance.sqrt()
     } else {
         0.

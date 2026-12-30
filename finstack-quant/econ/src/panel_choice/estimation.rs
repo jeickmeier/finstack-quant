@@ -8,7 +8,7 @@ use finstack_quant_core::{
         elementary::{exp, log, log1p},
         integration::GaussHermiteQuadrature,
         special_functions::{log_norm_cdf, logistic_tails, norm_cdf, norm_pdf, softplus},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -101,9 +101,12 @@ pub(super) fn failure(message: &str) -> Error {
 
 // Central differences of total negative log likelihood on the optimizer scale.
 // Refuse a nonregular optimum instead of returning a pseudoinverse.
-pub(super) fn covariance(point: &[f64], objective: impl Fn(&[f64]) -> f64) -> Result<DMatrix<f64>> {
+pub(super) fn covariance(
+    point: &[f64],
+    objective: impl Fn(&[f64]) -> Result<f64>,
+) -> Result<DMatrix<f64>> {
     let mut h = DMatrix::zeros(point.len(), point.len());
-    let base = objective(point);
+    let base = objective(point)?;
     let mut probe = point.to_vec();
     for (i, &x) in point.iter().enumerate() {
         let a = 0.0002 * x.abs().max(1.);
@@ -111,17 +114,17 @@ pub(super) fn covariance(point: &[f64], objective: impl Fn(&[f64]) -> f64) -> Re
             let b = 0.0002 * y.abs().max(1.);
             let value = if i == j {
                 probe[i] = x + a;
-                let upper = objective(&probe);
+                let upper = objective(&probe)?;
                 probe[i] = x - a;
-                (upper - base + (objective(&probe) - base)) / (a * a)
+                (upper - base + (objective(&probe)? - base)) / (a * a)
             } else {
                 let mut difference = 0.;
                 for sign in [-1., 1.] {
                     probe[i] = x + sign * a;
                     probe[j] = y + b;
-                    let upper = objective(&probe);
+                    let upper = objective(&probe)?;
                     probe[j] = y - b;
-                    difference += sign * (upper - objective(&probe));
+                    difference += sign * (upper - objective(&probe)?);
                 }
                 difference / (4. * a * b)
             };
@@ -170,7 +173,7 @@ fn population(
     let mut gradient = DVector::<f64>::zeros(point.len());
     for row in x {
         let mut probability = 0.;
-        let eta = index(row, point);
+        let eta = scaled_dot(row, &point[..k])?;
         for &(z, weight) in nodes {
             let value = eta + sigma * z;
             let (p, density, derivative) = match spec.link {
@@ -202,7 +205,8 @@ fn population(
         out.effects.push(slope * mean_density);
         let mut g = &gradient * slope;
         g[j] += mean_density / scales[j];
-        out.errors.push(g.dot(&(covariance * &g)).sqrt());
+        out.errors
+            .push(scaled_dot(g.as_slice(), (covariance * &g).as_slice())?.sqrt());
     }
     check_finite(
         out.effects
@@ -221,10 +225,6 @@ pub(super) fn log_add(x: f64, y: f64) -> f64 {
         return x;
     }
     x.max(y) + log1p(exp(-(x - y).abs()))
-}
-
-pub(super) fn index(row: &[f64], beta: &[f64]) -> f64 {
-    row.iter().zip(beta).map(|(x, b)| x * b).sum()
 }
 
 fn log_probability(link: PanelLink, z: f64) -> Result<f64> {
@@ -486,23 +486,24 @@ pub fn panel_choice(spec: &PanelChoiceSpec) -> Result<PanelChoiceFit> {
             .saturating_mul((nodes.len() + k) * (2 * start.len() * start.len() + 1)),
         "panel information",
     )?;
-    let loss = |b: &[f64]| -> f64 {
-        let eta: Vec<_> = x.iter().map(|row| index(row, b)).collect();
+    let loss = |b: &[f64]| -> Result<f64> {
+        // The random-intercept scale, when present, follows the slopes.
+        let eta = x
+            .iter()
+            .map(|row| scaled_dot(row, &b[..k]))
+            .collect::<Result<Vec<_>>>()?;
         let mut total = 0.;
         for group in &groups {
             if conditional {
                 total -= group.conditional(&spec.y, &eta);
             } else {
                 let sigma = if random { b[k] } else { 0. };
-                let Ok(ll) = group.marginal(spec, &eta, &nodes, sigma) else {
-                    return f64::INFINITY;
-                };
-                total -= ll;
+                total -= group.marginal(spec, &eta, &nodes, sigma)?;
             }
         }
-        total
+        Ok(total)
     };
-    let optimum = optimize::minimize(&start, loss)?;
+    let optimum = optimize::minimize_checked(&start, loss)?;
     let sigma = random.then(|| optimum.point[k].abs());
     let covariance = covariance(&optimum.point, loss)?;
     let mut std_errors: Vec<_> = covariance

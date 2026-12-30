@@ -1,12 +1,14 @@
 //! Censored and truncated linear regression.
-use super::common::{Design, budget, dot, log_cdf, log_phi, observed, softplus};
+use super::common::{Design, budget, log_phi, observed};
 use crate::regression::require_score_overlap;
-use crate::{check_finite, optimize::minimize, scale::Standardized, with_intercept_name};
+use crate::{check_finite, optimize::minimize_checked, scale::Standardized, with_intercept_name};
 use finstack_quant_core::{
     Error, Result,
     math::{
         elementary::{exp, expm1, log},
         integration::gauss_legendre_integrate_composite,
+        special_functions::{log_norm_cdf, softplus},
+        summation::scaled_dot,
     },
 };
 use schemars::JsonSchema;
@@ -92,18 +94,20 @@ pub struct CensoredFit {
 
 // log CDF, log survival and log density. Handle absent limits exactly.
 impl CensoredModel {
-    fn law(self, z: f64) -> (f64, f64, f64) {
+    fn law(self, z: f64) -> Result<(f64, f64, f64)> {
         if z == f64::NEG_INFINITY {
-            return (z, 0., z);
+            return Ok((z, 0., z));
         }
         if z == f64::INFINITY {
-            return (0., -z, -z);
+            return Ok((0., -z, -z));
         }
-        match self {
-            Self::Normal | Self::TruncatedNormal => (log_cdf(z), log_cdf(-z), log_phi(z)),
+        Ok(match self {
+            Self::Normal | Self::TruncatedNormal => {
+                (log_norm_cdf(z)?, log_norm_cdf(-z)?, log_phi(z))
+            }
             Self::Logistic => {
-                let l = -softplus(-z);
-                let r = -softplus(z);
+                let l = -softplus(-z)?;
+                let r = -softplus(z)?;
                 (l, r, l + r)
             }
             Self::ExtremeValue => {
@@ -111,26 +115,26 @@ impl CensoredModel {
                 let l = if z < -36. { z } else { log(-expm1(r)) };
                 (l, r, z + r)
             }
-        }
+        })
     }
 
-    fn location_score(self, z: f64) -> f64 {
-        match self {
+    fn location_score(self, z: f64) -> Result<f64> {
+        Ok(match self {
             Self::Normal | Self::TruncatedNormal => z,
-            Self::Logistic => 2. * exp(-softplus(-z)) - 1.,
+            Self::Logistic => 2. * exp(-softplus(-z)?) - 1.,
             Self::ExtremeValue => expm1(z),
-        }
+        })
     }
 
-    fn interval(self, a: f64, b: f64) -> f64 {
-        let (la, ra, _) = self.law(a);
-        let (lb, rb, _) = self.law(b);
+    fn interval(self, a: f64, b: f64) -> Result<f64> {
+        let (la, ra, _) = self.law(a)?;
+        let (lb, rb, _) = self.law(b)?;
         let (hi, lo) = if la > -std::f64::consts::LN_2 {
             (ra, rb)
         } else {
             (lb, la)
         };
-        hi + log(-expm1(lo - hi))
+        Ok(hi + log(-expm1(lo - hi)))
     }
 
     fn interior_mean(self, a: f64, b: f64, lp: f64) -> Result<f64> {
@@ -138,16 +142,16 @@ impl CensoredModel {
             Self::Normal | Self::TruncatedNormal => Ok(exp(log_phi(a) - lp) - exp(log_phi(b) - lp)),
             Self::Logistic => {
                 // Primitive z F(z) - log(1+exp(z)), symmetric about zero.
-                let moment = |z: f64| {
-                    if !z.is_finite() {
+                let moment = |z: f64| -> Result<f64> {
+                    Ok(if z.is_infinite() {
                         0.
                     } else if z.abs() > 36. {
                         -(z.abs() + 1.) * exp(-z.abs() - lp)
                     } else {
-                        (-z.abs() * exp(-softplus(z.abs())) - softplus(-z.abs())) / exp(lp)
-                    }
+                        (-z.abs() * exp(-softplus(z.abs())?) - softplus(-z.abs())?) / exp(lp)
+                    })
                 };
-                Ok(moment(b) - moment(a))
+                Ok(moment(b)? - moment(a)?)
             }
             Self::ExtremeValue => {
                 // Integrate the normalized first moment only where the omitted
@@ -207,29 +211,30 @@ pub fn censored(spec: &CensoredSpec) -> Result<CensoredFit> {
     let u = spec.upper.map(|v| y.apply(v)).transpose()?.unwrap_or(upper);
     let objective = |theta: &[f64]| {
         let sigma = exp(theta[k]);
-        -x.rows
-            .iter()
-            .enumerate()
-            .map(|(i, row)| {
-                let mu = dot(row, theta);
-                let a = (l - mu) / sigma;
-                let b = (u - mu) / sigma;
-                if spec.y[i] <= lower {
-                    model.law(a).0
-                } else if spec.y[i] >= upper {
-                    model.law(b).1
+        if sigma == 0. || !sigma.is_finite() {
+            return Ok(f64::INFINITY);
+        }
+        let mut ll = 0.;
+        for (i, row) in x.rows.iter().enumerate() {
+            let mu = scaled_dot(row, &theta[..k])?;
+            let a = (l - mu) / sigma;
+            let b = (u - mu) / sigma;
+            ll += if spec.y[i] <= lower {
+                model.law(a)?.0
+            } else if spec.y[i] >= upper {
+                model.law(b)?.1
+            } else {
+                let density = model.law((y.values[i] - mu) / sigma)?.2 - theta[k];
+                if truncated {
+                    density - model.interval(a, b)?
                 } else {
-                    let density = model.law((y.values[i] - mu) / sigma).2 - theta[k];
-                    if truncated {
-                        density - model.interval(a, b)
-                    } else {
-                        density
-                    }
+                    density
                 }
-            })
-            .sum::<f64>()
+            };
+        }
+        Ok(-ll)
     };
-    let fit = minimize(&vec![0.; k + 1], objective)?;
+    let fit = minimize_checked(&vec![0.; k + 1], objective)?;
     let sigma = exp(fit.point[k]);
     let scale = y.scale * sigma;
     if !(scale.is_finite() && scale > 0.) {
@@ -241,14 +246,14 @@ pub fn censored(spec: &CensoredSpec) -> Result<CensoredFit> {
         // score into two positive weights on opposite design directions.
         let mut terms = Vec::with_capacity(2 * n * k);
         for (i, row) in x.rows.iter().enumerate() {
-            let z = (y.values[i] - dot(row, &fit.point)) / sigma;
-            let (lc, ls, lf) = model.law(z);
+            let z = (y.values[i] - scaled_dot(row, &fit.point[..k])?) / sigma;
+            let (lc, ls, lf) = model.law(z)?;
             if spec.y[i] <= lower {
                 terms.extend(row.iter().map(|v| -exp(lf - lc) * v));
             } else if spec.y[i] >= upper {
                 terms.extend(row.iter().map(|v| exp(lf - ls) * v));
             } else {
-                let score = model.location_score(z);
+                let score = model.location_score(z)?;
                 terms.extend(row.iter().map(|v| (score.max(0.) + 1.) * v));
                 terms.extend(row.iter().map(|v| (score.min(0.) - 1.) * v));
             }
@@ -261,14 +266,14 @@ pub fn censored(spec: &CensoredSpec) -> Result<CensoredFit> {
     let mut fitted = Vec::with_capacity(n);
     let (mut prob, mut deriv, mut extensive, mut conditional) = (0., 0., 0., 0.);
     for row in &x.rows {
-        let mu = dot(row, &fit.point);
+        let mu = scaled_dot(row, &fit.point[..k])?;
         let a = (l - mu) / sigma;
         let b = (u - mu) / sigma;
-        let lp = model.interval(a, b);
+        let lp = model.interval(a, b)?;
         let p = exp(lp);
         let m = model.interior_mean(a, b, lp)?;
-        let (la, _, fa) = model.law(a);
-        let (_, rb, fb) = model.law(b);
+        let (la, _, fa) = model.law(a)?;
+        let (_, rb, fb) = model.law(b)?;
         let left = if a.is_finite() {
             (m - a) * exp(fa - lp)
         } else {

@@ -1,7 +1,7 @@
 use crate::{
     ExitCause, PredictSurvivalFit, RiskPopulation, check_names, check_workspace,
     checks::map_core_numeric,
-    optimize::{MAX_PARAMETERS, minimize},
+    optimize::{MAX_PARAMETERS, minimize_checked},
     scale::Standardized,
 };
 use finstack_quant_core::{
@@ -9,7 +9,7 @@ use finstack_quant_core::{
     math::{
         elementary,
         special_functions::{norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf},
-        summation::{NeumaierAccumulator, neumaier_sum},
+        summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -180,7 +180,7 @@ fn cutpoints(params: &[f64]) -> Vec<f64> {
 }
 
 fn index(row: &[f64], slopes: &[f64]) -> Result<f64> {
-    neumaier_sum(row.iter().zip(slopes).map(|(x, b)| x * b))
+    scaled_dot(row, slopes)
         .map_err(|err| map_core_numeric("Migration linear index sum overflowed", err))
 }
 
@@ -318,25 +318,23 @@ pub fn migration(spec: &MigrationSpec) -> Result<MigrationFit> {
         let mut sum = NeumaierAccumulator::new();
         for (row, &grade) in x.chunks_exact(p).zip(&y) {
             let eta = index(row, slopes)?;
-            sum.add(elementary::log(interval(cuts, grade, eta).2))
-                .map_err(map_sum)?;
+            let probability = interval(cuts, grade, eta).2;
+            if probability <= 0. || !probability.is_finite() {
+                // Reject trial cutpoints that collapse a grade's probability.
+                return Ok(f64::NEG_INFINITY);
+            }
+            sum.add(elementary::log(probability)).map_err(map_sum)?;
         }
         sum.get_total().map_err(map_sum)
     };
-    let optimum = minimize(&start, |params| {
+    let optimum = minimize_checked(&start, |params| {
         let (slopes, gaps) = params.split_at(p);
         let penalty = if spec.ridge == 0.0 {
             0.0
         } else {
-            let Ok(norm_sq) = neumaier_sum(slopes.iter().map(|v| v * v)) else {
-                return f64::INFINITY;
-            };
-            0.5 * spec.ridge * norm_sq
+            0.5 * spec.ridge * scaled_dot(slopes, slopes)?
         };
-        match log_likelihood(slopes, &cutpoints(gaps)) {
-            Ok(ll) => penalty - ll,
-            Err(_) => f64::INFINITY,
-        }
+        Ok(penalty - log_likelihood(slopes, &cutpoints(gaps))?)
     })?;
     let (beta, gaps) = optimum.point.split_at(p);
     let cuts = cutpoints(gaps);
@@ -349,12 +347,8 @@ pub fn migration(spec: &MigrationSpec) -> Result<MigrationFit> {
         .zip(&scales)
         .map(|(b, (_, sd))| b / sd)
         .collect();
-    let offset = neumaier_sum(
-        coefficients
-            .iter()
-            .zip(&scales)
-            .map(|(b, (mean, _))| b * mean),
-    )?;
+    let means: Vec<_> = scales.iter().map(|&(mean, _)| mean).collect();
+    let offset = scaled_dot(&coefficients, &means)?;
     let fit = MigrationFit {
         grades: spec.grades.clone(),
         names: spec.names.clone(),
@@ -387,10 +381,10 @@ pub fn migration(spec: &MigrationSpec) -> Result<MigrationFit> {
 
 impl MigrationFit {
     fn score(&self, grade: usize, row: &[f64]) -> Result<f64> {
-        neumaier_sum(
-            std::iter::once(grade as f64 * self.coefficients[0])
-                .chain(row.iter().zip(&self.coefficients[1..]).map(|(x, b)| x * b)),
-        )
+        let features: Vec<_> = std::iter::once(grade as f64)
+            .chain(row.iter().copied())
+            .collect();
+        index(&features, &self.coefficients)
     }
 
     fn validate(&self) -> Result<()> {
@@ -557,6 +551,14 @@ mod tests {
     fn index_compensates_catastrophic_cancellation() -> Result<()> {
         let value = index(&[1.0e16, 1.0, -1.0e16], &[1.0, 1.0, 1.0])?;
         assert_eq!(value, 1.0);
+        // Opposite products larger than binary64 cancel to leave the middle term.
+        assert_eq!(index(&[f64::MAX, 1., f64::MAX], &[2., 3., -2.])?, 3.);
+        assert!(matches!(
+            index(&[1., 2.], &[1.]),
+            Err(Error::Input(
+                finstack_quant_core::InputError::DimensionMismatch
+            ))
+        ));
         Ok(())
     }
 }

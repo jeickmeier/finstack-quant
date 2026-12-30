@@ -1,6 +1,6 @@
 //! FWL reduction at each horizon, followed by a single stacked fit.
 use super::{
-    common::{align, covariance, dot, finite, invalid},
+    common::{align, covariance, finite, invalid},
     study::{Frame, ProjectionMethod, ProjectionStudyFit, ProjectionStudySpec, limits},
 };
 use finstack_quant_core::{
@@ -9,7 +9,7 @@ use finstack_quant_core::{
         linalg::{cholesky_decomposition, solve_lower_triangular, whitened_derivative_solve},
         special_functions::chi_squared_survival,
         stats::{DesignOptions, LeastSquares, PreparedDesign},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -127,7 +127,7 @@ fn smooth(
     let mut scores = Vec::with_capacity(eqs.len());
     for (eq, b) in eqs.iter().zip(basis) {
         let est = &mut output.responses[eq.index];
-        est.effects.push(finite(dot(&b, fit.coefficients())?)?);
+        est.effects.push(scaled_dot(&b, fit.coefficients())?);
         est.covariance_offset = Some(scores.len());
         // Each origin can contribute to every horizon. Sum its scores
         // before applying HC0 or any serial/dependence correction.
@@ -172,11 +172,11 @@ fn gmm(
         if crate::regression::linear::negligible_residual(&fitted, &eq.x, false) {
             return Err(invalid("unidentified joint projection first stage"));
         }
-        let pilot = finite(dot(&fitted, &eq.y)? / dot(&fitted, &eq.x)?)?;
+        let pilot = finite(scaled_dot(&fitted, &eq.y)? / scaled_dot(&fitted, &eq.x)?)?;
         for (j, column) in eq.instruments.iter().enumerate() {
             let row = index * q + j;
-            jacobian[(row, index)] = dot(column, &eq.x)?;
-            target[row] = dot(column, &eq.y)?;
+            jacobian[(row, index)] = scaled_dot(column, &eq.x)?;
+            target[row] = scaled_dot(column, &eq.y)?;
             let moments: Vec<_> = (0..column.len())
                 .map(|i| column[i] * (-pilot).mul_add(eq.x[i], eq.y[i]))
                 .collect();
@@ -198,7 +198,7 @@ fn gmm(
     crate::check_finite(beta.iter())?;
     if m > h {
         let residual = &white * (target - jacobian * &beta);
-        let statistic = finite(dot(residual.as_slice(), residual.as_slice())?)?;
+        let statistic = scaled_dot(residual.as_slice(), residual.as_slice())?;
         output.hansen_j = Some(statistic);
         output.hansen_df = Some(m - h);
         output.hansen_p_value = Some(chi_squared_survival(statistic, m - h)?);

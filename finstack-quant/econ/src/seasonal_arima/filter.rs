@@ -7,17 +7,17 @@ use crate::{
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{elementary, linalg::covariance_from_correlation, summation::neumaier_sum},
+    math::{
+        elementary,
+        linalg::covariance_from_correlation,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
-
-pub(super) fn dot(a: &[f64], b: &[f64]) -> Result<f64> {
-    neumaier_sum(a.iter().zip(b).map(|(v, w)| v * w))
-}
 
 pub(super) struct Data {
     pub columns: Vec<Vec<f64>>,
     pub origin: f64,
-    // Coefficients of the combined difference polynomial after the leading 1.
+    // Difference weights excluding the leading 1, oldest lag first to match the history.
     pub delta: Vec<f64>,
     pub burn: usize,
 }
@@ -64,7 +64,7 @@ pub(super) fn prepare(s: &SarimaSpec, burn: usize, d: usize, seasonal_d: usize) 
     Ok(Data {
         columns,
         origin,
-        delta: polynomial[1..].to_vec(),
+        delta: polynomial[1..].iter().rev().copied().collect(),
         burn,
     })
 }
@@ -195,7 +195,7 @@ fn regression(rows: &[Vec<f64>], index: usize, slopes: &[f64]) -> Result<f64> {
     if rows.is_empty() {
         Ok(0.)
     } else {
-        dot(&rows[index], slopes)
+        scaled_dot(&rows[index], slopes)
     }
 }
 
@@ -217,7 +217,7 @@ pub(super) fn forecast(
     if fit.order.d == 1 && fit.order.seasonal_d == 0 {
         for sums in &filtered.sums {
             fit.beveridge_nelson
-                .push(sums[0] - dot(&sums[1..], linear)?);
+                .push(sums[0] - scaled_dot(&sums[1..], linear)?);
         }
         check_finite(&fit.beveridge_nelson)?;
     }
@@ -230,11 +230,11 @@ pub(super) fn forecast(
     let mut row = vec![0.; k];
     let mut variance = 0.;
     let z = normal_critical(s.level)?;
+    let lags = data.delta.len();
     for h in 0..s.horizon {
         let next = state[0];
         advance(&mut state, &model.phi, next);
-        let level = next + fit.mean
-            - neumaier_sum(data.delta.iter().zip(path.iter().rev()).map(|(a, y)| a * y))?;
+        let level = next + fit.mean - scaled_dot(&data.delta, &path[path.len() - lags..])?;
         path.push(level);
         let forecast = level + regression(&s.future_x, h, &fit.regression)?;
         // At horizon h, row maps the uncertain first forecast state into
@@ -242,20 +242,18 @@ pub(super) fn forecast(
         let direct = if h == 0 {
             1.
         } else {
-            -neumaier_sum(
-                data.delta
-                    .iter()
-                    .zip(inverse.iter().rev())
-                    .map(|(a, b)| a * b),
-            )?
+            // At early horizons, only lags at or after the first forecast contribute.
+            let count = h.min(lags);
+            -scaled_dot(&data.delta[lags - count..], &inverse[h - count..])?
         };
         inverse.push(direct);
-        let first = dot(&row, &model.phi)? + direct;
+        // The companion state can include additional moving-average slots.
+        let first = scaled_dot(&row[..model.phi.len()], &model.phi)? + direct;
         row.rotate_right(1);
         row[0] = first;
         let mut initial = 0.;
         for (b, p) in row.iter().zip(filtered.covariance.chunks_exact(k)) {
-            initial += b * dot(p, &row)?;
+            initial += b * scaled_dot(p, &row)?;
         }
         let v = ensure_finite_computation(
             (initial + variance) * fit.variance,
@@ -266,7 +264,7 @@ pub(super) fn forecast(
                 "SARIMA nonpositive forecast variance".into(),
             ));
         }
-        let effect = dot(&row, &model.shock)?;
+        let effect = scaled_dot(&row, &model.shock)?;
         variance += effect * effect;
         fit.forecasts.push(forecast);
         fit.forecast_variance.push(v);

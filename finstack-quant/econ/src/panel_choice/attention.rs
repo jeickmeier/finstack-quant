@@ -1,13 +1,13 @@
 //! Finite-state Shannon rational inattention and conditional choice counts.
 //! Matějka & McKay (2015), American Economic Review 105(1), 272–298.
-use super::estimation::{covariance, failure, index, invalid, log_add};
+use super::estimation::{covariance, failure, invalid, log_add};
 use crate::{check_finite, check_names, check_work, check_workspace, optimize};
 use finstack_quant_core::{
-    Result,
+    Error, Result,
     math::{
         elementary::{exp, log},
         stats::{DesignOptions, PreparedDesign},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -419,9 +419,12 @@ fn policies(
         let values: Vec<Vec<_>> = env
             .x
             .iter()
-            .map(|row| row.iter().map(|x| index(x, beta)).collect())
-            .collect();
-        check_finite(values.iter().flatten())?;
+            .map(|row| {
+                row.iter()
+                    .map(|x| scaled_dot(x, beta))
+                    .collect::<Result<Vec<_>>>()
+            })
+            .collect::<Result<_>>()?;
         let policy = Menu {
             choices: &env.choices,
             prior: &env.prior,
@@ -452,13 +455,11 @@ fn check_separation(spec: &AttentionLogitSpec, beta: &[f64]) -> Result<()> {
             let Some(j) = counts.iter().position(|&n| n > 0) else {
                 continue;
             };
-            let selected = index(&row[j], beta);
-            if row
-                .iter()
-                .enumerate()
-                .any(|(i, x)| i != j && (counts[i] > 0 || index(x, beta) >= selected))
-            {
-                return Ok(());
+            let selected = scaled_dot(&row[j], beta)?;
+            for (i, x) in row.iter().enumerate() {
+                if i != j && (counts[i] > 0 || scaled_dot(x, beta)? >= selected) {
+                    return Ok(());
+                }
             }
         }
     }
@@ -523,8 +524,13 @@ pub fn attention_logit(spec: &AttentionLogitSpec) -> Result<AttentionLogitFit> {
     check_separation(spec, &spec.initial)?;
     let work = Cell::new(0);
     policies(spec, &spec.initial, &work)?;
-    let loss = |b: &[f64]| policies(spec, b, &work).map_or(f64::INFINITY, |(_, ll)| -ll);
-    let optimum = optimize::minimize(&spec.initial, loss)?;
+    let loss = |b: &[f64]| match policies(spec, b, &work) {
+        Ok((_, ll)) => Ok(-ll),
+        // Trial slopes may deactivate observed actions or prevent policy convergence.
+        Err(Error::Validation(_) | Error::Computation(_)) => Ok(f64::INFINITY),
+        Err(err) => Err(err),
+    };
+    let optimum = optimize::minimize_checked(&spec.initial, loss)?;
     check_separation(spec, &optimum.point)?;
     let std_errors = covariance(&optimum.point, loss)?
         .diagonal()

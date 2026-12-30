@@ -11,7 +11,7 @@ use crate::{
 };
 use finstack_quant_core::{
     Result,
-    math::{elementary, summation::neumaier_sum},
+    math::{elementary, summation::scaled_dot},
 };
 
 fn labels(names: &[String], duration: bool, ridge: f64) -> Result<Vec<String>> {
@@ -131,6 +131,9 @@ impl Multinomial<'_> {
     ) -> Result<(Vec<Vec<f64>>, f64)> {
         let k = self.scales.len();
         let mut coefficients = Vec::with_capacity(self.causes);
+        // The intercept shifts by minus the dot product of slopes and centers.
+        let mut translation: Vec<_> = self.centers.iter().map(|v| -v).collect();
+        translation[0] = 1.;
         for b in beta.chunks_exact(k) {
             let mut raw = if scaled {
                 b.iter()
@@ -140,29 +143,23 @@ impl Multinomial<'_> {
             } else {
                 b.to_vec()
             };
-            raw[0] = neumaier_sum(
-                std::iter::once(raw[0]).chain(raw.iter().zip(&self.centers).map(|(b, c)| -b * c)),
-            )?;
+            raw[0] = scaled_dot(&raw, &translation)?;
             coefficients.push(raw);
         }
         let mut score = vec![0.; beta.len()];
         let mut likelihood = 0.;
         let mut expected = [0.; MAX_CAUSES + 1];
         let mut reported = [0.; MAX_CAUSES + 1];
+        let mut raw_row = Vec::with_capacity(k);
+        let map_score = |err| map_core_numeric("Hazard linear predictor sum overflowed", err);
         for (row, z) in self.rows.iter().zip(self.design.chunks_exact(k)) {
+            raw_row.clear();
+            raw_row.extend(features(row.x, row.age, duration));
             expected[0] = 0.;
             reported[0] = 0.;
             for (j, (b, raw)) in beta.chunks_exact(k).zip(&coefficients).enumerate() {
-                expected[j + 1] =
-                    neumaier_sum(z.iter().zip(b).map(|(z, b)| z * b)).map_err(|err| {
-                        map_core_numeric("Hazard linear predictor sum overflowed", err)
-                    })?;
-                reported[j + 1] = neumaier_sum(
-                    features(row.x, row.age, duration)
-                        .zip(raw)
-                        .map(|(x, b)| x * b),
-                )
-                .map_err(|err| map_core_numeric("Hazard linear predictor sum overflowed", err))?;
+                expected[j + 1] = scaled_dot(z, b).map_err(map_score)?;
+                reported[j + 1] = scaled_dot(&raw_row, raw).map_err(map_score)?;
             }
             probabilities(&mut expected[..=self.causes], row.outcome);
             likelihood += probabilities(&mut reported[..=self.causes], row.outcome);
@@ -177,10 +174,7 @@ impl Multinomial<'_> {
             }
             for (j, grad) in score.chunks_exact_mut(k).enumerate() {
                 let error = reported[j + 1] - f64::from(row.outcome == j + 1);
-                for (g, (x, c)) in grad
-                    .iter_mut()
-                    .zip(features(row.x, row.age, duration).zip(&self.centers))
-                {
+                for (g, (x, c)) in grad.iter_mut().zip(raw_row.iter().zip(&self.centers)) {
                     *g += error * (x - c);
                 }
             }
@@ -205,7 +199,7 @@ impl Multinomial<'_> {
         Ok((coefficients, likelihood))
     }
 
-    fn likelihood(&self, beta: &[f64], ridge: f64, mut margins: Option<&mut [f64]>) -> f64 {
+    fn likelihood(&self, beta: &[f64], ridge: f64, mut margins: Option<&mut [f64]>) -> Result<f64> {
         let mut scores = [0.; MAX_CAUSES + 1];
         let scores = &mut scores[..=self.causes];
         let mut value = 0.;
@@ -218,7 +212,7 @@ impl Multinomial<'_> {
         {
             scores[0] = 0.;
             for (s, b) in scores[1..].iter_mut().zip(beta.chunks_exact(width)) {
-                *s = neumaier_sum(x.iter().zip(b).map(|(x, b)| x * b)).unwrap_or(f64::NAN);
+                *s = scaled_dot(x, b)?;
             }
             value -= probabilities(scores, row.outcome);
             if let Some(matrix) = margins.as_deref_mut() {
@@ -246,7 +240,7 @@ impl Multinomial<'_> {
                 }
             }
         }
-        value
+        Ok(value)
     }
 
     // Each row is a positive-weighted contrast between the observed and
@@ -255,7 +249,7 @@ impl Multinomial<'_> {
     fn check_overlap(&self, beta: &[f64]) -> Result<()> {
         let n = self.rows.len() * self.causes;
         let mut margins = vec![0.; n * beta.len()];
-        self.likelihood(beta, 0., Some(&mut margins));
+        self.likelihood(beta, 0., Some(&mut margins))?;
         crate::regression::require_score_overlap(
             &margins,
             beta.len(),
@@ -341,7 +335,8 @@ pub(super) fn fit(
         // Ridge penalizes only slopes b[1..], and constant columns are centered to 0.0,
         // so `start` is already the exact global closed-form MLE when `!has_variation`.
         let (beta, iterations) = if has_variation {
-            let opt = optimize::minimize(&start, |b| model.likelihood(b, spec.ridge, None))?;
+            let opt =
+                optimize::minimize_checked(&start, |b| model.likelihood(b, spec.ridge, None))?;
             (opt.point, opt.iterations)
         } else {
             (start, 0)
@@ -407,6 +402,7 @@ pub(super) fn project(spec: &PredictSurvivalSpec) -> Result<PredictSurvivalFit> 
     }
     check_workspace(spec.x.len().saturating_mul(24))?;
     let mut curve = Vec::with_capacity(spec.x.len());
+    let mut row = Vec::with_capacity(k);
     for (i, x) in spec.x.iter().enumerate() {
         if x.len() != fit.names.len() || x.iter().any(|v| !v.is_finite()) {
             return Err(invalid(
@@ -418,9 +414,11 @@ pub(super) fn project(spec: &PredictSurvivalSpec) -> Result<PredictSurvivalFit> 
             append(&mut curve, i as u32 + 1, vec![0.; fit.causes.len()], 0.);
             continue;
         }
+        row.clear();
+        row.extend(features(x, age, fit.duration));
         let mut scores = vec![0.; m + 1];
         for (score, b) in scores[1..].iter_mut().zip(&fit.coefficients) {
-            *score = neumaier_sum(features(x, age, fit.duration).zip(b).map(|(v, b)| v * b))?;
+            *score = scaled_dot(&row, b)?;
         }
         probabilities(&mut scores, 0);
         if let Some(index) = scheduled {

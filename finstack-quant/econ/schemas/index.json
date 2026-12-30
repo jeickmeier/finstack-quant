@@ -1820,7 +1820,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/grouped_news_fit.schema.json",
-      "bytes": 6083,
+      "bytes": 6069,
       "kind": "output",
       "path": "schemas/econ/1/grouped_news_fit.schema.json",
       "summary": "Individual publication weights, surprises, impacts and refitting effect, plus group totals in first appearance order, change and reconciliation residual in original target units.",
@@ -1874,7 +1874,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/hank_fit.schema.json",
-      "bytes": 19394,
+      "bytes": 19378,
       "kind": "output",
       "path": "schemas/econ/1/hank_fit.schema.json",
       "summary": "Market-clearing prices, employment, consumption and rate paths.",
@@ -3188,7 +3188,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_var_fit.schema.json",
-      "bytes": 13750,
+      "bytes": 13738,
       "kind": "output",
       "path": "schemas/econ/1/quantile_var_fit.schema.json",
       "summary": "Equation-wise quantile regressions, crossing diagnostics and one path per quantile. Forecasts are recursive plug-in paths in outcome units. Responses are indexed by horizon from zero, response and one-unit structural shock in supplied order.",

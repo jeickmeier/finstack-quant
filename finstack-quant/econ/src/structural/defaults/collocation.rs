@@ -4,7 +4,7 @@ use super::{
     polynomial::{self, DEGREE, Envelope},
 };
 use crate::{check_finite, check_names, check_work, check_workspace};
-use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
+use finstack_quant_core::{Error, Result, math::summation::scaled_dot};
 use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -311,10 +311,6 @@ fn budget(
     check_work(*spent, "Chebyshev collocation")
 }
 
-fn evaluate(c: &[f64], basis: &[f64]) -> Result<f64> {
-    neumaier_sum(c.iter().zip(basis).map(|(a, b)| a * b))
-}
-
 struct System {
     errors: DVector<f64>,
     jacobian: DMatrix<f64>,
@@ -336,7 +332,7 @@ fn equations(
     for (i, (basis, env)) in rows.iter().zip(envelopes).enumerate() {
         let (t, best) = polynomial::maximize(&env.objective(values)?)?;
         actions[i] = polynomial::transform(spec, t);
-        errors[i] = evaluate(values, basis)? - best;
+        errors[i] = scaled_dot(values, basis)? - best;
         escapes += env.escapes(spec, t);
         for (j, v) in env.jacobian(t, basis).into_iter().enumerate() {
             jacobian[(i, j)] = v;
@@ -454,8 +450,8 @@ fn assess(
     let mut result = Diagnostics::default();
     for x in points {
         let basis = grid.basis(spec, x)?;
-        let value = evaluate(&fit.values, &basis)?;
-        let action = evaluate(&fit.policy, &basis)?;
+        let value = scaled_dot(&fit.values, &basis)?;
+        let action = scaled_dot(&fit.policy, &basis)?;
         let env = Envelope::new(spec, grid, quad, x)?;
         let objective = env.objective(&fit.values)?;
         let (_, best) = polynomial::maximize(&objective)?;
@@ -491,7 +487,7 @@ fn responses(
     let mut control = vec![0.; h];
     let mut escapes = 0;
     let action = |x: &[f64]| -> Result<f64> {
-        Ok(evaluate(policy, &grid.basis(spec, x)?)?
+        Ok(scaled_dot(policy, &grid.basis(spec, x)?)?
             .clamp(spec.control_bounds[0], spec.control_bounds[1]))
     };
     for path in &request.paths {

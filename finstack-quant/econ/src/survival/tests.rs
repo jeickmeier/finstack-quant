@@ -86,6 +86,27 @@ fn inactive_loans_and_conflicting_keys_are_rejected() {
 }
 
 #[test]
+fn hazard_projection_preserves_the_intercept_when_extreme_exposures_cancel() -> Result<()> {
+    // The two opposing contributions cancel exactly. The stored intercept
+    // is log(1/9), so the conditional default probability is one tenth.
+    let saved = predict_survival_example();
+    let names = vec!["up".into(), "down".into()];
+    let spec = PredictSurvivalSpec {
+        fit: CompetingRisksFit {
+            names: names.clone(),
+            coefficients: vec![vec![-2.1972245773362196, 2., -2.]],
+            ..saved.fit
+        },
+        names,
+        x: vec![vec![f64::MAX, f64::MAX]],
+        ..saved
+    };
+    let fit = predict_survival(&spec)?;
+    close(fit.curve[0].hazards[0], 0.1);
+    Ok(())
+}
+
+#[test]
 fn binary_duration_and_baseline_paths_conserve_probability() -> Result<()> {
     let spec = predict_survival_example();
     let fit = predict_survival(&spec)?;

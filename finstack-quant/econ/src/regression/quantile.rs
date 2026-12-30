@@ -11,7 +11,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         stats::{DesignOptions, PreparedDesign, median},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -262,14 +262,6 @@ struct RawQuantileSolution<'a> {
     iterations: u32,
 }
 
-fn row_dot(row: &[f64], vec: &[f64]) -> f64 {
-    let mut sum = 0.0_f64;
-    for j in 0..row.len() {
-        sum += row[j] * vec[j];
-    }
-    sum
-}
-
 fn max_step(vals: &[f64], deltas: &[f64], neg_deltas: bool) -> f64 {
     let mut alpha = 1.0_f64;
     for (&val, &del) in vals.iter().zip(deltas) {
@@ -507,7 +499,7 @@ impl Problem {
             if metrics.mu <= tol && metrics.r_dual_norm <= tol && metrics.rel_gap <= tol {
                 return self.verify_frisch_newton(&state, rows, y, intercept, &metrics);
             }
-            self.build_normal_matrix(&mut state);
+            self.build_normal_matrix(&mut state)?;
             let factor = SymFactor::factor(&state.h, k)?;
             self.solve_direction(&mut state, &factor, metrics.mu)?;
             state.advance(STEP_DAMP)?;
@@ -555,7 +547,7 @@ impl Problem {
         let mut u = vec![0.0_f64; n];
         let mut v = vec![0.0_f64; n];
         for (i, row) in self.scaled.chunks_exact(k).enumerate() {
-            let r = self.y_norm[i] - row_dot(row, &beta);
+            let r = self.y_norm[i] - scaled_dot(row, &beta).ok()?;
             if r >= 0.0 {
                 u[i] = r + pad;
                 v[i] = pad;
@@ -645,7 +637,7 @@ impl Problem {
         let dual_a: Vec<f64> = state.d.iter().map(|&di| di - state.one_minus_tau).collect();
         let mut r_prim_max = 0.0_f64;
         for (i, row) in self.scaled.chunks_exact(k).enumerate() {
-            let xb = row_dot(row, &state.beta);
+            let xb = scaled_dot(row, &state.beta).ok()?;
             r_prim_max = r_prim_max.max((self.y_norm[i] - xb - (state.u[i] - state.v[i])).abs());
         }
         self.verify_solution(
@@ -669,11 +661,11 @@ impl Problem {
     }
 
     // Build H = Xᵀ W X and affine RHS = Xᵀ W (y - X beta) - r_a.
-    fn build_normal_matrix(&self, state: &mut FrischNewtonState) {
+    fn build_normal_matrix(&self, state: &mut FrischNewtonState) -> Option<()> {
         let k = self.predictors.len();
         for (i, row) in self.scaled.chunks_exact(k).enumerate() {
             let wi = state.w[i];
-            let fi = self.y_norm[i] - row_dot(row, &state.beta);
+            let fi = self.y_norm[i] - scaled_dot(row, &state.beta).ok()?;
             state.f_vec[i] = fi;
             let wfi = wi * fi;
             for j in 0..k {
@@ -688,6 +680,7 @@ impl Problem {
         for j in 0..k {
             state.rhs[j] -= state.r_a[j];
         }
+        Some(())
     }
 
     // Compute the Mehrotra affine predictor, centering term, and corrector step
@@ -704,7 +697,7 @@ impl Problem {
             return None;
         }
         for (i, row) in self.scaled.chunks_exact(k).enumerate() {
-            let ddi = state.w[i] * (state.f_vec[i] - row_dot(row, &state.d_beta));
+            let ddi = state.w[i] * (state.f_vec[i] - scaled_dot(row, &state.d_beta).ok()?);
             state.d_d_aff[i] = ddi;
             state.d_u_aff[i] = state.u[i] * (ddi / state.s[i] - 1.0);
             state.d_v_aff[i] = -state.v[i] * (ddi / state.d[i] + 1.0);
@@ -736,8 +729,9 @@ impl Problem {
             // delta_s_aff = -delta_d_aff
             let cu = sigma_mu + state.d_u_aff[i] * state.d_d_aff[i];
             let cv = sigma_mu - state.d_v_aff[i] * state.d_d_aff[i];
-            let fi =
-                (self.y_norm[i] - row_dot(row, &state.beta)) - cu / state.s[i] + cv / state.d[i];
+            // The affine step leaves beta unchanged. Reuse the residual
+            // already checked when building the normal equations.
+            let fi = state.f_vec[i] - cu / state.s[i] + cv / state.d[i];
             state.f_vec[i] = fi;
             let wfi = state.w[i] * fi;
             for j in 0..k {
@@ -751,7 +745,7 @@ impl Problem {
             return None;
         }
         for (i, row) in self.scaled.chunks_exact(k).enumerate() {
-            let ddi = state.w[i] * (state.f_vec[i] - row_dot(row, &state.d_beta));
+            let ddi = state.w[i] * (state.f_vec[i] - scaled_dot(row, &state.d_beta).ok()?);
             state.d_d[i] = ddi;
             let cu = sigma_mu + state.d_u_aff[i] * state.d_d_aff[i];
             let cv = sigma_mu - state.d_v_aff[i] * state.d_d_aff[i];

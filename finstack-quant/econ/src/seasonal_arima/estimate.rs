@@ -1,6 +1,6 @@
 //! Profile the regression and variance analytically at each dynamics point.
 use super::{
-    filter::{Data, Filtered, dot, forecast, whiten},
+    filter::{Data, Filtered, forecast, whiten},
     types::*,
 };
 use crate::{
@@ -11,7 +11,11 @@ use crate::{
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{elementary, stats::LeastSquares, summation::neumaier_sum},
+    math::{
+        elementary,
+        stats::LeastSquares,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 use std::cell::Cell;
 
@@ -157,7 +161,7 @@ fn profile(
         let mut residuals = filtered.y.clone();
         if width > 0 {
             for (v, row) in residuals.iter_mut().zip(filtered.x.chunks_exact(width)) {
-                *v -= dot(row, &slopes)?;
+                *v -= scaled_dot(row, &slopes)?;
             }
         }
         (slopes, residuals)
@@ -169,12 +173,16 @@ fn profile(
             let w = ls.coefficient_weights()?;
             let rows: Vec<_> = w.chunks_exact(n).take(regressors).collect();
             for a in &rows {
-                covariance.push(rows.iter().map(|b| dot(a, b)).collect::<Result<Vec<_>>>()?);
+                covariance.push(
+                    rows.iter()
+                        .map(|b| scaled_dot(a, b))
+                        .collect::<Result<Vec<_>>>()?,
+                );
             }
         }
         (ls.coefficients().to_vec(), ls.residuals().to_vec())
     };
-    let rss = dot(&residuals, &residuals)?;
+    let rss = scaled_dot(&residuals, &residuals)?;
     let variance = s.fixed.as_ref().map_or(rss / n as f64, |f| f.variance);
     if variance <= 0. || (s.fixed.is_none() && negligible_residual(&residuals, &filtered.y, false))
     {

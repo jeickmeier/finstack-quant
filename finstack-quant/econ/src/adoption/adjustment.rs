@@ -1,6 +1,7 @@
 //! Risk-set adjustment, including first-stage score contributions.
 use super::estimation::*;
 use crate::{ChoiceEffects, ChoiceModel, ChoiceSpec, choice};
+use finstack_quant_core::math::summation::scaled_dot;
 
 // Regress changes among comparison units only, then average treatment
 // residuals. The derivative uses the mean treated design for the prediction.
@@ -104,10 +105,10 @@ impl Entry {
         let direction = self
             .covariance
             .iter()
-            .map(|row| neumaier_sum(row.iter().zip(&grad).map(|(v, g)| v * g)))
+            .map(|row| scaled_dot(row, &grad))
             .collect::<Result<Vec<_>>>()?;
         for (i, &u) in units.iter().enumerate() {
-            let projection = neumaier_sum(self.x[i].iter().zip(&direction).map(|(v, g)| v * g))?;
+            let projection = scaled_dot(&self.x[i], &direction)?;
             score[u] = finite(score[u] + projection * (f64::from(i < n) - self.probabilities[i]))?;
         }
         Ok(())

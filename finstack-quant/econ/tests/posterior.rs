@@ -111,6 +111,50 @@ fn joint_paths_honor_nonzero_offsets_and_same_date_noise_correlation() -> Result
 }
 
 #[test]
+fn exact_observation_survives_cancelling_loadings_on_every_simulated_path() -> Result<()> {
+    // Coordinates one and three are identical under the rank-two prior.
+    // The noiseless observation therefore pins the second coordinate to
+    // zero. The same contrast sets the next date's first coordinate to
+    // zero even though the next observation is missing. Both constraints
+    // are exact, independent of the simulated innovations.
+    let spec = SimulationSmootherSpec {
+        model: LinearStateSpec {
+            system: KalmanSpec {
+                initial_mean: vec![0.; 3],
+                initial_covariance: vec![1., 0., 1., 0., 1., 0., 1., 0., 1.],
+                transition: vec![1e20, 1., -1e20, 0., 0., 0., 0., 0., 0.],
+                state_offset: vec![0.; 3],
+                process_covariance: vec![0.; 9],
+                observation: vec![1e20, 1., -1e20],
+                observation_offset: vec![0.],
+                measurement_covariance: vec![0.],
+                horizon: 0,
+            },
+            y: vec![0., 0.],
+            observed: vec![true, false],
+            initialization: StateInitialization::Explicit,
+            cross: None,
+            observation_path: None,
+            regularization: 0.,
+        },
+        sampling: SamplingSpec {
+            chains: 1,
+            burn_in: 0,
+            thin: 1,
+            draws: 4,
+            seed: 47,
+            retain: true,
+        },
+    };
+    let paths = simulation_smoother(&spec)?.paths.unwrap();
+    assert_eq!(paths.len(), 4);
+    for path in paths {
+        assert_eq!([path[1], path[3]], [0., 0.]);
+    }
+    Ok(())
+}
+
+#[test]
 fn stationary_deterministic_state_crosses_missing_dates_and_storage_is_optional() -> Result<()> {
     let mut spec = scalar();
     spec.sampling = SamplingSpec {

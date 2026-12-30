@@ -3,7 +3,10 @@
 use crate::{SimulationSpec, VarFit, check_finite, check_work, check_workspace};
 use finstack_quant_core::{
     Error, Result,
-    math::{random::Pcg64Rng, summation::neumaier_sum},
+    math::{
+        random::Pcg64Rng,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
@@ -67,7 +70,7 @@ impl VarRestriction {
         lo >= hi
     }
     fn value(&self, x: &[f64]) -> Result<f64> {
-        neumaier_sum(self.weights.iter().zip(x).map(|(w, v)| w * v))
+        scaled_dot(&self.weights, x)
     }
     fn residual(&self, value: f64) -> f64 {
         let (lo, hi) = self.bounds();

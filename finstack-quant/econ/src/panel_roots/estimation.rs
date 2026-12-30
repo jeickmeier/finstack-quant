@@ -13,6 +13,7 @@ use finstack_quant_core::{
     math::{
         random::Pcg64Rng,
         stats::{mean, std_dev},
+        summation::scaled_dot,
     },
 };
 use nalgebra::DMatrix;
@@ -283,14 +284,14 @@ fn simulate(
     let t = spec.periods.len();
     let stationary = spec.method == PanelRootMethod::Hadri;
     let mut levels = vec![vec![0.0; t]; n];
-    let mut z = vec![0.0; root.map_or(n, DMatrix::ncols)];
+    let mut z = vec![0.0; root.map_or(n, DMatrix::nrows)];
     for j in usize::from(!stationary)..t {
         for draw in &mut z {
             *draw = rng.normal(0.0, 1.0)?;
         }
         for (i, series) in levels.iter_mut().enumerate() {
             let innovation = match root {
-                Some(matrix) => matrix.row(i).iter().zip(&z).map(|(w, x)| w * x).sum(),
+                Some(matrix) => scaled_dot(matrix.column(i).as_slice(), &z)?,
                 None => z[i],
             };
             series[j] = if stationary {
@@ -311,7 +312,7 @@ fn calibrate(
 ) -> Result<PanelRootCalibration> {
     let reference = spec.reference();
     let root = (reference == PanelRootReference::CorrelatedWalks)
-        .then(|| factors::innovation_root(levels, spec.factors))
+        .then(|| factors::innovation_loadings(levels, spec.factors))
         .transpose()?;
     let mut rng = Pcg64Rng::new(spec.seed.into(), 0);
     let mut draws = Vec::with_capacity(spec.replications);

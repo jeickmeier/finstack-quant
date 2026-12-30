@@ -101,6 +101,26 @@ fn limits_match_survreg_and_conditional_normal_likelihood() {
 }
 
 #[test]
+fn logistic_location_survives_extreme_tail_limits() {
+    // Each group has a symmetric pair of interior observations at distance
+    // one from its location (-1 and +1). At these limits the clipped tail
+    // adjustments are below binary64 resolution.
+    let mut spec = CensoredSpec {
+        y: vec![-2., 0., 0., 2.],
+        x: vec![vec![-1.], vec![-1.], vec![1.], vec![1.]],
+        names: vec!["group".into()],
+        lower: Some(-1000.),
+        upper: Some(1000.),
+        model: CensoredModel::Logistic,
+    };
+    let fit = censored(&spec).unwrap();
+    compare_rows(&fit.coefficients, &[0., 1.]);
+    compare_rows(&fit.fitted, &[-1., -1., 1., 1.]);
+    spec.x[1].push(0.);
+    assert!(matches!(censored(&spec), Err(Error::Validation(_))));
+}
+
+#[test]
 fn invalid_support_and_censored_rows_in_truncated_sample_fail() {
     let mut spec = cases().censored.remove(0).spec;
     spec.model = CensoredModel::TruncatedNormal;

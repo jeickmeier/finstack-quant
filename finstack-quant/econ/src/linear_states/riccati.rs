@@ -7,11 +7,11 @@ use super::{
 use crate::{
     KalmanSpec, check_work,
     series::{
-        state_space::{gain, project_covariance},
+        state_space::{checked_projection, gain, project_covariance},
         var::{ROOT_LIMIT, companion_eigenvalues},
     },
 };
-use finstack_quant_core::{Error, Result, math::linalg::validate_covariance_matrix};
+use finstack_quant_core::{Error, Result};
 use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -111,13 +111,11 @@ pub fn riccati(spec: &RiccatiSpec) -> Result<RiccatiFit> {
         joint.view_mut((0, 0), (k, k)).copy_from(&prior);
         let projection = project_covariance(&h, &joint)?;
         let mut f = projection.covariance;
-        f.fill_upper_triangle_with_lower_triangle();
-        validate_covariance_matrix(f.as_slice(), m)?;
+        checked_projection(&mut f)?;
         let joint_gain = gain(&projection.cross, &f, Some(&zero))?.0;
         let prediction_gain = &next * &joint_gain;
         let mut image = project_covariance(&(&next - &prediction_gain * &h), &joint)?.covariance;
-        image.fill_upper_triangle_with_lower_triangle();
-        validate_covariance_matrix(image.as_slice(), k)?;
+        checked_projection(&mut image)?;
         // A high-variance coordinate must not hide an unconverged small state.
         let scale = |i: usize| prior[(i, i)].max(image[(i, i)]).sqrt();
         let mut residual = 0_f64;
@@ -139,8 +137,7 @@ pub fn riccati(spec: &RiccatiSpec) -> Result<RiccatiFit> {
             }
             let gain = &here * &joint_gain;
             let mut filtered = project_covariance(&(&here - &gain * &h), &joint)?.covariance;
-            filtered.fill_upper_triangle_with_lower_triangle();
-            validate_covariance_matrix(filtered.as_slice(), k)?;
+            checked_projection(&mut filtered)?;
             return Ok(RiccatiFit {
                 predicted_covariance: prior.as_slice().to_vec(),
                 filtered_covariance: filtered.as_slice().to_vec(),

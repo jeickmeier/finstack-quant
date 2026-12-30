@@ -6,7 +6,10 @@ use super::{
 };
 use finstack_quant_core::{
     Result,
-    math::{elementary::pow, summation::neumaier_sum},
+    math::{
+        elementary::pow,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 
 #[derive(Clone, Copy)]
@@ -45,10 +48,6 @@ pub(super) struct Stationary {
     pub distribution_error: f64,
     pub policy_iterations: usize,
     pub distribution_iterations: usize,
-}
-
-pub(super) fn dot(x: &[f64], y: &[f64]) -> Result<f64> {
-    neumaier_sum(x.iter().zip(y).map(|(a, b)| a * b))
 }
 
 impl Model<'_> {
@@ -276,8 +275,8 @@ impl Model<'_> {
         }
         let midpoint_error = errors.iter().copied().fold(0., f64::max);
         let refine = errors.iter().map(|&x| x >= 0.25 * midpoint_error).collect();
-        let assets = dot(&ss.policy.a, &ss.mass)?;
-        let consumption = dot(&ss.policy.c, &ss.mass)?;
+        let assets = scaled_dot(&ss.policy.a, &ss.mass)?;
+        let consumption = scaled_dot(&ss.policy.c, &ss.mass)?;
         let income = neumaier_sum(
             ss.mass
                 .chunks(n)

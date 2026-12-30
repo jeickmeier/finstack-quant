@@ -8,7 +8,7 @@ use finstack_quant_core::{
     math::{
         linalg::{CholeskyError, cholesky_pivoted, solve_lower_triangular},
         special_functions::{chi_squared_survival, f_survival},
-        summation::{NeumaierAccumulator, neumaier_sum},
+        summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -84,7 +84,7 @@ pub(crate) fn quadratic(delta: &[f64], covariance: &[Vec<f64>]) -> Result<Option
     let mut standardized = vec![0.0; q];
     solve_lower_triangular(&factor.factor, &ordered, &mut standardized)
         .map_err(|err| Error::Computation(format!("Wald system solve failed: {err}")))?;
-    let wald = neumaier_sum(standardized.iter().map(|x| x * x))
+    let wald = scaled_dot(&standardized, &standardized)
         .map_err(|_| Error::Computation("Wald statistic overflowed".into()))?;
     Ok(Some(wald))
 }
@@ -131,6 +131,11 @@ pub fn wald_test(fit: &LinearFit, spec: &WaldSpec) -> Result<WaldTest> {
     let mut differences = Vec::with_capacity(q);
     let mut scaled = Vec::with_capacity(q);
     let mut standardized = Vec::with_capacity(q);
+    // Include the target in the dot product so cancellation survives even
+    // when the unrestricted linear combination would overflow.
+    let mut beta = fit.coefficients.clone();
+    beta.push(-1.);
+    let mut restriction = Vec::with_capacity(k + 1);
     for (row, &target) in spec.restrictions.iter().zip(&spec.targets) {
         if row
             .iter()
@@ -141,12 +146,10 @@ pub fn wald_test(fit: &LinearFit, spec: &WaldSpec) -> Result<WaldTest> {
                 "restriction depends on an unidentified standard error".into(),
             ));
         }
-        let difference = neumaier_sum(
-            row.iter()
-                .zip(&fit.coefficients)
-                .map(|(r, b)| r * b)
-                .chain([-target]),
-        )?;
+        restriction.clear();
+        restriction.extend_from_slice(row);
+        restriction.push(target);
+        let difference = scaled_dot(&restriction, &beta)?;
         differences.push(difference);
         // Scale each restricted row and difference together. This keeps
         // variance products in range for very different exposure units.
@@ -172,10 +175,10 @@ pub fn wald_test(fit: &LinearFit, spec: &WaldSpec) -> Result<WaldTest> {
     for (i, left) in scaled.iter().enumerate() {
         let projected = corr
             .chunks_exact(k)
-            .map(|c| neumaier_sum(c.iter().zip(left).map(|(v, w)| v * w)))
+            .map(|c| scaled_dot(c, left))
             .collect::<Result<Vec<_>>>()?;
         for (j, right) in scaled[..=i].iter().enumerate() {
-            let value = neumaier_sum(projected.iter().zip(right).map(|(v, w)| v * w))?;
+            let value = scaled_dot(&projected, right)?;
             if i == j && value <= 8.0 * f64::EPSILON * k as f64 {
                 return Err(Error::Validation(
                     "restriction covariance is numerically unresolved".into(),

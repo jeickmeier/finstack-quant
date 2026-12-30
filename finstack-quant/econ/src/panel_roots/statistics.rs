@@ -11,15 +11,15 @@ use crate::{
 };
 use finstack_quant_core::{
     Result,
-    math::{elementary, stats::LeastSquares, summation::neumaier_sum},
+    math::{
+        elementary,
+        stats::LeastSquares,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 
 pub(super) fn difference(x: &[f64]) -> Vec<f64> {
     x.windows(2).map(|w| w[1] - w[0]).collect()
-}
-
-pub(super) fn dot(x: &[f64], y: &[f64]) -> Result<f64> {
-    neumaier_sum(x.iter().zip(y).map(|(a, b)| a * b))
 }
 
 pub(super) fn compute(spec: &PanelRootSpec, levels: &[Vec<f64>]) -> Result<Raw> {
@@ -123,7 +123,7 @@ fn cips(spec: &PanelRootSpec, levels: &[Vec<f64>]) -> Result<Raw> {
         }
         let weights = fit.coefficient_weights()?;
         let leverage = &weights[m..2 * m];
-        let se = (dot(leverage, leverage)? * fit.rss()? / (m - k - 1) as f64).sqrt();
+        let se = (scaled_dot(leverage, leverage)? * fit.rss()? / (m - k - 1) as f64).sqrt();
         unit_statistics.push(ensure_finite_computation(
             fit.coefficients()[1] / se,
             "unresolved cross-sectionally augmented ADF",
@@ -194,7 +194,7 @@ fn llc(spec: &PanelRootSpec, levels: &[Vec<f64>]) -> Result<f64> {
     }
     let fit = LeastSquares::fit(&lags, 1, &changes, false, None)?;
     // The basic LLC t uses divisor N times the common usable time count.
-    let se = (fit.rss()? / lags.len() as f64 / dot(&lags, &lags)?).sqrt();
+    let se = (fit.rss()? / lags.len() as f64 / scaled_dot(&lags, &lags)?).sqrt();
     Ok(fit.coefficients()[0] / se)
 }
 
@@ -216,7 +216,7 @@ fn trend_transform(series: &[f64], p: usize) -> Result<(Vec<f64>, Vec<f64>, f64)
     for x in &mut filtered {
         *x -= drift;
     }
-    let variance = dot(&filtered, &filtered)? / (m - 1) as f64;
+    let variance = scaled_dot(&filtered, &filtered)? / (m - 1) as f64;
     // The recumulated, centered prewhitened changes are the filtered
     // levels net of initial value and endpoint-implied linear trend.
     let mut lag = Vec::with_capacity(m - 1);
@@ -244,14 +244,14 @@ fn breitung(spec: &PanelRootSpec, levels: &[Vec<f64>]) -> Result<f64> {
             trend_transform(series, spec.lags)?
         } else {
             let (d, x) = partial(series, spec.lags, spec.regression, true)?;
-            let variance = dot(&d, &d)? / (d.len() - 1) as f64;
+            let variance = scaled_dot(&d, &d)? / (d.len() - 1) as f64;
             (d, x, variance)
         };
         if variance <= 0.0 {
             return Err(invalid("Breitung needs positive innovation variance"));
         }
-        scores.push(dot(&d, &x)? / variance);
-        information.push(dot(&x, &x)? / variance);
+        scores.push(scaled_dot(&d, &x)? / variance);
+        information.push(scaled_dot(&x, &x)? / variance);
     }
     let scale = neumaier_sum(information)?.sqrt();
     if scale <= 0.0 {

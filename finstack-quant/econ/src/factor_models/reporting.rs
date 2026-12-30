@@ -9,7 +9,10 @@ use crate::{
 };
 use finstack_quant_core::{
     Result,
-    math::{elementary::log, summation::neumaier_sum},
+    math::{
+        elementary::log,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
@@ -155,7 +158,7 @@ pub(super) fn report(
                     k,
                     &f.smoothed_covariance[t * k * k..(t + 1) * k * k],
                 );
-                let mu = neumaier_sum(z.iter().zip(state).map(|(b, x)| b * x))?;
+                let mu = scaled_dot(z, state)?;
                 let var = finite(noise[j] + row.dot(&(p * &row)) * scale * scale)?;
                 if var <= 0. {
                     return Err(invalid("unresolved factor prediction variance"));

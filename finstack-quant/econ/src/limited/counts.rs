@@ -1,12 +1,13 @@
 //! Count models with additive offsets and multiplicative exposure.
-use super::common::{Design, budget, dot, inverse_information, observed, softplus};
+use super::common::{Design, budget, inverse_information, observed};
 use crate::regression::require_score_overlap;
-use crate::{check_finite, optimize::minimize, with_intercept_name};
+use crate::{check_finite, optimize::minimize_checked, with_intercept_name};
 use finstack_quant_core::{
     Error, Result,
     math::{
         elementary::{cbrt, exp, log, log1p, powi},
-        special_functions::{ln_gamma, norm_cdf_unchecked},
+        special_functions::{ln_gamma, norm_cdf_unchecked, softplus},
+        summation::scaled_dot,
     },
 };
 use nalgebra::DMatrix;
@@ -81,29 +82,32 @@ pub struct CountFit {
     pub iterations: usize,
 }
 
-fn dispersion(y: &[f64], mu: &[f64]) -> Option<DispersionTest> {
+fn dispersion(y: &[f64], mu: &[f64]) -> Result<Option<DispersionTest>> {
     // Auxiliary OLS through the origin on mu, AER::dispersiontest(trafo=2).
     let aux: Vec<_> = y
         .iter()
         .zip(mu)
         .map(|(v, m)| (powi(v - m, 2) - v) / m)
         .collect();
-    let xx = dot(mu, mu);
-    let slope = dot(&aux, mu) / xx;
+    let xx = scaled_dot(mu, mu)?;
+    let slope = scaled_dot(&aux, mu)? / xx;
     let rss = aux
         .iter()
         .zip(mu)
         .map(|(v, m)| powi(v - slope * m, 2))
         .sum::<f64>();
     let statistic = slope * (xx * (y.len() - 1) as f64 / rss).sqrt();
-    statistic.is_finite().then(|| DispersionTest {
+    Ok(statistic.is_finite().then(|| DispersionTest {
         statistic,
         p_value: norm_cdf_unchecked(-statistic),
-    })
+    }))
 }
 
-fn nb_log(y: f64, eta: f64, log_alpha: f64) -> f64 {
+fn nb_log(y: f64, eta: f64, log_alpha: f64) -> Result<f64> {
     let size = exp(-log_alpha);
+    if size == 0. || !size.is_finite() {
+        return Ok(f64::NEG_INFINITY);
+    }
     let log_odds = eta + log_alpha;
     // Subtracting nearly equal log-gammas destroys the profile near
     // alpha=0. For large size, cancel y*log(size) analytically in the
@@ -116,12 +120,12 @@ fn nb_log(y: f64, eta: f64, log_alpha: f64) -> f64 {
         };
         let rising =
             (size + y - 0.5) * log1p(y / size) - y + correction(size + y) - correction(size);
-        return rising + y * eta - (size + y) * softplus(log_odds);
+        return Ok(rising + y * eta - (size + y) * softplus(log_odds)?);
     }
-    ln_gamma(size + y).unwrap_or(f64::NAN)
-        - ln_gamma(size).unwrap_or(f64::NAN)
-        - size * softplus(log_odds)
-        - y * softplus(-log_odds)
+    Ok(ln_gamma(size + y)?
+        - ln_gamma(size)?
+        - size * softplus(log_odds)?
+        - y * softplus(-log_odds)?)
 }
 
 /// Estimate a Poisson quasi-likelihood or NB2 count model.
@@ -174,27 +178,25 @@ pub fn count_regression(spec: &CountSpec) -> Result<CountFit> {
         .map(|v| ln_gamma(v + 1.))
         .sum::<Result<f64>>()?;
     let objective = |theta: &[f64]| {
-        constant
-            - x.rows
-                .iter()
-                .enumerate()
-                .map(|(i, row)| {
-                    let eta = dot(row, theta) + offset[i];
-                    let y = spec.y[i];
-                    if theta.len() > k {
-                        nb_log(y, eta, theta[k])
-                    } else {
-                        y * eta - exp(eta)
-                    }
-                })
-                .sum::<f64>()
+        let (beta, dispersion) = theta.split_at(k);
+        let mut ll = 0.;
+        for (i, row) in x.rows.iter().enumerate() {
+            let eta = scaled_dot(row, beta)? + offset[i];
+            let y = spec.y[i];
+            ll += if let Some(&log_alpha) = dispersion.first() {
+                nb_log(y, eta, log_alpha)?
+            } else {
+                y * eta - exp(eta)
+            };
+        }
+        Ok(constant - ll)
     };
     let mut start = vec![0.; k];
     let max_offset = offset.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     start[0] = log(spec.y.iter().sum::<f64>())
         - max_offset
         - log(offset.iter().map(|o| exp(o - max_offset)).sum());
-    let poisson = minimize(&start, objective)?;
+    let poisson = minimize_checked(&start, objective)?;
     // In every recession direction a positive count imposes equality on
     // its index and a zero count imposes a nonpositive index. Splitting
     // the score into event and exposure terms encodes both restrictions,
@@ -202,7 +204,7 @@ pub fn count_regression(spec: &CountSpec) -> Result<CountFit> {
     if spec.y.contains(&0.) {
         let mut terms = Vec::with_capacity(2 * n * k);
         for (i, row) in x.rows.iter().enumerate() {
-            let mu = exp(dot(row, &poisson.point) + offset[i]);
+            let mu = exp(scaled_dot(row, &poisson.point)? + offset[i]);
             terms.extend(row.iter().map(|v| -mu * v));
             if spec.y[i] > 0. {
                 terms.extend(row.iter().map(|v| spec.y[i] * v));
@@ -215,7 +217,7 @@ pub fn count_regression(spec: &CountSpec) -> Result<CountFit> {
     let fit = if nb {
         let mut initial = poisson.point;
         initial.push(0.);
-        let fit = minimize(&initial, objective)?;
+        let fit = minimize_checked(&initial, objective)?;
         if fit.value >= poisson_cost || exp(fit.point[k]) <= f64::EPSILON.sqrt() {
             return Err(Error::Computation(
                 "NB2 dispersion is unidentified at the Poisson boundary".into(),
@@ -231,7 +233,7 @@ pub fn count_regression(spec: &CountSpec) -> Result<CountFit> {
     let mut information = DMatrix::zeros(p, p);
     let mut meat = DMatrix::<f64>::zeros(p, p);
     for (i, row) in x.rows.iter().enumerate() {
-        let eta = dot(row, &fit.point) + offset[i];
+        let eta = scaled_dot(row, &fit.point[..k])? + offset[i];
         let mu = exp(eta);
         if !mu.is_finite() || mu <= 0. {
             return Err(Error::Computation("invalid count mean".into()));
@@ -242,7 +244,7 @@ pub fn count_regression(spec: &CountSpec) -> Result<CountFit> {
         if nb {
             let h = cbrt(f64::EPSILON);
             let at = |step: f64| nb_log(spec.y[i], eta, fit.point[k] + step);
-            score.push((at(h) - at(-h)) / (2. * h));
+            score.push((at(h)? - at(-h)?) / (2. * h));
         }
         for j in 0..p {
             for h in 0..p {
@@ -271,7 +273,7 @@ pub fn count_regression(spec: &CountSpec) -> Result<CountFit> {
             p_value: norm_cdf_unchecked(-statistic.sqrt()),
         })
     } else {
-        dispersion(&spec.y, &fitted)
+        dispersion(&spec.y, &fitted)?
     };
     Ok(CountFit {
         model: spec.model,

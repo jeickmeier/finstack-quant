@@ -13,7 +13,7 @@ use finstack_quant_core::{
     math::{
         elementary::{exp, log},
         random::Pcg64Rng,
-        summation::neumaier_sum,
+        summation::scaled_dot,
     },
 };
 use nalgebra::DMatrix;
@@ -193,7 +193,7 @@ impl<'a> Data<'a> {
             for i in 0..k {
                 let scale = sd(state.h[i])?;
                 let a = state.loading_row(i);
-                let projection = neumaier_sum(a.iter().zip(obs).map(|(b, v)| b * v))?;
+                let projection = scaled_dot(a, &obs[..i])?;
                 y.push((obs[i] - projection) / scale);
                 let mut offset = (t * k + i) * width;
                 for multiplier in a.iter().map(|b| -b).chain(std::iter::once(1.)) {
@@ -230,7 +230,7 @@ impl<'a> Data<'a> {
         for (t, state) in path.iter().enumerate() {
             let x = &self.x[t * self.terms..(t + 1) * self.terms];
             for (i, eq) in state.beta.chunks_exact(self.terms).enumerate() {
-                u[t * k + i] -= neumaier_sum(x.iter().zip(eq).map(|(x, b)| x * b))?;
+                u[t * k + i] -= scaled_dot(x, eq)?;
             }
         }
         for (j, drift) in dynamics.loadings.iter().enumerate() {
@@ -253,8 +253,7 @@ impl<'a> Data<'a> {
             let mut shocks = Vec::with_capacity(path.len());
             let mut h = Vec::with_capacity(path.len());
             for (state, row) in path.iter().zip(u.chunks_exact(k)) {
-                let fitted =
-                    neumaier_sum(state.loading_row(i).iter().zip(row).map(|(b, w)| b * w))?;
+                let fitted = scaled_dot(state.loading_row(i), &row[..i])?;
                 shocks.push(row[i] - fitted);
                 h.push(state.h[i]);
             }

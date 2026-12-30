@@ -5,7 +5,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         linalg::validate_covariance_matrix,
-        summation::{NeumaierAccumulator, neumaier_sum},
+        summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
 };
 use std::collections::BTreeMap;
@@ -326,8 +326,7 @@ fn cross_product(scores: &[f64], width: usize, correction: f64) -> Result<Vec<Ve
         let left = &scores[i * width..(i + 1) * width];
         for j in 0..=i {
             let right = &scores[j * width..(j + 1) * width];
-            let raw = neumaier_sum(left.iter().zip(right).map(|(a, b)| a * b))
-                .map_err(|_| calculation_error())?;
+            let raw = scaled_dot(left, right).map_err(|_| calculation_error())?;
             let value = raw * correction;
             if !value.is_finite() || (i == j && value == 0.0 && left.iter().any(|x| *x != 0.0)) {
                 return Err(calculation_error());

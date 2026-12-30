@@ -5,7 +5,7 @@ use super::estimation::{
     Equation, Estimate, PanelArdlSpec, Sample, Slopes, likelihood, matrix, variance,
 };
 use crate::check_work;
-use finstack_quant_core::math::summation::neumaier_sum;
+use finstack_quant_core::math::summation::{neumaier_sum, scaled_dot};
 use finstack_quant_core::{
     Error, Result,
     math::stats::{DesignOptions, LeastSquares, PreparedDesign},
@@ -29,7 +29,7 @@ fn evaluate(spec: &PanelArdlSpec, samples: &[Sample], theta: &[f64]) -> Result<P
         let n = sample.dy.len();
         let mut design = Vec::with_capacity(n * (width - k));
         for row in sample.design.chunks_exact(width) {
-            let long = neumaier_sum(row[1..=k].iter().zip(theta).map(|(x, b)| x * b))?;
+            let long = scaled_dot(&row[1..=k], theta)?;
             design.push(row[0] - long);
             design.extend_from_slice(&row[1 + k..]);
         }

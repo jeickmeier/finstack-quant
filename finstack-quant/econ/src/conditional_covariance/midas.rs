@@ -9,7 +9,7 @@ use finstack_quant_core::{
     math::{
         elementary::{exp, log},
         stats::realized_variance,
-        summation::{NeumaierAccumulator, neumaier_sum},
+        summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -401,7 +401,7 @@ fn weights(k: usize, shape: f64) -> Vec<f64> {
 }
 
 fn slow_variance(row: &[f64], w: &[f64], p: GarchMidasParameters) -> Result<f64> {
-    let driver = neumaier_sum(row.iter().zip(w).map(|(x, a)| x * a))?;
+    let driver = scaled_dot(row, w)?;
     let v = exp(p.intercept + p.loading * driver);
     if !v.is_finite() || v <= 0. {
         return Err(Error::Computation(

@@ -11,7 +11,7 @@ use finstack_quant_core::{
         elementary,
         special_functions::chi_squared_survival,
         stats::LeastSquares,
-        summation::{neumaier_sum, scaled_mean_square},
+        summation::{neumaier_sum, scaled_dot, scaled_mean_square},
     },
 };
 use schemars::JsonSchema;
@@ -482,7 +482,7 @@ fn dfe(spec: &PanelArdlSpec, samples: &[Sample]) -> Result<Estimate> {
         let intercept = if spec.intercept() {
             let mut errors = Vec::with_capacity(s.dy.len());
             for (row, y) in s.design.chunks_exact(spec.width()).zip(&s.dy) {
-                errors.push(y - neumaier_sum(row.iter().zip(beta).map(|(x, b)| x * b))?);
+                errors.push(y - scaled_dot(row, beta)?);
             }
             Some(neumaier_sum(errors)? / s.dy.len() as f64)
         } else {

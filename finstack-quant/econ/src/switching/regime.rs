@@ -2,12 +2,16 @@ use crate::{
     check_names, check_workspace,
     checks::map_core_numeric,
     fit::{Chain, fit_intercept_only},
-    optimize::{MAX_PARAMETERS, minimize},
+    optimize::{MAX_PARAMETERS, minimize_checked},
     scale::Standardized,
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{linalg::cholesky_pivoted, stats::LeastSquares, summation::neumaier_sum},
+    math::{
+        linalg::cholesky_pivoted,
+        stats::LeastSquares,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -106,16 +110,10 @@ pub struct RegimeFit {
     pub iterations: usize,
 }
 
-fn offset(x: &[f64], parameters: &[f64], width: usize, t: usize) -> [f64; 2] {
+fn offset(x: &[f64], parameters: &[f64], width: usize, t: usize) -> Result<[f64; 2]> {
     let row = &x[t * width..(t + 1) * width];
-    [0, 1].map(|i| {
-        neumaier_sum(
-            row.iter()
-                .zip(&parameters[FIXED_PARAMS + i * width..])
-                .map(|(v, b)| v * b),
-        )
-        .unwrap_or(f64::NAN)
-    })
+    let (left, right) = parameters[FIXED_PARAMS..].split_at(width);
+    Ok([scaled_dot(row, left)?, scaled_dot(row, right)?])
 }
 
 // The pooled design has unit-scale columns. Retain that scale in both
@@ -177,8 +175,8 @@ fn estimate(y: &[f64], x: &[f64], p: usize) -> Result<(Chain, [Vec<f64>; 2], usi
                     .map(|b| b + sign * spread * variance.sqrt() / (p as f64).sqrt()),
             );
         }
-        let Ok(optimum) = minimize(&start, |z| {
-            -Chain::from_parameters(z).filter_with(y, |t| offset(x, z, p, t), None)
+        let Ok(optimum) = minimize_checked(&start, |z| {
+            Ok(-Chain::from_parameters(z).filter_with(y, |t| offset(x, z, p, t), None)?)
         }) else {
             continue;
         };
@@ -205,7 +203,7 @@ fn estimate(y: &[f64], x: &[f64], p: usize) -> Result<(Chain, [Vec<f64>; 2], usi
             continue;
         }
         let mut path = vec![[0.; 2]; y.len()];
-        chain.filter_with(y, |t| offset(x, z, p, t), Some(&mut path));
+        chain.filter_with(y, |t| offset(x, z, p, t), Some(&mut path))?;
         let mut smooth = path.clone();
         chain.smooth(&path, &mut smooth);
         if [0, 1].iter().any(|&i| !supported(x, p, &smooth, i)) {
@@ -297,7 +295,7 @@ pub fn regime(spec: &RegimeSpec) -> Result<RegimeFit> {
     let mut filtered = vec![[0.; 2]; y.len()];
     let mut smoothed = filtered.clone();
     let offsets = |t| offset(&x, &z, p, t);
-    let (train_ll, ll) = chain.filter_with_cutoff(&path, n, offsets, Some(&mut filtered));
+    let (train_ll, ll) = chain.filter_with_cutoff(&path, n, offsets, Some(&mut filtered))?;
     let log_likelihood = train_ll - n as f64 * response.log_scale();
     let durations = chain.switch.map(f64::recip);
     if !log_likelihood.is_finite()
@@ -353,6 +351,14 @@ mod tests {
             1.0, 1.0, 1.0, // state 0 slopes
             -1.0, -1.0, -1.0, // state 1 slopes
         ];
-        assert_eq!(offset(&x, &params, 3, 0), [1.0, -1.0]);
+        assert_eq!(offset(&x, &params, 3, 0).unwrap(), [1.0, -1.0]);
+    }
+
+    #[test]
+    fn offset_handles_overflowing_products_in_both_states() {
+        let x = [f64::MAX, 1., -f64::MAX];
+        let params = [0., 0., 0., 0., 0., 0., 2., 1., 2., -2., 3., -2.];
+        assert_eq!(offset(&x, &params, 3, 0).unwrap(), [1., 3.]);
+        assert!(offset(&x, &params[..11], 3, 0).is_err());
     }
 }

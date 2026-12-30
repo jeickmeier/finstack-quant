@@ -8,6 +8,7 @@ use crate::{
     generators::{Budget, Layout, Simulation, invalid},
 };
 use finstack_quant_core::Result;
+use finstack_quant_core::math::summation::scaled_dot;
 use nalgebra::DVector;
 
 fn shape(x: &[Vec<f64>], n: usize, m: usize) -> Result<()> {
@@ -359,7 +360,7 @@ pub(in crate::generators) fn simulate(design: &Design, z: &[Vec<f64>]) -> Result
                 let v = row[beta.len()];
                 let u =
                     scale * (correlation * row[0] + (1. - correlation * correlation).sqrt() * v);
-                let trend: f64 = x.iter().zip(beta).map(|(a, b)| a * b).sum();
+                let trend = scaled_dot(&x, beta)?;
                 y = if *spurious { y + v } else { trend + u };
                 sim.values
                     .push(std::iter::once(y).chain(x.iter().copied()).collect());

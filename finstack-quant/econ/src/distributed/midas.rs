@@ -11,7 +11,7 @@ use finstack_quant_core::{
     math::{
         elementary,
         stats::{DesignOptions, LeastSquares, PreparedDesign},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -356,10 +356,6 @@ struct Basis {
     parameters: Vec<f64>,
 }
 
-fn dot(left: &[f64], right: &[f64]) -> Result<f64> {
-    neumaier_sum(left.iter().zip(right).map(|(a, b)| a * b))
-}
-
 fn basis(driver: &MidasDriver, shape: &[f64]) -> Result<Basis> {
     let n = driver.lags;
     let mut powers = vec![vec![1.; n]];
@@ -435,7 +431,7 @@ fn basis(driver: &MidasDriver, shape: &[f64]) -> Result<Basis> {
         return Err(invalid("nonfinite beta normalization"));
     }
     for feature in &mut features {
-        let center = dot(feature, &w)?;
+        let center = scaled_dot(feature, &w)?;
         for (g, v) in feature.iter_mut().zip(&w) {
             *g = (*g - center) * v / scale;
         }
@@ -474,7 +470,7 @@ fn regress(s: &MidasSpec, data: &Data, point: &[f64]) -> Result<Equation> {
         design.extend((0..s.ar).map(|j| data.y[t - s.lead - j]));
         for (d, b) in data.drivers.iter().zip(&bases) {
             for term in &b.terms {
-                design.push(dot(&d.x[t - s.start()], term)?);
+                design.push(scaled_dot(&d.x[t - s.start()], term)?);
             }
         }
     }
@@ -500,7 +496,7 @@ fn estimates(s: &MidasSpec, data: &Data, eq: &Equation) -> Result<Estimates> {
         let mut col = 1 + s.ar;
         for (d, b) in data.drivers.iter().zip(&eq.bases) {
             for derivative in &b.derivatives {
-                jacobian.push(beta[col] * dot(&d.x[i], derivative)?);
+                jacobian.push(beta[col] * scaled_dot(&d.x[i], derivative)?);
             }
             col += b.terms.len();
         }
@@ -532,7 +528,7 @@ fn estimates(s: &MidasSpec, data: &Data, eq: &Equation) -> Result<Estimates> {
                 }
             }
             std_errors.push(ensure_finite_computation(
-                (mse * dot(&sensitivity, &sensitivity)?).sqrt(),
+                (mse * scaled_dot(&sensitivity, &sensitivity)?).sqrt(),
                 "MIDAS standard error overflow",
             )?);
         }
@@ -587,15 +583,15 @@ fn project(s: &MidasSpec, data: &Data, eq: &Equation, estimates: &Estimates) -> 
         row.extend((0..s.ar).map(|j| path[t - s.lead - j]));
         for (d, b) in data.drivers.iter().zip(&eq.bases) {
             for term in &b.terms {
-                row.push(dot(&d.x[i], term)?);
+                row.push(scaled_dot(&d.x[i], term)?);
             }
         }
-        let mean = dot(&row, beta)?;
+        let mean = scaled_dot(&row, beta)?;
         path.push(mean);
         let mut col = 1 + s.ar;
         for (d, b) in data.drivers.iter().zip(&eq.bases) {
             for derivative in &b.derivatives {
-                row.push(beta[col] * dot(&d.x[i], derivative)?);
+                row.push(beta[col] * scaled_dot(&d.x[i], derivative)?);
             }
             col += b.terms.len();
         }
@@ -621,7 +617,7 @@ fn project(s: &MidasSpec, data: &Data, eq: &Equation, estimates: &Estimates) -> 
         debug_assert_eq!(row.len(), rank);
         gradients.push(row);
         let error = ensure_finite_computation(
-            (estimates.mse * (variance + dot(&sensitivity, &sensitivity)?)).sqrt(),
+            (estimates.mse * (variance + scaled_dot(&sensitivity, &sensitivity)?)).sqrt(),
             "MIDAS forecast error overflow",
         )?;
         se.push(error);

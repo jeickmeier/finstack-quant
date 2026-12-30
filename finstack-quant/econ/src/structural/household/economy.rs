@@ -1,13 +1,16 @@
 //! Endowment and production economies with optional asset clearing.
 use super::{
-    grid::{Policy, Stationary, dot},
+    grid::{Policy, Stationary},
     matching::{Job, Search},
     types::*,
 };
 use crate::{check_finite, check_work, check_workspace};
 use finstack_quant_core::{
     Error, Result,
-    math::{elementary::pow, summation::neumaier_sum},
+    math::{
+        elementary::pow,
+        summation::{neumaier_sum, scaled_dot},
+    },
 };
 use std::cell::Cell;
 
@@ -289,7 +292,7 @@ impl<'a> Model<'a> {
             return self.trial(self.spec.rate);
         };
         let gap = |ss: &Stationary| -> Result<f64> {
-            Ok(dot(&ss.policy.a, &ss.mass)? - ss.prices.capital - market.bonds)
+            Ok(scaled_dot(&ss.policy.a, &ss.mass)? - ss.prices.capital - market.bonds)
         };
         let (mut l, mut r) = (market.lower_rate, market.upper_rate);
         let low = gap(&self.trial(l)?)?;
@@ -338,15 +341,17 @@ impl<'a> Model<'a> {
             .chunks(n)
             .map(|row| neumaier_sum(row.iter().copied()))
             .collect::<Result<Vec<_>>>()?;
-        let assets = dot(&policy.a, mass)?;
-        let consumption = dot(&policy.c, mass)?;
+        let assets = scaled_dot(&policy.a, mass)?;
+        let consumption = scaled_dot(&policy.c, mass)?;
         let inherited = neumaier_sum(
             mass.iter()
                 .zip(self.grid.iter().cycle())
                 .map(|(m, x)| m * x),
         )?;
-        let resource_error =
-            (consumption + assets - (1. + p.rate) * inherited - dot(&p.income, &state_mass)?).abs();
+        let resource_error = (consumption + assets
+            - (1. + p.rate) * inherited
+            - scaled_dot(&p.income, &state_mass)?)
+        .abs();
         let clearing_error = self
             .spec
             .market

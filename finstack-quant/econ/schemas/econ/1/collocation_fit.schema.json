@@ -98,7 +98,7 @@
   "examples": [
     {
       "accurate": true,
-      "bellman_error": 6.66133814775e-16,
+      "bellman_error": 8.32667268469e-16,
       "bounds": [
         [
           -2.0,
@@ -111,7 +111,7 @@
       "history": [
         {
           "added": null,
-          "bellman_error": 6.66133814775e-16,
+          "bellman_error": 8.32667268469e-16,
           "euler_error": 0.0,
           "iterations": 1,
           "nodes": 3,

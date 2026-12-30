@@ -167,7 +167,10 @@ pub(super) fn stages(c: &mut Criterion) {
     measure(
         c,
         "panel_var",
-        example("panel_var"),
+        // The dense R control uses instruments at lags 2 and 3. The
+        // documentation example now uses only lag 2.
+        serde_json::from_str(include_str!("../../tests/golden/panel_var_study.json"))
+            .expect("panel VAR study from golden/panel_var.R"),
         econ::panel_var,
         |fit| {
             assert!((fit.covariance[0][0] - 12.315977336987542).abs() < 1e-8);

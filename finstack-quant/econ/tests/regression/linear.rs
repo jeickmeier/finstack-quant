@@ -1,6 +1,6 @@
 use finstack_quant_core::table::TableColumnData;
 use finstack_quant_econ::{
-    Covariance, LinearDesign, LinearSpec, coefficient_table, linear, predict,
+    Covariance, LinearDesign, LinearSpec, WaldSpec, coefficient_table, linear, predict, wald_test,
 };
 use finstack_quant_test_utils::golden::load_suite_from_str;
 use serde::Deserialize;
@@ -47,6 +47,25 @@ fn hc0_reference_and_row_permutation() {
             close(*residual, [0.6, -0.7, 0., -0.3, 0.4][i]);
         }
     }
+}
+
+#[test]
+fn wald_checks_the_difference_even_when_the_linear_combination_overflows() {
+    // The HC0 reference above has intercept 2 and variance 0.044.
+    // Testing intercept = 1 gives chi-square 22.727272727272727 in either
+    // unit system. At this scale only the difference fits in binary64.
+    let fit = linear(
+        &[-2., -1., 0., 1., 2.],
+        &[0., 0., 2., 3., 5.],
+        &spec(Covariance::Hc0),
+    )
+    .unwrap();
+    let restriction = WaldSpec {
+        restrictions: vec![vec![1e308, 0.]],
+        targets: vec![1e308],
+    };
+    let test = wald_test(&fit, &restriction).unwrap();
+    close(test.statistic, 22.727272727272727);
 }
 
 #[derive(Deserialize)]

@@ -11,7 +11,10 @@ use clarabel::{
     algebra::CscMatrix,
     solver::{DefaultSettingsBuilder, DefaultSolver, IPSolver, SolverStatus, SupportedConeT},
 };
-use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
+use finstack_quant_core::{
+    Error, Result,
+    math::summation::{neumaier_sum, scaled_dot},
+};
 use nalgebra::{DMatrix, DVector, SymmetricEigen};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -526,7 +529,7 @@ impl Search<'_> {
             }
             penalty = penalty.max(1. + 1.5 * max_abs(&step.dual));
             let violation = p.violation()?;
-            let directional = neumaier_sum(p.gradient.iter().zip(&step.delta).map(|(g, d)| g * d))?;
+            let directional = scaled_dot(p.gradient.as_slice(), &step.delta)?;
             let predicted = directional - penalty * violation;
             if !predicted.is_finite() {
                 return Err(failure("nonfinite optimization merit slope"));

@@ -7,7 +7,7 @@ use finstack_quant_core::{
         elementary::{cbrt, exp, log, log1p, pow, powi},
         linalg::symmetric_eigen,
         special_functions::{chi_squared_survival, norm_cdf},
-        summation::{NeumaierAccumulator, neumaier_sum},
+        summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
 };
 use schemars::JsonSchema;
@@ -91,10 +91,6 @@ fn dh(n: f64, s: f64, k: f64) -> f64 {
     z1 * z1 + z2 * z2
 }
 
-fn dot(a: &[f64], b: &[f64]) -> Result<f64> {
-    neumaier_sum(a.iter().zip(b).map(|(x, y)| x * y))
-}
-
 // V diag(lambda^(-1/2)) V' acts on standardized columns. Retaining the
 // second rotation makes the result independent of eigenvector signs and
 // arbitrary rotations of repeated eigenvalues.
@@ -103,7 +99,7 @@ fn whiten(columns: &[Vec<f64>], n: usize) -> Result<Vec<f64>> {
     let mut corr = vec![0.; p * p];
     for (i, a) in columns.iter().enumerate() {
         for (j, b) in columns.iter().enumerate() {
-            corr[i * p + j] = dot(a, b)? / n as f64;
+            corr[i * p + j] = scaled_dot(a, b)? / n as f64;
         }
     }
     let (values, v) = symmetric_eigen(&corr, p)
@@ -206,12 +202,12 @@ pub fn normality(spec: &NormalitySpec) -> Result<NormalityFit> {
     let mut cubes = NeumaierAccumulator::new();
     let mut fourth = NeumaierAccumulator::new();
     for (i, row) in z.chunks_exact(width).enumerate() {
-        let dii = dot(row, row)?;
+        let dii = scaled_dot(row, row)?;
         fourth.add(dii * dii)?;
         radial.add(exp(-0.5 * b2 * dii / (1. + b2)))?;
         for (j, other) in z.chunks_exact(width).take(i + 1).enumerate() {
             let weight = if i == j { 1. } else { 2. };
-            cubes.add(weight * powi(dot(row, other)?, 3))?;
+            cubes.add(weight * powi(scaled_dot(row, other)?, 3))?;
             let dist = neumaier_sum(row.iter().zip(other).map(|(a, b)| powi(a - b, 2)))?;
             kernel.add(weight * exp(-0.5 * b2 * dist))?;
         }

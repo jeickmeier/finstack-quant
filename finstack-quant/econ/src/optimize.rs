@@ -70,7 +70,7 @@ impl SearchStep {
 // Use central differences on the transformed scale. Shrink a probe if it
 // overflows the admissible region. Never substitute a zero gradient when
 // neither side can be evaluated.
-fn gradient(x: &DVector<f64>, f: &impl Fn(&[f64]) -> f64) -> Result<DVector<f64>> {
+fn gradient(x: &DVector<f64>, f: &impl Fn(&[f64]) -> Result<f64>) -> Result<DVector<f64>> {
     let mut probe = x.clone();
     let mut grad = DVector::zeros(x.len());
     for (i, &value) in x.iter().enumerate() {
@@ -78,9 +78,9 @@ fn gradient(x: &DVector<f64>, f: &impl Fn(&[f64]) -> f64) -> Result<DVector<f64>
         let mut slope = f64::NAN;
         for _ in 0..MAX_GRADIENT_SHRINKS {
             probe[i] = value + step;
-            let upper = f(probe.as_slice());
+            let upper = f(probe.as_slice())?;
             probe[i] = value - step;
-            let lower = f(probe.as_slice());
+            let lower = f(probe.as_slice())?;
             slope = (upper - lower) / (2.0 * step);
             if slope.is_finite() {
                 break;
@@ -151,7 +151,16 @@ pub(crate) fn bfgs_update(
 }
 
 pub(crate) fn minimize(start: &[f64], objective: impl Fn(&[f64]) -> f64) -> Result<Optimum> {
-    minimize_with_gradient(start, objective, None)
+    minimize_checked(start, |p| Ok(objective(p)))
+}
+
+// Out-of-domain trials use Ok(INFINITY) so backtracking can shrink the
+// step. Errors from the checked objective propagate unchanged.
+pub(crate) fn minimize_checked(
+    start: &[f64],
+    objective: impl Fn(&[f64]) -> Result<f64>,
+) -> Result<Optimum> {
+    solve(start, objective, None)
 }
 
 type Score<'a> = &'a dyn Fn(&[f64]) -> Result<Vec<f64>>;
@@ -160,6 +169,14 @@ type Score<'a> = &'a dyn Fn(&[f64]) -> Result<Vec<f64>>;
 pub(crate) fn minimize_with_gradient(
     start: &[f64],
     objective: impl Fn(&[f64]) -> f64,
+    score: Option<Score<'_>>,
+) -> Result<Optimum> {
+    solve(start, |p| Ok(objective(p)), score)
+}
+
+fn solve(
+    start: &[f64],
+    objective: impl Fn(&[f64]) -> Result<f64>,
     score: Option<Score<'_>>,
 ) -> Result<Optimum> {
     let n = start.len();
@@ -171,7 +188,7 @@ pub(crate) fn minimize_with_gradient(
             }
             Ok(g)
         } else {
-            gradient(at, &|p| objective(p) / scale)
+            gradient(at, &|p| Ok(objective(p)? / scale))
         }
     };
     if n == 0 || n > MAX_PARAMETERS || start.iter().any(|x| !x.is_finite()) {
@@ -180,7 +197,7 @@ pub(crate) fn minimize_with_gradient(
         ));
     }
     let mut x = DVector::from_column_slice(start);
-    let initial = objective(start);
+    let initial = objective(start)?;
     if !initial.is_finite() {
         return Err(failure("invalid initial objective"));
     }
@@ -197,7 +214,7 @@ pub(crate) fn minimize_with_gradient(
         }
         raw_max.max(f64::MIN_POSITIVE)
     };
-    let f = |p: &[f64]| objective(p) / scale;
+    let f = |p: &[f64]| -> Result<f64> { Ok(objective(p)? / scale) };
     let mut cost = initial / scale;
     let mut grad = derivative(&x, scale)?;
     let initial_norm = grad.amax();
@@ -215,7 +232,7 @@ pub(crate) fn minimize_with_gradient(
         let norm = grad.amax();
         if norm <= stop_tol {
             return Ok(Optimum {
-                value: objective(x.as_slice()),
+                value: objective(x.as_slice())?,
                 point: x.as_slice().to_vec(),
                 iterations,
             });
@@ -232,37 +249,36 @@ pub(crate) fn minimize_with_gradient(
             SearchStep::new(&grad, norm, &steepest)
                 .ok_or_else(|| failure("non-finite descent direction"))?
         };
-        let backtrack = |search: &SearchStep| -> Option<(DVector<f64>, f64)> {
+        let backtrack = |search: &SearchStep| -> Result<Option<(DVector<f64>, f64)>> {
             let mut step_len = search.max_step.min(MAX_INITIAL_STEP);
             for _ in 0..MAX_BACKTRACK {
                 let candidate = &x + step_len * &search.unit_dir;
-                let value = f(candidate.as_slice());
+                let value = f(candidate.as_slice())?;
                 if value.is_finite()
                     && value < cost
                     && value <= cost + search.armijo_delta(step_len)
                 {
-                    return Some((candidate, value));
+                    return Ok(Some((candidate, value)));
                 }
                 step_len *= 0.5;
             }
-            None
+            Ok(None)
         };
-        let accepted = backtrack(&search).or_else(|| {
-            if used_bfgs {
-                // Recover from an ill-conditioned quasi-Newton metric via one steepest-descent search.
-                inverse.fill_with_identity();
-                bfgs_active = false;
-                let steepest = -&grad;
-                SearchStep::new(&grad, norm, &steepest).and_then(|step| backtrack(&step))
-            } else {
-                None
+        let mut accepted = backtrack(&search)?;
+        if accepted.is_none() && used_bfgs {
+            // Recover from an ill-conditioned quasi-Newton metric via one steepest-descent search.
+            inverse.fill_with_identity();
+            bfgs_active = false;
+            let steepest = -&grad;
+            if let Some(step) = SearchStep::new(&grad, norm, &steepest) {
+                accepted = backtrack(&step)?;
             }
-        });
+        }
         let Some((next, value)) = accepted else {
             let stall_tol = STALL_TOL_FACTOR * stop_tol;
             if norm <= stall_tol {
                 return Ok(Optimum {
-                    value: objective(x.as_slice()),
+                    value: objective(x.as_slice())?,
                     point: x.as_slice().to_vec(),
                     iterations,
                 });
@@ -284,20 +300,20 @@ pub(crate) fn minimize_with_gradient(
             if within_fd_noise {
                 let unit_grad = -&grad / norm;
                 let mut probe = x.clone();
-                let can_descend = [fd_step, 1e-3, 1e-1, 1.0].into_iter().any(|alpha| {
+                for alpha in [fd_step, 1e-3, 1e-1, 1.0] {
                     for (dst, (&xi, &ui)) in probe.iter_mut().zip(x.iter().zip(unit_grad.iter())) {
                         *dst = xi + alpha * ui;
                     }
-                    let probe_value = f(probe.as_slice());
-                    probe_value.is_finite() && probe_value < cost
-                });
-                if !can_descend {
-                    return Ok(Optimum {
-                        value: objective(x.as_slice()),
-                        point: x.as_slice().to_vec(),
-                        iterations,
-                    });
+                    let probe_value = f(probe.as_slice())?;
+                    if probe_value.is_finite() && probe_value < cost {
+                        return Err(failure("line search could not resolve a descent step"));
+                    }
                 }
+                return Ok(Optimum {
+                    value: objective(x.as_slice())?,
+                    point: x.as_slice().to_vec(),
+                    iterations,
+                });
             }
             return Err(failure("line search could not resolve a descent step"));
         };
@@ -315,7 +331,7 @@ pub(crate) fn minimize_with_gradient(
     }
     if grad.amax() <= stop_tol {
         return Ok(Optimum {
-            value: objective(x.as_slice()),
+            value: objective(x.as_slice())?,
             point: x.as_slice().to_vec(),
             iterations: MAX_ITERATIONS,
         });
@@ -326,6 +342,25 @@ pub(crate) fn minimize_with_gradient(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checked_objective_propagates_initial_and_probe_errors() {
+        use finstack_quant_core::{
+            InputError,
+            math::{special_functions::ln_gamma, summation::scaled_dot},
+        };
+
+        let mismatch = minimize_checked(&[0.], |p| scaled_dot(p, &[1., 2.]));
+        assert!(matches!(
+            mismatch,
+            Err(Error::Input(InputError::DimensionMismatch))
+        ));
+
+        // The start is positive, but the first lower central-difference
+        // probe is outside the positive domain of Core's log Gamma.
+        let probe = minimize_checked(&[f64::EPSILON], |p| ln_gamma(p[0]));
+        assert!(matches!(probe, Err(Error::Validation(_))));
+    }
 
     #[test]
     fn solves_curved_valley_and_rejects_unbounded_likelihoods() -> Result<()> {
