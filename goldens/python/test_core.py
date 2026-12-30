@@ -10,7 +10,9 @@ from typing import Any
 import pytest
 
 from finstack_quant.core.dates import Schedule
+from finstack_quant.core.market_data import InflationCurve
 from finstack_quant.core.math.stats import realized_variance_ohlc
+from finstack_quant.models.correlation import cholesky_correlation
 
 from .fixtures import load
 
@@ -42,3 +44,24 @@ def test_realized_variance_matches_the_cited_formulas(case: dict[str, Any]) -> N
     assert realized_variance_ohlc(case["inputs"]) == pytest.approx(
         expected["value"], rel=0, abs=expected["tolerance"]["value"]
     )
+
+
+def test_rank_deficient_correlation_factor_matches_numpy() -> None:
+    """The pivoted factor keeps rows and columns in input order."""
+    suite = load("core/correlation_factor.json")
+    (case,) = suite["cases"]
+    factor = cholesky_correlation(case["matrix"], case["n"], case["pivot_tolerance"])
+    entries = [entry for row in factor for entry in row]
+    assert entries == pytest.approx(case["factor"], rel=0, abs=suite["meta"]["extra"]["tolerance"]["absolute"])
+
+
+def test_cpi_between_knots_matches_its_closed_form() -> None:
+    """Log-linear CPI follows constant annual growth between its knots."""
+    suite = load("core/interpolation.json")
+    case = next(case for case in suite["cases"] if case["curve"] == "cpi")
+    knots = [(t, level) for t, level in case["knots"]]
+    curve = InflationCurve(
+        "US-CPI", "2025-01-01", knots, day_count="act_365f", interp="log_linear", extrapolation="extend"
+    )
+    for time, expected in case["queries"]:
+        assert curve.cpi(time) == pytest.approx(expected, rel=suite["meta"]["extra"]["tolerance"]["relative"], abs=0)

@@ -355,6 +355,59 @@ mod unit_tests {
     }
 
     #[test]
+    fn packed_triangular_path_adds_each_row_from_left_to_right() {
+        // Above n=12 the lower half is packed and applied four rows at a time;
+        // n=14 also leaves two rows for the remainder loop.
+        let n = 14usize;
+        let mut l = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..=i {
+                l[i * n + j] = 1.0 / (1 + i - j) as f64;
+            }
+        }
+        let z = [
+            -0.525,
+            0.35,
+            -0.15,
+            0.725,
+            0.225,
+            -0.275,
+            0.6,
+            0.1,
+            -0.4,
+            0.475,
+            -0.024999999999999994,
+            -0.525,
+            0.35,
+            -0.15,
+        ];
+        let factor = PsdFactor::new(l, n).expect("finite square factor");
+        assert!(factor.is_triangular());
+
+        // Python binary64 row sums, left to right. Six of the rows end in
+        // different bits when they are added from right to left.
+        let expected = [
+            -0.525,
+            0.08749999999999997,
+            -0.15,
+            0.6354166666666666,
+            0.52,
+            0.024166666666666614,
+            0.6720833333333334,
+            0.46895833333333325,
+            -0.08892857142857152,
+            0.5120436507936508,
+            0.271707251082251,
+            -0.3167036435786436,
+            0.2585683066933066,
+            -0.0038543401043401038,
+        ];
+        let mut out = vec![0.0; n];
+        factor.apply(&z, &mut out).expect("matching dimensions");
+        assert_eq!(out, expected);
+    }
+
+    #[test]
     fn psd_factor_new_validates_in_every_build_profile() {
         for (factor, n) in [
             (vec![], 1),

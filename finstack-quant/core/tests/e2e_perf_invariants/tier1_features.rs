@@ -1596,6 +1596,8 @@ fn fa6_t1_solvers_brent_and_lm_fd_and_analytical_jacobian() -> Res {
     let an = lm.solve_least_squares_with_jacobian(rf, jf, &[2.5, 0.5], 2)?;
     assert!(fd.stats.termination_reason == LmTerminationReason::ConvergedResidualNorm);
     assert!(an.stats.residual_evals < fd.stats.residual_evals);
+    // A supplied Jacobian leaves one residual at the start and one per trial step.
+    assert_eq!(an.stats.residual_evals, 1 + an.stats.iterations);
     near(an.params[0], std::f64::consts::SQRT_2, 1e-9);
     near(fd.params[1], std::f64::consts::SQRT_2, 1e-9);
     let ov_f = |p: &[f64], r: &mut [f64]| {

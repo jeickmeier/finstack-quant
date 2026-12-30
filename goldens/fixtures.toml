@@ -163,6 +163,15 @@ files = [
     "goldens/data/core/fx_forward_quantlib.json",
 ]
 
+[external_generator.core_numerics]
+script = "goldens/data/core/generate_numerics.py"
+files = [
+    "goldens/data/core/binomial_pmf.json",
+    "goldens/data/core/correlation_factor.json",
+    "goldens/data/core/gauss_legendre_grid.json",
+    "goldens/data/core/interpolation.json",
+]
+
 [external_generator.core_roll_date_quantlib]
 script = "goldens/data/core/generate_roll_date_quantlib.py"
 files = [

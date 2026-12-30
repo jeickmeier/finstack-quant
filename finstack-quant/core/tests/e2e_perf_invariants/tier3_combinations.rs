@@ -175,7 +175,16 @@ fn t3_fa1_fa8_schedule_and_period_plan_canonical_digest_and_contract_limits() {
         content_hash(&plan).expect("ph0")
     );
 
+    // Compact sorted JSON and its SHA-256 in the c1 domain, prepared in Python.
     let clock_bytes = to_canonical_bytes(&clock).expect("vc bytes");
+    assert_eq!(
+        clock_bytes,
+        br#"{"context":{"bus_basis":252,"calendar_id":"gblo+nyse","coupon_period":null,"end_is_termination_date":null,"frequency":null},"day_count":"bus_252","reference_date":"2025-01-31"}"#
+    );
+    assert_eq!(
+        content_hash(&clock).expect("vh0"),
+        "sha256:9da29bd25ed00d73df1d13529353e1d290bfb1c73cb55da0071e1d87a39f39a6"
+    );
     let clock_rt: VolatilityClock = serde_json::from_slice(&clock_bytes).expect("vc de");
     assert_eq!(clock_rt, clock);
     assert_eq!(
